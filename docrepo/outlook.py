@@ -37,9 +37,21 @@ owner's signature, puts the words before it, and still never sends it.
 Log progress (release 5.139, the email progress plan's decisions 584 and 590)
 finds the email being written in Outlook's active window (``front_draft``) and,
 on the owner's Enter in its window, sends that draft (``send_draft``), setting
-nothing on it first (release 5.164); an inline reply, which Outlook won't let a
-program send, or a send Outlook refuses, is brought back to the front
+nothing on it first (release 5.164). Since release 5.198 (decision 878) a reply
+in the reading pane, which Outlook won't let a program send there, is popped out
+into a window of its own first (``pop_out``) and sent from it; a send Outlook
+refuses, or a reply that won't pop out, is brought back to the front
 (``show_draft``).
+
+Outlook's windows come to the front (release 5.198, decisions 875 and 876): before
+each ``Display`` or ``Activate``, DocRepo, in front after the owner's click, lets
+Outlook's process take the foreground (``allow_outlook``); after it, DocRepo brings
+the window forward itself, onto the monitor the pointer is on (``to_front``, through
+``docrepo.foreground``). Neither is ever raised: a refusal is kept for the
+troubleshooting report. ``try_out`` is ``python -m docrepo outlook-try`` (decision
+879), for the corporate computer: a blank draft brought forward and measured, then,
+only on its own yes on the command line, a reply in the reading pane popped out
+and sent.
 
 Since release 5.127 (the cold-eyes plan's decisions 488 to 495) it reads today's appointments from the default calendar
 for Today's Meetings (``todays_appointments``): only their subject, start, end, location, whether all day, busy status,
@@ -58,13 +70,14 @@ import logging
 import os
 import re
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import TYPE_CHECKING
 
+from docrepo import foreground
 from docrepo.layer0 import Part
 from docrepo.save import Attachment, EmailItem, FileRow
 
@@ -380,6 +393,44 @@ def copy_whole(app: object, item: object, scratch: Path) -> EmailItem:
     return email
 
 
+# ---- Outlook's windows to the front (release 5.198, the design workspace's docs/mods/fixes-2026-11-20-plan.md, decisions 875 and 876) ----
+def allow_outlook(step: str) -> None:
+    """Just before Outlook shows a window (decision 875): DocRepo holds the foreground after the owner's click and Outlook
+    doesn't, so Windows would refuse Outlook's own request to come forward. DocRepo lets Outlook's process take it
+    (``AllowSetForegroundWindow``, its id from Outlook's window). Nothing offscreen; a refusal is kept for the
+    troubleshooting report, never raised."""
+    desk = foreground.desktop()
+    if desk is None:
+        return
+    try:
+        foreground.allow_window(OUTLOOK_WINDOW_CLASS, desk)
+    except Exception as e:  # noqa: BLE001 - ctypes or Windows: the window may still come forward by DocRepo's own call after
+        record_problem(f"letting Outlook come to the front ({step})", e)
+
+
+def to_front(window: Callable[[], object], step: str, move: bool = True) -> foreground.Brought | None:
+    """Just after Outlook shows a window (decisions 875 and 876): its handle found (``foreground.window_of``), then brought
+    forward by DocRepo itself, and, with ``move``, onto the work area of the monitor the pointer is on when it opened on
+    another. ``window`` gives the Inspector or Explorer; it's only asked for on Windows' own desktop. What happened, or
+    None offscreen or when a step failed, which is kept for the troubleshooting report, never raised."""
+    desk = foreground.desktop()
+    if desk is None:
+        return None
+    try:
+        hwnd, how = foreground.window_of(window(), OUTLOOK_WINDOW_CLASS, desk)
+        if not hwnd:
+            raise foreground.ForegroundError("Outlook's window has no handle DocRepo could find (IOleWindow, then its caption)")
+        brought = foreground.bring_forward(hwnd, desk, desk.cursor_work_area() if move else None)
+        if not brought.in_front:
+            raise foreground.ForegroundError("Windows kept another window in front (SetForegroundWindow, then AttachThreadInput)")
+    except Exception as e:  # noqa: BLE001 - COM, ctypes or Windows: the window is open either way
+        record_problem(f"bringing Outlook's window to the front ({step})", e)
+        return None
+    log.info("Outlook: %s in front (%s; its window by %s%s%s)", step, brought.how, how, ", restored" if brought.restored else "",
+             ", moved onto the pointer's monitor" if brought.moved else "")
+    return brought
+
+
 # ---- T-mails (the knowledge base's stage K8, release B, as release 5.105) ----
 @dataclass(frozen=True)
 class Opened:
@@ -459,6 +510,7 @@ def new_t_mail(now: datetime) -> Opened:
         except Exception as e:  # noqa: BLE001 - it's still opened, untagged, and the owner is told
             record_problem("giving the new email a conversation index", e)
             index, how = "", "none"
+    allow_outlook("New T-mail")
     try:
         item.Display()
     except Exception as e:  # noqa: BLE001
@@ -466,6 +518,7 @@ def new_t_mail(now: datetime) -> Opened:
         if how != "saved":
             _close_unsaved(item)
         raise OutlookError(f"Outlook didn't open the new email ({detail}).", "opening the new email", detail) from e
+    to_front(lambda: item.GetInspector, "New T-mail")
     entry_id, store_id = where_kept(item) if how != "made" else ("", "")  # saved to Drafts: its place there (release 5.141)
     log.info("Outlook: opened a new T-mail, its conversation index %s", how)
     return Opened(index if conversations.key(index) else "", how, entry_id, store_id)
@@ -542,6 +595,7 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str) -> As
             to_filled = True
     except Exception as e:  # noqa: BLE001 - the owner fills what's missing
         record_problem("filling the new email's To and Subject", e)
+    allow_outlook("Ask for an update")
     try:
         item.Display()
     except Exception as e:  # noqa: BLE001
@@ -562,6 +616,7 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str) -> As
         except Exception as e:  # noqa: BLE001 - it's still open, untagged, and the owner is told
             record_problem("giving the new email a conversation index", e)
             index, how = "", "none"
+    to_front(lambda: item.GetInspector, "Ask for an update")  # after the words and the save: the owner lands in the finished email
     log.info("Outlook: opened an Ask for an update, To %s, the words %s, its conversation index %s",
              "filled" if to_filled else "empty", f"in by the {placed}" if placed else "not in", how)
     entry_id, store_id = where_kept(item) if how != "made" else ("", "")  # its place in Drafts (release 5.141)
@@ -594,6 +649,7 @@ def reply_all(entry_id: str, store_id: str, saved: Path | None) -> Opened:
     try:
         reply = original.ReplyAll()  # type: ignore[attr-defined]
         index = index_of(reply)
+        allow_outlook("Reply all")
         reply.Display()
     except Exception as e:  # noqa: BLE001
         if reply is not None:
@@ -603,6 +659,7 @@ def reply_all(entry_id: str, store_id: str, saved: Path | None) -> Opened:
     finally:
         if route == "msg":
             _close_unsaved(original)  # the saved .msg, opened only to reply to it: closed without saving, so it's unchanged
+    to_front(lambda: reply.GetInspector, "Reply all")
     log.info("Outlook: opened a Reply all T-mail, the original found by its %s", "place in Outlook" if route == "place" else "saved .msg")
     return Opened(index, route)
 
@@ -727,11 +784,13 @@ def show_email(entry_id: str, store_id: str) -> bool:
     except Exception as e:  # noqa: BLE001 - COM raises its own errors; the .msg is next
         record_problem("finding the email in Outlook (GetItemFromID)", e)
         return False
+    allow_outlook("Open in Outlook")
     try:
         item.Display()  # type: ignore[attr-defined]
     except Exception as e:  # noqa: BLE001
         detail = record_problem("showing the email (Display)", e)
         raise OutlookError(f"Outlook found the email but didn't show it ({detail}).", "showing the email", detail) from e
+    to_front(lambda: item.GetInspector, "Open in Outlook")  # type: ignore[attr-defined]
     log.info("Outlook: showed a captured email, found by its place")
     return True
 
@@ -827,8 +886,10 @@ OL_EXPLORER_CLASS = 34  # olExplorer: Outlook's main window
 class FrontDraft:
     """The email the owner is writing, in front when the Log progress hotkey was pressed (decision 584): the item itself,
     kept for the send or to bring it back to the front; whether it's an inline reply in the reading pane, which a program
-    can't send; and what DocRepo could read of it. ``copy`` is the email read from its copy without Outlook, for To and
-    what it answers, or None when it couldn't be copied."""
+    can't send there (since release 5.198 it's popped out first, decision 878); and what DocRepo could read of it. ``copy``
+    is the email read from its copy without Outlook, for To and what it answers, or None when it couldn't be copied.
+    ``popped_out`` and ``window`` are the pop-out's: whether Outlook was asked to show the reply in its own window, and
+    that window (its Inspector), once found, for ``show_draft``."""
 
     item: object
     inline: bool
@@ -837,6 +898,8 @@ class FrontDraft:
     entry_id: str
     store_id: str
     copy: EmailItem | None
+    popped_out: bool = False
+    window: object | None = None
 
 
 def _front_item(app: object) -> tuple[object | None, bool]:
@@ -893,35 +956,222 @@ def front_draft(scratch: Path | None) -> FrontDraft | None:
     return FrontDraft(item, inline, _subject(item), index_of(item), entry_id, store_id, copy)
 
 
-def send_draft(draft: FrontDraft) -> None:
+def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Callable[[str], None] | None = None) -> None:
     """Send the owner's own draft, the one the Log progress window named, on their Enter there (decision 590 A). Nothing
     is set on it first (release 5.164, decision 750): its deferred delivery, a local time pywin32 handed Outlook as UTC,
-    held it in the Outbox for hours, and the owner's own rule holds mail anyway. Never an inline reply (Outlook won't let
-    a program send one). Raises OutlookError when Outlook refuses; the caller then brings the draft to the front for the
-    owner to send."""
-    if draft.inline:
-        raise OutlookError("Outlook won't let a program send a reply in the reading pane.", "sending the draft", "inline")
+    held it in the Outbox for hours, and the owner's own rule holds mail anyway. A reply in the reading pane, which
+    Outlook won't let a program send there, is popped out into its own window and sent from it (``pop_out``, release
+    5.198, decision 878). Raises OutlookError when Outlook refuses or the reply won't pop out; the caller then brings the
+    draft to the front for the owner to send. ``wait`` and ``say`` are the pop-out's (its pause, and each step in words,
+    for ``try_out``)."""
+    item = pop_out(draft, wait, say) if draft.inline else draft.item
     try:
-        draft.item.Send()  # type: ignore[attr-defined]
+        item.Send()  # type: ignore[attr-defined]
     except Exception as e:  # noqa: BLE001
-        detail = record_problem("sending the draft (Send)", e)
+        detail = record_problem("sending the draft (Send)" + (", popped out of the reading pane" if draft.inline else ""), e)
         raise OutlookError(f"Outlook didn't send it ({detail}).", "sending the draft", detail) from e
-    log.info("Outlook: sent a draft for Log progress")
+    if say is not None:
+        say("sent")
+    log.info("Outlook: sent a draft for Log progress%s", ", popped out of the reading pane" if draft.inline else "")
+
+
+#: How long the pop-out waits for the reading pane to let go of the reply (decision 878), and how often it looks.
+POP_OUT_SECONDS, POP_OUT_STEP = 2.0, 0.1
+
+
+def _inline_showing(app: object) -> bool:
+    """Whether the reading pane still holds a reply. Not when Outlook can't say: the send decides then."""
+    try:
+        return app.ActiveExplorer().ActiveInlineResponse is not None  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - COM: no main window, or Outlook busy
+        return False
+
+
+def _window_for(app: object, entry_id: str) -> object | None:
+    """The Inspector holding the email with ``entry_id``: the one in front, else any of Outlook's open ones."""
+    if not entry_id:
+        return None
+    windows: list[object] = []
+    try:
+        windows.append(app.ActiveInspector())  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001, S110 - none in front: the list is next
+        pass
+    try:
+        open_ = app.Inspectors  # type: ignore[attr-defined]
+        windows += [open_.Item(n) for n in range(1, open_.Count + 1)]
+    except Exception:  # noqa: BLE001, S110 - COM
+        pass
+    for window in windows:
+        try:
+            if window is not None and where_kept(window.CurrentItem)[0] == entry_id:  # type: ignore[attr-defined]
+                return window
+        except Exception:  # noqa: BLE001, S112 - a window closing as it's looked at
+            continue
+    return None
+
+
+def pop_out(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Callable[[str], None] | None = None) -> object:
+    """A reply in the reading pane moved into a window of its own, and taken afresh, so it can be sent (decision 878):
+    Microsoft lists ``Send`` among what can't be used on the item ``ActiveInlineResponse`` gives, but not ``Save`` or
+    ``Display``. It's saved (so a fresh copy has its latest words), shown (``Display``, which pops it out), waited for until
+    the reading pane holds no reply (at most two seconds, ``wait`` between looks), then found again by its place
+    (``GetItemFromID``), else as the new window's email with the same EntryID. Raises OutlookError when a step fails."""
+    tell = say or (lambda words: None)
+    app, _how = connect()
+    try:
+        draft.item.Save()  # type: ignore[attr-defined]
+        tell("saved")
+    except Exception as e:  # noqa: BLE001 - it still pops out; its last words may only be in the window
+        record_problem("saving the reply before popping it out", e)
+    entry_id, store_id = where_kept(draft.item)
+    entry_id, store_id = entry_id or draft.entry_id, store_id or draft.store_id
+    try:
+        draft.item.Display()  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("popping the reply out of the reading pane (Display)", e)
+        raise OutlookError(f"Outlook didn't pop the reply out of the reading pane ({detail}).", "popping the reply out", detail) from e
+    draft.popped_out = True
+    tell("popped out (Display)")
+    looks = round(POP_OUT_SECONDS / POP_OUT_STEP)
+    for n in range(looks + 1):
+        if not _inline_showing(app):
+            tell(f"the reading pane let go of it after {n * POP_OUT_STEP:.1f} s")
+            break
+        if n == looks:
+            draft.window = _window_for(app, entry_id)  # a window it may have after all, for show_draft
+            detail = record_problem("popping the reply out of the reading pane", OutlookError(f"still in the reading pane after {POP_OUT_SECONDS:g} s"))
+            raise OutlookError("Outlook didn't pop the reply out of the reading pane in time.", "popping the reply out", detail)
+        wait(POP_OUT_STEP)
+    draft.window = _window_for(app, entry_id)
+    fresh = None
+    if entry_id:
+        session = app.Session  # type: ignore[attr-defined]
+        try:
+            fresh = session.GetItemFromID(entry_id, store_id) if store_id else session.GetItemFromID(entry_id)
+            tell("found again by its place (GetItemFromID)")
+        except Exception as e:  # noqa: BLE001 - its new window is next
+            record_problem("finding the popped-out reply (GetItemFromID)", e)
+    if fresh is None and draft.window is not None:
+        try:
+            fresh = draft.window.CurrentItem  # type: ignore[attr-defined]
+            tell("found again as its new window's email")
+        except Exception as e:  # noqa: BLE001
+            record_problem("reading the popped-out reply's window", e)
+    if fresh is None:
+        raise OutlookError("DocRepo couldn't find the reply once it had popped out.", "popping the reply out", "not found again")
+    return fresh
 
 
 def show_draft(draft: FrontDraft) -> bool:
     """Bring the draft back to the front for the owner to send (decision 590 B, or A's fallback): its own window, or
-    Outlook's main window for an inline reply. False when Outlook won't."""
+    Outlook's main window for an inline reply; since release 5.198, a reply that popped out (decision 878) in its new
+    window. Outlook's process is let take the foreground first, and DocRepo brings the window forward after (decision
+    875), never moving it (876: it's where the owner was). False when Outlook won't."""
     try:
-        if draft.inline:
+        allow_outlook("bringing the draft back")
+        if draft.inline and not draft.popped_out:
             app, _how = connect()
-            app.ActiveExplorer().Activate()  # type: ignore[attr-defined]
+            explorer = app.ActiveExplorer()  # type: ignore[attr-defined]
+            explorer.Activate()
+            to_front(lambda: explorer, "bringing the draft back", move=False)
         else:
-            draft.item.GetInspector.Activate()  # type: ignore[attr-defined]
+            window = draft.window if draft.window is not None else draft.item.GetInspector  # type: ignore[attr-defined]
+            window.Activate()
+            to_front(lambda: window, "bringing the draft back", move=False)
         return True
     except Exception as e:  # noqa: BLE001
         record_problem("bringing the draft to the front", e)
         return False
+
+
+# ---- the try-out (release 5.198, decision 879): python -m docrepo outlook-try ----
+def _where(desk: foreground.Desktop, hwnd: int) -> str:
+    front = "in front" if desk.foreground_window() == hwnd else "behind"
+    area = desk.work_area_of(hwnd)
+    return f"{front}, {'on the pointer’s monitor' if area is not None and area == desk.cursor_work_area() else 'on another monitor'}"
+
+
+def try_out(desk: foreground.Desktop, click: Callable[[Callable[[], None]], bool], ask: Callable[[str], str],
+            wait: Callable[[float], None], *, scratch: Path | None = None, me: str = "", seconds: float = 3) -> str:
+    """``python -m docrepo outlook-try`` (decision 879), run on the corporate computer before decisions 875 to 878 are
+    relied on. Two parts, each step with its time:
+
+    1. On a click in the try-out's own window (``click`` runs ``blank`` inside it, as a click in DocRepo's window would),
+       a blank new email, addressed to nobody and never saved, is shown as New T-mail shows one: Outlook let take the
+       foreground, the email shown, its window found, then whether it's in front and on the pointer's monitor by itself,
+       and again once DocRepo has brought it forward. It's closed without saving after ``seconds``.
+    2. With a reply open in Outlook's reading pane, it's popped out and sent as Log progress sends one (``send_draft``),
+       only when ``ask`` is answered yes on the command line, and never when its copy shows it's to anyone but ``me``
+       (the owner's own address, from People). One that isn't sent is brought back for the owner, as Log progress does.
+
+    Measurements only: what it returns names no subject and no address (the question asked shows the subject)."""
+    from docrepo import __version__
+
+    began = perf_counter()
+    lines = ["# outlook-try", "", f"- DocRepo {__version__}", "", "## 1. A blank draft, as New T-mail opens one", ""]
+
+    def note(words: str) -> None:
+        lines.append(f"- {perf_counter() - began:5.2f} s: {words}")
+
+    def blank() -> None:
+        try:
+            app, how = connect()
+            note(f"Outlook found ({how})")
+            try:
+                foreground.allow_window(OUTLOOK_WINDOW_CLASS, desk)
+                note("Outlook let take the foreground (AllowSetForegroundWindow)")
+            except foreground.ForegroundError as e:
+                note(f"Outlook not let take the foreground: {e}")
+            item = app.CreateItem(OL_MAIL_ITEM)  # type: ignore[attr-defined]
+            try:
+                item.Display()
+                note("the blank draft shown (Display)")
+                hwnd, found = foreground.window_of(item.GetInspector, OUTLOOK_WINDOW_CLASS, desk)
+                note(f"its window found by {found}" if hwnd else "its window not found (IOleWindow, then its caption)")
+                if hwnd:
+                    wait(0.5)
+                    note(f"by itself: {_where(desk, hwnd)}")
+                    brought = foreground.bring_forward(hwnd, desk, desk.cursor_work_area())
+                    note(f"DocRepo brought it forward: {brought.how}" + (", restored" if brought.restored else "")
+                         + (", moved onto the pointer’s monitor" if brought.moved else ""))
+                    note(f"after: {_where(desk, hwnd)}")
+                wait(seconds)
+            finally:
+                _close_unsaved(item)
+                note("closed without saving")
+        except Exception as e:  # noqa: BLE001 - said in the report, as each step is
+            note(f"failed: {describe(e)}")
+
+    if not click(blank):
+        note("not tried: the try-out's window was closed without its button")
+    lines += ["", "## 2. A reply in the reading pane, as Log progress sends one", ""]
+    try:
+        draft = front_draft(scratch)
+    except Exception as e:  # noqa: BLE001 - said in the report
+        note(f"Outlook couldn't be asked: {describe(e)}")
+        return "\n".join([*lines, ""])
+    if draft is None or not draft.inline:
+        note("no reply is open in Outlook's reading pane: nothing sent" if draft is None else
+             "the email in front is in its own window, not the reading pane: nothing sent")
+        return "\n".join([*lines, ""])
+    to = [a.casefold() for a in _EMAIL.findall(draft.copy.to)] if draft.copy is not None else []
+    note(f"a reply found in the reading pane; copied whole: {'yes' if draft.copy is not None else 'no'}; "
+         f"To from its copy: {len(to)} address(es)")
+    if to and (not me or any(a != me.casefold() for a in to)):
+        note("its To isn't you alone (or People has no address for you): not sent. Write a reply to yourself and run it again")
+        return "\n".join([*lines, ""])
+    who = "to you alone" if to else "DocRepo couldn't read its To, so check it's to you alone"
+    if ask(f"A reply is open in the reading pane, “{draft.subject or '(no subject)'}”, {who}. Pop it out and send it? "
+           "Type yes to send it: ").strip().casefold() != "yes":
+        note("not sent: the answer wasn't yes")
+        return "\n".join([*lines, ""])
+    note("yes, on the command line")
+    try:
+        send_draft(draft, wait, note)
+    except OutlookError as e:
+        note(f"not sent: {e}")
+        note("brought back for you to press Send: " + ("yes" if show_draft(draft) else "no"))
+    return "\n".join([*lines, ""])
 
 
 def selected_emails(scratch: Path | None = None) -> list[EmailItem]:

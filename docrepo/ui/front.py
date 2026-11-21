@@ -10,11 +10,11 @@ the Today side panel, which never takes the keyboard, opens the workspace (relea
 window isn't in front after ``activateWindow``, ``bring_to_front`` attaches to the foreground window's input thread, sets
 the foreground and detaches again (``AttachThreadInput`` and ``SetForegroundWindow``, through ``ctypes``, as
 ``hotkey.py`` and ``selection.py`` call Windows). Only on Windows' own platform, never offscreen, and a refusal is
-logged, never raised.
+logged, never raised. Since release 5.198 that fallback is ``foreground.attach_and_set``, where Outlook's windows are
+brought forward too (decision 875).
 """
 from __future__ import annotations
 
-import ctypes
 import logging
 import os
 from collections.abc import Callable
@@ -22,6 +22,8 @@ from collections.abc import Callable
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
+
+from docrepo import foreground
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +49,7 @@ def bring_to_front(window: QWidget) -> None:
 def take_foreground(window: QWidget) -> bool:
     """When Windows left another program in front, take the foreground for ``window`` (decision 771). True when it's in
     front, or nothing needed doing; False when Windows refused, which is logged."""
-    starter = FOREGROUND if FOREGROUND is not None else (_attach_and_set if _on_windows() else None)
+    starter = FOREGROUND if FOREGROUND is not None else (foreground.attach_and_set if _on_windows() else None)
     if starter is None:
         return True
     try:
@@ -59,24 +61,3 @@ def take_foreground(window: QWidget) -> bool:
 
 def _on_windows() -> bool:
     return os.name == "nt" and QGuiApplication.platformName() == "windows"
-
-
-def _attach_and_set(hwnd: int) -> bool:
-    """Windows' own way past its foreground lock: share the foreground window's input for a moment, set the foreground,
-    and let go. Nothing changes when the window is in front already."""
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
-    front = int(user32.GetForegroundWindow() or 0)
-    if not hwnd or front == hwnd:
-        return True
-    theirs = int(user32.GetWindowThreadProcessId(ctypes.c_void_p(front), None) or 0) if front else 0
-    mine = int(kernel32.GetCurrentThreadId())
-    attached = bool(theirs and theirs != mine and user32.AttachThreadInput(theirs, mine, True))
-    try:
-        user32.BringWindowToTop(ctypes.c_void_p(hwnd))
-        done = bool(user32.SetForegroundWindow(ctypes.c_void_p(hwnd)))
-    finally:
-        if attached:
-            user32.AttachThreadInput(theirs, mine, False)
-    if not done:
-        log.info("Windows kept another program in front")
-    return done

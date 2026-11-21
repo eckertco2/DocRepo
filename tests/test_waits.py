@@ -332,7 +332,7 @@ class _Recording(_Draft):
         super().__setattr__(name, value)
 
 
-def test_send_sets_nothing_first_and_an_inline_reply_is_never_sent(monkeypatch):
+def test_send_sets_nothing_first(monkeypatch):
     """Release 5.164, decision 750 (no deferred delivery): a local time pywin32 hands Outlook as UTC, which Outlook reads
     back as local time, held the email in the Outbox for hours. ``send_draft`` now only sends."""
     d = _Recording(entry="D1")
@@ -342,8 +342,156 @@ def test_send_sets_nothing_first_and_an_inline_reply_is_never_sent(monkeypatch):
     outlook.send_draft(found)
     assert d.events == ["send"] and d.__dict__.get("fields_set", []) == []
     assert "DeferredDeliveryTime" not in d.__dict__
-    inline = outlook.FrontDraft(_Draft(entry="D2"), True, "RE: x", "", "D2", "S1", None)
-    with pytest.raises(outlook.OutlookError):
-        outlook.send_draft(inline)
-    assert inline.item.events == []
     assert outlook.show_draft(found) and d.events[-1] == "activate"
+
+
+# ---- a reply in the reading pane, popped out and sent (release 5.198, decision 878) ----
+class _Explorer:
+    """Outlook's main window: the reply its reading pane holds, until ``looks`` more looks once it's popped out (None:
+    it never lets go)."""
+
+    def __init__(self) -> None:
+        self.inline = None
+        self.looks: int | None = 0
+        self.popped = False
+        self.events: list[str] = []
+
+    @property
+    def ActiveInlineResponse(self):  # noqa: N802 - Outlook's name
+        if self.popped and self.looks is not None:
+            if self.looks <= 0:
+                self.inline = None
+            else:
+                self.looks -= 1
+        return self.inline
+
+    def let_go(self) -> None:
+        self.popped = True
+
+    def Activate(self):  # noqa: N802
+        self.events.append("activate")
+
+
+class _Inspector:
+    def __init__(self, item) -> None:
+        self.CurrentItem = item  # noqa: N815
+        self.events: list[str] = []
+
+    def Activate(self):  # noqa: N802
+        self.events.append("activate")
+
+
+class _Inline(_Draft):
+    """A reply in the reading pane: Outlook refuses its Send while the reading pane holds it, as Microsoft documents;
+    Display pops it out into an Inspector of its own."""
+
+    def __init__(self, explorer: _Explorer, app, subject: str = "RE: Crane quote", entry: str = "D2", refuse_send: bool = False) -> None:
+        super().__init__(subject, entry)
+        self.explorer, self.app, self.refuse_send = explorer, app, refuse_send
+        explorer.inline = self
+
+    def Save(self):  # noqa: N802 - a reply Outlook has saved before keeps its EntryID
+        self.events.append("save")
+        self.EntryID = self.EntryID or "D1"
+
+    def Display(self):  # noqa: N802
+        self.events.append("display")
+        self.app.inspectors.append(_Inspector(self))
+        self.explorer.let_go()
+
+    def Send(self):  # noqa: N802
+        if self.explorer.inline is self:
+            raise RuntimeError("The Send method can't be used on an inline response")
+        if self.refuse_send:
+            raise RuntimeError("operation aborted")
+        self.events.append("send")
+
+
+class _App:
+    """Outlook with a reading pane, its Inspectors and its Session."""
+
+    def __init__(self) -> None:
+        self.explorer = _Explorer()
+        self.inspectors: list[_Inspector] = []
+        self.looked: list[tuple] = []
+        self.kept = None
+        self.Session = SimpleNamespaceLike(GetItemFromID=self._find)  # noqa: N815
+
+    def _find(self, *ids):
+        self.looked.append(ids)
+        if self.kept is None:
+            raise RuntimeError("not found")
+        return self.kept
+
+    def ActiveWindow(self):  # noqa: N802
+        return SimpleNamespaceLike(Class=34)
+
+    def ActiveExplorer(self):  # noqa: N802
+        return self.explorer
+
+    def ActiveInspector(self):  # noqa: N802
+        return self.inspectors[-1] if self.inspectors else None
+
+
+def _inline_outlook(monkeypatch, **kw):
+    from docrepo import outlook
+
+    app = _App()
+    reply = _Inline(app.explorer, app, **kw)
+    app.kept = reply  # Outlook's GetItemFromID gives the same email back
+    monkeypatch.setattr(outlook, "outlook_window_open", lambda: True)
+    monkeypatch.setattr(outlook, "connect", lambda: (app, "GetActiveObject"))
+    return outlook, app, reply
+
+
+def test_a_reply_in_the_reading_pane_is_popped_out_found_again_and_sent(monkeypatch):
+    outlook, app, reply = _inline_outlook(monkeypatch)
+    app.explorer.looks = 3  # the reading pane lets go after three looks
+    found = outlook.front_draft(None)
+    assert found is not None and found.inline
+    waited: list[float] = []
+    outlook.send_draft(found, wait=waited.append)
+    assert reply.events == ["save", "display", "send"]  # saved, so the fresh copy has its words; popped out; sent
+    assert waited == [outlook.POP_OUT_STEP] * 3 and app.looked == [("D2", "S1")]
+    assert found.popped_out and found.window is app.inspectors[-1]
+
+
+def test_without_its_place_the_new_windows_email_is_sent(monkeypatch):
+    outlook, app, reply = _inline_outlook(monkeypatch)
+    app.kept = None  # GetItemFromID fails
+    found = outlook.front_draft(None)
+    outlook.send_draft(found, wait=lambda s: None)
+    assert reply.events[-1] == "send" and app.looked == [("D2", "S1")]
+
+
+def test_a_reply_that_never_pops_out_isnt_sent_and_comes_back(monkeypatch):
+    outlook, app, reply = _inline_outlook(monkeypatch)
+    app.explorer.looks = None
+    found = outlook.front_draft(None)
+    waited: list[float] = []
+    with pytest.raises(outlook.OutlookError, match="in time"):
+        outlook.send_draft(found, wait=waited.append)
+    assert "send" not in reply.events and len(waited) == round(outlook.POP_OUT_SECONDS / outlook.POP_OUT_STEP)
+    assert outlook.show_draft(found) and app.inspectors[-1].events == ["activate"]  # its own window, for the owner's Send
+
+
+def test_a_refused_fresh_send_comes_back_in_its_new_window(monkeypatch):
+    outlook, app, reply = _inline_outlook(monkeypatch, refuse_send=True)
+    found = outlook.front_draft(None)
+    with pytest.raises(outlook.OutlookError, match="didn't send it"):
+        outlook.send_draft(found, wait=lambda s: None)
+    assert outlook.show_draft(found) and app.inspectors[-1].events == ["activate"] and app.explorer.events == []
+
+
+def test_one_outlook_wont_show_stays_in_the_reading_pane_and_the_main_window_comes_back(monkeypatch):
+    outlook, app, reply = _inline_outlook(monkeypatch)
+
+    def refuse():
+        raise RuntimeError("no window")
+
+    reply.Display = refuse
+    found = outlook.front_draft(None)
+    with pytest.raises(outlook.OutlookError, match="pop the reply out"):
+        outlook.send_draft(found, wait=lambda s: None)
+    assert not found.popped_out and "send" not in reply.events
+    assert outlook.show_draft(found) and app.explorer.events == ["activate"]

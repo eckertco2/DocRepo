@@ -360,7 +360,11 @@ def test_words_first_html_without_words_section_or_body():
 
 def test_only_log_progress_sends_and_only_the_owners_draft():
     """DocRepo never sends an email of its own (decision 486, as release 5.139's decision 590 A changed it): the one Send in
-    the code is ``outlook.send_draft``'s, and only the Log progress window calls it, on the owner's Enter there."""
+    the code is ``outlook.send_draft``'s, and only the Log progress window calls it, on the owner's Enter there; inside
+    ``outlook.py`` only ``try_out`` does (release 5.198, decision 879: ``outlook-try``, run by hand on the corporate
+    computer, on its own yes on the command line)."""
+    import ast
+
     root = Path(__file__).resolve().parent.parent / "docrepo"
     sends = {str(p.relative_to(root)): p.read_text(encoding="utf-8").count(".Send(") for p in root.rglob("*.py")}
     assert {k: v for k, v in sends.items() if v} == {"outlook.py": 1}
@@ -368,5 +372,8 @@ def test_only_log_progress_sends_and_only_the_owners_draft():
     assert outlook_text.index(".Send(") > outlook_text.index("def send_draft(")
     callers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "send_draft(" in p.read_text(encoding="utf-8"))
     assert callers == ["outlook.py", str(Path("ui") / "log_progress.py")]
+    inside = [f.name for f in ast.walk(ast.parse(outlook_text)) if isinstance(f, ast.FunctionDef)
+              for c in ast.walk(f) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "send_draft"]
+    assert inside == ["try_out"]
     for name in ("ask_update.py", "ui/t_mails.py"):
         assert "send_draft" not in (root / name).read_text(encoding="utf-8"), name

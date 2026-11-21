@@ -17,6 +17,8 @@ from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from docrepo.foreground import monitor_of as _monitor_box  # Windows' calls for it (release 5.198); this module has a foreground()
+
 log = logging.getLogger(__name__)
 
 EXPLORER_CLASSES = ("CabinetWClass", "ExploreWClass")
@@ -127,23 +129,11 @@ def still_there(snap: Snapshot) -> bool:
 
 def monitor_of(hwnd: int) -> tuple[int, int] | None:
     """The top left of the monitor holding ``hwnd``, in Windows' pixels; None when there's no window you were in (the
-    desktop or the taskbar), or none at all."""
+    desktop or the taskbar), or none at all. Windows' own calls for it are ``foreground.monitor_of``'s (release 5.198)."""
     if os.name != "nt" or not hwnd or _class_name(hwnd) in NOT_A_WINDOW:
         return None
-
-    class MonitorInfo(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
-
-    user32 = ctypes.windll.user32
-    user32.MonitorFromWindow.restype = wintypes.HANDLE
-    monitor = user32.MonitorFromWindow(wintypes.HWND(hwnd), 0)  # MONITOR_DEFAULTTONULL
-    if not monitor:
-        return None
-    info = MonitorInfo()
-    info.cbSize = ctypes.sizeof(MonitorInfo)
-    if not user32.GetMonitorInfoW(wintypes.HANDLE(monitor), ctypes.byref(info)):
-        return None
-    return info.rcMonitor.left, info.rcMonitor.top
+    found = _monitor_box(hwnd)
+    return (found.left, found.top) if found is not None else None
 
 
 def bring_forward(hwnd: int) -> None:

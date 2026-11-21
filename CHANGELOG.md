@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Built after the train of 2026-11-20, from the owner's voice memo of 2026-11-20 (the design workspace's `docs/mods/memos-2026-11-20-plan.md`); not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.198 | 2026-11-20 | Outlook to the front, and the reading-pane reply sent (the owner's voice memo of 2026-11-20). New T-mail, Reply all, Ask for an update and Open in Outlook open Outlook's window in front, on the monitor the pointer is on, rather than behind DocRepo with its taskbar button flashing: a window that opened on the other monitor is moved over, its size kept, and a maximised one is maximised there. Log progress's draft, brought back for you to send, comes to the front too, and an email's `.msg` or a file opened from Find files or File search opens in front. A reply written in Outlook's reading pane is now sent by Log progress's Enter, as a draft in its own window is ("Send and log"): it pops out into its own window for a moment first, since Outlook won't let a program send it in the reading pane; one that won't pop out, or that Outlook won't send, comes back to the front for you to send, as before. `python -m docrepo outlook-try`, for the corporate computer, tries both first: a blank draft brought forward and measured, then, only on your typed yes, a reply to yourself popped out and sent. Settings' Log progress words no longer say the email is held a minute in the Outbox. No schema change, no new setting. |
+
 ## Train of 2026-11-20
 
 Releases 5.179 to 5.196, pushed to GitHub on Friday 2026-11-20 at the owner's word ("continue driving things forwards to push when everything is available"), ahead of the Thursday they were planned for. They are the redesign: a new look for every window, from the owner's ask of 2026-11-19 for a cold-eyes review of how DocRepo looks (the design workspace's `docs/ui-design/aesthetics-review-2026-11-19.md` and `docs/mods/redesign-plan.md`, decisions 840 to 872, all taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-11-20-test.md`.
