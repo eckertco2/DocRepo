@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QUrl  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db  # noqa: E402
+from docrepo import db, quiet_notes  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -33,6 +33,8 @@ def qapp():
 def setup(qapp, sample_root):
     conn, root, fs = sample_root
     ex = build(conn, root, fs)
+    # All notes as it was drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    db.set_state(conn, quiet_notes.SETTING, "1")
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)
     w = BrowseWindow(ctx, capture)
@@ -67,6 +69,8 @@ def test_all_notes_in_the_frame_kept_per_task(setup):
     pane.mode_buttons["all"].click()
     QApplication.processEvents()
     assert pane.all_mode and not pane.all_row.isHidden() and pane.notes_row.isHidden() and folds(w, ex.project)["all_notes"] is True
+    pane.group_buttons["day"].click()  # By topic first since release 5.201 (decision 896): By day, picked
+    QApplication.processEvents()
     text = pane.text()
     assert "Shutdown window: Tom thinks" in text and "follow-up, on its page" in text and "rev C" in text
     entries = [words for _n, _level, _day, words in pane.all_outline.entries()]
@@ -87,6 +91,7 @@ def test_a_page_from_the_outline_and_show_every_page(setup):
     pane = w.task_pane
     w.go_task(ex.project)
     pane.mode_buttons["all"].click()
+    pane.group_buttons["day"].click()  # By day's Pages (release 5.201: By topic first)
     QApplication.processEvents()
     number = next(n for n, (kind, key) in enumerate(pane._all_targets) if (kind, key) == ("page", ex.survey))
     pane._all_picked(number)

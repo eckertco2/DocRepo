@@ -14,7 +14,7 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
-from docrepo import db, notes_page  # noqa: E402
+from docrepo import db, notes_page, quiet_notes  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
@@ -35,6 +35,8 @@ def qapp():
 @pytest.fixture
 def ctx(qapp, sample_root):
     conn, root, fs = sample_root
+    # The page as it was drawn before release 5.201: Show what DocRepo added on. ``test_quiet_notes_ui.py`` has it off.
+    db.set_state(conn, quiet_notes.SETTING, "1")
     return AppContext(conn, root, fs, Settings(me="P001"), now=lambda: NOW)
 
 
@@ -279,9 +281,11 @@ def test_folds_are_kept_for_each_task(browse, ctx):
 
 def test_day_headings_from_the_notes_menu(browse, ctx):
     browse.go_task("T000012")
-    # Release 5.69: every page has day headings, so the Notes menu has no switch for them.
+    # Release 5.69: every page has day headings, so the Notes menu has no switch for them. Release 5.201: Show what DocRepo
+    # added, whose being on shows Fold days older than two weeks.
     menu = [a.text() for a in browse.task_pane.menu_button.menu().actions() if a.text()]
-    assert menu == ["Fold all headings", "Unfold all", "Fold days older than two weeks", "Page history…"]  # the last option: release 5.86
+    assert menu == ["Fold all headings", "Unfold all", "Fold days older than two weeks", "Show what DocRepo added", "Page history…"]
+    assert browse.task_pane.added_action.isChecked() and browse.task_pane.old_days_action.isVisible()
     assert Model(ctx.conn).uses_day_headings("T000012") and browse.task_pane.notes.day_headings
 
 

@@ -35,7 +35,7 @@ from datetime import date
 from functools import lru_cache
 
 from docrepo import markup, meeting_rows, notes_page
-from docrepo.all_notes import Block, blocks_of
+from docrepo.all_notes import Block, Trim, blocks_of
 from docrepo.model import Model
 from docrepo.stock_headings import StockHeading
 
@@ -248,8 +248,10 @@ def sub_text(r: Row, today: date) -> str:
 
 # ---- All notes grouped (release 5.157, decisions 709 to 717) ----
 
-#: All notes' groupings (decision 709), as the Group strip names them, By day first (release 5.140's, as it was).
+#: All notes' groupings (decision 709), as the Group strip names them, By day first (release 5.140's, as it was). A task
+#: opens All notes By topic until the owner picks another (release 5.201, the notes history plan's decision 896).
 GROUPS = {"day": "By day", "meeting": "By meeting", "topic": "By topic"}
+DEFAULT_GROUP = "topic"
 #: What a day's entries that aren't a meeting's are called (decision 710): an email's, and the rest's.
 NOTES, EMAIL = "Notes", "Email"
 #: What By topic calls the lines under no topic heading (decision 711).
@@ -389,26 +391,28 @@ def occasion_of(model: Model, b: Block) -> Occasion:
     return Occasion(EMAIL if is_email(model, b) else NOTES, b.day)
 
 
-def band_blocks(model: Model, task_id: str) -> list[tuple[str, list[Block]]]:
+def band_blocks(model: Model, task_id: str, trim: Trim | None = None) -> list[tuple[str, list[Block]]]:
     """Each band's blocks, oldest first, every day of them (decision 714): its own page's and its meetings' pages', each
     block with lines. A block an item made from notes, and lines moved from a page, stay in their own page's band: the
-    task line or pointer line where they came from stays one line (decision 710)."""
+    task line or pointer line where they came from stays one line (decision 710). ``trim`` (release 5.201) takes what
+    the view doesn't show out of each page's blocks first."""
     scope, bands = band_tasks(model, task_id)
     rank = {x: i for i, x in enumerate(scope)}
     band_set, scope_set = set(bands), set(scope)
     out: dict[str, list[Block]] = {x: [] for x in bands}
     for x in scope:
-        out[home_band(model, x, band_set, scope_set, task_id)] += [b for b in blocks_of(model, x) if b.lines]
+        found = [b for b in blocks_of(model, x) if b.lines]
+        out[home_band(model, x, band_set, scope_set, task_id)] += trim(found) if trim is not None else found
     for blocks in out.values():
         blocks.sort(key=lambda b: (b.day, b.at, rank[b.page], b.order))
     return [(x, out[x]) for x in bands]
 
 
-def occasions(model: Model, task_id: str) -> Grouped:
+def occasions(model: Model, task_id: str, trim: Trim | None = None) -> Grouped:
     """All notes By meeting (decision 710): a band per task with something to show, each with its occasions oldest first,
     each occasion's blocks in the order they came in."""
     out: list[Band] = []
-    for task, blocks in band_blocks(model, task_id):
+    for task, blocks in band_blocks(model, task_id, trim):
         found: dict[Occasion, list[Block]] = {}
         for b in blocks:
             found.setdefault(occasion_of(model, b), []).append(b)
@@ -417,13 +421,13 @@ def occasions(model: Model, task_id: str) -> Grouped:
     return Grouped(task_id, "meeting", out)
 
 
-def by_topic(model: Model, task_id: str) -> Grouped:
+def by_topic(model: Model, task_id: str, trim: Trim | None = None) -> Grouped:
     """All notes By topic (decisions 708 and 711): a band per task with something to show, each with its topics in the
     order first used and their runs oldest first, then its lines under no topic heading. A topic is a path, its words
     matched case and spacing aside, read by 708's reach: a topic heading covers what follows it in its block up to the
     next heading at its level or above."""
     out: list[Band] = []
-    for task, blocks in band_blocks(model, task_id):
+    for task, blocks in band_blocks(model, task_id, trim):
         band = Band(task, above(model, task_id, task))
         index: dict[tuple[str, ...], Topic] = {}
         for b in blocks:
@@ -462,9 +466,9 @@ def by_topic(model: Model, task_id: str) -> Grouped:
     return Grouped(task_id, "topic", out)
 
 
-def grouped(model: Model, task_id: str, group: str) -> Grouped:
-    """All notes By meeting or By topic."""
-    return by_topic(model, task_id) if group == "topic" else occasions(model, task_id)
+def grouped(model: Model, task_id: str, group: str, trim: Trim | None = None) -> Grouped:
+    """All notes By meeting or By topic; ``trim`` as ``band_blocks`` takes it."""
+    return by_topic(model, task_id, trim) if group == "topic" else occasions(model, task_id, trim)
 
 
 # ---- their places, for the HTML's anchors and the outline (decision 713) ----

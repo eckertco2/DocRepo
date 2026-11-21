@@ -16,7 +16,7 @@ from PySide6.QtGui import QContextMenuEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits, markup, notes_page, task_tile  # noqa: E402
+from docrepo import db, edits, markup, notes_page, quiet_notes, task_tile  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import CaptureDraft, save_capture  # noqa: E402
@@ -49,6 +49,8 @@ def setup(qapp, sample_root):
     conn.execute("UPDATE tasks SET due = NULL WHERE id = ?", (RIGGING,))
     conn.commit()
     save_capture(conn, root, fs, SETTINGS, CaptureDraft(content=marked(ROWS), task=INSTALLATION, formatted=True), SAVED)
+    # As drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    db.set_state(conn, quiet_notes.SETTING, "1")
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)
     w = BrowseWindow(ctx, capture)
@@ -171,6 +173,7 @@ def test_all_notes_draws_tiles_and_change_lines(setup):
     w.go_task(INSTALLATION)
     QApplication.processEvents()
     w._set_notes_mode("all")
+    w._set_notes_group("day")  # By topic first since release 5.201 (decision 896): By day, picked
     QApplication.processEvents()
     view = w.task_pane.all_view
     html, text = view.toHtml(), view.toPlainText()

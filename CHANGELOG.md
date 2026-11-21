@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.201 | 2026-11-20 | Notes that are only the notes (the design workspace's notes history plan, decisions 890 to 896, taken as recommended). A task's notes page shows what's known about the task, not what was done to it in DocRepo: no day labels, no captions, no update and nothing else (its words are the History's), a change line's words without what it did, no set or lead lines. A run of files and links is one paperclip beside the line above it: pointing at it names each with its description (not one DocRepo made up), and a click is a menu to open each or take them off the page. Pictures, task lines and pointer lines stay. **Notes ⋯ → Show what DocRepo added**, off to start, draws everything as before, on every page and All notes at once, with Fold days older than two weeks. All notes opens By topic until another grouping is picked, and while the switch is off draws no grey tags, counts, lead tags, emails or updates, its files as the paperclip; so does a page read in place in the workspace. Display only: nothing written to a page, Task.md or docs.db changes. No schema change. |
+
 ## Train of 2026-11-20
 
 Releases 5.179 to 5.196, pushed to GitHub on Friday 2026-11-20 at the owner's word ("continue driving things forwards to push when everything is available"), ahead of the Thursday they were planned for. They are the redesign: a new look for every window, from the owner's ask of 2026-11-19 for a cold-eyes review of how DocRepo looks (the design workspace's `docs/ui-design/aesthetics-review-2026-11-19.md` and `docs/mods/redesign-plan.md`, decisions 840 to 872, all taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-11-20-test.md`.

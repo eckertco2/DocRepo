@@ -670,11 +670,14 @@ class Place:
 
 def read_html(pages: Pages, task_id: str, banner: str = "") -> tuple[str, list[Place]]:
     """A page's notes read in place, read only, as All notes shows them (668): each day with Edit there, a meeting's notes
-    and a capture's block named, then its lines. Returns the HTML and its places, in order, for the outline."""
+    and a capture's block named, then its lines, a run of files as one line (release 5.201, decision 891). Quiet (Show
+    what DocRepo added off, ``pages.quiet``), no block is named and updates and emails aren't drawn, as All notes By day
+    draws them (decision 896). Returns the HTML and its places, in order, for the outline."""
     from docrepo import all_notes
+    from docrepo.detail import FILE_KINDS
 
     m = pages.m
-    an = all_notes.compose(m, task_id, None, task_id)
+    an = all_notes.compose(m, task_id, None, task_id, trim=pages.trim())
     out = [banner] if banner else []
     places: list[Place] = []
     for day, blocks in an.days:
@@ -685,14 +688,21 @@ def read_html(pages: Pages, task_id: str, banner: str = "") -> tuple[str, list[P
         places.append(Place(f"day:{day.isoformat()}", 2, True, notes_page.day_title(day)))
         for b in blocks:
             c = m.captures.get(b.capture or "")
-            if c is not None:
+            if c is not None and not pages.quiet:
                 if c.item == "notes":
                     meeting = meeting_rows.meeting_of(m, c.id)
                     name = (pages.page_chip(meeting, "") + " ") if meeting and meeting != task_id else ""
                     out.append(f'<p class="src">{name}Meeting notes</p>')
                 elif b.label:
                     out.append(f'<p class="src">{esc(b.label)}{f" · {esc(b.time)}" if b.time else ""}</p>')
-            for x in b.lines:
+            i = 0
+            while i < len(b.lines):
+                x = b.lines[i]
+                if x.kind in FILE_KINDS:
+                    files, i = pages.file_run(b.lines, i)
+                    out.append(pages.files_line(files))
+                    continue
+                i += 1
                 if x.kind == "heading" and not notes_page.day_of(x.text):
                     anchor = f"heading:{len(places)}"
                     out.append(f'<a name="{anchor}"></a>')

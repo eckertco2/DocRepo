@@ -583,7 +583,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
 
     def pages(self) -> Pages:
         return Pages(self.model(), self.today(), self.content_of, self.ctx.settings.me, self.conn, LOOK.show_help,
-                     self.ctx.settings.reference_links)
+                     self.ctx.settings.reference_links, quiet=not self.notes_show_added())  # release 5.201
 
     def refresh(self, render: bool = True, reach: Collection[str] | None = None) -> None:
         """Read docs.db again and show what's there now. ``reach``: the tasks a change can show on (release 5.159), so only

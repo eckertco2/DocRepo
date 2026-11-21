@@ -234,8 +234,9 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
         project, under = busiest_project(m)
         if "allnotes" in wanted and project:
             def all_notes() -> int:
+                # Drawn with only the notes since release 5.201 (decision 896), as All notes opens until the owner asks for more.
                 pages = Pages(m, today, lambda cid: read_content(data_root, m.captures[cid]) or "" if cid in m.captures else "",
-                              settings.me, conn, hints=False, reference_links=settings.reference_links)
+                              settings.me, conn, hints=False, reference_links=settings.reference_links, quiet=True)
                 html, _an = pages.all_notes(project, PageState())
                 rows = meeting_rows.rows(m, project)
                 return len(html) + len(pages.meeting_rows_html(m.task(project), rows, PageState()) if rows else "")
@@ -336,7 +337,7 @@ def _grouped(m, conn: sqlite3.Connection, data_root: Path, settings: Settings, t
     def drawn(group: str) -> Callable[[], int]:
         def draw() -> int:
             pages = Pages(m, today, lambda cid: read_content(data_root, m.captures[cid]) or "" if cid in m.captures else "",
-                          settings.me, conn, hints=False, reference_links=settings.reference_links)
+                          settings.me, conn, hints=False, reference_links=settings.reference_links, quiet=True)  # release 5.201
             return len(pages.grouped_notes(project, PageState(notes_group=group))[0])
         return draw
     by_meeting, _ = _clock(drawn("meeting"), runs)

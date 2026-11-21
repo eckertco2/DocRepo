@@ -15,7 +15,7 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import notes_page  # noqa: E402
+from docrepo import db, notes_page, quiet_notes  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -33,6 +33,8 @@ def qapp():
 def setup(qapp, sample_root):
     conn, root, fs = sample_root
     ex = build(conn, root, fs)
+    # As drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    db.set_state(conn, quiet_notes.SETTING, "1")
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)
     w = BrowseWindow(ctx, capture)

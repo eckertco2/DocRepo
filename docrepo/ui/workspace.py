@@ -490,13 +490,17 @@ class Workspace(QWidget):
         return f'<a href="wspick:{esc(row.task)}" style="text-decoration: none"><span style="color: {tokens.colour("text2")}">{arrow}</span> {esc(title)}</a>'
 
     def _outline_parts(self, m, pages_in: list[str], shown: str) -> tuple[list, list]:
-        """The outline's entries before and after the page shown (``shown``), as (place, level, day, words)."""
+        """The outline's entries before and after the page shown (``shown``), as (place, level, day, words). Only the notes
+        (release 5.201, decision 892), it names no days."""
         before, after, seen = [], [], False
+        quiet = not self.browse.notes_show_added()
         for p in pages_in:
             if p == shown:
                 seen = True
                 continue
             for e in ws.page_entries(m, p):
+                if quiet and e.day:
+                    continue
                 (after if seen else before).append((("page", e.page, e.heading), e.level, e.day, e.text))
         after.append((("dates",), 1, False, "Dates"))
         return before, after
@@ -610,7 +614,7 @@ class Workspace(QWidget):
                 if n is not None:
                     self.pane._all_picked(n)
             return
-        outline = self.pane.notes.outline()
+        outline = self.pane.notes.outline(every=True)  # every heading, as ``ws.headings`` counts them (release 5.201)
         if heading < len(outline):
             self.pane.jump_to(outline[heading][0])
 

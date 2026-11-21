@@ -15,7 +15,7 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import hotkey  # noqa: E402
+from docrepo import db, hotkey, quiet_notes  # noqa: E402
 from docrepo.app import CaptureApp  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
@@ -43,6 +43,9 @@ def qapp():
 def ctx(qapp, sample_root):
     conn, root, fs = sample_root
     SETTINGS.save(fs, root)
+    # The caption the caret lands on, as before release 5.201: Show what DocRepo added on. ``test_quiet_notes_ui.py`` goes
+    # to a capture on the quiet page.
+    db.set_state(conn, quiet_notes.SETTING, "1")
     return AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
 
 
