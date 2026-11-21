@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Built for the settling train after the redesign (the design workspace's `docs/mods/memos-2026-11-20-plan.md`); not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.204 | 2026-11-20 | Links named for what they are (the design workspace's `docs/mods/workspace-files-plan.md`, decisions 906 to 909, taken as recommended). A link is listed by what its address says it is, not by the page that shows it: a OneNote page by its title ("Seal flush plan", not "Doc.aspx" or "OneNote.aspx"), a library's folder by its name ("Rigging", not "AllItems.aspx"), a site page without its ".aspx", else its site, else its host. Read from the address alone (DocRepo never fetches a link) and applied when it's listed, so links kept before keep their records and get the better names; a name the owner or a label gave is kept. The owner's description of a link, when DocRepo didn't make it up, is its second line in its host's place, or its first when its name is only the host, in the workspace's Links, the task page's Links and Files, Search everything, Find files, file search and the Documents view; the workspace's search finds a link by it and by its host. An address in the notes written "Pump spec <https://…>" or "Pump spec: https://…" is named by its label, and a link dragged from a browser keeps its title (a browser's drag is taken as a link, not as a file DocRepo can't read). The workspace lists a link once, under Links; its Files has files and folders. No schema change. |
+
 ## Train of 2026-11-20
 
 Releases 5.179 to 5.196, pushed to GitHub on Friday 2026-11-20 at the owner's word ("continue driving things forwards to push when everything is available"), ahead of the Thursday they were planned for. They are the redesign: a new look for every window, from the owner's ask of 2026-11-19 for a cold-eyes review of how DocRepo looks (the design workspace's `docs/ui-design/aesthetics-review-2026-11-19.md` and `docs/mods/redesign-plan.md`, decisions 840 to 872, all taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-11-20-test.md`.

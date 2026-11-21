@@ -6,26 +6,40 @@ words, each once. A subtask's are on its own page, and in the Task view, which c
 
 The order, as mocked and approved: reference fields first, then the task's pinned links, then the newest. The task
 page shows the first ``SHOWN``, then a button to the Task view, whose Link type lists the link documents.
+
+Since release 5.204 (decisions 906 to 908) a link is named for what it is: a link document by ``links.link_lines``
+(its name read from its address unless it was given one, the owner's description under it), and an address in a note's
+words by the label it was written with on its line ("Pump spec <https://…>", or "Pump spec: https://…"), else by what
+its address says it is.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
-from docrepo import notes_page
-from docrepo.links import ADDRESS, is_folder, is_link, read_address, reference_link
+from docrepo import markup, notes_page
+from docrepo.links import ADDRESS, display_name, is_folder, is_link, link_lines, read_address, reference_link, short_name
 from docrepo.model import Model
 from docrepo.text import is_file_line
 
 #: The Links group's rows on the task page before its button to the Task view (decision 316).
 SHOWN = 5
 
+#: A label and its address in angle brackets after it, as a link pasted or dropped inside words is written (decision 319).
+_BRACKETED = re.compile(r"([^<>]*?)\s*<(https?://[^\s<>\"]+)>")
+#: A line that is a label, a colon and an address: "Crane vendor's booking page: https://…".
+_COLON = re.compile(r"^(.*?[^\s:])\s*:\s+(https?://[^\s<>\"]+)$")
+#: What's taken off a label's ends: spaces, dashes, colons and the like that only part it from its address.
+_LABEL_ENDS = " \t-–—:·|,;\"'“”"
+
 
 @dataclass(frozen=True)
 class TaskLink:
     """One of a task's links: ``kind`` is "reference" (a reference field's link), "link" or "folder" (a document), or
-    "text" (an address in its notes page's words)."""
+    "text" (an address in its notes page's words). ``second``: a link document's line under its name, when it isn't
+    its host: the owner's description (release 5.204, decision 907)."""
 
     kind: str
     name: str
@@ -33,14 +47,16 @@ class TaskLink:
     document: str | None = None
     at: str = ""
     pinned: bool = False
+    second: str = ""
 
     @property
     def where(self) -> str:
-        """What the row says after the name: the host, "In a note" and the host, or Folder."""
+        """What the row says after the name: the host (or the owner's description in its place), "In a note" and the
+        host, or Folder."""
         if self.kind == "folder":
             return "Folder"
         host = urlsplit(self.address).hostname or ""
-        return f"In a note · {host}" if self.kind == "text" else host
+        return f"In a note · {host}" if self.kind == "text" else self.second or host
 
     @property
     def opens(self) -> str:
@@ -48,25 +64,50 @@ class TaskLink:
         return f"Opens in File Explorer: {self.address}" if self.kind == "folder" else f"Opens in your browser: {self.address}"
 
 
-def _name_of(address: str) -> str:
-    """An address found in a note's words has no name: its path's last part ("Torque.aspx"), or else its host."""
-    parts = urlsplit(address)
-    last = unquote(parts.path.rstrip("/").rpartition("/")[2])
-    return last or parts.hostname or address
+def _label(words: str, address: str) -> str:
+    """A label as it's listed: on one line, its ends tidied, and nothing when it's only the address again."""
+    label = short_name(words.strip(_LABEL_ENDS))
+    return "" if not label or label == address or ADDRESS.fullmatch(label) else label
 
 
-def addresses_in(page: str) -> list[str]:
-    """The web addresses in a notes page's words: not its file lines, which are documents, nor a link on a line of its
-    own, which is one too. Each tidied as ``links.read_address`` tidies a link."""
-    out: list[str] = []
+def labels_in(line: str) -> dict[str, str]:
+    """The labels a notes line gives its addresses (release 5.204, decision 908): the words before an address in angle
+    brackets ("Pump spec <https://…>"), back to the line's start or the address before; or, on a line that is a label, a
+    colon and an address, the words before the colon. Read from the line's plain text, without its list marker or box."""
+    plain = markup.to_plain(line)
+    m = markup.LIST_LINE.match(plain)
+    plain = plain[m.end():] if m else plain
+    plain = markup.CHECK.sub("", plain, count=1) if markup.CHECK.match(plain) else plain
+    out: dict[str, str] = {}
+    found = [(m.group(2), m.group(1)) for m in _BRACKETED.finditer(plain)]
+    colon = _COLON.match(plain.strip())
+    for raw, words in found or ([(colon.group(2), colon.group(1))] if colon else []):
+        a = read_address(raw, one=False)
+        label = _label(words, a.value) if a.kind == "link" else ""
+        if label and a.value not in out:
+            out[a.value] = label
+    return out
+
+
+def labelled_addresses(page: str) -> list[tuple[str, str]]:
+    """The web addresses in a notes page's words, each once with the label it was written with ("" for none): not its
+    file lines, which are documents, nor a link on a line of its own, which is one too. Each tidied as
+    ``links.read_address`` tidies a link."""
+    out: dict[str, str] = {}
     for line in notes_page.lines_of(page):
         if line.kind not in ("text", "row") or is_file_line(line.text.strip()):
             continue
+        labels = labels_in(line.text) if "http" in line.text else {}
         for raw in ADDRESS.findall(line.text):
             a = read_address(raw, one=False)
-            if a.kind == "link" and a.value not in out:
-                out.append(a.value)
-    return out
+            if a.kind == "link" and not out.get(a.value):
+                out[a.value] = labels.get(a.value, "")
+    return list(out.items())
+
+
+def addresses_in(page: str) -> list[str]:
+    """The web addresses in a notes page's words (``labelled_addresses`` without their labels)."""
+    return [address for address, _ in labelled_addresses(page)]
 
 
 def links_of(model: Model, task_id: str, reference_links: Mapping[str, str] | None = None) -> list[TaskLink]:
@@ -92,15 +133,18 @@ def links_of(model: Model, task_id: str, reference_links: Mapping[str, str] | No
             if d is None or not d.original:
                 continue
             if is_link(d.original):
-                found.append(TaskLink("link", d.name, d.original.strip(), doc_id, c.saved, doc_id in pinned))
+                address = d.original.strip()
+                name, second = link_lines(address, d.name, d.description)
+                host = urlsplit(address).hostname or ""
+                found.append(TaskLink("link", name, address, doc_id, c.saved, doc_id in pinned, "" if second == host else second))
             elif is_folder(d.original):
                 found.append(TaskLink("folder", d.name, d.original, doc_id, c.saved, doc_id in pinned))
     found.sort(key=lambda x: x.at, reverse=True)
     found.sort(key=lambda x: not x.pinned)  # stable: the pinned first, each part newest first
     for x in found:
         add(x)
-    for address in addresses_in(model.pages.get(task_id, "")):
-        add(TaskLink("text", _name_of(address), address))
+    for address, label in labelled_addresses(model.pages.get(task_id, "")):
+        add(TaskLink("text", label or display_name(address), address))
     return out
 
 

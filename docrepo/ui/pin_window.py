@@ -21,6 +21,7 @@ Ctrl+Enter saves; Esc closes it, and anything unsaved goes to Drafts, as the ful
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, Qt
@@ -31,7 +32,7 @@ from docrepo.links import is_folder, is_link
 from docrepo.save import held_text
 from docrepo.text import typed_path
 from docrepo.ui import tokens
-from docrepo.ui.capture_window import ContentEdit, FileEntry, _accept_copy, note_drag, read_drop
+from docrepo.ui.capture_window import ContentEdit, FileEntry, _accept_copy, link_labels, note_drag, read_drop
 from docrepo.ui.icons import icon, icon_size
 from docrepo.ui.drop_target import DropOverlay
 from docrepo.ui.save_link import SaveLinkZones, zone_at
@@ -293,11 +294,11 @@ class PinWindow(QWidget):
         self.status.setVisible(not text)
 
     # ---- adding ----
-    def _take(self, kind: str, paths: list[str], zone: str = "") -> None:
+    def _take(self, kind: str, paths: list[str], zone: str = "", names: Mapping[str, str] | None = None) -> None:
         """A drop, here or on its box: as on the full window, then the new file's description, ready to type. Files go by
-        the zone they were dropped on (release 5.145)."""
+        the zone they were dropped on (release 5.145); links keep the words they were dragged with (release 5.204)."""
         before = len(describable(self.capture))
-        self.capture.dropped(kind, paths, zone)
+        self.capture.dropped(kind, paths, zone, names)
         if len(describable(self.capture)) > before:
             self.desc.setFocus()
 
@@ -377,7 +378,8 @@ class PinWindow(QWidget):
         if kind:
             _accept_copy(event)
             # Files the zones didn't take go by the half they landed in, as the zones would.
-            self._take(kind, paths, zone_at(self.width(), event.position().x()) if kind == "files" else "")
+            self._take(kind, paths, zone_at(self.width(), event.position().x()) if kind == "files" else "",
+                       link_labels(event.mimeData()) if kind == "links" else None)
 
     def _escape(self) -> None:
         """Esc closes the @ or # list when it's open, and otherwise closes the pinned window, its capture to Drafts."""

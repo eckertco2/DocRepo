@@ -20,7 +20,7 @@ from pathlib import Path
 
 from docrepo import markup, notes_page
 from docrepo.captures import capture_folder, held_files
-from docrepo.links import is_folder, is_link
+from docrepo.links import is_folder, is_link, link_lines
 from docrepo.model import Capture, Model
 from docrepo.tasks import shown_name
 
@@ -289,7 +289,9 @@ def _file(model: Model, data_root: Path, c: Capture, tid: str, doc_id: str, copi
         came = "the notes page"
     else:
         came = "an Update" if c.has("update") else "a Note"
-    r = Record("file", doc_id, tid, c.saved, d.name, d.description or "", "", kind, source, came, sender, c.id, path, copy_path)
+    # A link is named for what it is, the owner's description or its host under it (release 5.204, decisions 906 and 907).
+    title, desc = link_lines(d.original or "", d.name, d.description) if kind == "link" else (d.name, d.description or "")
+    r = Record("file", doc_id, tid, c.saved, title, desc, "", kind, source, came, sender, c.id, path, copy_path)
     # Its subtask and the folders it's in are found too: people look for a file where they put it.
     r.fold(f"{model.tasks[tid].title if tid in model.tasks else 'Unfiled'} "
            f"{folders_of(d.original or '') if source in ('Linked file', 'Saved file') else ''}")

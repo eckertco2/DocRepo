@@ -178,3 +178,21 @@ def lone_link(html: str) -> tuple[str, str] | None:
     address = hrefs.pop()
     name = next((words for _, words in reader.links if words), "")
     return address, ("" if name == address else name)
+
+
+def link_words(html: str) -> dict[str, str]:
+    """Each link in some HTML with the words it's shown with, {address: words}, a Safe Links address unwrapped: what a
+    browser puts on a link it drags (release 5.204, decision 908). A link shown only by its address has no words."""
+    from docrepo.layer0 import unwrap
+
+    if not html or "<a" not in html.lower():
+        return {}
+    reader = _Anchors()
+    reader.feed(html)
+    reader.close()
+    out: dict[str, str] = {}
+    for href, words in reader.links:
+        address = unwrap(href)[0] if href.strip() else ""
+        if address and words and words != address and not out.get(address):
+            out[address] = words
+    return out

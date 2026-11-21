@@ -239,7 +239,8 @@ def test_today_and_done_for_today(sample_root, work):
 # ---- the resources (decisions 664, 679, 680 and 685) ----
 def test_the_resources_gather_and_say_whose(sample_root, work):
     found = ws.resources(pages(sample_root), work.rig)
-    assert [(r.name, r.whose) for r in found["links"]] == [("booking", "Crane for the fan lift")]
+    # Named by the label it was written with on its notes line (release 5.204, decision 908), not its path's "booking".
+    assert [(r.name, r.whose) for r in found["links"]] == [("Crane vendor's booking page", "Crane for the fan lift")]
     assert {r.name for r in found["meetings"]} >= {"Cooling tower weekly 10 Nov"}
     assert [r.whose for r in found["decisions"]] == ["Crane for the fan lift"]
     assert found["decisions"][0].href.startswith("capture:")
@@ -265,7 +266,7 @@ def test_the_search_narrows_marks_and_counts(sample_root, work):
 
 def test_a_rows_whose_counts_in_the_search(sample_root, work):
     found = ws.resources(pages(sample_root), work.rig)
-    assert [r.name for r in ws.filtered(found, "fan lift")["links"]] == ["booking"]  # on Crane for the fan lift
+    assert [r.name for r in ws.filtered(found, "fan lift")["links"]] == ["Crane vendor's booking page"]  # on Crane for the fan lift
 
 
 def test_a_folded_section_shows_only_its_head(sample_root, work):
