@@ -13,7 +13,7 @@ from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl  # noqa:
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QEnterEvent, QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, edits, hotkey, panel_rules, prompts, wheels_config as wc  # noqa: E402
+from docrepo import capacity, current, db, edits, hotkey, panel_rules, prompts, wheels_config as wc  # noqa: E402
 from docrepo.app import CaptureApp  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.lists import reminders_due  # noqa: E402
@@ -940,6 +940,64 @@ def test_the_cover_takes_nothing_off_a_task(app, panel, monkeypatch):
     assert not panel.cover_allows()
     panel.cover_dropped(DropRead(items=[Dropped("Lift plan.txt", b"x")]))
     assert not app.window.isVisible()
+
+
+# ---- the Now row takes a dropped file (release 5.197, the design workspace's docs/mods/fixes-2026-11-20-plan.md, decision 873) ----
+def _working_on(app, panel, task="T000008", on_today=True) -> None:
+    """``task`` made the current task, on Today or off it, and the panel drawn with its Now row, widened for a drag."""
+    if on_today:
+        put_on_today(app, task)
+    current.start(app.ctx.conn, task)
+    panel.refresh()
+    panel.drag_in()
+    QApplication.processEvents()
+    assert panel.now_row is not None and panel.now_row.task_id == task
+
+
+def test_the_now_row_is_a_drop_target_but_not_one_of_the_rows(app, panel):
+    _working_on(app, panel)
+    assert panel.now_row in panel.drop_targets() and panel.now_row not in panel.rows
+    assert panel.now_row not in panel.extras
+    panel.drag_over()
+
+
+def test_a_file_dropped_on_now_opens_an_update_on_its_task(app, panel, tmp_path):
+    _working_on(app, panel)
+    path = _dropped_file(tmp_path)
+    mime = _files(path)
+    enter = QDragEnterEvent(QPoint(2, 2), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(panel, enter)
+    QApplication.processEvents()
+    _enter, move, _ = _drag(panel, mime, _at(panel, panel.now_row), drop=False)
+    assert move.isAccepted() and panel._drop_at is panel.now_row and panel.now_row.property("drop") is True
+    _enter, move, dropped = _drag(panel, mime, _at(panel, panel.now_row))
+    assert move.isAccepted() and dropped.isAccepted()
+    w = app.window
+    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert [e.row.path for e in w.files] == [str(path)] and w.files[0].src == "dropped"
+    sheet = today_panel.panel_qss()
+    assert sheet.index('QFrame#tpRow[now="true"][drop="true"]') > sheet.index('QFrame#tpRow[now="true"]:hover')  # shown over Now's own
+
+
+def test_a_file_dropped_on_now_goes_to_its_task_off_today_too(app, panel, tmp_path):
+    _working_on(app, panel, on_today=False)
+    assert panel.now_row.item_id is None
+    path = _dropped_file(tmp_path)
+    _drag(panel, _files(path), _at(panel, panel.now_row))
+    w = app.window
+    assert w.isVisible() and w.task == "T000008" and w.types == {"update"} and [e.row.path for e in w.files] == [str(path)]
+
+
+def test_an_email_dropped_on_the_cover_over_now_goes_to_its_task(app, panel, monkeypatch):
+    _working_on(app, panel)
+    monkeypatch.setattr(today_panel, "QCursor", _Pointer)
+    _Pointer.at = panel.now_row.mapToGlobal(panel.now_row.rect().center())
+    assert panel.cover_allows() and panel._cover_target is panel.now_row
+    panel.drop_cover.uncover()
+    panel.cover_dropped(DropRead(items=[Dropped("Lift plan.txt", b"Lift plan, made up")]))
+    w = app.window
+    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert [e.row.name for e in w.files] == ["Lift plan.txt"]
 
 
 # ---- a double-click opens the workspace (release 5.165, decision 756), maximised and in front (decision 771) ----

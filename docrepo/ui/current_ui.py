@@ -185,8 +185,10 @@ def add_now_view(lists, m: Model, today: date) -> str | None:
 # ---- the side panel (``TodayPanel.refresh``) ----
 def add_now_panel(panel, m: Model, today: date) -> str | None:
     """Now in the Today side panel (decision 828): a heading in the accent colour, the current task's row (a Today row:
-    its tick, menu and double-click, but not dragged and not among the keyboard's rows), and Log progress and Workspace
-    under its title, at rest and widened. Returns the current task, for the bands to leave out."""
+    its tick, menu and double-click, but not dragged and not among the keyboard's rows; a file or an email dropped on it
+    goes to its task, as on any Today row, since ``TodayPanel.drop_targets`` takes ``panel.now_row``: release 5.197,
+    decision 873), and Log progress and Workspace under its title, at rest and widened. Returns the current task, for the
+    bands to leave out."""
     from docrepo import task_tile
     from docrepo.ui import today_panel as tp
 

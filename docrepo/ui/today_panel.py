@@ -131,6 +131,7 @@ QWidget#tpNow {{ background: transparent; border: none; }}
 QLabel#tpNowHead {{ color: {text3}; font-size: {label}pt; font-weight: 600; padding: 8px 4px 2px 10px; }}
 QFrame#tpRow[now="true"] {{ background: {selected}; }}
 QFrame#tpRow[now="true"]:hover {{ background: {selected}; }}
+QFrame#tpRow[now="true"][drop="true"], QFrame#tpRow[now="true"][drop="true"]:hover {{ background: {selected}; border: 1px solid {accent}; }}
 QWidget#tpBoxRow {{ border-top: 1px solid {stroke}; }}
 QPushButton#tpAdd {{ border: none; background: transparent; color: {text3}; text-align: left; padding: 0 10px; min-height: 30px; }}
 QPushButton#tpAdd:hover {{ color: {text}; background: {hover}; border-radius: {radius_s}px; }}
@@ -1645,9 +1646,10 @@ class TodayPanel(QWidget):
 
     # ================= drops on a task (release 5.106, decisions 407 and 408) =================
     def drop_targets(self) -> list[_EdgeFrame]:
-        """The rows a drop can go to: Today's tasks, and the tasks under Reminders and Due in the next 7 days, as shown; and the
-        meeting line's task, once it's linked to one (release 5.127)."""
-        rows = [*self.rows, *getattr(self, "extras", []), getattr(self, "meeting_line", None)]
+        """The rows a drop can go to: Today's tasks, and the tasks under Reminders and Due in the next 7 days, as shown; the
+        meeting line's task, once it's linked to one (release 5.127); and the current task's row under Now, on Today or
+        off it (release 5.197, decision 873), which stays out of ``rows`` and ``extras``: it isn't dragged or a keyboard row."""
+        rows = [*self.rows, getattr(self, "now_row", None), *getattr(self, "extras", []), getattr(self, "meeting_line", None)]
         return [w for w in rows if isinstance(w, _EdgeFrame) and w.task_id and w.isVisibleTo(self)]
 
     def target_at(self, at: QPoint) -> _EdgeFrame | None:

@@ -1318,7 +1318,8 @@ class NotesEdit(RichEdit):
 
     def set_heading(self, level: int) -> None:
         """Ctrl+Alt+1, 2 and 3 (OneNote's keys, decision 118): the line becomes a heading of that level, which folds;
-        Ctrl+Alt+0 makes it text again. A caption, a file line and a list item are left as they are."""
+        Ctrl+Alt+0 makes it text again. A caption, a file line and a list item are left as they are. What's typed next
+        has the line's new look at once, on an empty line too (release 5.197, decision 874)."""
         c = self.textCursor()
         b = c.block()
         if self.kind(b) in LINKED or b.textList() is not None:
@@ -1341,8 +1342,28 @@ class NotesEdit(RichEdit):
                 r.setCharFormat(fmt)
             b.setUserState(-1)
         self.style_block(b)
+        self._type_as_heading(b, level, c.hasSelection())
         c.endEditBlock()
         self._restructure.start()
+
+    def _type_as_heading(self, block, level: int, selected: bool) -> None:
+        """The look of words typed next on ``block``, just made a heading of ``level`` (0 for text): its block char format,
+        which an empty line's caret takes, and the editor's current one. ``style_block`` styles only the words a line has,
+        so on an empty line the heading's size waited for a second press (release 5.197, decision 874); and an emptied
+        heading made text kept its size and weight, saving as bold."""
+        now = QTextCharFormat(self.currentCharFormat())
+        if level:
+            cf = self._char_format("heading", level, "", notes_page.day_of(block.text()) is not None)
+            now.setFontPointSize(cf.fontPointSize())
+            now.setFontWeight(cf.fontWeight())
+        else:
+            cf = QTextCharFormat(block.charFormat())
+            for f in (cf, now):
+                f.clearProperty(QTextFormat.Property.FontPointSize)
+                f.clearProperty(QTextFormat.Property.FontWeight)
+        QTextCursor(block).setBlockCharFormat(cf)
+        if not selected:  # with words selected, their look is the line's already, and the selection may run past it
+            self.setCurrentCharFormat(now)
 
     # ---- moving lines, keeping what each line is ----
     def move_lines(self, step: int) -> None:
