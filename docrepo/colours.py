@@ -63,6 +63,9 @@ LIGHT = {
     # Colours that were written as numbers outside the tokens until release 5.180 (decision 841), at the values they had.
     # The bars beside a follow-up's lines in its meeting's notes, a meeting's unfolded notes and moved lines (``detail``).
     "nest_bar": "#c9cdf3", "unfold_bar": "#dedee3", "moved_bar": "#7fb7a8",  # info_line's and stroke_strong's values since 5.181
+    # Release 5.202 (lane C, the notes history plan's decision 899): the soft edge down the workspace's own blocks in All notes,
+    # the accent's tint, half the accent and half the page.
+    "own_edge": "#a4a9e8",
     # Ticked checklist lines' words (decision 91) and the highlights, as pages and the editor show them (``markup``).
     "ticked": "#5c5c66", "mark_yellow": "#fff1a8", "mark_green": "#cdeccd", "mark_pink": "#f8d0e3",
     # DocRepo's own icon, for the tray, the title bars and the taskbar (``app_icon``): the same in every theme, the light
@@ -93,6 +96,7 @@ DARK = {
     "type_doc": "#7fa7e6", "type_sheet": "#5cbf86", "type_slides": "#f08a69", "type_pdf": "#f3968e", "type_picture": "#ad8ee8",
     "type_mail": "#7cb0e2", "type_drawing": "#56c2b0", "type_link": "#a0aab4", "type_other": "#a0aab4",
     "nest_bar": "#3d4380", "unfold_bar": "#38383f", "moved_bar": "#4f8f80",
+    "own_edge": "#55598a",
     "ticked": "#a3a3ad", "mark_yellow": "#5a4d12", "mark_green": "#1f4224", "mark_pink": "#4d2438",
     "brand": "#4a54d1", "brand_ink": "#ffffff",
     # Lane D, release 5.187: the danger button's fill, dark enough for white words (6.5 to 1), as accent_fill is.

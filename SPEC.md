@@ -1124,13 +1124,31 @@ The task page laid out for doing the work (the design workspace's `docs/mods/wor
   the line empties, the card closes and the status line says what was kept, as the window's notice does. Shift+Enter
   still keeps a note. Esc in the empty line closes the form first. The bar's Log progress… stays, for an email.
 - **The notes** (664, 668, 683, 684, 685): this task's page, edited in place as on the task page, with This page · All
-  notes; a subtask's page edited the same way under a line saying so; a parent's page read only (668), as All notes
+  notes (since release 5.202 the project's notes first, as the next point says); a subtask's page edited the same way under a line saying so; a parent's page read only (668), as All notes
   shows a page, each day with **Edit there**, which opens that page at those lines, Alt+Left coming back to the
   workspace as it was. A meeting picked in the resources reads its notes the same way, with Open its notes. **Alt+Left**
   or Back to this task's notes comes back to this task. The **outline** beside the notes follows the chain (683): each
   page from the project down to this task, then the pages of the tasks under it, each page's days and headings under
   its name, and Dates last; a click on another page's line picks that page and goes to the line. DocRepo runs no model:
   the outline and each tile's status are the summary (669); Copy prompt's Ancestor context gives an LLM the chain.
+- **The project's notes first** (release 5.202; the design workspace's `docs/mods/notes-history-plan.md`, decisions 897 to
+  900; `workspace.project_of`, `notes_modes`, `NOTES_KEY`, the workspace's `notes_shown`, `edit_in_place`, `WorkPane.set_work_switch`,
+  `detail.own_edge` and `Edged`). The middle opens on the project's All notes, read only, drawn as All notes is (quiet while
+  Show what DocRepo added is off), in the project's kept grouping (By topic unless it kept another), "of" the project's
+  name over it. The project is the first chain's root, or, where that root is a collection (Quick tasks or any other), the
+  highest task under it in that chain; a task with no parent is its own project, and a quick task's is itself. The switch
+  over the middle is **Project · All notes · This page**, All notes only when the task has something under it and isn't
+  itself the project, This page its page in the editor (a task that is its own project with nothing under it has This page
+  alone, and no switch); the choice is kept per task in `app_state` (`workspace_notes:<task>`),
+  Project until another is picked, apart from the task page's This page · All notes, which is unchanged; the Group strip
+  shows with Project and All notes and keeps its choice for the task whose All notes it is. In the project's notes and in
+  All notes the acting task's own blocks have a soft edge down their left (`.ownedge`, the token `own_edge`, the accent's
+  tint, light and dark; By day a follow-up or moved lines of its own opened into a meeting's notes too). A double-click, or
+  the pencil, on one of them switches the middle to its page at that block and the line double-clicked, to write in place,
+  a line over it saying so with Back to the project's notes (Alt+Left), which comes back where the notes were; that isn't
+  kept. Another task's line keeps Edit there. While Project shows, the outline is what All notes gives it (its bands and
+  topics, or its days) and Dates, else it's hidden; This page and All notes keep the chain's outline. A parent picked in
+  the chain is still read alone, a subtask still edited in place.
 - **Dates** (681, 698, 699): every date of what's gathered, soonest first, a day's in the order Deadline, Due, Meeting,
   Key date, Plant event, Follow-up, Reminder: a task's Due, its Deadline (with its description), its Reminder (unless
   it's its wait's follow-up), a wait's follow-up ("Follow up with Mike"), its open key dates (a plant activity as a plant
@@ -1152,7 +1170,8 @@ The task page laid out for doing the work (the design workspace's `docs/mods/wor
   reads its notes in the middle. The **search box** filters every section as it's typed, over each row's name, its second
   line and whose it is: each section says "2 of 9", the words found are marked, a section with nothing left goes, and Esc
   or × clears it (a second Esc goes back). It's read from what's gathered: no new index.
-- Nothing is stored for it but what the task page keeps (This page or All notes, per task).
+- Nothing is stored for it but what the task page keeps and, since release 5.202, its own Project, All notes or This page
+  per task (`workspace_notes:<task>` in `app_state`).
 
 ## 9. First everyday version (phase 5, built)
 

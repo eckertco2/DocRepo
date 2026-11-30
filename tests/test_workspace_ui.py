@@ -249,7 +249,7 @@ def test_shift_enter_keeps_a_note_under_today_with_undo(setup):
     page = m.pages[work.crane]
     assert page.rstrip().endswith("Lift plan needs the east cell first") and "# Thu 12 Nov 2026" in page
     assert m.task(work.crane).current_status == before
-    assert "Lift plan needs the east cell first" in w.pane.notes.toPlainText()
+    assert "Lift plan needs the east cell first" in w.pane.all_view.toPlainText()  # the project's notes, first (release 5.202)
     browse._undo()
     assert "Lift plan needs" not in browse.model().pages[work.crane]
 
@@ -269,6 +269,7 @@ def test_later_shows_while_on_today_and_add_to_today_while_not(setup):
 def test_the_outline_lists_the_chain_and_dates(setup):
     browse, work = setup
     w = opened(browse, work.crane)
+    w.set_mode("page")  # This page's outline: the chain's (the project's notes first since release 5.202)
     words = [e[3] for e in w.pane.outline.entries()]
     assert words[0] == "Cooling tower 2 rebuild" and "Crane for the fan lift" in words and "Rig the east cell first" in words
     assert words[-1] == "Dates" and "Booking" in words
@@ -277,6 +278,7 @@ def test_the_outline_lists_the_chain_and_dates(setup):
 def test_picking_a_parents_heading_in_the_outline_reads_it(setup):
     browse, work = setup
     w = opened(browse, work.crane)
+    w.set_mode("page")  # This page's outline (release 5.202)
     number = next(n for n, place in w.pane.places.items() if place[0] == "page" and place[1] == work.project)
     w.pane._outline_picked(number)
     settle()
@@ -378,7 +380,7 @@ def test_a_meeting_row_reads_its_notes_in_the_middle(setup):
     assert "Cooling tower kickoff" in w.pane.banner.text() and "Open its notes" in w.pane.banner.text()
     assert "Attendees" in w.pane.all_view.toPlainText()
     w.back()
-    assert w.meeting == "" and not w.pane.all_mode
+    assert w.meeting == "" and w.notes_shown(browse.model())[0] == "project"  # back to the project's notes (release 5.202)
 
 
 def test_a_whose_chip_picks_that_task(setup):

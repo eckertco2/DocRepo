@@ -18,7 +18,7 @@ from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStyle,
                                QStyleOptionButton, QStylePainter, QToolButton, QVBoxLayout, QWidget)
 
-from docrepo import task_tile
+from docrepo import task_tile, topics
 from docrepo import workspace as ws
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
@@ -40,6 +40,13 @@ CHAIN_WIDTH = 270
 RESOURCES_WIDTH = 300
 #: How much of a task's current status a chain's tile shows.
 STATUS_CHARS = 130
+#: The switch over the middle's words on hover (release 5.202, decision 900).
+PROJECT_TIPS = {
+    "project": "The project's notes: the project and every task and meeting under it, as one page, read only. This task's own "
+               "lines have a soft edge: double-click one to write there, Alt+Left back",
+    "all": "This task's page and the pages of every task and meeting under it, as one page, read only",
+    "page": "This task's notes page, where you read and write its notes",
+}
 
 
 def _caption(text: str) -> QLabel:
@@ -85,7 +92,8 @@ class ChainOutline(NotesOutline):
 class WorkPane(TaskPane):
     """The task page's pane laid out for the workspace (decision 664): the status card at its top (``card_slot``), the
     Notes heading saying whose they are (``of_label``), the line over notes read in place or a subtask edited
-    (``banner``), the notes, and Dates (``dates_slot``). The facts and the history aren't shown. ``place_picked`` carries
+    (``banner``), the notes, and Dates (``dates_slot``), with Project · All notes · This page over the notes since release
+    5.202 (``set_work_switch``). The facts and the history aren't shown. ``place_picked`` carries
     an outline entry that isn't a heading of the page being edited: ("page", task, heading), ("dates",) or ("top",)."""
 
     OUTLINE = ChainOutline
@@ -124,6 +132,36 @@ class WorkPane(TaskPane):
         inner.insertWidget(inner.indexOf(self.wrap) + 1, self.dates_slot)
         # The chain's outline is often taller than a short page: the notes start at the frame's top, beside it.
         self.notes_row.layout().setAlignment(self.notes, Qt.AlignmentFlag.AlignTop)
+        self._build_switch()
+
+    def _build_switch(self) -> None:
+        """The switch over the middle (release 5.202, the notes history plan's decision 900): Project · All notes · This
+        page, the task page's two with Project before them and This page last."""
+        ml = self.mode_strip.layout()
+        project = QPushButton(ws.NOTES_MODES["project"], objectName="subtle")
+        project.setCheckable(True)
+        project.setAccessibleName(f"Notes: {ws.NOTES_MODES['project']}")
+        project.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        project.clicked.connect(lambda _=False: self.notes_mode.emit("project"))
+        self.mode_group.addButton(project)
+        self.mode_buttons["project"] = project
+        ml.insertWidget(0, project)
+        page = self.mode_buttons["page"]
+        ml.removeWidget(page)
+        ml.addWidget(page)
+        for key, tip in PROJECT_TIPS.items():
+            self.mode_buttons[key].setToolTip(tip)
+
+    def set_work_switch(self, shown: bool, mode: str, with_all: bool, group: str) -> None:
+        """The switch over the middle (decision 900), shown while this task is picked, on ``mode``: All notes there only
+        ``with_all`` (something under the task that its project doesn't already give); the Group strip, on ``group``,
+        while a task's All notes shows, the project's or this task's."""
+        self.mode_strip.setVisible(shown)
+        self.mode_buttons["all"].setVisible(with_all)
+        self.mode_buttons[mode if shown and mode in self.mode_buttons else "page"].setChecked(True)
+        self.group_box.setVisible(shown and mode in ("project", "all"))
+        self.group_buttons[group if group in self.group_buttons else topics.DEFAULT_GROUP].setChecked(True)
+        self._fit_head()
 
     def set_banner(self, html: str) -> None:
         self.banner.setText(html)
