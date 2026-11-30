@@ -250,7 +250,7 @@ class Workspace(QWidget):
         self.dates.day_left.connect(self._day_left)
         self.dates.row_menu.connect(self._date_menu)
         self.dates.earlier.connect(self._toggle_earlier)
-        self.dates.add.connect(self.add_key_date)
+        self.dates.add.connect(self._add_date)
         self.dates.link.connect(self.on_link)
         self.pane.dates_slot.layout().addWidget(self.dates)
         return self.pane
@@ -279,7 +279,12 @@ class Workspace(QWidget):
         self.resources.document().setDocumentMargin(2)
         self.resources.setFrameShape(QFrame.Shape.NoFrame)
         self.resources.anchorClicked.connect(lambda url: self.on_link(url.toString()))
-        for w in (cap, self.search, self.scope):
+        # The drop box above Resources (release 5.205, decision 910): a file, a link or an email, into the pinned window.
+        from docrepo.ui.workspace_drop import DropBox
+
+        self.drop_box = DropBox(box)
+        self.drop_box.dropped.connect(self._dropped)
+        for w in (self.drop_box, cap, self.search, self.scope):
             bl.addWidget(w)
         bl.addWidget(self.resources, 1)
         return box
@@ -830,20 +835,69 @@ class Workspace(QWidget):
             b.say_undo(f"Took the key date {row.words} off {b.model().task(row.task).title}.",
                        lambda: b._do(lambda: ws.put_back(*args, row.task, held, b._now())))
 
-    def add_key_date(self) -> None:
-        """Add a key date (681): a day in words and what it is, on the task being edited."""
+    # ---- Add a date (release 5.205, decisions 912 and 913) ----
+    def add_date_menu(self) -> QMenu:
+        """Dates' Add a date: Key date… and Plant event… typed in the small box, Due… in Quick edit at its Due, and
+        Reminder… in Edit task's More options (912), each on the task the workspace acts on."""
+        b = self.browse
+        menu = QMenu(self)
+        do = {"key_date": lambda: self.add_key_date(), "plant": lambda: self.add_key_date(plant=True), "due": self._due_in_quick_edit,
+              "reminder": lambda: b.edit_task(self.acting, more=True)}
+        for key, words in ws.ADD_DATE:
+            menu.addAction(words, do[key])
+        return menu
+
+    def _add_date(self) -> None:
+        button = self.dates.add_button
+        menu = self.add_date_menu()
+        self.browse.run_menu(menu, button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _due_in_quick_edit(self) -> None:
+        """Add a date's Due…: Quick edit beside Dates' heading, the cursor in its Due (912)."""
+        b = self.browse
+        button = self.dates.add_button
+        b.quick_edit(self.acting, QRect(button.mapToGlobal(QPoint(0, 0)), button.size()))
+        q = getattr(b, "quick_window", None)
+        if q is not None and "due" in q.dates:
+            q.dates["due"].line.setFocus()
+            q.dates["due"].line.selectAll()
+
+    def add_key_date(self, plant: bool = False) -> None:
+        """Add a date's Key date… or, with ``plant``, Plant event… (912 and 913): its words typed in the small box, read
+        as a ``**key date,`` line is, put on the task the workspace acts on, with Undo."""
         b = self.browse
         task_id = self.acting
-        text = b.ask_text("Add a key date", f"A key date on {b.model().task(task_id).title}: a day in words and what it is, "
-                          "such as 24 nov Base plate drawing, or +3 Datasheet", "")
+        title, ask = ws.PLANT_EVENT_ASK if plant else ws.KEY_DATE_ASK
+        text = b.ask_text(title, ask.format(task=b.model().task(task_id).title), "")
         if not text or not text.strip():
             return
-        read = ws.read_key_date(text, b.today(), b._workdays())
-        if read is None:
-            b.say(f'"{text.strip()}" has no day in it: try 24 nov Base plate drawing, or +3 Datasheet.', error=True)
+        kd = ws.read_key_date(text, b.today(), plant=plant)
+        if kd.problem:
+            typed = " ".join(text.split())
+            b.say(f'"{typed}" has no day in it: try Vendor visit by fri, or Turnaround from 7 dec to 18 dec.' if not (kd.start or kd.end)
+                  else f'"{typed}": its end is before its start.', error=True)
             return
-        day, what = read
-        b._do(lambda: ws.add_key_date(b.conn, b.ctx.data_root, b.ctx.fs, b.ctx.settings, task_id, day, what or "A key date", b._now()))
+        row = ws.key_date_row(kd)
+        args = (b.conn, b.ctx.data_root, b.ctx.fs, b.ctx.settings)
+        held: list = []
+
+        def go():
+            out, rows = ws.add_key_date(*args, task_id, row, b._now())
+            held[:] = rows
+            return out
+
+        if b._do(go) is None:
+            return
+        words = ws.added_words(b.model(), task_id, row, b.today())
+        b.say_undo(words, lambda: b._do(lambda: ws.put_back(*args, task_id, held, b._now())))
+
+    # ---- the drop box (release 5.205, decisions 910 and 911) ----
+    def _dropped(self, kind: str, paths: list, zone: str, names) -> None:
+        """A drop on the box: the pinned window, as a Note on the task the bar acts on (a parent picked is read only)."""
+        from docrepo.ui import workspace_drop
+
+        workspace_drop.hand_over(self.browse, self.acting, kind, paths, zone, names)
 
     # ---- menus ----
     def _new_t_mail(self) -> None:

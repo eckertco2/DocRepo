@@ -438,7 +438,7 @@ KIND_TONES = {"Deadline": "deadline", "Reminder": "reminder", "Meeting": "meetin
 
 
 class DatesView(QWidget):
-    """Dates (681): its heading with its count and Add a key date, then a frame of rows: Show earlier, the earlier ones once
+    """Dates (681): its heading with its count and Add a date (``add``, its menu the workspace's, release 5.205), then a frame of rows: Show earlier, the earlier ones once
     shown, a line for today, and today's and the ones to come. Each row: its day (a click changes it in place), how far off,
     its kind, its words with whose it is, and its menu."""
 
@@ -462,10 +462,12 @@ class DatesView(QWidget):
         self.count = QLabel("", objectName="count")
         self.words = QLabel("", objectName="hint")
         self.words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.add_button = QPushButton("Add a key date", objectName="wsLink")
+        # Add a date (release 5.205, decision 912): a menu of Key date…, Plant event…, Due… and Reminder…, the workspace's.
+        self.add_button = QPushButton("Add a date", objectName="wsLink")
         self.add_button.setFlat(True)
         self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_button.setToolTip("A key date on the task being edited: a day in words and what it is, such as 24 nov Base plate drawing")
+        self.add_button.setToolTip("A date on the task being edited: a key date or a plant event typed as a **key date line is, "
+                                   "such as Vendor visit by fri; its Due in Quick edit; or its Reminder in Edit task")
         self.add_button.clicked.connect(self.add)
         for w in (self.title, self.count, self.words):
             head.addWidget(w)
@@ -519,7 +521,7 @@ class DatesView(QWidget):
         for row in coming:
             r = self._row(row, r, today, editing, cell, shown_when)
         if not rows:
-            none = QLabel("No dates on these tasks yet. Add a key date, or give one a Due in Quick edit.", objectName="hint")
+            none = QLabel("No dates on these tasks yet. Add a date gives one a key date, a plant event, a Due or a Reminder.", objectName="hint")
             self.grid.addWidget(none, r, 0, 1, 5)
         self.grid.setColumnStretch(3, 1)
 

@@ -556,6 +556,12 @@ QWidget#notesHead QWidget#formatBar QToolButton { padding: 3px 4px; }
 QFrame#outlineSlot { background: transparent; border: none; }
 QWidget#checkRow { border-radius: ${radius_s}px; }
 QLabel#checkCount, QLabel#checkHeading { color: $text3; }
+/* release 5.205 (lane C): the workspace's drop box above Resources (decision 910), dashed at rest and lit in the accent while
+   something it takes is dragged over it, its dashes in the zones' grey */
+QFrame#wsDrop { background: $sunken; border: 1px dashed $control; border-radius: ${radius}px; }
+QFrame#wsDrop[over="true"] { background: $info_bg; border: 1px solid $accent; }
+QLabel#wsDropWords, QLabel#wsDropMark { background: transparent; border: none; color: $text2; }
+QFrame#wsDrop[over="true"] QLabel#wsDropWords { color: $accent; }
 /* ---- end lane C ---- */
 
 /* ---- lane D (the floating windows) ---- */

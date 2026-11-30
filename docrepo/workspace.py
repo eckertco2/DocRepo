@@ -13,7 +13,8 @@ of tasks above it, its notes and theirs, and the resources of all of them.
 - **Dates** (681, 698 and 699): every date of what's gathered, soonest first: Due, Deadline, a Reminder, a wait's
   follow-up, key dates (a plant activity as a plant event), and meetings with their next one. It adds no date kind, so
   it retires none (698): a day is typed in Quick edit's words and written through the calls the task page uses, each
-  change in the status log.
+  change in the status log. Add a date (release 5.205, decisions 912 and 913): a key date or a plant event typed as a
+  ``**key date,`` line is, Due in Quick edit and a Reminder in Edit task's More options.
 - **The resources** (664, 679, 680 and 685): Links, Files, Email conversations, Meetings and Decisions of what's
   gathered, the picked task's own first, each saying whose, with the search box's filter over each row's name, its second
   line and whose it is. Read from what's gathered, so there's no new index.
@@ -30,7 +31,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from docrepo import decisions, edits, email_conversations, later, markup, meeting_rows, notes_page, tasks, transcripts, waits
+from docrepo import (decisions, edits, email_conversations, items, key_dates, later, markup, meeting_rows, notes_page, tasks,
+                     transcripts, waits)
 from docrepo.config import Settings
 from docrepo.dates import days_words, long_date, short, stamp, to_date
 from docrepo.db import transaction
@@ -376,29 +378,46 @@ def put_back(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Se
                                [r if r.id in alive else replace(r, id=None) for r in rows], at)
 
 
-def read_key_date(text: str, today: date, workdays: Collection[int]) -> tuple[date, str] | None:
-    """Add a key date's words: a day in Quick edit's words and what it is, "24 nov Base plate drawing" or "+3 Datasheet".
-    None when there's no day in it."""
-    words = " ".join(text.split())
-    head, _, rest = words.partition(" ")
-    hits = find_dates(words, today)
-    first = hits[0] if hits and words.casefold().startswith(hits[0].text.casefold()) else None
-    if first is None and _WORKDAYS.fullmatch(head):
-        day = read_day(head, today, workdays)
-        return (day, rest) if day else None
-    hit = first or (hits[0] if hits else None)
-    if hit is None:
-        return None
-    i = words.casefold().find(hit.text.casefold())
-    what = (words[:i] + words[i + len(hit.text):]) if i >= 0 else words
-    return hit.date, " ".join(what.split()).strip(" ,:-")
+# ---- Add a date (release 5.205, the design workspace's docs/mods/workspace-files-plan.md, decisions 912 and 913) ----
+#: Dates' Add a date menu (912), by what each line does: a key date and a plant event typed in the small box, Due in
+#: Quick edit (at its Due), a Reminder in Edit task's More options. No editor of dates is new, so none is retired (396).
+ADD_DATE = (("key_date", "Key date…"), ("plant", "Plant event…"), ("due", "Due…"), ("reminder", "Reminder…"))
+#: What the small box asks for, and the examples it gives, by Add a date's line.
+KEY_DATE_ASK = ("Add a key date", "A key date on {task}: what it is and its day, as a **key date line says it, such as "
+                "Vendor visit by fri, 24 nov Base plate drawing, or Lift window from 7 dec to 11 dec. "
+                "\"plant activity\" makes it a plant event and \"deadline\" a deadline.")
+PLANT_EVENT_ASK = ("Add a plant event", "A plant event on {task}: what it is and its days, such as Turnaround from 7 dec to 18 dec, "
+                   "or Line 2 outage 30 nov.")
 
 
-def add_key_date(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, day: date, what: str,
-                 at: datetime) -> edits.Outcome:
-    """Add a key date (decision 681) to the task being edited, at the end of its own."""
-    rows = tasks.key_date_rows(conn, task_id) + [tasks.KeyDateRow(day.isoformat(), None, what)]
-    return edits.set_key_dates(conn, data_root, fs, settings, task_id, rows, at)
+def read_key_date(text: str, today: date, plant: bool = False) -> items.KeyDateText:
+    """Add a date's Key date… or Plant event… words (decision 913), read as a capture's ``**key date,`` line is, by
+    ``items.read_key_date`` (the mockup's twin, reused as it is): "from" makes a start, "by" or "due" an end, two days
+    joined by "to" or a dash a window, "on" or a bare day one day; "plant activity" and "deadline" are its ticks, the rest
+    its words. Plant event… ticks the plant tick whatever the words say. Its ``problem`` says what stops it: no day, or
+    an end before its start. (Since 5.205; before, a day in Quick edit's words at its start, kept as a start alone.)"""
+    kd = items.read_key_date(" ".join(text.split()), today)
+    return replace(kd, plant=True) if plant else kd
+
+
+def key_date_row(kd: items.KeyDateText) -> tasks.KeyDateRow:
+    """What a key date read from words writes: its dates and ticks, and its words, "A key date" (or "A plant event") when
+    it has none, as Add a key date wrote before."""
+    return tasks.KeyDateRow(kd.start, kd.end, kd.description or ("A plant event" if kd.plant else "A key date"), kd.plant, kd.deadline)
+
+
+def add_key_date(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, row: tasks.KeyDateRow,
+                 at: datetime) -> tuple[edits.Outcome, list[tasks.KeyDateRow]]:
+    """Add a key date (decisions 681 and 913) to the task being edited, at the end of its own, logged as "Browse tool".
+    Returns the rows as they were, so Undo (``put_back``) takes it off again."""
+    before = tasks.key_date_rows(conn, task_id)
+    return edits.set_key_dates(conn, data_root, fs, settings, task_id, [*before, row], at), before
+
+
+def added_words(m: Model, task_id: str, row: tasks.KeyDateRow, today: date) -> str:
+    """The status line after Add a date's key date or plant event: "Plant event on Rigging plan: Turnaround, Mon 7 Dec to
+    Fri 18 Dec."."""
+    return f"{'Plant event' if row.plant else 'Key date'} on {m.task(task_id).title}: {row.description}, {key_dates.when_text(row, today)}."
 
 
 # ---- the quick entry bar (decisions 678, 701 and 702) ----
@@ -731,7 +750,8 @@ def short_day(day: str | date, today: date) -> str:
     return short(to_date(day), today)
 
 
-__all__ = ["Chain", "DateRow", "Entry", "KEY", "NAME", "Row", "SECTIONS", "above", "add_key_date", "chain", "change_day", "dates",
-           "day_text", "done_today", "gathered", "gathered_words", "outline", "outline_pages", "page_entries", "read_day",
+__all__ = ["ADD_DATE", "Chain", "DateRow", "Entry", "KEY", "NAME", "Row", "SECTIONS", "above", "add_key_date", "added_words", "chain",
+           "change_day", "dates", "day_text", "done_today", "gathered", "gathered_words", "key_date_row", "outline", "outline_pages",
+           "page_entries", "read_day",
            "read_html", "read_key_date", "resource_order", "resources", "resources_html", "scope_words", "set_follow_up",
            "split_dates", "subtasks", "today_item", "under"]

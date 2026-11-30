@@ -1111,7 +1111,26 @@ The task page laid out for doing the work (the design workspace's `docs/mods/wor
   moves both), and a follow-up by moving the wait's day and the Reminder it set (the task's own earlier reminder stays;
   a later one is kept for after), logged as "Follow up"; each change is in the history. A repeating meeting's next
   one isn't changed here. A row's menu has Change the day…, Quick edit… and Open, and for a key date Done and Take it
-  off. **Add a key date** puts one on the task being edited: a day in words and what it is ("24 nov Base plate drawing").
+  off. **Add a date** (release 5.205, the design workspace's `docs/mods/workspace-files-plan.md`, decisions 912 and 913,
+  in 681's Add a key date's place) is a menu of four, each on the task being edited: **Key date…** and **Plant event…**,
+  typed in the small box and read as a capture's `**key date,` line is (`items.read_key_date`, the mockup's twin, reused
+  as it is): "Vendor visit by fri" a key date due on Friday, "Turnaround plant activity from 7 dec to 18 dec" a plant
+  event with its window, "on" or a bare day one day, "from" a start alone, "deadline" its deadline tick; Plant event…
+  ticks the plant tick whatever the words say, and with nothing but a day the words are "A key date" or "A plant event".
+  What has no day, or an end before its start, says so and adds nothing. Each added key date is in the history, with
+  Undo. **Due…** opens Quick edit at its Due, and **Reminder…** Edit task at More options, as Log progress's Dates and
+  reminder… does (758). No editor of dates is new, so decision 396 holds and none is retired.
+- **The drop box** (release 5.205, the design workspace's `docs/mods/workspace-files-plan.md`, decisions 910 and 911;
+  `docrepo/ui/workspace_drop.py`): a slim box at the top of the resources column, above Resources, "Drop a file, link or
+  email here", dashed at rest and lit in the accent while something it takes is dragged over it. Files from File Explorer
+  meet the two zones, Save in DocRepo and Link (compact, over the resources column from the box down), as on the capture
+  window, the pinned window and Find files (633); a web link is taken as the capture window takes one, with its title
+  (908); an email from Outlook is read through Outlook's selection after the drop, as the Today view reads one (419): the
+  browse window has no DropOverlay. A file only a program holds (one in a zip folder) is refused there, with what to do.
+  Each drop opens the pinned window (the small capture window, `show_capture(pinned=True)`, without the full window first)
+  as a Note on the task the bar acts on (a parent picked in the chain is read only, so it's this task; a subtask picked
+  takes it), with what was dropped in it, handed over as Find files hands its drops over; a capture it was holding goes
+  to Drafts first, and its line says so. Update can be ticked there, and Ctrl+Enter saves.
 - **The resources** (664, 679, 680, 685): Links, Files, Email conversations, Meetings and Decisions of what's gathered,
   the picked task's own first, then what's under it, then the tasks above it, the nearest first; each row says whose it
   is ("↑ on Fan deck", "↳ on Confirm the frame size"), a click on that picking it in the chain. Files has Find files at
