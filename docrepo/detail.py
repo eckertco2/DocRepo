@@ -22,14 +22,14 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from urllib.parse import quote
 
-from docrepo import (all_notes, capacity, decisions, email_conversations, items, markup, meeting_rows, notes_page, quiet_notes, repeats, tagged,
-                     task_tile, ties, topics, transcripts, waits)
+from docrepo import (all_notes, capacity, decisions, email_conversations, items, markup, meeting_rows, notes_page, quiet_notes, repeats, stories,
+                     tagged, task_tile, ties, topics, transcripts, waits)
 from docrepo.colours import colour
 from docrepo.dates import ago, days_words, long_date, monday_of, short, to_date
 from docrepo.file_rows import dated_name, type_name
 from docrepo.markup import esc, page_title
 from docrepo.links import FOLDER_TEXT, NO_TEXT, is_folder, is_link, reference_link
-from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Document, Model, Task, is_person
+from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Document, Model, Task, TMail, is_person
 from docrepo.overview import file_type, sender_of
 from docrepo.pages import num
 from docrepo.kinds import is_work
@@ -323,6 +323,66 @@ def attached_text(m: Model, capture_id: str) -> str:
     return files_text(files + links)
 
 
+#: The T-mail kind Log progress keeps its email as (``progress.KIND``; a test holds the two the same).
+PROGRESS_MAIL = "progress"
+
+
+def email_text(subject: str, sender: str, sent_by_docrepo: bool = False) -> str:
+    """An email as a line of hover text: "Email: subject — from sender", and ", sent by DocRepo" for Log progress's own."""
+    who = ", ".join(x for x in (f"from {sender}" if sender else "", "sent by DocRepo" if sent_by_docrepo else "") if x)
+    return f"Email: {subject or '(no subject)'}" + (f" — {who}" if who else "")
+
+
+def progress_mails(m: Model, c: Capture) -> list[TMail]:
+    """The emails Log progress sent with an Update capture (release 5.139): the T-mail its wait names, or the T-mail it kept
+    on the same task at the same time when nobody was waited on (``progress.log_progress`` keeps both at the capture's
+    stamp). Each once, in the order they were opened."""
+    return progress_index(m).get(c.id, [])
+
+
+def progress_index(m: Model) -> dict[str, list[TMail]]:
+    """``progress_mails`` for every Update capture that has one, by capture ID: one pass over the waits and the T-mails, so a
+    History with many updates doesn't go through them for each."""
+    named: dict[int, str] = {w.t_mail: w.capture for w in m.waits if w.capture and w.t_mail is not None}
+    timed = {t.id: (t.task, t.opened) for t in m.t_mails if t.kind == PROGRESS_MAIL and t.id not in named}
+    if timed:
+        at = {(c.task, c.saved): c.id for c in m.captures.values() if c.task and c.has("update")}
+        named.update({i: at[k] for i, k in timed.items() if k in at})
+    out: dict[str, list[TMail]] = {}
+    for t in m.t_mails:
+        if t.id in named:
+            out.setdefault(named[t.id], []).append(t)
+    return out
+
+
+def brought(m: Model, capture_id: str, mails: Mapping[str, list[TMail]] | None = None) -> tuple[str, str]:
+    """What an update's capture brought, for the mark beside it in the History (release 5.203, the notes history plan's
+    decision 904): the mark's picture ("ft:mail" for an email, "lk:attach" for files and links alone; "" when it brought
+    nothing) and its hover text, a line each. The emails first: the capture's own, by subject and sender, and the one Log
+    progress sent with it, by its sent copy's when that's been captured, "sent by DocRepo"; then the files and links
+    (``attached_text``). An update item from meeting notes brings what the notes brought. ``mails`` is ``progress_index``
+    when it's already made."""
+    c = m.captures.get(capture_id)
+    if c is None:
+        return "", ""
+    emails: list[str] = []
+    files: list[str] = []
+    for x in (c, m.captures.get(c.from_notes) if c.from_notes else None):
+        if x is None:
+            continue
+        emails += [email_text(e.subject, e.sender) for e in x.emails]
+        held = attached_text(m, x.id)
+        if held:
+            files.append(held)
+    for t in (progress_index(m) if mails is None else mails).get(c.id, []):
+        copy = m.captures.get(t.capture) if t.capture else None
+        e = copy.emails[0] if copy is not None and copy.emails else None
+        emails.append(email_text(e.subject, e.sender, True) if e is not None else "Email: Log progress's own, its sent copy not on the task yet")
+    if not (emails or files):
+        return "", ""
+    return ("ft:mail" if emails else "lk:attach"), "\n".join([*emails, *files])
+
+
 @dataclass
 class PageState:
     """What a task page shows: its tab, scope and order, and which chapters and entries are open."""
@@ -352,6 +412,9 @@ class PageState:
     # Release 5.202 (the notes history plan's decision 899): the task acted on in the workspace, whose own blocks All notes
     # marks with a soft edge (``own_edge``); "" on the task page, which marks none.
     notes_acting: str = ""
+    # Release 5.203 (the notes history plan's decision 902): Show every change, clicked at the History's foot. Not kept: a
+    # page opened on another task, or a workspace opened again, shows the updates and changes of state alone.
+    every_change: bool = False
 
 
 class Pages:
@@ -365,6 +428,7 @@ class Pages:
         self.m = model
         self.quiet = quiet
         self._added: quiet_notes.Added | None = None
+        self._mails: dict[str, list[TMail]] | None = None  # the T-mails Log progress sent, by Update capture (``progress_index``)
         #: Settings' link address for each reference field (release 5.67, round 6's decision 320).
         self.reference_links = dict(reference_links or {})
         self.hints = hints
@@ -510,9 +574,9 @@ class Pages:
         # The card's commands as buttons under its words (release 5.185, decision 859): address, words and tooltip, a line each.
         out["status_actions"] = "\n".join("\t".join(a) for a in self.status_actions(t))
         out["status_wait"], out["status_wait_tip"], out["status_wait_late"] = self.wait_parts(t)
-        log = self.stories.story(task_id)
-        out["status_log"] = self.story_list(log, lambda e: self.log_item(e), state) if log else '<p class="note">No changes yet.</p>'
-        out["status_log_summary"] = f"{len(log)} change{'s' if len(log) != 1 else ''}"
+        # The History behind the card (release 5.203, decisions 901 and 902): updates and changes of state, Show every change.
+        log_html, out["status_log_summary"] = self.history_log(task_id, state)
+        out["status_log"] = log_html or '<p class="note">No changes yet.</p>'
         kd = self.key_dates_block(t)
         if kd:
             kds = self.m.key_dates_of(t.id)
@@ -1043,10 +1107,12 @@ class Pages:
             return f'<p class="sec">{fold_link("fold:details", "Details", False)} &nbsp;<span class="rel">{esc(line)}</span></p>'
         return f'<p class="sec">{fold_link("fold:details", "Details", True)}</p>{fact_rows(rows)}'
 
-    def history_counts(self, ids: list[str]) -> dict[str, int]:
-        """How many raw text log entries, status log entries, summaries and files these tasks have, for the tabs."""
+    def history_counts(self, ids: list[str], state: PageState | None = None) -> dict[str, int]:
+        """How many raw text log entries, History entries (as ``state`` shows them: updates and changes of state, or with Show
+        every change every one, release 5.203), summaries and files these tasks have, for the tabs."""
+        state = state or PageState()
         raw = {r.capture or f"V{r.document}{r.at}" for x in ids for r in self.stories.raw_items(x)}
-        return {"notes": len(raw), "log": sum(len(self.stories.story(x)) for x in ids),
+        return {"notes": len(raw), "log": sum(len(self.history_of(x, state)) for x in ids),
                 "summaries": sum(len(self.m.summaries_of(x)) for x in ids), "files": len(self.files_in(ids))}
 
     def history(self, t: Task, state: PageState, tabs: tuple = TABS) -> str:
@@ -1054,7 +1120,7 @@ class Pages:
         HISTORY_TABS on the pane since release 5.84; a tab that isn't there shows the captures."""
         tab = "notes" if state.tab == "subtasks" or state.tab not in {k for k, _ in tabs} else state.tab
         ids = self.m.scope_ids(t.id, state.scope)
-        counts = self.history_counts(ids)
+        counts = self.history_counts(ids, state)
         cells = "".join(f'<td class="tabon">{esc(label)} <span class="rel">{counts[key]}</span></td>' if key == tab
                         else f'<td><a href="tab:{key}"><span class="tab">{esc(label)}</span></a> <span class="rel">{counts[key]}</span></td>'
                         for key, label in tabs)
@@ -1762,6 +1828,36 @@ class Pages:
         return f"show:doc:{f.document}"
 
     # ---- stories ----
+    def history_of(self, task_id: str, state: PageState) -> list[Event]:
+        """A task's History as ``state`` shows it (release 5.203, the notes history plan's decisions 901 to 903): its updates
+        and changes of state (``stories.history``), or with Show every change its whole story. Only the drawing filters."""
+        return stories.history(self.stories.story(task_id), state.every_change)
+
+    @staticmethod
+    def history_foot(every: int, updates: int, state: PageState) -> str:
+        """Show every change at the foot of a History that leaves some out (decision 902): ``every`` entries in all, of which
+        ``updates`` are updates and changes of state. Once it's clicked, Show updates only goes back."""
+        hidden = every - updates
+        if hidden <= 0:
+            return ""
+        if state.every_change:
+            return (f'<p class="rel" style="margin-top: 6px">'
+                    f'{link("history:updates", "Show updates only", "Only the updates and changes of state, as the History shows them first")}</p>')
+        tip = f"{hidden} more: Today and agendas, reminders, waits, dates, people, labels, priority and subtasks"
+        return f'<p class="rel" style="margin-top: 6px">{link("history:every", "Show every change", tip)}</p>'
+
+    def history_log(self, task_id: str, state: PageState) -> tuple[str, str]:
+        """The History behind a status card, on the task page and in the workspace (decisions 901 and 902): its entries by
+        day with Show every change at their foot, and its count's words, "3 changes", which count what's shown. ("", "")
+        when there's nothing to show."""
+        everything = self.stories.story(task_id)
+        updates = stories.history(everything)
+        log = everything if state.every_change else updates
+        if not log:
+            return "", ""
+        foot = self.history_foot(len(everything), len(updates), state)
+        return self.story_list(log, lambda e: self.log_item(e), state) + foot, f"{len(log)} change{'s' if len(log) != 1 else ''}"
+
     def story_tab(self, t: Task, state: PageState, ids: list[str], kind: str) -> str:
         """This task's story, with its parents' and subtasks' as chapters under sentence-case headings. The order and the
         chapters' Open all and Close all are in the history's menus."""
@@ -1775,12 +1871,14 @@ class Pages:
         out.append(self.story_body(t.id, kind, state))
         if subs:
             out.append(f'<p class="chs">Subtasks · {len(subs)}</p>' + "".join(self.chapter(x, d, kind, state) for x, d in subs))
+        if kind == "log":  # Show every change at the History's foot (decision 902), when it hides something
+            out.append(self.history_foot(sum(len(self.stories.story(x)) for x in ids), sum(len(stories.history(self.stories.story(x))) for x in ids), state))
         return "".join(out)
 
     def story_body(self, task_id: str, kind: str, state: PageState) -> str:
         """A task's status log or raw text log as a list, with the page's folding and order."""
         if kind == "log":
-            return self.story_list(self.stories.story(task_id), lambda e: self.log_item(e), state)
+            return self.story_list(self.history_of(task_id, state), lambda e: self.log_item(e), state)
         items = self.stories.raw_items(task_id)
         if not items:
             return '<p class="note">Nothing has come in yet.</p>'
@@ -1808,8 +1906,17 @@ class Pages:
         return f'<table width="100%" cellspacing="0" cellpadding="4">{"".join(rows)}</table>'
 
     def log_item(self, e: Event) -> str:
-        """One status log entry as a line, with a link to the capture that made it."""
+        """One status log entry as a line, with a link to the capture that made it: since release 5.203 (decision 904), an
+        update whose capture brought an email, files or links has a mark there instead, an envelope or a paperclip, whose
+        tooltip names them (``brought``)."""
         src = f' <a href="capture:{esc(e.via)}" title="Open the capture, {esc(e.via)}"><span class="sub">note</span></a>' if e.via in self.m.captures else ""
+        if src and e.kind == "update":
+            if self._mails is None:
+                self._mails = progress_index(self.m)
+            picture, said = brought(self.m, e.via or "", self._mails)
+            if picture:
+                tip = esc(f"{said}\nOpen the capture, {e.via}").replace("\n", "&#10;")  # a line each, in Qt's tooltip too
+                src = f' <a href="capture:{esc(e.via)}" title="{tip}"><img src="{picture}" width="14" height="14"></a>'
         if e.kind == "sub":
             what = self.task_link(e.task) if e.task else esc(e.text)
             return f'<p>↳ {esc(e.verb)}: {what}{f" <span class=sub>· {esc(e.note)}</span>" if e.note else ""}</p>'
@@ -1878,7 +1985,7 @@ class Pages:
         is_open_ = task_id in state.chapters
         notes = self.m.raw_log_of(task_id)
         empty = kind == "notes" and not notes
-        dates = sorted(e.at for e in (self.stories.story(task_id) if kind == "log" else notes))
+        dates = sorted(e.at for e in (self.history_of(task_id, state) if kind == "log" else notes))
         summary = (k.current_status or "No update yet") if kind == "log" else "No entries" if empty else f"{len(notes)} entr{'ies' if len(notes) > 1 else 'y'}"
         caret = "" if empty else f'<a href="chap:{esc(task_id)}">{CHEVRON_DOWN if is_open_ else CHEVRON_RIGHT}</a>'
         head = (f'<tr><td class="ch" width="{18 + 16 * depth}" align="right">{caret}</td><td class="ch"><span class="ttl">{esc(k.title)}</span> {state_chip(k.state)} '

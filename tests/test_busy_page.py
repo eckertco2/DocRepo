@@ -99,8 +99,11 @@ class Before(Stories):
             before, state = state, u.state
             c = self.capture_of(u.via)
             main = (u.status or "Update cleared.") if u.status_changed else self.gist(c) if c and c.created_task != task_id else ""
+            # Release 5.203's mark of the owner's own words (decision 901), which 5.155 hadn't: set as ``story`` sets it, so
+            # the two still compare event for event.
+            said = u.status_changed or bool(main and c and c.has("update") and c.task == task_id)
             events.append(Event(u.at, "update", state=u.state, state_words=state_words(before, u.state) if u.state_changed else "",
-                                main=main, facts=[s for s in (self.field_sentence(e) for e in u.others) if s], via=u.via))
+                                main=main, facts=[s for s in (self.field_sentence(e) for e in u.others) if s], via=u.via, said=said))
         for k in m.children_of(task_id):
             s = m.task(k)
             joined = self.joined_at(k, task_id)

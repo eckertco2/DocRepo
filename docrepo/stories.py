@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from docrepo import items, markup
@@ -95,6 +95,26 @@ class Event:
     task: str | None = None
     verb: str = ""
     note: str = ""
+    #: An update in the owner's own words (release 5.203, the notes history plan's decision 901): a latest update typed, or
+    #: an Update capture's words. The History shows it, as it shows a change of state (``history``).
+    said: bool = False
+
+
+def history(events: list[Event], every: bool = False) -> list[Event]:
+    """What the History shows of a task's story (release 5.203, the notes history plan's decisions 901 to 903): how the task
+    began, each update in the owner's words and each change of state (Work started, Parked, Picked back up, Closed,
+    Reopened, Set back to Not started); an update's other changes, its subtasks' milestones and its agenda items aren't in
+    it. With ``every`` (Show every change, decision 902), the whole story. Applied only when the History is drawn: the
+    story, the status log and every other reader of them keep every change (decision 903)."""
+    if every:
+        return list(events)
+    out = []
+    for e in events:
+        if e.kind == "created":
+            out.append(e)
+        elif e.kind == "update" and (e.said or e.state_words):
+            out.append(replace(e, facts=[]) if e.facts else e)
+    return out
 
 
 @dataclass(frozen=True)
@@ -384,8 +404,10 @@ class Stories:
             before, state = state, u.state
             c = self.capture_of(u.via)
             main = (u.status or "Update cleared.") if u.status_changed else self.gist(c) if c and c.created_task != task_id else ""
+            # The owner's own words (decision 901): the latest update typed, or the words of an Update capture on this task.
+            said = u.status_changed or bool(main and c and c.has("update") and c.task == task_id)
             events.append(Event(u.at, "update", state=u.state, state_words=state_words(before, u.state) if u.state_changed else "",
-                                main=main, facts=[s for s in (self.field_sentence(e) for e in u.others) if s], via=u.via))
+                                main=main, facts=[s for s in (self.field_sentence(e) for e in u.others) if s], via=u.via, said=said))
         for k in m.children_of(task_id):
             s = m.task(k)
             joined = self.joined_at(k, task_id)

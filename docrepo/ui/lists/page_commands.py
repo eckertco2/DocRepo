@@ -285,6 +285,9 @@ class PageCommands:
                 else:
                     self.task_pane.header.groups["files"].set_open(True, emit=True)
             self.render_detail(keep_scroll=kind != "tab")
+        elif kind == "history" and rest in ("every", "updates"):  # Show every change, and back (release 5.203, decision 902)
+            st.every_change = rest == "every"
+            self.render_detail(keep_scroll=True)
         elif kind in ("chap", "more", "orig"):
             group = {"chap": st.chapters, "more": st.expanded, "orig": st.originals}[kind]
             group.symmetric_difference_update({rest})
