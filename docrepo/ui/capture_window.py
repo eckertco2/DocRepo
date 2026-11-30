@@ -67,6 +67,7 @@ from PySide6.QtWidgets import (
 
 from docrepo import captures, conversations, diagnose, drafts, edits, items, key_dates, msg, notes_page, outlook, timeline, topics
 from docrepo.dates import short, workday_numbers
+from docrepo.duplicates import REPLACE, USE
 from docrepo.db import RECURRENCES, STATES
 from docrepo.extract import extract_text, to_unc
 from docrepo.layer0 import Part, size_text
@@ -108,6 +109,7 @@ from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
 from docrepo.ui import link_filter
 from docrepo.ui import capture_waiting
+from docrepo.ui import file_versions
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, set_fold
 from docrepo.ui.items_panel import AgendaPanel, ItemCards, OperatorHighlighter, RefPopup, _drop, task_colour, where_text
@@ -3252,7 +3254,10 @@ class CaptureWindow(QWidget):
         described = [e for e in self.files if e.desc is not None]
         first = described[0] if described else None
         for e in described:
-            source = first if self.same_all.isChecked() and e is not first else e
+            # A row answered Use the one there or Replace it (release 5.206) keeps its own description: the first file's
+            # would overwrite the document that's there (the review of 2026-11-30, ruling 9).
+            follows = self.same_all.isChecked() and e is not first and e.row.answer not in (USE, REPLACE)
+            source = first if follows else e
             e.row.description = source.desc.text()
             # A choice a row doesn't offer (a link's, a picture's Extract information) stays off; a switch that can't change
             # keeps its own (release 5.145).
@@ -3679,6 +3684,10 @@ class CaptureWindow(QWidget):
             if not self._check_fields():
                 return
             draft = self.draft()
+            # A file DocRepo holds already, or likely a version of one, is asked about first (release 5.206, decisions 915 and
+            # 916): Esc stops the save here, with nothing written.
+            if not file_versions.check(self, draft):
+                return
             # A note can go straight onto its task's page (release 5.69): any page open with unsaved typing is saved first.
             self.ctx.save_open_pages()
             QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)

@@ -846,7 +846,8 @@ class Model:
         folders, and email attachments kept in their capture's folder (an unfiled capture's, or one from before release
         5.145, decision 629)."""
         copies = self.copies_of(task_id)
-        out = [FileEntry("Old version" if f.old else "Saved file", f.name, f.document, task_id) for f in copies]
+        # Old versions after the saved files (release 5.206): a file Replace it kept is listed under the one that took its place.
+        out = [FileEntry("Old version" if f.old else "Saved file", f.name, f.document, task_id) for f in sorted(copies, key=lambda f: f.old)]
         # Each file once (decision 631): a document saved on the task is that saved file, not a linked file or an attachment too.
         saved = {f.document for f in copies if not f.old}
         for doc_id in _unique(d for c in self.notes_of(task_id) for d in c.document_ids if d not in saved):

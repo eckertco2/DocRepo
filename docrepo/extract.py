@@ -52,6 +52,22 @@ def file_info(path: Path) -> FileInfo:
     return FileInfo(stat.st_size, datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S"), digest.hexdigest())
 
 
+#: A linked file on the LAN bigger than this isn't read whole at Save to find whether DocRepo holds it already: it's
+#: compared by its name and size (release 5.206, the design workspace's docs/mods/workspace-files-plan.md, decision 914).
+LAN_HASH_LIMIT = 50 * 1024 * 1024
+
+
+def bytes_sha256(data: bytes) -> str:
+    """The SHA-256 of bytes in hand, such as an email's attachment read from its .msg, as ``file_info`` gives a file's."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def on_lan(path: str) -> bool:
+    """Whether a path is on the LAN: a network path (\\\\server\\share\\x), or a drive Windows maps to one. Windows is
+    asked which; nothing is sent over the network."""
+    return path.startswith("\\\\") or to_unc(path) != path
+
+
 def decode(data: bytes) -> str:
     """Text from bytes: UTF-8 (with or without a BOM), UTF-16 with a BOM, or else Windows-1252."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):

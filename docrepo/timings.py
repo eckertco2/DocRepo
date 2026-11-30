@@ -38,6 +38,8 @@ REPORT_DIR = Path("System") / "diagnostics"
 DEFAULT_WORDS = "pump seal drawing"
 #: The note saved on the busiest task, in the copy in memory only. Made up.
 NOTE = "Timings check: a made-up note on the pump seal, saved to a copy of docs.db in memory and never kept."
+#: The file Save's check of versions looks for (release 5.206), by a made-up name and hash. Made up.
+VERSION_OF = "Seal flush plan rev B.xlsx"
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,9 @@ BUDGETS = (
     # Release 5.157 (the notes topics plan's decision 714): All notes By meeting and By topic read every day, not eight weeks.
     Budget("grouped", "All notes by meeting and by topic, every day, on the busiest project", 0.3),
     Budget("save", "Saving a capture on a task", 0.5),
+    # Release 5.206 (the design workspace's docs/mods/workspace-files-plan.md, decision 915): Save's check for a file DocRepo
+    # holds already, or a version of one, among the files of every task under the busiest task's projects, given the Model.
+    Budget("versions", "Finding a file's versions at Save", 0.1),
     # Release 5.159 (the design workspace's docs/mods/bin-drop-speed-plan.md, decision 728): the data change and its page
     # writes, given the browse tool's Model as it is before the change.
     Budget("bin", "A drop on a Today bin", 0.5),
@@ -231,6 +236,15 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
                 return len(html) + len(notes_page.lines_of(m.pages.get(busiest, "")))
             t, _ = _clock(page, runs)
             out.append(Timing("page", t, runs, f"its task has {notes:,} captures"))
+        if "versions" in wanted and busiest:
+            from docrepo import duplicates
+
+            def versions() -> int:
+                held = duplicates.held_files(m, busiest)
+                duplicates.match(duplicates.Incoming(VERSION_OF, "0" * 64, 1), held, m)
+                return len(held)
+            t, held = _clock(versions, runs)
+            out.append(Timing("versions", t, runs, f"{held:,} files under its projects"))
         project, under = busiest_project(m)
         if "allnotes" in wanted and project:
             def all_notes() -> int:

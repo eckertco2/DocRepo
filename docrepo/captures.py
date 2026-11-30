@@ -173,6 +173,45 @@ def copy_name(day: str, name: str, taken: Iterable[str]) -> str:
     return candidate
 
 
+#: Where a replaced saved file is kept, in its task's Files folder (release 5.206, the design workspace's
+#: docs/mods/workspace-files-plan.md, decision 917).
+OLD_VERSIONS = "_old versions"
+
+
+def old_version_name(name: str, day: str, taken: Iterable[str]) -> str:
+    """A replaced saved file's name in its task's ``Files\\_old versions`` (release 5.206, decision 917): its own, with
+    "(replaced <day>)" before its type, as the sample's D000002 has it ("2026-09-22 Installation procedure (replaced
+    2026-10-05).docx"), and unique among ``taken``, in any case."""
+    lowered = {t.lower() for t in taken}
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = ext, ""
+    ext = f".{ext}" if ext else ""
+    base = f"{stem} (replaced {day})"
+    candidate, n = base + ext, 2
+    while candidate.lower() in lowered:
+        candidate = f"{base} ({n}){ext}"
+        n += 1
+    return candidate
+
+
+def old_versions_taken(conn: sqlite3.Connection, data_root: Path, task_id: str) -> set[str]:
+    """The names a file newly kept in a task's ``_old versions`` mustn't take: its old versions' and every file already
+    in the folder."""
+    taken = {r["name"] for r in conn.execute("SELECT name FROM saved_copies WHERE task = ? AND old = 1", (task_id,))}
+    folder = data_root / "Tasks" / task_id / "Files" / OLD_VERSIONS
+    if folder.is_dir():
+        taken.update(p.name for p in folder.iterdir())
+    return taken
+
+
+def keep_as_old_version(conn: sqlite3.Connection, copy_id: int, name: str, day: str) -> None:
+    """Record a saved file replaced by a newer one (release 5.206, decision 917): it's an old version since ``day``, under
+    its name in ``_old versions``. The file itself is moved there by the save, through SafeFS; nothing is deleted."""
+    with transaction(conn):
+        conn.execute("UPDATE saved_copies SET name = ?, old = 1, replaced = ? WHERE id = ?", (name, day, copy_id))
+
+
 def files_taken(conn: sqlite3.Connection, data_root: Path | None, task_id: str) -> set[str]:
     """The names a new saved file in a task's Files folder mustn't take: its saved files' and, with ``data_root``, every
     file already in the folder, such as a picture pasted on its notes page, which has no saved file's record."""

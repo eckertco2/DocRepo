@@ -15,21 +15,24 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import (agenda, captures, conversations, edits, items, layer0, markup, page_lines, people, priorities, quick, search, tasks,
-                     transcripts, waits)
+from docrepo import (agenda, captures, conversations, duplicates, edits, items, layer0, markup, page_lines, people, priorities, quick, search,
+                     tasks, transcripts, waits)
 from docrepo.captures import copy_name
 from docrepo.config import Settings
 from docrepo.dates import long_date, short, stamp, workday_numbers
+from docrepo.duplicates import BOTH, REPLACE, USE
 from docrepo.db import next_id, transaction
 from docrepo.extract import extract_text, file_info
+from docrepo.file_rows import dated_name
 from docrepo.links import FOLDER_TEXT, NO_TEXT, is_folder, is_link, keeps_no_text
-from docrepo.model import TODAY, AgendaItem, Model, is_person
+from docrepo.model import TODAY, AgendaItem, Model, SavedCopy, is_person
 from docrepo.pages import pages_touched, write_pages
 from docrepo.parse import ParseLabel, ParsePerson, Who, parse_capture
 from docrepo.safe_fs import SafeFS
@@ -129,6 +132,12 @@ class FileRow:
     #: The # task whose section the text cursor was in when it was added: where it goes if several # tasks split the note
     #: (the knowledge base's decision 30, release 5.32). An email's parts go with the email.
     section: str | None = None
+    #: Release 5.206 (the design workspace's docs/mods/workspace-files-plan.md, decisions 914 to 917): what the owner
+    #: answered when Save found DocRepo holds this file already, or likely a version of it (``docrepo.duplicates``):
+    #: "use" (Use the one there), "replace" (Replace it) or "both" (Keep both), and the document it's about. "" when
+    #: nothing was asked: a save with no window keeps both, as before.
+    answer: str = ""
+    match: str | None = None
 
     @property
     def described(self) -> bool:
@@ -282,6 +291,9 @@ class SaveResult:
     #: Save's Undo (release 5.91), set by the capture window when it can be undone (``can_undo``): it discards the capture
     #: and opens its form again as a draft.
     undo: Callable[[], bool] | None = field(default=None, repr=False)
+    #: The documents whose saved file this save replaced (release 5.206, decision 917): each old one is in its task's
+    #: ``Files\_old versions``.
+    replaced: list[str] = field(default_factory=list)
 
 
 #: The reason a capture undone after its save is discarded with (release 5.91).
@@ -290,11 +302,12 @@ UNDONE = "undone"
 
 def can_undo(r: SaveResult) -> bool:
     """Whether Save's Undo can take a save back whole (release 5.91): a capture that made no task, changed no field, put
-    nothing on an agenda, made no items, wasn't split and discussed nothing. Discarding it then leaves nothing behind but
-    the capture in the Discarded view. A save that did more has no Undo: the owner's choice on what it should take back
-    is still to make."""
+    nothing on an agenda, made no items, wasn't split, discussed nothing and replaced no saved file (release 5.206: the
+    old one is in ``_old versions``, which discarding the capture wouldn't undo). Discarding it then leaves nothing behind
+    but the capture in the Discarded view. A save that did more has no Undo: the owner's choice on what it should take
+    back is still to make."""
     return bool(r.capture_id) and not (r.created_task or r.updated_task or r.changes or r.agenda_targets or r.items or r.parts
-                                       or r.discussed or r.noted_on or r.filed_capture or r.added_people)
+                                       or r.discussed or r.noted_on or r.filed_capture or r.added_people or r.replaced)
 
 
 def meeting_case(model: Model, task_id: str | None) -> str:
@@ -604,7 +617,16 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     quick_task = is_new and not t and not draft.from_capture and draft.quick  # decision 393: Today alone doesn't make one
     holder_title = task_row["title"] if task_row else None  # the task the files belong to, for descriptions left empty
     said, said_doc = "", None  # the transcript's file name and document (release 5.170)
-    with transaction(conn):
+    # Replace it (release 5.206, decision 917): each saved file a new one takes the place of, and where each document's new
+    # saved file goes when that's another task's Files folder than the capture's.
+    replacing: list[_Replacing] = []
+    places: dict[str, str] = {}
+    old_notes: list[str] = []
+    # The old files moved to _old versions: any failure before the transaction has committed, the commit's own included,
+    # moves them back before it goes on (the review of 2026-11-30, ruling 8).
+    moved_old: list[tuple[Path, Path]] = []
+    left_out: list[str] = []  # rows left out because another row replaces their document, said as problems
+    with _put_back_on_failure(fs, data_root, moved_old), transaction(conn):
         capture_id = next_id(conn, "C") if keep else None
         via = capture_id or draft.from_capture or "Capture window"
 
@@ -694,7 +716,11 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                                    subject=e.subject, sender=e.sender, sent=e.sent, description=row.description.strip() or None,
                                    identifiers=conversations.identifier_values(e), entry_id=e.entry_id, store_id=e.store_id)
             attachment_names: set[str] = set()
-            for row in draft.files:
+            # Each row's answer (release 5.206), checked for the whole capture first: a document being replaced is touched by
+            # its Replace row alone, and any other row that reaches it is left out (the review of 2026-11-30, ruling 1).
+            answers = _answers(model0, draft, data_root)
+            being_replaced = {a.doc for a in answers.values() if a.place is not None}
+            for position, row in enumerate(draft.files):
                 if not row.described:
                     continue  # an email's own row is its text and its .msg file; an unticked part is left out
                 if draft.shared.get(id(row)):
@@ -704,8 +730,32 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     if not conn.execute("SELECT 1 FROM capture_documents WHERE capture = ? AND document = ?", (capture_id, doc)).fetchone():
                         captures.link_document(conn, capture_id, doc, save_a_copy=row.save_a_copy, extract=row.extract)
                     continue
-                desc = row.description.strip() or default_description(row, holder_title)
+                typed = row.description.strip()
+                desc = typed or default_description(row, holder_title)
                 row.description = desc
+                answered = answers.get(id(row))
+                if answered is not None:
+                    # Release 5.206 (decisions 916 and 917): a file DocRepo holds already, or a version of one. The document
+                    # that's there keeps its own description unless the row's was typed.
+                    doc = answered.doc
+                    if typed:
+                        conn.execute("UPDATE documents SET description = ? WHERE id = ?", (typed, doc))
+                    a = row.part.attachment if row.part and row.part.attachment else None
+                    if answered.place is not None:  # Replace it: the new file becomes the document's saved file
+                        if a is not None:
+                            name = attachment_name(a.name, attachment_names)
+                            attachment_names.add(name)
+                            captures.add_attachment(conn, capture_id, name)
+                            conn.execute("UPDATE documents SET name = ?, original = NULL, capture = ? WHERE id = ?", (name, capture_id, doc))
+                        else:
+                            conn.execute("UPDATE documents SET name = ?, original = ? WHERE id = ?", (row.name, row.path, doc))
+                        replacing.append(_Replacing(doc, answered.place, answered.olds, position))
+                        documents.append((doc, row, a))
+                    # Use the one there links the capture to it, with no new copy; Replace it saves the new file (ruling 10).
+                    _link_answered(conn, capture_id, doc, saved=answered.place is not None, extract=row.extract)
+                    if id(row) in draft.shared:
+                        draft.shared[id(row)] = doc
+                    continue
                 if row.part and row.part.attachment:
                     # An email's attachment or picture (email layer 0), under a name no other attachment of the capture has
                     # (release 5.26.1). An attachment is a saved file, in the task's Files folder (release 5.145, decision
@@ -723,9 +773,21 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                 link = is_link(row.path)  # a link is matched exactly; a path in any case, as Windows does
                 same = "original = ?" if link else "lower(original) = lower(?)"
                 existing = conn.execute(f"SELECT id FROM documents WHERE {same}", (row.path,)).fetchone()  # noqa: S608 - a column or table name of DocRepo's own; values are parameters
+                if existing and str(existing["id"]) in being_replaced:
+                    # Its document is being replaced by another row of this capture, which alone touches it (ruling 1). A row
+                    # answered Keep both is a document of its own, saved or linked as the row says, so what it holds is kept;
+                    # any other is left out, and said (the second review of 2026-11-30, 1).
+                    if row.answer == BOTH:
+                        existing = None
+                    else:
+                        by = next(a.by for a in answers.values() if a.doc == str(existing["id"]) and a.place is not None)
+                        left_out.append(f"{row.name} wasn't added: {by} replaces it in this capture.")
+                        log.info("capture %s: a row on %s left out, as another row replaces it", capture_id, existing["id"])
+                        continue
                 if existing:
                     doc = str(existing["id"])
-                    conn.execute("UPDATE documents SET description = ? WHERE id = ?", (desc, doc))
+                    if typed:  # release 5.206 (decision 917): a document reused keeps its description unless the row's is typed
+                        conn.execute("UPDATE documents SET description = ? WHERE id = ?", (typed, doc))
                 else:
                     doc = captures.add_document(conn, name=row.name, description=desc, original=row.path)
                     if link or is_folder(row.path):  # a folder has no text either (release 5.66)
@@ -739,10 +801,11 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             # A saved file goes into the task's Files folder now (decision 631), or into an unfiled capture's own folder,
             # and into its task's Files folder when it's filed.
             holder = created or t
+            replaced_docs = {r.doc for r in replacing}
             if holder:
                 taken = captures.files_taken(conn, data_root, holder)
                 for doc, row, _ in documents:
-                    if row.save_a_copy:
+                    if row.save_a_copy and doc not in replaced_docs:
                         name_row = conn.execute("SELECT name FROM documents WHERE id = ?", (doc,)).fetchone()
                         name = copy_name(day, name_row["name"], taken)
                         taken.add(name)
@@ -752,6 +815,20 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     said = transcripts.next_name(taken)
                     taken.add(said)
                     said_doc = transcripts.record(conn, holder, capture_id, said)
+            # Replace it (release 5.206, decision 917, as the review of 2026-11-30 ruled): the new file is the document's
+            # saved file, in the Files folder of its saved file under the capture's project, and every current saved file of
+            # the document is an old version, each moved to its own folder's _old versions before the commit.
+            for r in replacing:
+                r.name_now = conn.execute("SELECT name FROM documents WHERE id = ?", (r.doc,)).fetchone()["name"]
+                taken = captures.files_taken(conn, data_root, r.place.task) - {o.name for o in r.olds if o.task == r.place.task}
+                name = copy_name(day, r.name_now, taken)
+                for o in r.olds:
+                    kept_as = captures.old_version_name(o.name, day, captures.old_versions_taken(conn, data_root, o.task))
+                    captures.keep_as_old_version(conn, o.id, kept_as, day)
+                    r.moves.append((o, kept_as))
+                captures.add_saved_copy(conn, task=r.place.task, name=name, document=r.doc, from_capture=capture_id)
+                copies.append((r.doc, name))
+                places[r.doc] = r.place.task
         if draft.waiting_on and (created or (is_upd and t)):  # Waiting on a reply (release 5.166, decision 762)
             _start_wait(conn, draft, created or t, words, at, capture_id)
         subject = created if is_new else t if is_upd or draft.split_part else None
@@ -802,6 +879,9 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                                            + [markup.escape(e.text()) if formatted else e.text() for e in emails])
             written = [(capture_id, full_content)] if capture_id else []
             written += [(cid, items.store(block, names, block_formatted)) for cid, block, block_formatted in item_files]
+            # Replace it's old files go to _old versions last of all, so a move that fails rolls the save back as capture.md
+            # does; whatever fails after them, capture.md or the commit, moves them back (release 5.206, decision 917).
+            old_notes = _move_old_versions(fs, data_root, replacing, moved_old)
             for cid, text in written:
                 try:
                     fs.makedirs(captures.capture_folder(data_root, cid, model.captures[cid].saved))
@@ -814,11 +894,12 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     result = SaveResult(capture_id, created, t if is_upd else None, changes, added_people, "", agenda_targets=targets,
                         filed_capture=source_capture.id if source_capture else None, picked_task=draft.task,
                         meeting=t if draft.meeting else None, items=[cid for cid, _, _ in item_files], made=made, discussed=discussed, unused=unused,
-                        noted_on=t if page_note else None, noted_under=noted_under)
+                        noted_on=t if page_note else None, noted_under=noted_under, replaced=[r.doc for r in replacing])
+    result.problems += left_out + old_notes
     if capture_id or item_files:
         model = Model(conn)
         if capture_id:
-            _write_files(conn, data_root, fs, settings, capture_id, emails, documents, copies, created or t, result)
+            _write_files(conn, data_root, fs, settings, capture_id, emails, documents, copies, created or t, result, places=places)
             if said_doc:
                 write_transcript(conn, data_root, fs, settings, created or t, said_doc, said, transcript, result.problems)
             filed = model.capture_tasks(model.captures[capture_id])  # the task the capture's page is on, a new task first
@@ -842,7 +923,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                 tasks.update_task(conn, settings, task, at=at, via=capture_id, reminder=back or None)
     try:  # only the pages this save can reach (release 5.90, the review's F5); the daily work rewrites them all
         after = Model(conn)
-        touched = {x for x in (t, created, draft.task, *targets, *on_agendas) if x}
+        touched = {x for x in (t, created, draft.task, *targets, *on_agendas, *places.values(), *(o.task for r in replacing for o in r.olds)) if x}
         for cid in [capture_id, *result.items]:
             if cid and cid in after.captures:
                 touched.update(after.capture_tasks(after.captures[cid]))
@@ -854,6 +935,13 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     result.message = _message(conn, draft, result, targets, bool(draft.new_task.title.strip()))
     for subject in dict.fromkeys(not_on_today):  # release 5.167 (decision 780): said, as the Today item wasn't made
         result.message += " " + agenda.COLLECTION_NOT_ON_TODAY.format(title=tasks.get_task(conn, subject).title)
+    for r in replacing:  # release 5.206 (decision 917)
+        result.message += f" {r.name_now} replaced {dated_name(r.place.name)[1]}, which is kept in _old versions."
+        elsewhere = [o.task for o in r.olds if o.task != r.place.task]  # the second review of 2026-11-30, 4
+        if elsewhere:
+            on = _and_list([tasks.get_task(conn, x).title for x in dict.fromkeys(elsewhere)])
+            result.message += (f" Its saved files on {on} are kept in _old versions too." if len(elsewhere) > 1
+                               else f" Its saved file on {on} is kept in _old versions too.")
     moved = tasks.moved_words(result.changes)  # no one to ask here, so it moves them and says so (decision 249)
     if moved:
         result.message += f" {moved}"
@@ -1130,9 +1218,138 @@ def _parse_labels(model: Model) -> list[ParseLabel]:
     return [ParseLabel(label.name, tuple(label.keywords)) for label in model.active_labels()]
 
 
+@dataclass
+class _Answer:
+    """What a row's answer asks of the save (release 5.206, decision 916): the document; for Replace it, the saved file
+    under the capture's project whose folder takes the new file, and every current saved file of the document, each to be
+    kept as an old version (the review of 2026-11-30, ruling 5). ``place`` is None for Use the one there."""
+
+    doc: str
+    place: SavedCopy | None = None
+    olds: list[SavedCopy] = field(default_factory=list)
+    by: str = ""  # the row's name, for the words about a row its Replace it leaves out
+
+
+@dataclass
+class _Replacing:
+    """A document Replace it puts a new file in place for (release 5.206, decision 917): its saved file whose folder takes
+    the new one, every current saved file it retires, and the row's place in the capture; then the document's new name and
+    each retired file's name in its folder's ``_old versions``."""
+
+    doc: str
+    place: SavedCopy
+    olds: list[SavedCopy]
+    position: int
+    name_now: str = ""
+    moves: list[tuple[SavedCopy, str]] = field(default_factory=list)
+
+
+def _answers(m: Model, draft: CaptureDraft, data_root: Path) -> dict[int, _Answer]:
+    """The answers a save applies, by the row (its ``id``), checked once for the whole capture (release 5.206, as the review
+    of 2026-11-30 ruled). An answer applies only with a task picked (ruling 3); never to a file inside the data root
+    (ruling 2); Replace it only for a row being saved (a file on Save in DocRepo, or an attachment) whose document has a
+    saved file under the capture's project, and once a document (rulings 4 and 5). Anything else is saved as before, as
+    Keep both."""
+    out: dict[int, _Answer] = {}
+    if not draft.task:
+        return out
+    tasks = duplicates.project_tasks(m, draft.task)
+    replaced: set[str] = set()
+    for row in draft.files:
+        if row.answer not in (USE, REPLACE) or not row.match or row.match not in m.documents or duplicates.inside(row.path, data_root):
+            continue
+        if row.answer == USE:
+            out[id(row)] = _Answer(row.match)
+            continue
+        saving = row.save_a_copy or bool(row.part and row.part.attachment)
+        place = duplicates.newest_saved_in(m, row.match, tasks)
+        if not saving or place is None or row.match in replaced:
+            continue
+        replaced.add(row.match)
+        out[id(row)] = _Answer(row.match, place, m.saved_of(row.match), row.name)
+    return out
+
+
+def _link_answered(conn: sqlite3.Connection, capture_id: str, doc: str, *, saved: bool, extract: bool) -> None:
+    """Link an answered row's document to the capture, saying rightly whether this capture saved it (ruling 10): Replace it
+    did; Use the one there didn't, and doesn't undo another row's saving it."""
+    if conn.execute("SELECT 1 FROM capture_documents WHERE capture = ? AND document = ?", (capture_id, doc)).fetchone() is None:
+        captures.link_document(conn, capture_id, doc, save_a_copy=saved, extract=extract)
+    elif saved:
+        conn.execute("UPDATE capture_documents SET save_a_copy = 1 WHERE capture = ? AND document = ?", (capture_id, doc))
+
+
+@contextmanager
+def _put_back_on_failure(fs: SafeFS, data_root: Path, moved: list[tuple[Path, Path]]) -> Iterator[None]:
+    """Around the save's transaction (release 5.206, the review of 2026-11-30, ruling 8): any exception, a SaveError or
+    not, the commit's included, moves the old versions back to Files before it goes on. One that still can't go back
+    after the wait (second review, 2) is named in a SaveError, where it is and where it belongs, as docs.db, rolled back,
+    says it's in Files."""
+    try:
+        yield
+    except BaseException as e:
+        stuck = _move_back(fs, moved)
+        moved.clear()
+        if stuck and isinstance(e, Exception):
+            said = str(e) if isinstance(e, SaveError) else f"The save failed ({type(e).__name__}), so nothing was saved."
+            where = " ".join(f"The old {dated_name(source.name)[1]} couldn't go back to its Files folder: it's at "
+                             f"{target.relative_to(data_root)}, and belongs at {source.relative_to(data_root)}; move it back before "
+                             "saving again." for source, target in stuck)
+            raise SaveError(f"{said} {where}", e.focus if isinstance(e, SaveError) else "content") from e
+        raise
+
+
+def _move_old_versions(fs: SafeFS, data_root: Path, replacing: list[_Replacing], moved: list[tuple[Path, Path]]) -> list[str]:
+    """Move each retired saved file into its folder's ``_old versions`` (release 5.206, decision 917), by a rename inside
+    the data root that never copies (``SafeFS.rename``, ruling 7): nothing is deleted or overwritten. Each move is added to
+    ``moved``, for ``_put_back_on_failure``. Returns a problem for each old file that wasn't there to move (its record says
+    it's old all the same). A move that fails raises SaveError naming the row, so the save is rolled back, the files moved
+    back, and the window keeps the capture."""
+    notes: list[str] = []
+    for r in replacing:
+        for old, kept_as in r.moves:
+            files = data_root / "Tasks" / old.task / "Files"
+            source, target = files / old.name, files / captures.OLD_VERSIONS / kept_as
+            shown = dated_name(old.name)[1]
+            if not source.exists():
+                notes.append(f"The old {shown} wasn't in its task's Files folder, so nothing was moved to _old versions.")
+                log.warning("saved file %s of %s not there to move to _old versions", old.id, r.doc)
+                continue
+            try:
+                fs.rename(source, target)
+            except OSError as e:
+                log.warning("saved file %s of %s not moved to _old versions: %s", old.id, r.doc, type(e).__name__)
+                raise SaveError(f"{shown} couldn't be moved to _old versions ({type(e).__name__}), so nothing was saved. If it's "
+                                "open in another program, close it and Save again.", f"file:{r.position}") from e
+            moved.append((source, target))
+    return notes
+
+
+def _move_back(fs: SafeFS, moved: list[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
+    """Put old versions back where they were, when the save they were moved for is rolled back, each waiting out "access
+    denied" for a moment (``SafeFS.rename``). Returns those that still couldn't go back: (where it belongs, where it is)."""
+    stuck = []
+    for source, target in reversed(moved):
+        try:
+            fs.rename(target, source)
+        except OSError as e:
+            log.warning("an old version couldn't go back to Files: %s", type(e).__name__)
+            stuck.append((source, target))
+    return stuck
+
+
+def _old_text(data_root: Path, doc: str) -> str:
+    """A document's extracted text as it was, before a new file replaces it: what its version's difference starts from."""
+    try:
+        return (data_root / "Documents" / doc / "extracted.txt").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 def _write_files(
     conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, capture_id: str, emails: list[EmailItem],
     documents: list[tuple[str, FileRow, Attachment | None]], copies: list[tuple[str, str]], holder: str | None, result: SaveResult,
+    places: dict[str, str] | None = None,
 ) -> None:
     """Write the capture's other files, after its capture.md and its commit: its emails, its saved files, its pictures,
     then each document's extracted text. Each step that fails is noted in ``result.problems`` and the log, and the rest go
@@ -1141,11 +1358,20 @@ def _write_files(
     Release 5.145 (the save or link plan's decisions 629 and 631): an attachment is written straight into the task's Files
     folder as a saved file, and a file dropped on Save is copied there, so its text is read from that file, which is the
     document from then on. With no task (an unfiled capture), both stay in the capture's own folder until it's filed: an
-    attachment in its ``attachments``, a saved file in its ``Files`` (``captures.held_files``)."""
+    attachment in its ``attachments``, a saved file in its ``Files`` (``captures.held_files``).
+
+    Release 5.206 (decision 917): ``places`` names the task whose Files folder a replaced document's new saved file goes
+    in, the one the old file was in. When the old text and the new both have words, a document version keeps what
+    changed."""
     model = Model(conn)
     folder = captures.capture_folder(data_root, capture_id, model.captures[capture_id].saved)
     saved_names = dict(copies)  # document -> its name in the task's Files folder
     files = data_root / "Tasks" / holder / "Files" if holder else None
+    places = places or {}
+
+    def files_for(doc: str) -> Path | None:
+        return data_root / "Tasks" / places[doc] / "Files" if doc in places else files
+
     held = {} if holder else captures.held_files(data_root, model, model.captures[capture_id])
     # Outlook's SaveAs and SaveAsFile replace a file of the same name without asking, so each email and attachment has a
     # name of its own (release 5.26.1).
@@ -1164,8 +1390,9 @@ def _write_files(
     for doc, row, attachment in documents:
         if attachment:
             name = model.documents[doc].name  # attachment_name made it unique within the capture
-            saved = saved_names.get(doc) if files is not None else None
-            target = fs.checked_path(files / saved if saved else folder / "attachments" / name)
+            place = files_for(doc)
+            saved = saved_names.get(doc) if place is not None else None
+            target = fs.checked_path(place / saved if place is not None and saved else folder / "attachments" / name)
             try:
                 # Outlook's SaveAsFile replaces a file without asking, so one that's there already is never handed to it.
                 if target.exists():
@@ -1183,7 +1410,8 @@ def _write_files(
         elif row.path and not keeps_no_text(row.path):
             sources[doc] = Path(row.path)
             # A file dropped on Save: a file of DocRepo's own from now on, so nothing depends on the original staying put.
-            target = files / saved_names[doc] if files is not None and doc in saved_names else held.get(doc) if row.save_a_copy else None
+            place = files_for(doc)
+            target = place / saved_names[doc] if place is not None and doc in saved_names else held.get(doc) if row.save_a_copy else None
             if target is None:
                 continue
             try:
@@ -1193,7 +1421,13 @@ def _write_files(
                 log.warning("capture %s: saved file for %s failed: %s", capture_id, doc, type(e).__name__)
     pictures = {doc for doc, row, _ in documents if row.part and row.part.kind == "picture"}
     for doc, source in sources.items():
-        _record_text(conn, data_root, fs, settings, doc, source, result, picture=doc in pictures, shown=model.documents[doc].name)
+        before = _old_text(data_root, doc) if doc in result.replaced else ""
+        text = _record_text(conn, data_root, fs, settings, doc, source, result, picture=doc in pictures, shown=model.documents[doc].name,
+                            fresh=doc in result.replaced)
+        if before.strip() and text.strip() and before != text:
+            difference = duplicates.difference(before, text)
+            if difference:
+                captures.add_version(conn, doc, at=model.captures[capture_id].saved, difference=difference)
 
 
 def write_transcript(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, doc: str, name: str,
@@ -1212,19 +1446,20 @@ def write_transcript(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, sett
 
 
 def _record_text(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, doc: str, source: Path, result: SaveResult,
-                 picture: bool = False, shown: str = "", cap: int | None = None) -> None:
+                 picture: bool = False, shown: str = "", cap: int | None = None, fresh: bool = False) -> str:
     """Pull a document's plain text into Documents/<id>/extracted.txt, and note its size, time and checksum. A picture has
     no text to read, so that isn't a problem (release 5.33). ``shown`` is the name a problem says: the document's, not its
-    saved file's dated one."""
+    saved file's dated one. With ``fresh`` (a document whose saved file was just replaced, release 5.206), extracted.txt
+    is written even with no text, so the old file's words don't stay as the new one's. Returns the text read."""
     name = shown or source.name
     try:
         info = file_info(source)
     except OSError as e:
         result.problems.append(f"{name} couldn't be opened ({type(e).__name__}), so its text wasn't saved.")
         conn.execute("UPDATE documents SET text_status = 'error', text_note = ? WHERE id = ?", (f"couldn't open it ({type(e).__name__})", doc))
-        return
+        return ""
     found = extract_text(source, cap or settings.extracted_text_cap_chars)
-    if found.text:
+    if found.text or fresh:
         try:
             fs.write_text(data_root / "Documents" / doc / "extracted.txt", found.text)
         except OSError as e:
@@ -1236,6 +1471,7 @@ def _record_text(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             "UPDATE documents SET text_status = ?, text_chars = ?, text_note = ?, size = ?, modified = ?, sha256 = ?, checked = ? WHERE id = ?",
             (found.status, len(found.text), found.note or None, info.size, info.modified, info.sha256, stamp(datetime.now()), doc),
         )
+    return found.text
 
 
 def _unused_text(n: int) -> str:

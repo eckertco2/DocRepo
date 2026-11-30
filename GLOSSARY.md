@@ -181,7 +181,7 @@ These are the words DocRepo's code, docs and AI assistants use, and what each on
 - **Outlook category**: the task's name DocRepo adds to an Outlook email it files on that task, with Mark filed emails in Outlook on in Settings (release 5.33), so Outlook's own search finds it. It isn't a label.
 - **Link**: a web or SharePoint address kept as a document, with a file description, in place of a file. Its original is the address. DocRepo never opens or fetches it, so it has no extracted text; Copy link puts it on the clipboard.
 - **Pinned file**: a file pinned on a task in its Find files (release 5.35): one of the task's key documents, first on its Overview and listed in its Task.md. Pins are per task.
-- **Document version**: DocRepo's record that a linked file has changed, with the difference. It isn't a capture; it becomes part of the raw text log of the tasks linked to that document.
+- **Document version**: DocRepo's record that a document's file has changed, with the difference: a linked file that changed where it is, or a saved file replaced by a newer one at Save (release 5.206, the design workspace's `docs/mods/workspace-files-plan.md`, decision 918), the old one kept as an **old version** in its task's `Files\_old versions`, named "… (replaced <day>)", never deleted or overwritten. It isn't a capture; it becomes part of the raw text log of the tasks linked to that document.
 
 ## 5. Summaries and processing
 
