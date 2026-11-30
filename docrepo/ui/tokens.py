@@ -78,6 +78,9 @@ SIZE = {
     "row_today": 30,
     "today_head": 26,
     "today_head_empty": 30,
+    # lane D, release 5.200: a task's preview on hover, its width and how far it stands off the row it's beside
+    "preview_width": 280,
+    "preview_gap": 6,
 }
 
 
@@ -599,6 +602,15 @@ QWidget#capture QLineEdit[filled="true"]:focus, QWidget#capture QLineEdit[filled
 QWidget#capture QLineEdit#dateLine[filled="true"]:focus, QWidget#capture QLineEdit#dateLine[filled="dot"]:focus { padding-left: 7px; }
 QWidget#capture QCheckBox[filled="true"] { background: transparent; }
 QWidget#capture QToolButton#chip[filled="true"] { background: $sunken; border-color: transparent; }
+/* release 5.200: a task's preview on hover (the design workspace's today-work-preview-plan.md, decision 886), a floating
+   surface: its title, a grey name and its words per fact, the place's own words under them. */
+QFrame#taskPreview { background: $content; border: 1px solid $stroke_strong; border-radius: 0; }
+QLabel#previewTitle { color: $text; font-size: ${body}pt; font-weight: 600; }
+QLabel#previewName { color: $text3; font-size: ${caption}pt; }
+QLabel#previewFact { color: $text; font-size: ${caption}pt; }
+QLabel#previewFact[tone="quiet"] { color: $text3; }
+QLabel#previewFact[tone="late"] { color: $critical; }
+QLabel#previewNote { color: $text3; font-size: ${caption}pt; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */

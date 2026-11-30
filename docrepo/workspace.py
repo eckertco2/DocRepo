@@ -11,7 +11,8 @@ of tasks above it, its notes and theirs, and the resources of all of them.
   page's days and headings under its name, with Dates at its end. DocRepo runs no model, so the outline and each task's
   status are the summary.
 - **Dates** (681, 698 and 699): every date of what's gathered, soonest first: Due, Deadline, a Reminder, a wait's
-  follow-up, key dates (a plant activity as a plant event), and meetings with their next one. It adds no date kind, so
+  follow-up, key dates (a plant activity as a plant event), meetings with their next one, and since release 5.200 a
+  routine task's next one (``task_dates``, which the preview on hover reads too). It adds no date kind, so
   it retires none (698): a day is typed in Quick edit's words and written through the calls the task page uses, each
   change in the status log.
 - **The resources** (664, 679, 680 and 685): Links, Files, Email conversations, Meetings and Decisions of what's
@@ -191,8 +192,8 @@ def outline(m: Model, here: str, also: str | None = None) -> list[Entry]:
 
 
 # ---- Dates (decisions 681, 698 and 699) ----
-#: The order of a day's dates.
-KINDS = ("Deadline", "Due", "Meeting", "Key date", "Plant event", "Follow-up", "Reminder")
+#: The order of a day's dates. "Next" is a routine task's next occurrence (release 5.200, decision 885).
+KINDS = ("Deadline", "Due", "Next", "Meeting", "Key date", "Plant event", "Follow-up", "Reminder")
 #: How many earlier dates are folded behind Show earlier: every one before today.
 DAY_HINT = "A day in words: tomorrow, fri, 24 nov, or +3 for three workdays. Enter keeps it, Esc leaves it."
 
@@ -201,7 +202,7 @@ DAY_HINT = "A day in words: tomorrow, fri, 24 nov, or +3 for three workdays. Ent
 class DateRow:
     """A date in Dates: its day (a key date's first), its kind, the task it's on, its words, and what a change writes:
     "due", "deadline", "reminder" or "start" (the task's field), "key_date", "follow_up" (the wait's), or "" when it can't
-    be changed here (a repeating meeting's next one)."""
+    be changed here (a repeating meeting's or routine task's next one)."""
 
     day: date
     kind: str
@@ -230,38 +231,48 @@ def _meetings_of(m: Model, ids: list[str]) -> list[str]:
     return _unique(out)
 
 
+def task_dates(m: Model, tid: str, today: date) -> list[DateRow]:
+    """One task's own dates, unsorted (release 5.200, decision 885: Dates' loop, which the preview on hover reads too). A
+    meeting's is its day, its next one when it repeats; any other task's are its Due, Deadline, a wait's follow-up, its
+    Reminder (unless the follow-up set it), its open key dates, and since release 5.200 a routine task's next occurrence
+    ("Next", ``schedule.due_of``) when it isn't its Due's day. A closed task has none."""
+    t = m.task(tid)
+    if t.state == "Closed":
+        return []
+    if t.meeting:
+        d = due_of(t, today)
+        day = d.date if d else held_on(t)
+        if day is None:
+            return []
+        fld = "" if t.recurrence else "due" if t.due else "start" if t.start else "deadline" if t.deadline else ""
+        return [DateRow(day, "Meeting", tid, t.title, fld)]
+    rows: list[DateRow] = []
+    if t.due:
+        rows.append(DateRow(to_date(t.due), "Due", tid, t.title, "due"))
+    nxt = due_of(t, today) if t.recurrence else None
+    if nxt is not None and nxt.label == "Next" and nxt.date.isoformat() != t.due:
+        rows.append(DateRow(nxt.date, "Next", tid, t.title, ""))  # it moves with its series: changed in Edit task
+    if t.deadline and t.deadline != t.due:
+        rows.append(DateRow(to_date(t.deadline), "Deadline", tid, t.deadline_desc or t.title, "deadline", deadline=True))
+    w = waits.current(m, tid)
+    if w is not None and w.follow_up:
+        rows.append(DateRow(to_date(w.follow_up), "Follow-up", tid, f"Follow up with {waits.who(m, w)}", "follow_up", wait=w.id))
+    if t.reminder and not (w is not None and w.follow_up == t.reminder):
+        rows.append(DateRow(to_date(t.reminder), "Reminder", tid, t.title, "reminder"))
+    for kd in m.key_dates_of(tid):
+        if kd.done or not (kd.start or kd.end):
+            continue
+        first, last = to_date(kd.start or kd.end), to_date(kd.end or kd.start)
+        rows.append(DateRow(first, "Plant event" if kd.plant else "Key date", tid, kd.description or "A key date", "key_date",
+                            end=last if last != first else None, key_date=kd.id, deadline=kd.deadline))
+    return rows
+
+
 def dates(m: Model, picked: str, today: date) -> list[DateRow]:
     """Every date of what's gathered (680), soonest first, a day's in ``KINDS`` order. Closed tasks' dates are done with."""
     ids = gathered(m, picked)
-    rows: list[DateRow] = []
-    for tid in _meetings_of(m, ids):
-        t = m.task(tid)
-        if t.state == "Closed":
-            continue
-        d = due_of(t, today)
-        day = d.date if d else held_on(t)
-        if day is not None:
-            fld = "" if t.recurrence else "due" if t.due else "start" if t.start else "deadline" if t.deadline else ""
-            rows.append(DateRow(day, "Meeting", tid, t.title, fld))
-    for tid in ids:
-        t = m.task(tid)
-        if t.state == "Closed" or t.meeting:
-            continue
-        if t.due:
-            rows.append(DateRow(to_date(t.due), "Due", tid, t.title, "due"))
-        if t.deadline and t.deadline != t.due:
-            rows.append(DateRow(to_date(t.deadline), "Deadline", tid, t.deadline_desc or t.title, "deadline", deadline=True))
-        w = waits.current(m, tid)
-        if w is not None and w.follow_up:
-            rows.append(DateRow(to_date(w.follow_up), "Follow-up", tid, f"Follow up with {waits.who(m, w)}", "follow_up", wait=w.id))
-        if t.reminder and not (w is not None and w.follow_up == t.reminder):
-            rows.append(DateRow(to_date(t.reminder), "Reminder", tid, t.title, "reminder"))
-        for kd in m.key_dates_of(tid):
-            if kd.done or not (kd.start or kd.end):
-                continue
-            first, last = to_date(kd.start or kd.end), to_date(kd.end or kd.start)
-            rows.append(DateRow(first, "Plant event" if kd.plant else "Key date", tid, kd.description or "A key date", "key_date",
-                                end=last if last != first else None, key_date=kd.id, deadline=kd.deadline))
+    rows = [r for tid in _meetings_of(m, ids) for r in task_dates(m, tid, today)]
+    rows += [r for tid in ids if not m.task(tid).meeting for r in task_dates(m, tid, today)]
     return sorted(rows, key=lambda r: (r.day, KINDS.index(r.kind), r.words.casefold()))
 
 
@@ -318,7 +329,7 @@ def change_day(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
         return edits.set_key_dates(conn, data_root, fs, settings, row.task, rows, at)
     if row.field == "follow_up":
         return set_follow_up(conn, data_root, fs, settings, row.task, day, at, model)
-    raise edits.EditError("A repeating meeting's next one moves with its series: change it in Edit task.")
+    raise edits.EditError("A repeating meeting's or routine task's next one moves with its series: change it in Edit task.")
 
 
 #: The status log's field for a follow-up day changed in Dates.
