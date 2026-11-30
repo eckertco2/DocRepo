@@ -17,7 +17,8 @@ the Task view.
   shell.
 
 Starting the program is the caller's (``start``): the window runs it on a worker thread, so a slow LAN drive never
-freezes it, and says so if the file isn't there.
+freezes it, and says so if the file isn't there. Since release 5.198 (decision 877) the program Windows starts may take
+the foreground, so it opens in front of DocRepo rather than behind it (``let_it_come_forward``).
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from docrepo import foreground
 from docrepo.links import read_address
 from docrepo.overview import Record
 
@@ -92,15 +94,30 @@ def start_own_file(path: Path, starter: Callable[[str], None] | None = None) -> 
     return None
 
 
+def let_it_come_forward() -> None:
+    """Just before Windows starts a file's program (release 5.198, decision 877): DocRepo, in front after the owner's
+    click, lets whichever program Windows starts take the foreground (``AllowSetForegroundWindow`` for any process), so
+    Outlook for a ``.msg`` or Excel for a workbook opens in front rather than behind. There's no window to move. Nothing
+    offscreen or without Qt (``foreground.desktop``); a refusal is logged, never raised."""
+    desk = foreground.desktop()
+    if desk is None:
+        return
+    try:
+        foreground.allow_any(desk)
+    except foreground.ForegroundError as e:
+        log.info("the file's program may open behind: %s", e)
+
+
 def start(path: str, starter: Callable[[str], None] | None = None, exists: Callable[[Path], bool] = Path.exists) -> str | None:
     """Start a file in its own program. Returns None when it started, else what went wrong, in words. Run it off the UI
-    thread: on a LAN drive, finding the file can take seconds."""
+    thread: on a LAN drive, finding the file can take seconds. The program is let come to the front (decision 877)."""
     target = Path(path)
     if not openable(path):
         return f"{target.name} isn't a document DocRepo opens."
     try:
         if not exists(target):
             return f"{target.name} isn't at {folder_of(path)} any more."
+        let_it_come_forward()
         (starter or os.startfile)(str(target))  # noqa: S606 - Windows' "open", for documents on the allow-list only
     except OSError as e:
         return f"{target.name} couldn't be opened ({type(e).__name__})."

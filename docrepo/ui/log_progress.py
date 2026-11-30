@@ -22,9 +22,12 @@ on a reply to wait on someone"; a person added picks Waiting on a reply, and the
 Waiting on a reply picked with nobody takes the email's To people back, or puts the cursor in Waiting on. With Closed the
 Today row is off.
 
-Enter keeps it all (``docrepo.progress.log_progress``) and then, for a draft in its own window under decision 590 A,
-sends it; an inline reply, or a send Outlook refuses, comes back to the front for the owner to send. Esc closes it,
-keeping nothing. ``ui.wheels`` keeps one window, as it keeps the quick summary.
+Enter keeps it all (``docrepo.progress.log_progress``) and then, under decision 590 A, sends the draft: one in its own
+window, or since release 5.198 (the design workspace's ``docs/mods/fixes-2026-11-20-plan.md``, decision 878) a reply in
+the reading pane, popped out into its own window first (``outlook.pop_out``); a send Outlook refuses, or a reply that
+won't pop out, comes back to the front for the owner to send. Outlook is let take the foreground before the window hides
+(decision 875), so what it shows comes in front. Esc closes it, keeping nothing. ``ui.wheels`` keeps one window, as it
+keeps the quick summary.
 
 Since release 5.164 (the design workspace's ``docs/mods/log-progress-whole-plan.md``, decisions 750 to 754):
 - the draft is sent with nothing set on it first (750), and once sent, or shown, the window holds nothing of Outlook's;
@@ -408,16 +411,17 @@ class LogProgress(QWidget):
         elif self.email is None:
             self.after.setText("Nothing is sent: the line and the email you attached are kept on the task." if self.attached is not None
                                else "Nothing is sent: the line, the wait and the day it comes back are kept.")
+        elif sends and self.email.inline:
+            self.after.setText("DocRepo sends this reply once it's logged: it pops out of the reading pane for a moment.")
         elif sends:
             self.after.setText("DocRepo sends this email for you once it's logged.")
-        elif self.email.inline:
-            self.after.setText("Outlook won't let a program send a reply in the reading pane: Enter logs, then press Send there.")
         else:
             self.after.setText("Then the email comes to the front: press Send.")
 
     def sends(self) -> bool:
-        """Whether Enter sends (decision 590 A): a draft in its own window, with Settings' Log progress sends on."""
-        return self.email is not None and not self.email.inline and self.ctx.settings.progress_sends and not self.next_step
+        """Whether Enter sends (decision 590 A): the draft, in its own window or (since release 5.198, decision 878) in the
+        reading pane, with Settings' Log progress sends on."""
+        return self.email is not None and self.ctx.settings.progress_sends and not self.next_step
 
     # ---- the fields ----
     def pick_task(self) -> None:
@@ -612,6 +616,8 @@ class LogProgress(QWidget):
         draft, subject = self.draft, self.email.subject if self.email else ""
         attached = self.attached is not None
         self.draft = self.email = self.attached = None  # the window holds nothing of Outlook's (decision 751)
+        if draft is not None:  # while DocRepo is still in front, Outlook is let come forward (release 5.198, decision 875)
+            outlook.allow_outlook("Log progress")
         self.hide()  # before Outlook is asked, so no prompt of Outlook's sits under it (decision 752)
         said, trouble = said_after(self.model(), done, self.state_key, self.today()), False
         if attached:

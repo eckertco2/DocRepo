@@ -111,6 +111,14 @@ def build_parser() -> argparse.ArgumentParser:
     try_bar.add_argument("--seconds", type=float, default=30, help="how long it's kept (default: 30)")
     try_bar.add_argument("--leave", action="store_true", help="end without giving it back, to see what Windows does with it")
     try_bar.add_argument("--check", action="store_true", help="only report the working area now: run it after --leave")
+    # Release 5.198 (the fixes plan of 2026-11-20, decision 879): for the corporate computer, never this one.
+    try_outlook = commands.add_parser("outlook-try", help="try Outlook's windows coming to the front (release 5.198): a click in a small "
+                                                          "window of its own opens a blank draft, addressed to nobody and closed without "
+                                                          "saving, and says whether it came to the front on the pointer's monitor; then, "
+                                                          "with a reply to yourself in the reading pane, it asks before popping it out "
+                                                          "and sending it, and sends nothing without your yes. Kept in System\\diagnostics. "
+                                                          "It opens a window")
+    try_outlook.add_argument("--seconds", type=float, default=3, help="how long the blank draft stays open before it's closed (default: 3)")
     commands.add_parser("make-shortcut", help="make DocRepo.lnk, to move into your Startup folder so DocRepo starts when you sign in")
     set_hotkey = commands.add_parser("set-hotkey", help="choose the capture window's hotkey, such as \"Ctrl+Alt+Space\"")
     set_hotkey.add_argument("keys")
@@ -625,6 +633,78 @@ def cmd_appbar_try(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_outlook_try(args: argparse.Namespace) -> int:
+    """Try Outlook's windows coming to the front, and a reply in the reading pane sent (release 5.198, the fixes plan's
+    decision 879; ``outlook.try_out``). Its first part runs on a click in a small window of its own, as a click in DocRepo's
+    window would; its second sends only on a yes typed here. Prints its report and keeps it in System\\diagnostics,
+    measurements only. Windows' own desktop only, and never on the personal computer: it opens a window."""
+    import os
+
+    from docrepo import foreground, timings
+
+    if os.name != "nt":
+        print("outlook-try needs Windows and classic Outlook.", file=sys.stderr)
+        return 1
+    from PySide6.QtCore import QEventLoop, Qt, QTimer
+    from PySide6.QtGui import QCursor, QGuiApplication
+    from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
+
+    qt = QApplication.instance() or QApplication([])
+    if QGuiApplication.platformName() != "windows":
+        print("outlook-try needs Windows' own desktop: it opens a window, and Outlook's.", file=sys.stderr)
+        return 1
+    qt.setQuitOnLastWindowClosed(False)  # its window closing mustn't end the waits of part 2
+    root = _data_root(args)
+    settings = Settings.load(root) if root is not None and (root / SETTINGS_FILE).exists() else None
+    fs = make_safe_fs(root, settings) if settings is not None else None
+    scratch = outlook.copy_path(fs, root) if fs is not None and root is not None else None
+    me = ""
+    if settings is not None and settings.me and root is not None and fs is not None:
+        with closing(db.connect(fs, root)) as conn:
+            person = Model(conn).people.get(settings.me)
+            me = (person.email or "").strip() if person is not None else ""
+    _utf8_stdout()
+
+    def click(run: Callable[[], None]) -> bool:
+        """The try-out's own window, on the pointer's monitor: its button runs the first part, as a click in DocRepo would."""
+        loop, clicked = QEventLoop(), []
+        w = QWidget()
+        w.setWindowTitle("DocRepo outlook-try")
+        lay = QVBoxLayout(w)
+        lay.addWidget(QLabel("Put this window on one monitor and Outlook on another,\nthen click the button with the pointer on this one."))
+        button = QPushButton("Open a blank draft in Outlook")
+        lay.addWidget(button)
+
+        def go() -> None:
+            clicked.append(True)
+            run()
+            w.close()
+
+        button.clicked.connect(go)
+        w.destroyed.connect(loop.quit)
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        w.adjustSize()
+        w.move(screen.availableGeometry().center() - w.rect().center())
+        w.show()
+        loop.exec()
+        return bool(clicked)
+
+    def wait(seconds: float) -> None:
+        loop = QEventLoop()
+        QTimer.singleShot(int(seconds * 1000), loop.quit)
+        loop.exec()
+
+    qt.processEvents()
+    print("A small window opens: click its button with the pointer on the monitor you want the draft on.", flush=True)
+    text = outlook.try_out(foreground.WindowsDesktop(), click, input, wait, scratch=scratch, me=me, seconds=args.seconds)
+    print(text)
+    if fs is not None and root is not None:
+        path = timings.save_report(fs, root, text, datetime.now(), prefix="outlook-try")
+        print(f"Kept as {path.relative_to(root)} in the data root. Bring it, or the text above, to the personal computer.")
+    return 0
+
+
 def cmd_backup(args: argparse.Namespace) -> int:
     """Make a backup now, and say what it did."""
     opened = _open(args)
@@ -708,6 +788,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "usage": cmd_usage,
     "timings": cmd_timings,
     "appbar-try": cmd_appbar_try,
+    "outlook-try": cmd_outlook_try,
     "make-shortcut": cmd_make_shortcut,
     "set-hotkey": cmd_set_hotkey,
     "where": cmd_where,

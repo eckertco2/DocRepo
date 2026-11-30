@@ -779,7 +779,7 @@ class SettingsView(QWidget):
             self.colour.addItem("None: leave Outlook's list alone" if name == "None" else name, name)
         self.colour.setFixedWidth(240)
         self.progress_sends = QCheckBox("Log progress sends the email")
-        self.progress_sends.setToolTip("Enter in Log progress sends the draft in its own window, held a minute in the Outbox")
+        self.progress_sends.setToolTip("Enter in Log progress sends the email you're writing, in its own window or the reading pane")
         # The email link filter (release 5.146, decisions 635 to 637 and 639): two lists of sites and Other links.
         self.links_keep = SiteList("Always keep", (), "Such as example.sharepoint.com\nor intranet.example.com")
         self.links_drop = SiteList("Never keep", layer0.DEFAULT_DROP, "Such as zoom.us")
@@ -794,10 +794,10 @@ class SettingsView(QWidget):
                            "changes, and nobody on the email sees it.", self.categories),
             ("Category colour", "A new category goes on Outlook's list of categories in this colour, so it shows on the email. One "
                                 "already on the list keeps its own colour.", self.colour),
-            ("Log progress", "With this on, Enter in Log progress sends the email you're writing in its own window, after keeping the "
-                             "line, the wait and the follow-up; it's held a minute in the Outbox, where you can still stop it. A reply in "
-                             "the reading pane can't be sent by a program, so it comes back to the front for you to send, as every "
-                             "email does with this off.", self.progress_sends),
+            ("Log progress", "With this on, Enter in Log progress sends the email you're writing, after keeping the line, the wait "
+                             "and the follow-up. A reply in the reading pane pops out into its own window for a moment first, since "
+                             "Outlook won't let a program send it there. If Outlook won't send it, it comes back to the front for you "
+                             "to send, as every email does with this off.", self.progress_sends),
             ("Always keep", "When an email's links are pulled out, a link from one of these sites always gets its row, ticked. One "
                             "a line: a domain, which covers its subdomains, or a domain and the start of a path. Add your "
                             "SharePoint's and intranet's.", self.links_keep),

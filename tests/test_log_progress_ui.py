@@ -1,7 +1,8 @@
 """Release 5.139, the Log progress window, offscreen (the design workspace's ``docs/mods/email-progress-plan.md``, decisions
 580 to 598): opening on a draft (a reply its conversation names, a new email, an inline reply) or on none, the fields,
-Enter keeping it all and then sending (590 A), an inline reply or a refused send coming back to the front, Esc keeping
-nothing, and the status card's Got it. A fake Outlook draft stands in for Outlook. Every name here is made up."""
+Enter keeping it all and then sending (590 A; an inline reply too since release 5.198, decision 878), a refused send or
+a reply that won't pop out coming back to the front, Esc keeping nothing, and the status card's Got it. A fake Outlook
+draft stands in for Outlook. Every name here is made up."""
 from __future__ import annotations
 
 import os
@@ -81,13 +82,47 @@ def test_enter_keeps_it_all_then_sends(window):
     assert window.said == [("Sent, and logged on Rigging plan: waiting on Mike, follow up Tue 13 Oct.", False)]
 
 
-def test_an_inline_reply_is_logged_and_brought_back_to_send(window):
+def test_an_inline_reply_is_logged_then_sent(window):
+    """Release 5.198, decision 878: a reply in the reading pane is sent too, popped out first (``outlook.send_draft``)."""
     window.open_for(draft(inline=True), task=RIGGING)
-    assert window.enter.text() == "Log" and "reading pane" in window.after.text()
+    assert window.enter.text() == "Send and log" and "pops out of the reading pane" in window.after.text()
+    assert "a reply in the reading pane" in window.email_line.text()
     window.line.setText("Replied to Mike in the reading pane")
     window.submit()
-    assert window.outlook_calls == [("show", "RE: Crane quote")]
-    assert window.said[-1][0].endswith("Press Send in Outlook.")
+    assert window.outlook_calls == [("send", "RE: Crane quote")]
+    assert window.said[-1][0].startswith("Sent, and logged on Rigging plan")
+
+
+def test_an_inline_reply_that_wont_pop_out_comes_back_to_send(window, monkeypatch):
+    def refuse(draft):
+        raise outlook.OutlookError("Outlook didn't pop the reply out of the reading pane in time.")
+
+    monkeypatch.setattr(outlook, "send_draft", refuse, raising=False)
+    window.open_for(draft(inline=True), task=RIGGING)
+    window.line.setText("Replied to Mike in the reading pane")
+    window.submit()
+    assert window.outlook_calls == [("show", "RE: Crane quote")] and window.said[-1][1]
+    assert window.said[-1][0].endswith("press Send in Outlook.")
+
+
+def test_outlook_is_let_come_forward_while_the_window_is_still_in_front(window, monkeypatch):
+    """Release 5.198, decision 875: the grant comes before the window hides, while DocRepo still holds the foreground."""
+    granted: list[bool] = []
+    monkeypatch.setattr(outlook, "allow_outlook", lambda step: granted.append(window.isVisible()))
+    window.open_for(draft(), task=RIGGING)
+    window.line.setText("Asked Mike for the crane vendor's quote")
+    window.submit()
+    assert granted == [True] and not window.isVisible() and window.outlook_calls == [("send", "RE: Crane quote")]
+    window.open_for(None, task=RIGGING)  # no email: nothing of Outlook's to let forward
+    window.line.setText("Called the crane vendor")
+    window.submit()
+    assert granted == [True]
+
+
+def test_with_progress_sends_off_an_inline_reply_only_logs(window):
+    window.ctx.settings.progress_sends = False
+    window.open_for(draft(inline=True), task=RIGGING)
+    assert window.enter.text() == "Log" and window.after.text() == "Then the email comes to the front: press Send."
 
 
 def test_a_refused_send_comes_back_to_the_front(window, monkeypatch):

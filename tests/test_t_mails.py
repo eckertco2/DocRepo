@@ -418,7 +418,8 @@ def test_a_report_line_is_ok_failed_or_a_finding():
 
 def test_nothing_here_sends_an_email():
     """DocRepo never sends an email of its own (the rules file): no Send in the T-mail code. The one Send in DocRepo is
-    ``outlook.send_draft``'s, Log progress's (release 5.139, decision 590 A), which ``test_ask_update`` pins down."""
+    ``outlook.send_draft``'s, Log progress's (release 5.139, decision 590 A; and ``outlook-try``'s on its own yes, release
+    5.198), which ``test_ask_update`` pins down."""
     root = Path(__file__).resolve().parent.parent / "docrepo"
     for name in ("conversations.py", "diagnose.py", "ui/t_mails.py"):
         text = (root / name).read_text(encoding="utf-8")
