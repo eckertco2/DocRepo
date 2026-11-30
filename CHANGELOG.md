@@ -6,10 +6,11 @@ Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/m
 
 ## Next train
 
-Release 5.197 fixes two errors the owner reported (the design workspace's `docs/mods/fixes-2026-11-20-plan.md`), so it ships as a train of its own once it's merged (decision 466); not pushed yet.
+Release 5.197 fixes two errors the owner reported (the design workspace's `docs/mods/fixes-2026-11-20-plan.md`), so it ships as a train of its own once it's merged (decision 466); not pushed yet. Release 5.199 is for the settling train after the redesign (decision 920).
 
 | Release | Date | What |
 |---|---|---|
+| 5.199 | 2026-11-20 | Work on it on Today's rows (the design workspace's `docs/mods/today-work-preview-plan.md`, decisions 880 to 884, taken as recommended). On the Today side panel, widened, a task's row under the pointer shows **Later** and **Work on it**, in place of Later, Done and Remove; Work on it is the tile menu's line: the task becomes the one you're working on, its workspace opens in front, and it moves under Now. **W** does the same on the keyboard's row. A note's row and the Now row show nothing there. Done is still Space, the right-click menu, the detail's bar and Log progress; Remove is still Delete, the right-click menu and the detail's bar. The browse window's Today view the same: a row's icons are Edit, Note, Later and Work on it (the workspace's icon), and Done and Remove are on its right-click menu. The menu's Done and the key map now say what Done does (Log progress on Closed for an open task). No schema change, no new setting. |
 | 5.197 | 2026-11-20 | Two small fixes (decisions 873 and 874, taken as recommended). A file, a folder, a web link or an Outlook email dropped on the Today side panel's Now row (the current task, from Work on it) opens the capture window as an Update on that task, as on any Today row, also when the task isn't on Today; the row under the drag is outlined, and DocRepo's own cover for an email draws Now as a target too. Before, Now refused every drop. On a task's notes page, Ctrl+Alt+1, 2 or 3 on an empty line makes what's typed next heading size at once, as the format bar's Heading menu does; before, the words stayed body type until the key was pressed again. And a heading whose words were deleted, made text with Ctrl+Alt+0, takes body text, no longer saved as bold. No schema change, no new key. |
 
 ## Train of 2026-11-20

@@ -154,7 +154,8 @@ class TodayList:
                     item.setData(0, RULE_ROLE, today_bins.colour_of(band).name())
                     item.setToolTip(0, item.toolTip(0) + "\n" + RULE_TIP)
                 self._movable(item, a.id, first=a.id == half[0], last=a.id == half[-1], band=name if len(bands) > 1 else "",
-                              urgent=(a.id in hot) if halves[True] and halves[False] else None)
+                              urgent=(a.id in hot) if halves[True] and halves[False] else None,
+                              own=self._today_closers(a.id, t.id if t else None))  # Done and Remove, the menu's (decision 883)
         if head is not None:
             head.setExpanded(True)
         if not m.today_items():
@@ -188,17 +189,21 @@ class TodayList:
                                   lambda key, kind, paths: self.drop_on_task(key[1], kind, paths))
 
     # ---- Today in the owner's order (release 5.148, decisions 643 to 646) ----
-    def _movable(self, item, item_id: int, first: bool, last: bool, band: str = "", urgent: bool | None = None) -> None:
+    def _movable(self, item, item_id: int, first: bool, last: bool, band: str = "", urgent: bool | None = None,
+                 own: list[tuple[str, Callable[[], None], str]] | None = None) -> None:
         """A Today item's row: dragged by its number, landed on only before or after (Qt's line between rows), with Move to
         top and Move to bottom on its right-click menu, each where it would move it: in its band since release 5.154
         (decision 689), ``band`` naming it when Today has more than one, and since release 5.176 in its half (decision 820),
-        ``urgent`` saying which when the band has both."""
+        ``urgent`` saying which when the band has both. ``own``: the menu's lines before them, Done and Remove since release
+        5.199 (decision 883)."""
         item.setData(0, MOVE_ROLE, ("today", item_id))
         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
         where = f"in {band}" if band else "on Today"
         if urgent is not None:
             where = f"among {'the urgent tasks' if urgent else 'the tasks after the urgent ones'} {where}"
-        lines = [] if first else [("Move to top", lambda: self.move_today(item_id, to="top"), f"First {where}. Alt+Up moves it one place")]
+        lines = list(own or [])
+        if not first:
+            lines.append(("Move to top", lambda: self.move_today(item_id, to="top"), f"First {where}. Alt+Up moves it one place"))
         if not last:
             lines.append(("Move to bottom", lambda: self.move_today(item_id, to="bottom"), f"Last {where}. Alt+Down moves it one place"))
         self.tree.set_menu_lines(item, lines)
@@ -440,14 +445,22 @@ class TodayList:
         elif kind:
             self.capture.dropped(kind, list(paths or []))
 
-    def _today_actions(self, item_id: int, task_id: str | None) -> list[tuple[str, Callable[[], None], str]]:
-        """A Today item's actions. A task has Edit (Edit task) and Note; a note has Edit and Make it a task (mods log round 2,
-        M0040). Then Done and Remove. A quick task's row menu has Put under… too (release 5.99, decision 394)."""
+    def _today_actions(self, item_id: int, task_id: str | None, work: bool = True) -> list[tuple[str, Callable[[], None], str]]:
+        """A Today item's actions, its strip and the top of its right-click menu. A task has Edit (Edit task), Note, Later… and,
+        since release 5.199 (the design workspace's ``docs/mods/today-work-preview-plan.md``, decision 883), Work on it in
+        place of Done and Remove, which are its menu's own lines now (``_today_closers``); ``work`` False for the task under
+        Now, which is being worked (decision 882). A note has Edit and Make it a task (mods log round 2, M0040). A quick
+        task's row menu has Put under… too (release 5.99, decision 394)."""
         links = ((("Edit", lambda: self.edit_task(task_id), "Edit task (E). A quick task's right-click menu has Put under…, to file it"),
                   ("Note", lambda: self.open_capture(task=task_id, mode="note"), "Add a note, with files, to the task (N)"),
                   ("Later…", lambda: self.later_menu(task_id, item_id), LATER_TIP)) if task_id else
                  (("Edit", lambda: self.edit_today_note(item_id), "Change the note's text"),
                   ("Make it a task", lambda: self.make_today_task(item_id), "Make it a quick task, under Quick tasks, in the note's place")))
+        if task_id and work:
+            from docrepo.ui import workspace as workspace_ui
+
+            links = (*links, (workspace_ui.WORK_ON_IT, lambda: current_ui.work_on(self, task_id),
+                              "It becomes the task you're working on, first on Today under Now, and its workspace opens (W)"))
         if task_id and waits.current(self.model(), task_id) is not None:  # a wait's row (release 5.139, decision 595)
             from docrepo import conversations
             from docrepo.ui import t_mails
@@ -458,6 +471,12 @@ class TodayList:
                 links = (("Reply all", lambda: t_mails.reply_all(self, c.id, e.pos, task_id), "Reply all to the newest email on the task, "
                           "to follow up; then Log progress on it"), *links)
             links = (("Got it", lambda: self.got_it(task_id), "The answer came: stop waiting, and take away the follow-up"), *links)
-        return [*links, ("Done", lambda: self.close_today_item(item_id, "Done", log=True),
-                         "Log progress on it, on Closed: Enter takes it off Today" if task_id else "Take it off Today as done"),
+        return list(links)
+
+    def _today_closers(self, item_id: int, task_id: str | None) -> list[tuple[str, Callable[[], None], str]]:
+        """Done and Remove, a Today item's right-click menu lines with no button on the row (release 5.199, decision 883):
+        Done ticks it (on an open task Log progress on Closed, since release 5.166), Remove takes it off Today. The side
+        panel's Space and Delete are as they were."""
+        return [("Done", lambda: self.close_today_item(item_id, "Done", log=True),
+                 "Log progress on it, on Closed: Enter takes it off Today" if task_id else "Take it off Today as done"),
                 ("Remove", lambda: self.close_today_item(item_id, "Removed"), "Take it off Today")]

@@ -96,8 +96,9 @@ PANEL_KEYS = (
     ("Up, Down", "Moves between Today's items"),
     ("Alt+Up, Alt+Down", "Moves the item itself up or down Today's list (release 5.148)"),
     ("Enter", "Shows the item's detail"),
-    ("Space", "Done: off Today, and on a task an Update opens on it"),
+    ("Space", "Done: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today"),
     ("Delete", "Removes it from Today"),
+    ("W", "Work on it: the task becomes the one you're working on, under Now, and its workspace opens (release 5.199)"),
     ("N", "A quick task, or a note, typed into Today (release 5.189)"),
     ("Esc", "Back from the detail; then it contracts and the keyboard goes back to the window you were in"),
 )

@@ -21,6 +21,10 @@ Release 5.148 (``docs/mods/today-order-plan.md``, decisions 643 to 648): Today's
 While the panel is widened a row can be dragged, with a line where it will land; Alt+Up and Alt+Down move the one the
 keyboard is on, and the right-click menu has Move to top and Move to bottom. The move is the browse tool's own. A row's drag
 is told from a file's by its own format, so a file, link or email dropped on a task's row still opens an Update.
+
+Release 5.199 (``docs/mods/today-work-preview-plan.md``, decisions 880 to 884): a task's row shows Later and **Work on it**
+under the pointer, in place of Done and Remove, and W on the keyboard's row does the same; a note's row and Now show none.
+Done is still Space, the right-click menu, the detail's bar and Log progress; Remove is Delete, the menu and the detail's bar.
 """
 from __future__ import annotations
 
@@ -76,6 +80,7 @@ from docrepo.ui.state_menu import UNDO_MS, UndoButton
 from docrepo.ui.style import page_css, style_sheet
 from docrepo.ui.tokens import C
 from docrepo.ui.wheel_window import animations_on
+from docrepo.ui.workspace import WORK_ON_IT
 from docrepo.views import DueCell, due_cell, project_text, since_text, today_bands, today_due_entries
 
 if TYPE_CHECKING:
@@ -104,6 +109,10 @@ COVER_EMAIL = "Drop on a task: DocRepo keeps the email whole"
 COVER_FILE = "Drop on a task: DocRepo keeps the file as it's handed over"
 #: A Today row dragged within the panel (release 5.148, decision 643): its item's number. Not a file, link or email.
 ROW_MIME = "application/x-docrepo-today-item"
+#: Work on it's tooltip on a task's row (release 5.199, decision 880).
+WORK_ON_TIP = "It becomes the task you're working on, first on Today under Now, and its workspace opens (W)"
+#: Done's tooltip on the panel's menus (release 5.199, decision 884): what it has done since release 5.166 (decision 755).
+DONE_TIP = "Log progress on it, on Closed: Enter takes it off Today"
 
 QSS = """
 QWidget#todayPanel {{ background: {content}; border: 1px solid {stroke_strong}; }}
@@ -322,9 +331,10 @@ class _Row(_EdgeFrame):
     circle, its title and the days to its nearer date; widened, Today's Done box before it and its depth ticks and marks.
     A note keeps its tick box, its title and its date. A row is one line, at rest, widened and under the pointer (release
     5.165, decision 772, in place of decision 440's second line): its project, "reminder" and how long it's been carried
-    are in its tooltip, and Later, Done and Remove are drawn over its right-hand end while the pointer is on it, or it's
-    the current row, outside the layout, so nothing moves. A click opens the panel's detail; a task's double-click opens
-    its workspace (release 5.165, decision 756), and its right-click is the tile's menu (573)."""
+    are in its tooltip, and a task's Later and Work on it (release 5.199, decision 880, in place of Later, Done and
+    Remove) are drawn over its right-hand end while the pointer is on it, or it's the current row, outside the layout, so
+    nothing moves; a note has none (decision 881). A click opens the panel's detail; a task's double-click opens its
+    workspace (release 5.165, decision 756), and its right-click is the tile's menu (573), with Done and Remove."""
 
     def __init__(self, panel: TodayPanel, item_id: int, task_id: str | None, title: str, sub: str, due: DueCell | None,
                  state: str = "", edge: str = "", tile: task_tile.Tile | None = None) -> None:
@@ -374,17 +384,29 @@ class _Row(_EdgeFrame):
         bl = QHBoxLayout(self.buttons)
         bl.setContentsMargins(4, 0, 2, 0)
         bl.setSpacing(0)
-        for label, how in ((("Later", self.later_clicked),) if task_id else ()) + (("Done", self.done_clicked), ("Remove", self.remove_clicked)):
+        for label, how, tip in self.bar_links():
             b = QPushButton(label, objectName="tpLink")
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setToolTip(tip)
             b.clicked.connect(how)
             bl.addWidget(b)
         self.buttons.hide()
         self.setMouseTracking(True)
         self._press: QPoint | None = None  # where the left button went down, for a drag (release 5.148)
 
+    def bar_links(self) -> list[tuple[str, Callable[[], None], str]]:
+        """What's drawn over the row's right-hand end (release 5.199, the design workspace's
+        ``docs/mods/today-work-preview-plan.md``, decisions 880 and 881, in place of decision 772's Later, Done and Remove): a
+        task's Later and Work on it; a note's nothing, as its circle ticks it and Remove is on its menu and the Delete key.
+        Done stays on Space, the right-click menu, the detail's bar and Log progress."""
+        if not self.task_id:
+            return []
+        return [("Later", self.later_clicked, "Off Today until a later day, when its reminder puts it back"),
+                (WORK_ON_IT, self.work_clicked, WORK_ON_TIP)]
+
     def show_buttons(self, on: bool) -> None:
-        """Later, Done and Remove over the row's right-hand end, outside the layout (decision 772)."""
+        """The bar's links over the row's right-hand end, outside the layout (decision 772); never for a row with none."""
+        on = on and bool(self.buttons.findChildren(QPushButton))
         if on:
             self.buttons.adjustSize()
             size = self.buttons.sizeHint()
@@ -397,20 +419,18 @@ class _Row(_EdgeFrame):
         if self.buttons.isVisible():
             self.show_buttons(True)
 
-    def done_clicked(self) -> None:
-        self.panel.done(self.item_id)
-
     def later_clicked(self) -> None:
         """Later (release 5.116, decision 417): its menu, under the pointer."""
         self.panel.later(self.task_id, self.item_id)
 
-    def remove_clicked(self) -> None:
-        self.panel.remove(self.item_id)
+    def work_clicked(self) -> None:
+        """Work on it (release 5.199, decision 880): the tile menu's line, from the row."""
+        self.panel.work_on(self.task_id)
 
     def set_wide(self, wide: bool) -> None:
         """At rest a task is its tile alone, without its ticks and marks; widened, the Done box and the marks come
-        (decision 576), on the same line (decision 772). A note keeps its box. The links show under the pointer, or on
-        the current row, while it's widened."""
+        (decision 576), on the same line (decision 772). A note keeps its box. A task's links show under the pointer, or
+        on the current row, while it's widened."""
         self.due.setVisible(bool(self.due.text()))
         self.tick.setVisible(self.tile is None)  # a note's circle, at rest and widened; a task has none (release 5.189)
         if self.tile is not None:
@@ -1100,7 +1120,7 @@ class TodayPanel(QWidget):
                                    ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today"), *moves):
                 menu.addAction(label, do).setToolTip(tip)
         else:
-            own = [("Done for today\tSpace", lambda: self.done(item_id), "Off Today; on a task an Update opens on it"),
+            own = [("Done for today\tSpace", lambda: self.done(item_id), DONE_TIP),  # release 5.199, decision 884
                    ("Later…", lambda: self.later(task_id, item_id), "Off Today until a later day, when its reminder puts it back"),
                    ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today; the task stays as it is"), *moves]
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
@@ -1147,6 +1167,13 @@ class TodayPanel(QWidget):
 
     def remove(self, item_id: int | None) -> None:
         self._close_item(item_id, "Removed")
+
+    def work_on(self, task_id: str | None) -> None:
+        """Work on it, from a task's row or W (release 5.199, decisions 880 and 884): the tile menu's line, so the task becomes
+        the current one and its workspace opens, the browse window in front; as the panel's double-click does, the workspace
+        knows it came from Today, so its Done for today shows. Redrawn, the task is under Now."""
+        if task_id:
+            current_ui.work_on(self.browse, task_id, from_today=True)
 
     def _close_item(self, item_id: int | None, how: str) -> None:
         if item_id is None:
@@ -1937,7 +1964,7 @@ class TodayPanel(QWidget):
             r.style().polish(r)
             r.set_wide(self.hover.wide)  # the current row's links show while it's widened (decision 772)
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Enter the detail, Space Done, Delete Remove, Esc back
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Enter the detail, Space Done, Delete Remove, W Work on it, Esc back
         key = event.key()
         current = self.rows[self.cursor] if 0 <= self.cursor < len(self.rows) else None
         if key == Qt.Key.Key_Escape:
@@ -1959,6 +1986,8 @@ class TodayPanel(QWidget):
             self.done(current.item_id)
         elif key == Qt.Key.Key_Delete and current is not None:
             self.remove(current.item_id)
+        elif key == Qt.Key.Key_W and not event.modifiers() and current is not None and current.task_id:
+            self.work_on(current.task_id)  # Work on it, as the row's link (release 5.199, decision 884)
         elif key == Qt.Key.Key_N and not event.modifiers() and self.add_button.isVisible():
             self.open_box()  # "Add a task" from the keyboard (release 5.189)
         elif key == Qt.Key.Key_F5:  # the calendar read again (release 5.127, decision 493)

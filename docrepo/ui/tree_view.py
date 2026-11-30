@@ -74,7 +74,7 @@ MAX_CELL = 220
 #: tile since release 5.168 (decision 786).
 #: A row action's icon, by its words (decision L5). An action not here keeps its words.
 ACTION_ICONS = {"Edit": "edit", "Note": "note", "Done": "state-cl", "Remove": "close", "Clear": "close", "Discussed": "state-cl",
-                "Add to Today": "sun", "Make it a task": "task"}
+                "Add to Today": "sun", "Make it a task": "task", "Work on it": "workspace"}  # Work on it: Today's, release 5.199
 #: The chips a row can carry, from the pages' chip classes: text colour, fill and whether it's semibold.
 CHIPS = {"urgent": ("critical", "critical_bg", True), "pri-critical": ("on_accent", "critical", True), "new": ("caution", "caution_bg", False),
          "st-pk": ("parked", "parked_bg", False), "st-ip": ("accent", "info_bg", False), "st-cl": ("text2", "hover", False),
@@ -1232,7 +1232,8 @@ class RowTree(QTreeWidget):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
         if task and self.tile_menu is not None:  # a task tile's one menu (decision 573), with the row's own actions in it
-            own = [a for a in (row.actions if row is not None else ()) if a[0] not in ("Edit", "Note")]  # the menu has both
+            # the menu has Edit, Note and Work on it (W) of its own (Today's strip has Work on it since release 5.199)
+            own = [a for a in (row.actions if row is not None else ()) if a[0] not in ("Edit", "Note", "Work on it")]
             self.tile_menu(task, menu, [*own, *lines])
             if menu.isEmpty():
                 menu.deleteLater()

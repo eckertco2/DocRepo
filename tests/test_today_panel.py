@@ -587,10 +587,11 @@ def test_reminders_reach_the_panel_as_today_items(app, panel):
 
 
 def test_later_from_a_panel_row(app, panel, monkeypatch):
-    """Release 5.116, decision 417: a task's row has Later, whose menu is the Today view's; what it did is said here."""
+    """Release 5.116, decision 417: a task's row has Later, whose menu is the Today view's; what it did is said here. Since
+    release 5.199 (decision 880) Later and Work on it are its links, in place of Later, Done and Remove."""
     put_on_today(app)
     row = next(r for r in panel.rows if r.task_id == "T000008")
-    assert [b.text() for b in row.buttons.findChildren(QPushButton)] == ["Later", "Done", "Remove"]
+    assert [b.text() for b in row.buttons.findChildren(QPushButton)] == ["Later", "Work on it"]
     monkeypatch.setattr(today_list, "show_menu", lambda menu, at: menu.actions()[0].trigger())  # Tomorrow
     row.later_clicked()
     m = Model(app.ctx.conn)
@@ -600,10 +601,12 @@ def test_later_from_a_panel_row(app, panel, monkeypatch):
     assert "T000008" in [a.subject for a in Model(app.ctx.conn).today_items()]
 
 
-def test_a_note_has_no_later(app, panel):
+def test_a_note_has_no_links(app, panel):
+    """No Later on a note (decision 417); since release 5.199 (decision 881) no links at all: its circle ticks it, and Remove
+    is on its menu and the Delete key."""
     note_on_today(app)
     row = next(r for r in panel.rows if r.task_id is None)
-    assert [b.text() for b in row.buttons.findChildren(QPushButton)] == ["Done", "Remove"]
+    assert row.buttons.findChildren(QPushButton) == []
 
 
 # ---- a row's two lines (release 5.119, the owner's voice memo of 2026-11-11, decisions 440 to 443) ----
@@ -680,13 +683,17 @@ def test_the_state_is_the_tiles_circle_and_the_date_its_number(app, panel):
     assert not row.buttons.isVisibleTo(row)
 
 
-def test_a_note_s_links_show_under_the_pointer(app, panel):
+def test_a_note_s_row_shows_nothing_under_the_pointer(app, panel):
+    """Release 5.199 (decision 881, in place of 772's links over a note's row): no bar, at rest, under the pointer or as the
+    keyboard's row."""
     note_on_today(app)
     _wide(panel)
     row = next(r for r in panel.rows if r.task_id is None)
     assert row.tile is None and not row.buttons.isVisibleTo(row)
     QApplication.sendEvent(row, QEnterEvent(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2)))
-    assert row.buttons.isVisibleTo(row) and row.buttons.parent() is row  # over the row, on its one line (decision 772)
+    assert not row.buttons.isVisibleTo(row)
+    panel._move_cursor(panel.rows.index(row))
+    assert not row.buttons.isVisibleTo(row) and row.tick.isVisibleTo(row)  # its circle still ticks it
 
 
 def test_due_in_the_next_7_days_has_the_short_date(app, panel):
@@ -1085,3 +1092,116 @@ def test_add_a_task_becomes_the_box(app, panel):
     key(panel, Qt.Key.Key_N)
     assert panel.box.isVisibleTo(panel)
     assert panel._takes_keyboard(panel.add_button) and panel._takes_keyboard(panel.box) and not panel._takes_keyboard(panel.rows[0])
+
+
+# ---- Work on it on Today's rows (release 5.199, the design workspace's docs/mods/today-work-preview-plan.md, 880 to 884) ----
+def _opened(monkeypatch) -> list:
+    """The workspace's opening, faked: what it was asked to open, and whether it came from Today."""
+    from docrepo.ui import workspace as workspace_ui
+
+    opened: list = []
+    monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id, from_today=None, origin=None: opened.append((task_id, from_today)))
+    return opened
+
+
+def test_a_tasks_row_has_later_and_work_on_it_and_it_works_it(app, panel, monkeypatch):
+    """Decision 880: Later and Work on it in place of Done and Remove; Work on it is the tile menu's line, so the task becomes
+    the current one, its workspace opens, and, drawn again, it's under Now."""
+    put_on_today(app)
+    put_on_today(app, "T000012")
+    _wide(panel)
+    row = next(r for r in panel.rows if r.task_id == "T000008")
+    links = {b.text(): b for b in row.buttons.findChildren(QPushButton)}
+    assert list(links) == ["Later", "Work on it"] and "Done" not in links and "Remove" not in links
+    assert "workspace" in links["Work on it"].toolTip() and "(W)" in links["Work on it"].toolTip()
+    opened = _opened(monkeypatch)
+    links["Work on it"].click()
+    assert opened == [("T000008", True)]  # from Today, as the panel's double-click opens it
+    assert current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
+    assert panel.now_row is not None and panel.now_row.task_id == "T000008"
+    assert "T000008" not in [r.task_id for r in panel.rows]  # shown once, under Now
+    assert any(a.subject == "T000008" for a in Model(app.ctx.conn).today_items())  # still on Today
+
+
+def _now_on(app, panel, task="T000008", on_today=True) -> None:
+    """``task`` the current task, on Today or off it, and the panel drawn widened with its Now row."""
+    if on_today:
+        put_on_today(app, task)
+    current.start(app.ctx.conn, task)
+    panel.refresh()
+    _wide(panel)
+    assert panel.now_row is not None and panel.now_row.task_id == task
+
+
+def test_work_on_it_replaces_the_task_worked_on_before(app, panel, monkeypatch):
+    _now_on(app, panel, "T000012")
+    put_on_today(app)
+    opened = _opened(monkeypatch)
+    next(r for r in panel.rows if r.task_id == "T000008").work_clicked()
+    assert opened == [("T000008", True)] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
+    assert panel.now_row.task_id == "T000008" and "T000012" in [r.task_id for r in panel.rows]  # back in its band
+
+
+@pytest.mark.parametrize("on_today", [True, False])
+def test_the_now_row_has_no_links(app, panel, on_today):
+    """Decision 882: Now is being worked, with Log progress and Workspace of its own; on Today or off it."""
+    _now_on(app, panel, on_today=on_today)
+    now = panel.now_row
+    assert now.buttons.findChildren(QPushButton) == []
+    QApplication.sendEvent(now, QEnterEvent(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2)))
+    QApplication.processEvents()
+    assert not now.buttons.isVisibleTo(now)
+    words = [b.text() for b in now.parent().findChildren(QPushButton) if b.isVisibleTo(panel)]
+    assert words == ["Log progress", "Workspace"]
+
+
+def test_the_now_rows_menu_keeps_done_and_remove(app, panel, monkeypatch):
+    _now_on(app, panel)
+    shown = []
+    monkeypatch.setattr(panel, "run_menu", lambda menu, at: shown.append([a.text().split("\t")[0] for a in menu.actions()]))
+    panel.row_menu(panel.now_row, QPoint(0, 0))
+    assert {"Done for today", "Remove from Today", "Later…"} <= set(shown[-1])
+
+
+def test_w_works_on_the_keyboards_row(app, panel, monkeypatch):
+    """Decision 884: W on the keyboard's row is Work on it; on a note it does nothing."""
+    put_on_today(app)
+    note_on_today(app)
+    panel.take_keyboard()
+    opened = _opened(monkeypatch)
+    note = next(i for i, r in enumerate(panel.rows) if r.task_id is None)
+    panel._move_cursor(note)
+    key(panel, Qt.Key.Key_W)
+    assert opened == [] and current.get(app.ctx.conn, Model(app.ctx.conn)) is None
+    panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id == "T000008"))
+    key(panel, Qt.Key.Key_W)
+    assert opened == [("T000008", True)] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
+
+
+def test_space_and_delete_still_do_done_and_remove(app, panel):
+    """Decision 880: Done stays on Space, opening Log progress on Closed; Remove on Delete, off Today with Undo."""
+    put_on_today(app)
+    put_on_today(app, "T000012")
+    panel.take_keyboard()
+    panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id == "T000008"))
+    key(panel, Qt.Key.Key_Space)
+    lp = app.wheels._log_progress
+    assert lp.isVisible() and lp.task == "T000008" and lp.state_key == "Closed"
+    lp.hide()
+    panel.take_keyboard()
+    panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id == "T000012"))
+    key(panel, Qt.Key.Key_Delete)
+    assert "T000012" not in [a.subject for a in Model(app.ctx.conn).today_items()] and panel.note_undo.isVisibleTo(panel)
+
+
+def test_dones_words_say_what_it_does_now(app, panel, monkeypatch):
+    """Decision 884: the menu's Done and the key map say Log progress on Closed, as Done has done since release 5.166."""
+    from docrepo.ui import keymap
+
+    put_on_today(app)
+    shown = []
+    monkeypatch.setattr(panel, "run_menu", lambda menu, at: shown.append({a.text().split("\t")[0]: a.toolTip() for a in menu.actions()}))
+    panel.row_menu(next(r for r in panel.rows if r.task_id == "T000008"), QPoint(0, 0))
+    assert shown[-1]["Done for today"] == today_panel.DONE_TIP and "Log progress" in today_panel.DONE_TIP
+    keys = dict(keymap.PANEL_KEYS)
+    assert "Log progress" in keys["Space"] and "Update" not in keys["Space"] and keys["W"].startswith("Work on it")

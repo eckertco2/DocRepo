@@ -1,8 +1,9 @@
 """The current task in the browse window and on Today (release 5.177, the design workspace's docs/mods/current-task-plan.md,
 decisions 826 to 829). What's kept is ``docrepo.current``; this module is what the owner sees and does with it.
 
-- ``work_on``: **Work on it** (the tile menu's line, the W key, the page's action) makes the task current and opens its
-  workspace (decision 826). A plain open (a double-click, Enter, Task search, a link) changes nothing.
+- ``work_on``: **Work on it** (the tile menu's line, the W key, the page's action, and since release 5.199 a Today row's
+  link, decisions 880 and 883) makes the task current and opens its workspace (decision 826). A plain open (a
+  double-click, Enter, Task search, a link) changes nothing.
 - ``stop``: **Stop working on it**, the first line of the current task's own menu (decision 827).
 - ``back_to_it``: the command ``current.open`` and the hotkey ``current_hotkey``: the current task's workspace, the
   browse window in front, or a line saying there's none (decision 829).
@@ -38,9 +39,10 @@ def now_task(browse: BrowseWindow, m: Model | None = None) -> str | None:
     return current.get(browse.conn, m if m is not None else browse.model())
 
 
-def work_on(browse: BrowseWindow, task_id: str) -> None:
+def work_on(browse: BrowseWindow, task_id: str, from_today: bool | None = None) -> None:
     """Work on it (decision 826): the task becomes the current one, in the place of the one before, and its workspace opens.
-    A collection can't be current: it opens at its workspace as before, with nothing kept."""
+    A collection can't be current: it opens at its workspace as before, with nothing kept. ``from_today``: the workspace's
+    own (True from the Today side panel's row and W, release 5.199, as its double-click; None, where the browse window was)."""
     from docrepo.ui import workspace as workspace_ui
 
     t = browse.model().tasks.get(task_id)
@@ -48,7 +50,7 @@ def work_on(browse: BrowseWindow, task_id: str) -> None:
         return
     if not t.collection and t.state != "Closed":
         current.start(browse.conn, task_id)
-    workspace_ui.open_workspace(browse, task_id)
+    workspace_ui.open_workspace(browse, task_id, from_today)
     _redraw(browse)
 
 
@@ -174,8 +176,9 @@ def add_now_view(lists, m: Model, today: date) -> str | None:
     line, days = tile_cells(m, task_id, today, context="" if on_today else "not on Today", flat=True, hide=("today",))
     item = lists.tree.add_row(head, ("task", task_id), _shape([line, "", days]), tip=f"Working on {esc(t.title)}")
     item.setData(0, NOW_ROLE, True)
-    if on_today is not None:
-        lists.tree.set_actions(item, lists._today_actions(on_today.id, task_id))
+    if on_today is not None:  # its strip without Work on it, as it's being worked; Done and Remove on its menu (release 5.199)
+        lists.tree.set_actions(item, lists._today_actions(on_today.id, task_id, work=False))
+        lists.tree.set_menu_lines(item, lists._today_closers(on_today.id, task_id))
     under = lists.tree.add_row(head, None, [""], selectable=False, span=True)
     lists.tree.setItemWidget(under, 0, _buttons(lists, task_id, "nowButtons", "link"))
     head.setExpanded(True)
@@ -185,7 +188,8 @@ def add_now_view(lists, m: Model, today: date) -> str | None:
 # ---- the side panel (``TodayPanel.refresh``) ----
 def add_now_panel(panel, m: Model, today: date) -> str | None:
     """Now in the Today side panel (decision 828): a heading in the accent colour, the current task's row (a Today row:
-    its tick, menu and double-click, but not dragged and not among the keyboard's rows; a file or an email dropped on it
+    its menu and double-click, but not dragged, not among the keyboard's rows, and with nothing drawn over it under the
+    pointer, as it's being worked and has its own buttons: release 5.199, decision 882; a file or an email dropped on it
     goes to its task, as on any Today row, since ``TodayPanel.drop_targets`` takes ``panel.now_row``: release 5.197,
     decision 873), and Log progress and Workspace under its title, at rest and widened. Returns the current task, for the
     bands to leave out."""
@@ -221,7 +225,8 @@ _NOW_ROW: type | None = None
 
 def NowRow(*args, **kwargs):  # noqa: N802 - it makes the class once, when the panel's module is there, then an instance
     """The current task's row in the side panel: a Today row (``today_panel._Row``) that isn't dragged, isn't among the
-    keyboard's rows, and, when the task isn't on Today, has no tick and the tile's own menu."""
+    keyboard's rows, has no links over it under the pointer (release 5.199, decision 882), and, when the task isn't on
+    Today, has no tick and the tile's own menu."""
     global _NOW_ROW
     if _NOW_ROW is None:
         from docrepo.ui import today_panel as tp
@@ -230,6 +235,9 @@ def NowRow(*args, **kwargs):  # noqa: N802 - it makes the class once, when the p
             def __init__(self, *a, **k) -> None:
                 super().__init__(*a, **k)
                 self.setProperty("now", True)
+
+            def bar_links(self) -> list:
+                return []  # it's being worked already, with Log progress and Workspace under it (decision 882)
 
             def set_wide(self, wide: bool) -> None:
                 super().set_wide(wide)
