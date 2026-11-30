@@ -10,11 +10,12 @@ from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import Qt, QUrl  # noqa: E402
-from PySide6.QtGui import QTextCursor  # noqa: E402
+from PySide6.QtGui import QFont, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
 from docrepo import db, notes_page  # noqa: E402
+from docrepo.ui import tokens  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
@@ -22,6 +23,7 @@ from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
 from docrepo.ui.notes_edit import FOLDED, NotesEdit  # noqa: E402
+from docrepo.ui.rich_edit import HEADING_SIZES  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 ALT_SHIFT = Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier
@@ -121,6 +123,72 @@ def test_headings_today_s_heading_and_saving(qapp):
     assert notes.dirty
     notes.save_now()
     assert saved == [notes.page()] and not notes.dirty
+
+
+# ---- a heading's size shows at once (release 5.197, the design workspace's docs/mods/fixes-2026-11-20-plan.md, decision 874) ----
+CTRL_ALT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+HEADING_1 = (tokens.BODY + HEADING_SIZES[1], QFont.Weight.DemiBold.value)
+
+
+def looks(block) -> set[tuple[float, int]]:
+    """Each of ``block``'s runs of words, as (point size, weight): 0.0 is the editor's own size."""
+    found, it = set(), block.begin()
+    while not it.atEnd():
+        f = it.fragment().charFormat()
+        found.add((f.fontPointSize(), f.fontWeight()))
+        it += 1
+    return found
+
+
+def new_line(notes: NotesEdit, page: str = "Plain line") -> None:
+    notes.set_page(page)
+    to_end(notes)
+    QTest.keyClick(notes, Qt.Key.Key_Return)
+
+
+def test_a_heading_on_an_empty_line_is_heading_size_as_its_typed(qapp):
+    notes = NotesEdit()
+    new_line(notes)
+    QTest.keyClick(notes, Qt.Key.Key_1, CTRL_ALT)
+    QTest.keyClicks(notes, "Vendor")
+    assert looks(notes.textCursor().block()) == {HEADING_1}
+    assert notes.page() == "Plain line\n# Vendor"
+
+
+def test_the_format_bars_heading_1_on_an_empty_line_too(qapp):
+    from docrepo.ui.rich_edit import FormatBar
+
+    notes = NotesEdit()
+    bar = FormatBar(notes)
+    new_line(notes)
+    next(a for a in bar.buttons["heading"].menu().actions() if a.text().startswith("Heading 1")).trigger()
+    QTest.keyClicks(notes, "Vendor")
+    assert looks(notes.textCursor().block()) == {HEADING_1}
+    assert notes.page() == "Plain line\n# Vendor"
+
+
+def test_enter_after_a_new_heading_starts_body_text(qapp):
+    notes = NotesEdit()
+    new_line(notes)
+    QTest.keyClick(notes, Qt.Key.Key_1, CTRL_ALT)
+    QTest.keyClicks(notes, "Vendor")
+    QTest.keyClick(notes, Qt.Key.Key_Return)
+    QTest.keyClicks(notes, "Seal on order")
+    assert looks(notes.textCursor().block()) == {(0.0, QFont.Weight.Normal.value)}
+    assert notes.page() == "Plain line\n# Vendor\nSeal on order"
+
+
+def test_a_heading_emptied_then_made_text_types_as_body_text(qapp):
+    """The sibling fault: an emptied heading kept its look, so Ctrl+Alt+0 then typing gave bold words, saved as **plain**."""
+    notes = NotesEdit()
+    notes.set_page("Plain line\n# Vendor")
+    to_end(notes)
+    for _ in "Vendor":
+        QTest.keyClick(notes, Qt.Key.Key_Backspace)
+    QTest.keyClick(notes, Qt.Key.Key_0, CTRL_ALT)
+    QTest.keyClicks(notes, "plain")
+    assert looks(notes.textCursor().block()) == {(0.0, QFont.Weight.Normal.value)}
+    assert notes.page() == "Plain line\nplain"
 
 
 def test_a_long_page_is_laid_out_once_as_it_opens(qapp):

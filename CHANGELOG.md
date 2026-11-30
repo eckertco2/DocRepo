@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.197 fixes two errors the owner reported (the design workspace's `docs/mods/fixes-2026-11-20-plan.md`), so it ships as a train of its own once it's merged (decision 466); not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.197 | 2026-11-20 | Two small fixes (decisions 873 and 874, taken as recommended). A file, a folder, a web link or an Outlook email dropped on the Today side panel's Now row (the current task, from Work on it) opens the capture window as an Update on that task, as on any Today row, also when the task isn't on Today; the row under the drag is outlined, and DocRepo's own cover for an email draws Now as a target too. Before, Now refused every drop. On a task's notes page, Ctrl+Alt+1, 2 or 3 on an empty line makes what's typed next heading size at once, as the format bar's Heading menu does; before, the words stayed body type until the key was pressed again. And a heading whose words were deleted, made text with Ctrl+Alt+0, takes body text, no longer saved as bold. No schema change, no new key. |
+
 ## Train of 2026-11-20
 
 Releases 5.179 to 5.196, pushed to GitHub on Friday 2026-11-20 at the owner's word ("continue driving things forwards to push when everything is available"), ahead of the Thursday they were planned for. They are the redesign: a new look for every window, from the owner's ask of 2026-11-19 for a cold-eyes review of how DocRepo looks (the design workspace's `docs/ui-design/aesthetics-review-2026-11-19.md` and `docs/mods/redesign-plan.md`, decisions 840 to 872, all taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-11-20-test.md`.
