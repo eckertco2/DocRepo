@@ -25,6 +25,11 @@ is told from a file's by its own format, so a file, link or email dropped on a t
 Release 5.199 (``docs/mods/today-work-preview-plan.md``, decisions 880 to 884): a task's row shows Later and **Work on it**
 under the pointer, in place of Done and Remove, and W on the keyboard's row does the same; a note's row and Now show none.
 Done is still Space, the right-click menu, the detail's bar and Log progress; Remove is Delete, the menu and the detail's bar.
+
+Release 5.200 (the same plan, decisions 885 to 889): while it's widened, the pointer resting on a Today row, Now or a row of
+Due in the next 7 days shows the task's preview beside the panel (``ui/task_preview.py``), in place of the row's tooltip;
+a Due row's click, double-click and right-click are a Today row's, its detail with Add to Today; and the panel shows the
+tooltips it keeps while it isn't the active window.
 """
 from __future__ import annotations
 
@@ -72,7 +77,7 @@ from docrepo.ui.context import AppContext
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.page_view import PageView
-from docrepo.ui import current_ui, today_bins, today_meetings
+from docrepo.ui import current_ui, task_preview, today_bins, today_meetings
 from docrepo.ui.tree_view import PRIORITY_EDGES
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import today_dock
@@ -191,6 +196,21 @@ class _EdgeFrame(QFrame):
     #: The task a drop on this row goes to (decision 407), and its title; None for a note on Today.
     task_id: str | None = None
     title = ""
+    #: The panel it's in, the task its hover previews (release 5.200, decision 887; None for none) and the row's own words for
+    #: the card, which takes the place of its tooltip ("On Today since Mon", a key date's whole line).
+    panel: TodayPanel | None = None
+    preview_task: str | None = None
+    preview_note = ""
+
+    def enterEvent(self, event) -> None:  # noqa: N802 - Qt's name: the preview's hover time starts (decision 886)
+        super().enterEvent(event)
+        if self.preview_task and self.panel is not None:
+            self.panel.preview_row(self)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().leaveEvent(event)
+        if self.panel is not None:
+            self.panel.preview_off(self)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().paintEvent(event)
@@ -334,10 +354,12 @@ class _Row(_EdgeFrame):
     are in its tooltip, and a task's Later and Work on it (release 5.199, decision 880, in place of Later, Done and
     Remove) are drawn over its right-hand end while the pointer is on it, or it's the current row, outside the layout, so
     nothing moves; a note has none (decision 881). A click opens the panel's detail; a task's double-click opens its
-    workspace (release 5.165, decision 756), and its right-click is the tile's menu (573), with Done and Remove."""
+    workspace (release 5.165, decision 756), and its right-click is the tile's menu (573), with Done and Remove. Since
+    release 5.200 (decision 887) a task's row has no tooltip of its own: resting on it, widened, shows its preview, the
+    project in it, and ``note`` (the row's own words, "On Today since Mon"; ``sub`` when it's not given) under it."""
 
     def __init__(self, panel: TodayPanel, item_id: int, task_id: str | None, title: str, sub: str, due: DueCell | None,
-                 state: str = "", edge: str = "", tile: task_tile.Tile | None = None) -> None:
+                 state: str = "", edge: str = "", tile: task_tile.Tile | None = None, note: str | None = None) -> None:
         super().__init__(objectName="tpRow")
         self.edge = edge
         self.panel, self.item_id, self.task_id, self.title = panel, item_id, task_id, title
@@ -366,15 +388,17 @@ class _Row(_EdgeFrame):
         self.tile: tile_ui.TileWidget | None = None
         if task_id and tile is not None:
             self.tile = tile_ui.TileWidget(tile)
-            self.tile.set_more_tip(sub)
+            self.tile.set_previewed()  # its preview takes the place of its tooltip (release 5.200, decision 887)
             self.tile.state_clicked.connect(lambda _task, at: panel.state_clicked(self, at))
             self.tile.opened.connect(panel.open_in_browse)
             lay.addWidget(self.tile, 1)
             self.title_label.hide()
+            self.title_label.setToolTip("")
+            self.preview_task, self.preview_note = task_id, sub if note is None else note
         else:
             self.title_label.setToolTip(NEWLINE.join(x for x in (title, sub) if x))
             lay.addWidget(self.title_label, 1)
-        self.setToolTip(sub)
+            self.setToolTip(sub)
         # A task's state and days are on its tile's own line (decision 576); a note's date is on its line.
         self.state_button: QPushButton | None = None
         self.due = due_label(None if self.tile is not None else due)
@@ -468,6 +492,29 @@ class _Row(_EdgeFrame):
     def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
         event.accept()  # a task's is the tile's menu, a note's Today's own lines (release 5.148)
         self.panel.row_menu(self, event.globalPos())
+
+
+class _DueRow(_EdgeFrame):
+    """A row of Due in the next 7 days (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``,
+    decision 888, amending 440 to 443 for these rows): its clicks are a Today row's, for its task (a key date's row, its
+    task's). A click opens the panel's detail, with Add to Today in place of Done and Remove; a double-click opens it as
+    Settings' Open a task in says (its workspace, to start); a right-click is the tile's menu, with Add to Today and
+    Later… on top. Its Add and Later links stay, and it stays a drop target (decision 407)."""
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if (event.button() == Qt.MouseButton.LeftButton and self.task_id and self.panel is not None
+                and self.rect().contains(event.position().toPoint())):
+            self.panel.open_detail(None, self.task_id)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        event.accept()
+        if self.task_id and self.panel is not None:
+            self.panel.open_in_browse(self.task_id)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        event.accept()
+        if self.task_id and self.panel is not None:
+            self.panel.due_menu(self, event.globalPos())
 
 
 class _Grip(QWidget):
@@ -585,6 +632,13 @@ class TodayPanel(QWidget):
         self.ctx, self.browse, self.wheels = ctx, browse, wheels
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        # Its tooltips (a row's days, the links) show while it isn't the active window, as when Outlook has the keyboard:
+        # Qt shows them only for an active window otherwise (release 5.200, decision 889).
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
+        # A task's preview on hover (release 5.200, decisions 886 and 887): one controller, after Windows' hover time.
+        self.preview = task_preview.TaskPreview(lambda: self.ctx.model(), lambda: self.ctx.now().date(), windows_hover_ms,
+                                                lambda: self.settings.exclude_from_capture, self)
+        self._previewed: _EdgeFrame | None = None
         self.setObjectName("todayPanel")
         look.floating(self)  # Windows' round corners and edge while it floats (release 5.187, decision 862)
         self.setStyleSheet(style_sheet() + panel_qss())
@@ -706,7 +760,9 @@ class TodayPanel(QWidget):
         bar.setSpacing(4)
         self.detail_buttons = {}
         for key, label, how in (("back", "Back", self.close_detail), ("done", "Done", lambda: self.done(self._detail_item())),
-                                ("remove", "Remove", lambda: self.remove(self._detail_item())), ("edit", "Edit", self._edit_detail),
+                                ("remove", "Remove", lambda: self.remove(self._detail_item())),
+                                ("add", "Add to Today", self._add_detail),  # a task off Today's (release 5.200, decision 888)
+                                ("edit", "Edit", self._edit_detail),
                                 ("make", "Make it a task", self._make_task), ("browse", "Open in the browse tool", self._open_detail_in_browse)):
             b = QPushButton(label, objectName="tpLink")
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -819,6 +875,7 @@ class TodayPanel(QWidget):
         self.hover.pointer_out(self.clock())
         self.hover.contract()
         self.close_detail()
+        self.preview.hide()
         self.hide()
         self.dock.undock()  # the strip given back (release 5.178, decision 835); the tick stays for next time
         self._give_back()
@@ -870,6 +927,8 @@ class TodayPanel(QWidget):
         m, today = self._model(), self._today()
         self._built_for = today
         was = self.rows[self.cursor].item_id if 0 <= self.cursor < len(self.rows) else None
+        self.preview.hide()  # its row is drawn again (release 5.200, decision 886)
+        self._previewed = None
         self._mark_drop(None)
         self._cover_target = None
         while self.list_lay.count():
@@ -919,7 +978,7 @@ class TodayPanel(QWidget):
                 # The state is a button of its own (release 5.76), not words in the second line; the rest is joined as
                 # the list rows review joins quiet words (release 5.78).
                 state = "" if t is None or t.discarded else t.state
-                reminder = "reminder" if a.added_by == edits.REMINDER else ""  # a reminder put it here (release 5.116, decision 415)
+                put = reminder = "reminder" if a.added_by == edits.REMINDER else ""  # a reminder put it here (release 5.116, decision 415)
                 # Its follow-up once the day has come (release 5.139, decisions 580 and 595); while it's waiting, its tile's
                 # hourglass says so (release 5.138, decision 567).
                 wait = waits.current(m, t.id) if t else None
@@ -929,15 +988,21 @@ class TodayPanel(QWidget):
                         if t is not None and not t.discarded else None)
                 # A task first in its band by its date says why (decision 821).
                 why = f"Urgent: {urgency.why(m, t, today, workdays)}" if t is not None and a.id in hot and not t.urgent else ""
+                # A task's preview has its project and its wait (release 5.200, decision 887): under them, the row's own words.
+                note = " · ".join(x for x in (f"On Today {since.rstrip(' ·')}" if since else "",
+                                              "Put on Today by its reminder" if put else "") if x) + (f"\n{why}" if why else "")
                 row = _Row(self, a.id, t.id if t else None, t.title if t else a.note,
                            " · ".join(x for x in (where, reminder, since.rstrip(" ·")) if x) + (f"\n{why}" if why else ""),
-                           cell, state, "", tile)  # its group's head says its priority: no edge (release 5.189)
+                           cell, state, "", tile, note=note.strip())  # its group's head says its priority: no edge (release 5.189)
                 row.band = band
                 row.urgent = a.id in hot  # its half (decision 820)
                 self.band_rows[band][0 if row.urgent else 1].append(row)
                 if a.id == first_rest:  # the hairline between the halves (decision 821)
                     row.rule = today_bins.colour_of(band).name()
-                    row.setToolTip("\n".join(x for x in (row.toolTip(), RULE_TIP) if x))
+                    if row.preview_task:  # said in its preview, which takes its tooltip's place (release 5.200)
+                        row.preview_note = "\n".join(x for x in (row.preview_note, RULE_TIP) if x)
+                    else:
+                        row.setToolTip("\n".join(x for x in (row.toolTip(), RULE_TIP) if x))
                 self.rows.append(row)
                 self._add(row)
         if not total:
@@ -971,10 +1036,12 @@ class TodayPanel(QWidget):
         return is_open
 
     def _add_line(self, text: str, when: DueCell | None, links: list[tuple[str, str, Callable[[], object]]], edge: str = "",
-                  task_id: str | None = None) -> _EdgeFrame:
+                  task_id: str | None = None, kind: type[_EdgeFrame] | None = None) -> _EdgeFrame:
         """A row under a folded heading: its words, its date, each link's name, tooltip and what it does, its task's
-        priority as its edge, and its task, where a drop on it goes. Returns the row."""
-        line = _EdgeFrame(objectName="tpRow")
+        priority as its edge, and its task, where a drop on it goes. ``kind`` is the row's class (``_DueRow`` for Due in
+        the next 7 days, release 5.200). Returns the row."""
+        line = (kind or _EdgeFrame)(objectName="tpRow")
+        line.panel = self
         line.edge = edge
         line.task_id, line.title = task_id, text
         lay = QHBoxLayout(line)
@@ -1060,6 +1127,8 @@ class TodayPanel(QWidget):
                 fill_due(label, today_meetings.time_cell(day.lead, self._today()))
 
     def _add_due_section(self, m: Model, today: date) -> None:
+        """Due in the next 7 days, folded. Since release 5.200 (decisions 887 and 888) each row previews its task on hover,
+        a key date's its task's, and its click, double-click and right-click are a Today row's (``_DueRow``)."""
         mine = db.get_state(self.ctx.conn, TODAY_MINE_KEY) == "1"
         entries = today_due_entries(m, today, self.ctx.settings.me, mine)
         if not self._fold(DUE_OPEN_KEY, f"Due in the next 7 days · {len(entries)}"):
@@ -1072,7 +1141,11 @@ class TodayPanel(QWidget):
             links = [] if is_key_date else [("Add", "Put it on Today", lambda i=task.id: self.browse.add_to_today(i)),
                                             ("Later", "Off this list until a later day, when its reminder puts it on Today",
                                              lambda i=task.id: self.later(i, None))]
-            self._add_line(text, cell, links, edge_of(task), task.id)
+            line = self._add_line(text, cell, links, edge_of(task), task.id, kind=_DueRow)
+            line.preview_task = task.id
+            line.preview_note = key_dates.label(t.key_date, today) if is_key_date else ""  # its own words, whole
+            for label in line.findChildren(_Elided):  # its preview has the whole title (decision 887)
+                label.setToolTip("")
 
     def _add_done_section(self, m: Model, today: date) -> None:
         """Done today, each row with Back on Today (release 5.115, decision 420)."""
@@ -1125,6 +1198,29 @@ class TodayPanel(QWidget):
                    ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today; the task stays as it is"), *moves]
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                      state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
+        if menu is None:
+            return
+        self._menu_open = True
+        try:
+            self.run_menu(menu, at)
+        finally:
+            self._menu_open = False
+            menu.deleteLater()
+        self.refresh()
+        self._hover_timer.start()
+
+    def due_menu(self, row: _EdgeFrame, at: QPoint) -> None:
+        """A Due row's right-click (release 5.200, decision 888): the tile's menu for its task, as a Today row's is, with Add
+        to Today and Later… on top, as its links are (Add to Today only while it's off Today: a key date's task may be on
+        it). The panel stays open while it is."""
+        task_id = row.task_id
+        if not task_id:
+            return
+        on_today = any(a.subject == task_id for a in self._model().today_items())
+        own = [] if on_today else [("Add to Today", lambda: self.browse.add_to_today(task_id), "Put it on Today")]
+        own.append(("Later…", lambda: self.later(task_id, None), "Off this list until a later day, when its reminder puts it on Today"))
+        menu = tile_ui.tile_menu(self.browse, task_id, self, own,
+                                 state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
         if menu is None:
             return
         self._menu_open = True
@@ -1243,6 +1339,7 @@ class TodayPanel(QWidget):
         drag.setMimeData(mime)
         drag.setPixmap(row.grab())
         drag.setHotSpot(row.mapFromGlobal(QCursor.pos()))
+        self.preview.hide()  # release 5.200, decision 886
         self._moving, self._moved, self._binned = row.item_id, None, None
         self._open_bins(row)  # a task's drag makes the groups targets (release 5.154, decision 690; 5.189, 864)
         try:
@@ -1471,13 +1568,22 @@ class TodayPanel(QWidget):
     def _detail_item(self) -> int | None:
         return self._detail[1] if self._detail else None
 
-    def open_detail(self, item_id: int) -> None:
-        """A click: the panel widens to show the task's page, to read. A note shows its text."""
-        item = next((a for a in self._model().today_items() if a.id == item_id), None)
-        if item is None:
-            return
-        task = item.subject if item.subject in self._model().tasks else None
-        self._detail = ("task" if task else "note", item_id, task)
+    def open_detail(self, item_id: int | None, task_id: str | None = None) -> None:
+        """A click: the panel widens to show the task's page, to read. A note shows its text. Since release 5.200 (decision
+        888) a task with no Today item (``item_id`` None, from Due in the next 7 days) opens the same way, with Add to Today
+        in place of Done and Remove; one that's on Today after all opens as its Today row does."""
+        m = self._model()
+        if item_id is None:
+            if task_id not in m.tasks or m.tasks[task_id].discarded:
+                return
+            item_id = next((a.id for a in m.today_items() if a.subject == task_id), None)
+            self._detail = ("task", item_id, task_id)
+        else:
+            item = next((a for a in m.today_items() if a.id == item_id), None)
+            if item is None:
+                return
+            task = item.subject if item.subject in m.tasks else None
+            self._detail = ("task" if task else "note", item_id, task)
         self._draw_detail()
         self.stack.setCurrentIndex(1)
         self.hover.open_wide()
@@ -1486,8 +1592,10 @@ class TodayPanel(QWidget):
     def _draw_detail(self) -> None:
         kind, item_id, task = self._detail
         m = self._model()
+        on_today = item_id is not None
         for key, button in self.detail_buttons.items():
-            button.setVisible(key in {"back", "done", "remove", "edit"} or (key == "browse" and kind == "task") or (key == "make" and kind == "note"))
+            button.setVisible(key in {"back", "edit"} or (key in {"done", "remove"} and on_today) or (key == "add" and not on_today)
+                              or (key == "browse" and kind == "task") or (key == "make" and kind == "note"))
         if kind == "task":
             pages = Pages(m, self._today(), self.browse.content_of, self.ctx.settings.me, self.ctx.conn, reference_links=self.ctx.settings.reference_links)
             width = self.settings.detail_width - 28
@@ -1513,6 +1621,18 @@ class TodayPanel(QWidget):
             self.browse.edit_today_note(item_id)
         self.refresh()
 
+    def _add_detail(self) -> None:
+        """Add to Today, on the detail of a task off Today (release 5.200, decision 888): the browse tool's own Add to Today,
+        then the same detail as its new Today row's, with Done and Remove."""
+        if not self._detail or self._detail[1] is not None or not self._detail[2]:
+            return
+        task = self._detail[2]
+        with self._drawn_once():
+            self.browse.add_to_today(task)
+        item = next((a.id for a in self._model().today_items() if a.subject == task), None)
+        self._detail = ("task", item, task)
+        self.refresh()
+
     def _make_task(self) -> None:
         if self._detail and self._detail[1] is not None:
             self.browse.make_today_task(self._detail[1])
@@ -1525,6 +1645,52 @@ class TodayPanel(QWidget):
             from docrepo.ui import task_open
 
             task_open.open_task(self.browse, self._detail[2], other=task_open.shift_held(), from_today=True)
+
+    # ================= a task's preview on hover (release 5.200, decisions 886 and 887) =================
+    def can_preview(self) -> bool:
+        """A row's preview shows while the panel is widened on its list, with nothing dragged over it: at rest the panel is
+        about to widen, and a task's page or a drag has the room."""
+        return (self.isVisible() and self.hover.wide and self._detail is None and not self._dragging and self._moving is None
+                and self.stack.currentIndex() == 0)
+
+    def preview_rows(self) -> list[_EdgeFrame]:
+        """The rows that preview a task: Today's tasks, Now, and Due in the next 7 days, as shown."""
+        rows = [*self.rows, getattr(self, "now_row", None), *getattr(self, "extras", [])]
+        return [w for w in rows if isinstance(w, _EdgeFrame) and w.preview_task and w.isVisibleTo(self)]
+
+    def preview_row(self, row: _EdgeFrame) -> None:
+        """The pointer came onto a row: its task's card is armed, to show beside the panel on its inner side, level with the
+        row, after Windows' hover time."""
+        if not row.preview_task or not self.can_preview():
+            return
+        self._previewed = row
+        self.preview.show_for(lambda: self._beside(row), row.preview_task, "left" if self.place_.side == "right" else "right",
+                              row.preview_note)
+
+    def preview_off(self, row: _EdgeFrame) -> None:
+        """The pointer left a row: its card goes."""
+        if row is self._previewed:
+            self._previewed = None
+            self.preview.hide()
+
+    def _beside(self, row: _EdgeFrame) -> QRect | None:
+        """The row's line across the whole panel, on the screen, for the card to sit beside the panel: where the panel is
+        going, should it still be widening. None once the row is gone or hidden."""
+        if not row.isVisible():
+            return None
+        to = getattr(self, "_to", None) or self.geometry()
+        return QRect(to.x(), to.y() + row.mapTo(self, QPoint(0, 0)).y(), to.width(), row.height())
+
+    def _sync_preview(self) -> None:
+        """After the panel widens, shrinks, shows a page or takes a drag: the card goes when it can't show, and a row the
+        pointer already rests on is armed once it can (the pointer came onto it at rest)."""
+        if not self.can_preview():
+            self._previewed = None
+            self.preview.hide()
+        elif self.preview.task_id is None:
+            row = next((w for w in self.preview_rows() if w.underMouse()), None)
+            if row is not None:
+                self.preview_row(row)
 
     # ================= hovering =================
     def _holding(self) -> bool:
@@ -1701,6 +1867,7 @@ class TodayPanel(QWidget):
     def drag_in(self) -> None:
         """A drag came over the panel: it widens and shows its list, so the tasks can be read, until the drag is over."""
         self._dragging = True
+        self.preview.hide()  # release 5.200, decision 886
         if self._detail:
             self._detail = None
             self.stack.setCurrentIndex(0)
@@ -1816,6 +1983,7 @@ class TodayPanel(QWidget):
         self._apply_wide()
         self.place_window()
         self._place_grip()  # at once: a task's page or a drag hides it, widening shows it (release 5.154)
+        self._sync_preview()  # the card goes as it shrinks or shows a page (release 5.200, decision 886)
 
     # ================= placing =================
     def _read_place(self) -> Place:
@@ -2038,6 +2206,7 @@ class TodayPanel(QWidget):
         covered = self.covered_now()
         if covered and self.isVisible():
             self._hidden_for_full_screen = True
+            self.preview.hide()
             self.hide()
         elif not covered and self._hidden_for_full_screen:
             self._hidden_for_full_screen = False

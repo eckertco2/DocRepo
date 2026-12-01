@@ -624,16 +624,19 @@ def _wide(panel) -> None:
     QApplication.processEvents()
 
 
-def test_a_task_is_its_tile_with_its_project_in_its_tooltip(app, panel):
+def test_a_task_is_its_tile_with_its_project_in_its_preview(app, panel):
     """Release 5.138 (the task tile plan's decision 576): a task's line is its tile (its circle, title, marks and days);
     widened, Today's Done box before it; at rest, the tile alone, without its ticks and marks. Since release 5.165
-    (decision 772, amending 440) there's no second line: its project is in the tooltip, and the links are over the row."""
+    (decision 772, amending 440) there's no second line, and the links are over the row. Its project was in its tooltip
+    until release 5.200 (decision 887): its preview on hover has it now, and neither the row nor its tile has a tooltip of
+    its own (``test_task_preview_ui.py``)."""
     task = _with_a_due(app)
     _wide(panel)
     row = next(r for r in panel.rows if r.task_id == task)
     assert row.tile is not None and row.tile.tile.task_id == task and not row.tile.compact
     assert not hasattr(row, "second") and row.buttons.parent() is row and not row.subtitle.isVisibleTo(row)
-    assert not row.tick.isVisibleTo(row) and (not row.subtitle.full or row.subtitle.full in row.tile.toolTip())  # no tick box (5.189)
+    assert not row.tick.isVisibleTo(row) and row.tile.toolTip() == "" and row.toolTip() == ""  # no tick box (5.189)
+    assert row.preview_task == task
     panel.hover.contract()
     panel._update_state()
     assert not row.tick.isVisibleTo(row) and row.tile.compact

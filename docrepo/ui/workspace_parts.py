@@ -539,7 +539,7 @@ class DatesView(QWidget):
             day.setFlat(True)
             day.setCursor(Qt.CursorShape.PointingHandCursor)
             day.setEnabled(bool(row.field))
-            day.setToolTip("Change the day: type it in words" if row.field else "A repeating meeting's next one: change it in Edit task")
+            day.setToolTip("Change the day: type it in words" if row.field else "A repeating meeting's or routine task's next one: change it in Edit task")
             day.clicked.connect(lambda _=False, k=row.key: self.day_clicked.emit(k))
             parts["day"] = day
         when = QLabel(row.when(today), objectName="wsWhen")

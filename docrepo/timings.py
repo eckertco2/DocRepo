@@ -2,8 +2,8 @@
 470 to 473). ``python -m docrepo timings`` runs it on any data root; ``tests/test_scale.py`` runs it on three years of made-up
 work (``sample_scale``). Not to be confused with ``timing.py``, a template's ties.
 
-It reads and changes nothing. What only reads (the model, the view counts, search, a task page, the task tree and the
-Timeline) is timed on docs.db opened read-only. What writes (saving a capture, a drop on a Today bin and a move on the
+It reads and changes nothing. What only reads (the model, the view counts, search, a task page, a task's preview on hover
+since release 5.200, the task tree and the Timeline) is timed on docs.db opened read-only. What writes (saving a capture, a drop on a Today bin and a move on the
 Priorities board since release 5.159, a state change since release 5.163, the daily work and ``rebuild``) is timed on
 a copy of docs.db in memory, with a stand-in for SafeFS that counts the files it would write and writes none, so a page is
 still read from the data root to see whether it changed. What it prints, and keeps in ``System\\diagnostics``, is counts and
@@ -56,6 +56,9 @@ BUDGETS = (
     # glossary of 20,000 rows in four columns (``sample_scale.glossary_rows``), in a database of its own in memory.
     Budget("lookup", "The glossary lookup, a key typed, on 20,000 rows", 0.05),
     Budget("page", "A task page with 300 notes", 0.3),
+    # Release 5.200 (the design workspace's docs/mods/today-work-preview-plan.md, decision 885): a task's preview on hover,
+    # its facts (``preview.facts``) on the task with the most captures, given the browse tool's Model as it is.
+    Budget("preview", "A task's preview on hover, on the busiest task", 0.02),
     # Release 5.140 (the notes consolidation plan's decision 609): the task page's budget, for its All notes and Meetings.
     Budget("allnotes", "All notes and Meetings on the busiest project", 0.3),
     # Release 5.157 (the notes topics plan's decision 714): All notes By meeting and By topic read every day, not eight weeks.
@@ -231,6 +234,11 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
                 return len(html) + len(notes_page.lines_of(m.pages.get(busiest, "")))
             t, _ = _clock(page, runs)
             out.append(Timing("page", t, runs, f"its task has {notes:,} captures"))
+        if "preview" in wanted and busiest:
+            from docrepo import preview
+
+            t, shown = _clock(lambda: preview.facts(m, busiest, today), runs)
+            out.append(Timing("preview", t, runs, f"{len(shown.rows(today))} lines"))
         project, under = busiest_project(m)
         if "allnotes" in wanted and project:
             def all_notes() -> int:

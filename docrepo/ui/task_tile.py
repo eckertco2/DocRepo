@@ -370,6 +370,9 @@ class TileWidget(QWidget):
         #: Words the place adds under the tile's own tooltip: the side panel's project, "reminder" and "since…", which had
         #: a second line until release 5.165 (decision 772).
         self.more_tip = ""
+        #: Its hover is a preview card's (release 5.200, the design workspace's today-work-preview-plan.md, decision 887): no
+        #: tooltip of its own, so none covers the card; its circle's, its marks' and its days' stay.
+        self.previewed = False
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(f"{tile.title}, {tile.state}")
@@ -391,7 +394,15 @@ class TileWidget(QWidget):
         self.more_tip = text
         self._tip()
 
+    def set_previewed(self, on: bool = True) -> None:
+        """Its hover is a preview card's (decision 887): its own tooltip goes; the spots' stay."""
+        self.previewed = on
+        self._tip()
+
     def _tip(self) -> None:
+        if self.previewed:
+            self.setToolTip("")
+            return
         own = task_tile.tooltip(self.tile, PRIORITY_NAMES)
         self.setToolTip(chr(10).join(x for x in (own, self.more_tip) if x))
 
