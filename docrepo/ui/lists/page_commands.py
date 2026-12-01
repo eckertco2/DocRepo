@@ -160,7 +160,9 @@ class PageCommands:
             self._action("Show in File Explorer", lambda: self.open_document_link(document_id), "Open the folder in File Explorer", primary=True)
             return
         source = edits.source_of(self.ctx.data_root, m, document_id)
-        self._action("Show in File Explorer", lambda: self.reveal(source) if source else None, "Show the original", source is not None)
+        # A file that isn't there says so, as on its row (release 5.214, decision 927)
+        name = m.documents[document_id].name
+        self._action("Show in File Explorer", lambda: self._reveal_said(source, name) if source else None, "Show the original", source is not None)
         text = self.ctx.data_root / "Documents" / document_id / "extracted.txt"
         self._action("Show extracted text", lambda: self.reveal(text), "Show its extracted.txt", text.exists())
 

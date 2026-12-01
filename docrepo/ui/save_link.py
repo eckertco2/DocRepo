@@ -36,6 +36,9 @@ ZONE_WORDS = {SAVE: ("Save in DocRepo", "A file of its own, in the task's Files 
 FOLDERS_WORDS = ("Save in DocRepo", "A folder isn't copied: it's linked")
 SAVED_TIP = "Saved: a file of its own, in the task's Files folder. DocRepo doesn't go back to where it came from."
 LINKED_TIP = "Linked: DocRepo notes where it is and reads it there."
+#: The fixed switch's tooltip on a path DocRepo couldn't reach when it was added (release 5.214, the design workspace's
+#: docs/mods/paths-glossaries-meetings-plan.md, decision 923): there's nothing to copy.
+UNFOUND_SWITCH_TIP = "It can't be reached now, so it can only be linked"
 
 
 def zone_at(width: int, x: float) -> str:
@@ -169,11 +172,12 @@ class SaveLinkZones(QWidget):
 
 class SaveLinkSwitch(QWidget):
     """A file row's **Saved · Linked** switch (decision 630): two halves, one checked. ``fixed`` ones can't change: a
-    folder's and a web link's say Linked, an email attachment's Saved. ``changed`` follows a click."""
+    folder's, a web link's and a path's DocRepo couldn't reach say Linked, an email attachment's Saved. ``tip``: a fixed
+    one's tooltip, when it isn't the one its side has. ``changed`` follows a click."""
 
     changed = Signal(bool)
 
-    def __init__(self, saved: bool, fixed: bool = False, parent: QWidget | None = None) -> None:
+    def __init__(self, saved: bool, fixed: bool = False, parent: QWidget | None = None, tip: str = "") -> None:
         super().__init__(parent)
         self.setObjectName("saveLink")
         self.fixed = fixed
@@ -183,11 +187,11 @@ class SaveLinkSwitch(QWidget):
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.buttons: dict[bool, QToolButton] = {}
-        for on, text, tip in ((True, "Saved", SAVED_TIP), (False, "Linked", LINKED_TIP)):
+        for on, text, says in ((True, "Saved", SAVED_TIP), (False, "Linked", LINKED_TIP)):
             b = QToolButton(objectName="seg", text=text)
             b.setCheckable(True)
-            b.setToolTip(tip)
-            b.setAccessibleName(f"{text}: {tip.split(': ', 1)[1]}")
+            b.setToolTip(says)
+            b.setAccessibleName(f"{text}: {says.split(': ', 1)[1]}")
             b.setProperty("end", "left" if on else "right")
             self.group.addButton(b)
             lay.addWidget(b)
@@ -203,9 +207,11 @@ class SaveLinkSwitch(QWidget):
             f"QToolButton#seg:disabled {{ color: {C.text2}; }}"
             f"QToolButton#seg:checked:disabled {{ color: {C.text2}; background: {C.hover}; border-color: {C.stroke_strong}; }}")
         if fixed:
-            self.setToolTip(SAVED_TIP if saved else LINKED_TIP)
+            self.setToolTip(tip or (SAVED_TIP if saved else LINKED_TIP))
             for b in self.buttons.values():
                 b.setEnabled(False)
+                if tip:  # the halves say it too, wherever the pointer is
+                    b.setToolTip(tip)
 
     def saved(self) -> bool:
         return self.buttons[True].isChecked()

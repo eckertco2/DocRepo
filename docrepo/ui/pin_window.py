@@ -172,6 +172,7 @@ class PinWindow(QWidget):
         self.ref_popup.setStyleSheet(style_sheet())
         self.ref_popup.picked.connect(capture._pick_ref)
         self.text.cursorPositionChanged.connect(capture._ref_list)
+        self.text.cursorPositionChanged.connect(capture._keep_unfound_paths)  # a path line left behind is kept (release 5.214)
         self.text.list_keys = lambda key: self.ref_popup.handle_key(key)
         self.text.left = lambda: self.ref_popup.hide()
         self.text.link_pasted = capture._paste_link  # a pasted link is added, as a dropped one is (release 5.66)

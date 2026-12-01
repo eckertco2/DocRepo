@@ -12,7 +12,8 @@ other match. Esc stops the save, and the window keeps the capture.
 An answer is good for the Save it was given in: every Save that still matches asks again. One kept on a row (a refused
 save, or a draft brought back by Save's Undo) is only the next question's default, and a kept Use the one there only when
 the file is still the same bytes in a saved file that's there. With no task picked nothing is asked,
-and nothing a row carries is applied. Saves with no window (Log progress's email, a T-mail's sent copy, filing, Make it a
+and nothing a row carries is applied. A path DocRepo couldn't reach when it was added is passed over, as a link is: it's
+only linked, and there's nothing to compare (``duplicates.incoming``, release 5.214, decision 925). Saves with no window (Log progress's email, a T-mail's sent copy, filing, Make it a
 task) never ask: they keep both, as before.
 """
 from __future__ import annotations

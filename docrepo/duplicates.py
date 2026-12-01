@@ -192,10 +192,11 @@ def inside(path: str | None, root: Path | None) -> bool:
 
 def incoming(row: FileRow, data_root: Path | None = None) -> Incoming | None:
     """A capture's row as the check sees it, or None for one it doesn't compare: an email's own row (5.93 says when an email
-    was captured before), a part left out, a picture, a link, a folder, and a file inside ``data_root``, DocRepo's own (the
-    review of 2026-11-30, ruling 2). A file on disk is read whole for its SHA-256, unless it's a linked file on the LAN over
-    50 MB; an attachment is hashed from the bytes in hand, else compared by its name and Outlook's size."""
-    if row.email is not None or not row.described or inside(row.path, data_root):
+    was captured before), a part left out, a picture, a link, a folder, a path DocRepo couldn't reach when it was added (it's
+    only linked, as a link is: release 5.214, decision 925), and a file inside ``data_root``, DocRepo's own (the review of
+    2026-11-30, ruling 2). A file on disk is read whole for its SHA-256, unless it's a linked file on the LAN over 50 MB; an
+    attachment is hashed from the bytes in hand, else compared by its name and Outlook's size."""
+    if row.email is not None or not row.described or not row.found or inside(row.path, data_root):
         return None
     part = row.part
     if part is not None and part.kind == "picture":

@@ -42,6 +42,9 @@ log = logging.getLogger(__name__)
 
 TYPE_ORDER = ("note", "new_task", "update")
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+#: A document made from a path DocRepo couldn't reach (release 5.214, decision 925): its text status is "error", with this
+#: note, so its page says "Couldn't be read: not found when it was captured".
+UNFOUND_TEXT = "not found when it was captured"
 
 
 class SaveError(ValueError):
@@ -138,6 +141,10 @@ class FileRow:
     #: nothing was asked: a save with no window keeps both, as before.
     answer: str = ""
     match: str | None = None
+    #: Release 5.214 (the design workspace's docs/mods/paths-glossaries-meetings-plan.md, decisions 923 to 925): False for a
+    #: path DocRepo couldn't reach when it was added (a LAN drive or a synced folder that isn't there at that moment). It's
+    #: kept as a linked file all the same: Save links it, reads nothing from it and asks nothing about it.
+    found: bool = True
 
     @property
     def described(self) -> bool:
@@ -556,6 +563,8 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             row.save_a_copy = row.extract = False
         elif row.part and row.part.kind == "attachment":
             row.save_a_copy = True  # an email's attachment is always saved in DocRepo (decision 629)
+        if not row.found:
+            row.save_a_copy = row.extract = False  # nothing to copy or read: it's linked to where it is (release 5.214, decision 923)
     if draft.meeting:
         draft.types, draft.agenda = {"note"}, []  # meeting notes are a note on the meeting
     is_new, is_upd, is_note = ("new_task" in draft.types, "update" in draft.types, "note" in draft.types)
@@ -792,6 +801,8 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     doc = captures.add_document(conn, name=row.name, description=desc, original=row.path)
                     if link or is_folder(row.path):  # a folder has no text either (release 5.66)
                         conn.execute("UPDATE documents SET text_status = 'none', text_note = ? WHERE id = ?", (NO_TEXT if link else FOLDER_TEXT, doc))
+                    elif not row.found:  # release 5.214 (decision 925): kept, not read, and its page says why
+                        conn.execute("UPDATE documents SET text_status = 'error', text_note = ? WHERE id = ?", (UNFOUND_TEXT, doc))
                 if id(row) in draft.shared:
                     draft.shared[id(row)] = doc
                 if conn.execute("SELECT 1 FROM capture_documents WHERE capture = ? AND document = ?", (capture_id, doc)).fetchone():
@@ -1407,7 +1418,7 @@ def _write_files(
                 result.problems.append(f"The attachment {name} couldn't be saved ({type(e).__name__}).")
                 log.warning("capture %s: attachment %s not saved: %s", capture_id, doc, type(e).__name__)
                 continue
-        elif row.path and not keeps_no_text(row.path):
+        elif row.path and not keeps_no_text(row.path) and row.found:  # a path that couldn't be reached isn't read (release 5.214)
             sources[doc] = Path(row.path)
             # A file dropped on Save: a file of DocRepo's own from now on, so nothing depends on the original staying put.
             place = files_for(doc)
@@ -1419,6 +1430,9 @@ def _write_files(
             except (OSError, FileExistsError) as e:  # its text is still read from where it is
                 result.problems.append(f"{Path(row.path).name} couldn't be saved in DocRepo ({type(e).__name__}), so it's read where it is for now.")
                 log.warning("capture %s: saved file for %s failed: %s", capture_id, doc, type(e).__name__)
+                # Release 5.214 (decision 926): it's linked after all, so no saved file's record names a file that isn't there.
+                captures.unsave(conn, capture_id, doc, task=places.get(doc, holder) if doc in saved_names else None,
+                                name=saved_names.get(doc))
     pictures = {doc for doc, row, _ in documents if row.part and row.part.kind == "picture"}
     for doc, source in sources.items():
         before = _old_text(data_root, doc) if doc in result.replaced else ""
@@ -1450,13 +1464,18 @@ def _record_text(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     """Pull a document's plain text into Documents/<id>/extracted.txt, and note its size, time and checksum. A picture has
     no text to read, so that isn't a problem (release 5.33). ``shown`` is the name a problem says: the document's, not its
     saved file's dated one. With ``fresh`` (a document whose saved file was just replaced, release 5.206), extracted.txt
-    is written even with no text, so the old file's words don't stay as the new one's. Returns the text read."""
+    is written even with no text, so the old file's words don't stay as the new one's. Returns the text read.
+
+    A file that can't be opened is a problem said. Its document is marked "error" only when it has no text already: one
+    reused with its text from an earlier capture keeps its text and status (release 5.214, decision 925)."""
     name = shown or source.name
     try:
         info = file_info(source)
     except OSError as e:
         result.problems.append(f"{name} couldn't be opened ({type(e).__name__}), so its text wasn't saved.")
-        conn.execute("UPDATE documents SET text_status = 'error', text_note = ? WHERE id = ?", (f"couldn't open it ({type(e).__name__})", doc))
+        had = conn.execute("SELECT text_chars FROM documents WHERE id = ?", (doc,)).fetchone()
+        if fresh or not (had and had["text_chars"]):
+            conn.execute("UPDATE documents SET text_status = 'error', text_note = ? WHERE id = ?", (f"couldn't open it ({type(e).__name__})", doc))
         return ""
     found = extract_text(source, cap or settings.extracted_text_cap_chars)
     if found.text or fresh:
