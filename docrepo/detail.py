@@ -28,7 +28,7 @@ from docrepo.colours import colour
 from docrepo.dates import ago, days_words, long_date, monday_of, short, to_date
 from docrepo.file_rows import dated_name, type_name
 from docrepo.markup import esc, page_title
-from docrepo.links import FOLDER_TEXT, NO_TEXT, is_folder, is_link, reference_link
+from docrepo.links import FOLDER_TEXT, NO_TEXT, is_folder, is_link, link_lines, reference_link
 from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Document, Model, Task, TMail, is_person
 from docrepo.overview import file_type, sender_of
 from docrepo.pages import num
@@ -1055,7 +1055,8 @@ class Pages:
     def links_group(self, t: Task) -> str:
         """The task's links in one place (release 5.67, round 6's decision 316): its reference fields' links, then its
         pinned links, then the newest, SHOWN at most; each name opens it (a folder in File Explorer), with its host and
-        Copy. With more, a link to Find files' Link type, named for what it lists (decision 323)."""
+        Copy. With more, a link to Find files' Link type, named for what it lists (decision 323). Since release 5.204 a link
+        is named for what it is, and the owner's description of it is in its host's place (decisions 906 and 907)."""
         xs = links_of(self.m, t.id, self.reference_links)
         if not xs:
             return ""
@@ -1177,13 +1178,22 @@ class Pages:
             if key not in seen:
                 seen.add(key)
                 listed.append(f)
-        names = Counter(dated_name(f.name)[1] if f.kind in ("Saved file", "Old version") else f.name for f in listed)
+        def lines(f) -> tuple[str, str | None]:
+            """The row's name and the line under it (None: the description): a link named for what it is, the owner's
+            description or its host under it (release 5.204, decisions 906 and 907)."""
+            d = self.m.documents.get(f.document)
+            if f.kind == "Link" and d is not None:
+                return link_lines(d.original or "", f.name, d.description)
+            return (dated_name(f.name)[1] if f.kind in ("Saved file", "Old version") else f.name), None
+
+        names = Counter(lines(f)[0] for f in listed)
         rows = []
         for f in listed[:limit]:
             d = self.m.documents.get(f.document)
             original = d.original if d and d.original else ""
             kind = file_type(f.name, original)
-            day, shown = dated_name(f.name) if f.kind in ("Saved file", "Old version") else ("", f.name)
+            day = dated_name(f.name)[0] if f.kind in ("Saved file", "Old version") else ""
+            shown, under = lines(f)
             day = day or came.get((f.task, f.document), "")[:10]
             if f.kind == "Link":  # it opens in the browser, on a click (release 5.67, decision 315)
                 name = (f'{link(f"opendoc:{f.document}", shown, "Opens in your browser: " + original, "tl")} &nbsp;'
@@ -1198,7 +1208,8 @@ class Pages:
                 name = link(self.show_key(f), shown, f"{type_name(kind)} · {f.kind}. Click to show it in File Explorer.", "tl")
             # Only an old version says what it is, and a name two files share.
             old = f' <span class="sub">{esc(f.kind.lower())}</span>' if f.kind == "Old version" or names[shown] > 1 else ""
-            desc = f'<br><span class="sub">{esc(d.description)}</span>' if d and d.description else ""
+            said = under if under is not None else d.description if d else ""
+            desc = f'<br><span class="sub">{esc(said)}</span>' if said else ""
             when = esc(short(to_date(day), self.today)) if day else ""
             rows.append(f'<tr><td valign="top" width="22"><img src="ft:{kind}" width="16" height="16"></td>'
                         f'<td valign="top">{name}{old}{self.from_chip(f.task, t.id)}{desc}</td>'

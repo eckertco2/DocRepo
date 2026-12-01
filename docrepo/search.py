@@ -35,6 +35,7 @@ from docrepo import transcripts
 from docrepo.captures import plain, read_content
 from docrepo.dates import short
 from docrepo.db import transaction
+from docrepo.links import is_link, link_lines
 from docrepo.model import Capture, Model, SavedCopy, Task
 from docrepo.text import snip
 
@@ -641,7 +642,11 @@ def search(conn: sqlite3.Connection, model: Model, query: str, today: date | Non
         # A meeting's transcript says so first, with its meeting (release 5.170, decision 799).
         on = next((f.task for f in m.saved_of(did) if f.task in m.tasks), None) if transcripts.is_transcript(m, did) else None
         sub = f"Transcript · {m.task(on).title} · {d.id}" if on else f"{d.id} · {d.description or d.status}"
-        out.append(Result("Document", "doc", d.id, d.name, sub, snippet(_after_title(body), words)))
+        name = d.name
+        if is_link(d.original):  # named for what it is, the owner's description or its host after (release 5.204, 906 and 907)
+            name, said = link_lines(d.original or "", d.name, d.description)
+            sub = f"{d.id} · {said}" if said else d.id
+        out.append(Result("Document", "doc", d.id, name, sub, snippet(_after_title(body), words)))
     copies = [f for f in m.copies if not m.task(f.task).discarded and _has_all(words, f.name) and typed(f.name) and here(f.task)
               and (keep is None or keep.copy(f))] if lists("Saved file") else []
     for f in copies[:limit]:

@@ -32,7 +32,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from docrepo import decisions, edits, email_conversations, later, markup, meeting_rows, notes_page, tasks, transcripts, waits
 from docrepo.config import Settings
@@ -513,6 +513,9 @@ class Row:
     tip: str = ""
     after: str = ""
     whose: str = field(default="", compare=False)
+    #: Words the search finds the row by that it doesn't show (release 5.204): a link's host, when the owner's description
+    #: is on its row in the host's place.
+    also: str = field(default="", compare=False)
 
 
 def _links(pages: Pages, order: list[str]) -> list[Row]:
@@ -524,7 +527,9 @@ def _links(pages: Pages, order: list[str]) -> list[Row]:
                 continue
             seen.add(x.address)
             href = f"opendoc:{x.document}" if x.document else "openurl:" + quote(x.address, safe="")
-            rows.append(Row("links", tid, x.name, x.where, "", href, marks[x.kind], x.opens))
+            # Named for what it is, the owner's description in its host's place (release 5.204, decisions 906 and 907).
+            host = (urlsplit(x.address).hostname or "") if x.kind in ("link", "text") else ""
+            rows.append(Row("links", tid, x.name, x.where, "", href, marks[x.kind], x.opens, also=host))
     return rows
 
 
@@ -533,6 +538,8 @@ def _files(pages: Pages, order: list[str]) -> list[Row]:
     came = {(c.task, d): c.saved for tid in order for c in m.notes_of(tid) for d in c.document_ids}
     rows, seen = [], set()
     for f in pages.files_in(order):
+        if f.kind == "Link":  # a link is listed once, under Links (release 5.204, decision 909)
+            continue
         key = (f.kind, f.name, f.task) if f.kind == "Old version" else f.document or (f.kind, f.name)
         if key in seen:
             continue
@@ -625,8 +632,9 @@ def words_of(query: str) -> list[str]:
 
 
 def matches(row: Row, words: list[str]) -> bool:
-    """Whether a row has every word of the search (679), in its name, its second line or whose it is."""
-    hay = f"{row.name}\n{row.second}\n{row.whose}".casefold()
+    """Whether a row has every word of the search (679), in its name, its second line or whose it is; a link by its host
+    too (release 5.204), as the owner's description may be on its row in the host's place."""
+    hay = f"{row.name}\n{row.second}\n{row.whose}\n{row.also}".casefold()
     return all(w in hay for w in words)
 
 

@@ -129,7 +129,7 @@ def test_a_tasks_links_in_their_order(linked):
     xs = links_of(m, INSTALLATION, LINKS)
     assert [(x.kind, x.name) for x in xs] == [
         ("reference", "Change record 4471"), ("link", "Lift study rev B.pdf"), ("link", "Teams thread: crane timing"),
-        ("link", "Crane booking form"), ("folder", "Drawings"), ("text", "Torque.aspx")]
+        ("link", "Crane booking form"), ("folder", "Drawings"), ("text", "Torque")]  # a site page without its .aspx (5.204)
     assert xs[0].address == "https://changes.example.com/record/4471" and xs[1].pinned and not xs[2].pinned
     assert xs[4].address == str(folder) + "\\" and xs[4].where == "Folder" and xs[4].opens.startswith("Opens in File Explorer: ")
     assert xs[5].address == TORQUE and xs[5].where == "In a note · example.sharepoint.com"  # its full stop and comma aren't the address's
@@ -170,7 +170,7 @@ def test_task_md_has_them(linked):
     assert "| Change record | [4471](https://changes.example.com/record/4471) |" in md
     links = md.split("## Links\n\n", 1)[1].split("\n\n", 1)[0].split("\n")
     assert links[0] == "- [Change record 4471](https://changes.example.com/record/4471)" and links[1] == f"- [Lift study rev B.pdf]({LIFT})"
-    assert links[4].startswith("- [Drawings](file:///") and links[5] == f"- [Torque.aspx]({TORQUE})"
+    assert links[4].startswith("- [Drawings](file:///") and links[5] == f"- [Torque]({TORQUE})"
 
 
 # ---- in the browse tool (decision 315) ----

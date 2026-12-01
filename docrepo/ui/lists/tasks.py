@@ -18,7 +18,7 @@ from docrepo.lists import key_dates_due
 from docrepo.dates import short
 from docrepo.file_rows import doc_places, type_colour, type_icon, type_name
 from docrepo.detail import esc
-from docrepo.links import is_link
+from docrepo.links import is_link, link_lines
 from docrepo.overview import file_type
 from docrepo.model import Model
 from docrepo.kinds import is_work
@@ -99,8 +99,10 @@ class TaskLists:
                     places = doc_places(m)
                 added = places[d.id].added if d.id in places else ""
                 odd = (d.status, "st-pk") if d.status and d.status != "Current" and not link else None
-                cells = [Line(d.name, icon=type_icon(kind), icon_colour=type_colour(kind), icon_tip=type_name(kind), chips=(odd,) if odd else (),
-                              second=d.description or "No description yet"),
+                # A link is named for what it is, the owner's description or its host under it (release 5.204, 906 and 907).
+                name, second = link_lines(d.original or "", d.name, d.description) if link else (d.name, d.description or "No description yet")
+                cells = [Line(name, icon=type_icon(kind), icon_colour=type_colour(kind), icon_tip=type_name(kind), chips=(odd,) if odd else (),
+                              second=second),
                          f'<p align="right">{esc(short(date.fromisoformat(added[:10]), self.today())) if added else ""}</p>']
                 tip = f"{d.original} (double-click copies it)" if link else f"{type_name(kind)} · {d.status} · last checked {d.checked or 'not yet'}"
                 item = self.tree.add_row(parent, ("doc", n.id), cells, tint(n.group, n.depth), tip=tip)

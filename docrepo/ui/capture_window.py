@@ -25,7 +25,7 @@ import json
 import sqlite3
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -213,7 +213,8 @@ def read_drop(mime, links: bool = False) -> tuple[str, list[str]]:
     anything else (text, which the content text box takes as text).
 
     Files come first: File Explorer's drags carry the same "virtual file" format as Outlook's (FileGroupDescriptorW)
-    next to the files, so only Outlook's own formats mean an email.
+    next to the files, so only Outlook's own formats mean an email. A browser's drag of a link carries it too, for the
+    shortcut a drop on the desktop makes (release 5.204): one with a web address is a link, never a virtual file.
     """
     paths = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
     if paths:
@@ -221,7 +222,8 @@ def read_drop(mime, links: bool = False) -> tuple[str, list[str]]:
     formats = mime.formats()
     if outlook.is_outlook_drop(formats):
         return "outlook", []
-    if any("FileGroupDescriptor" in f for f in formats):
+    browser = any(u.scheme().lower() in ("http", "https") for u in mime.urls() if not u.isLocalFile())
+    if any("FileGroupDescriptor" in f for f in formats) and not browser:
         return "virtual", []
     # Exactly as dragged (release 5.66): toString() turns SharePoint's %20 back into a space, which no link may have.
     # Any address that isn't a file comes through, so one DocRepo doesn't keep (mailto:) says why rather than vanishing.
@@ -229,6 +231,36 @@ def read_drop(mime, links: bool = False) -> tuple[str, list[str]]:
     if web:
         return "links", web
     return "", []
+
+
+#: A browser's own format for a dragged link: its address, then its title on the next line (Qt names it so on Windows).
+_MOZ_URL = ("text/x-moz-url", 'application/x-qt-windows-mime;value="text/x-moz-url"')
+
+
+def link_labels(mime) -> dict[str, str]:
+    """The words each dragged link comes with (release 5.204, decision 908), by its address as ``links.read_address``
+    reads it: the title a browser gives it (``text/x-moz-url``, which Edge and Chrome put on every link they drag), else
+    the words the drag's HTML shows it with. Nothing for a link dragged with no words but its address."""
+    from docrepo import paste
+
+    out: dict[str, str] = {}
+
+    def put(address: str, words: str) -> None:
+        a = read_address(address)
+        name = short_name(words)
+        if a.kind == "link" and name and name != a.value and not out.get(a.value):
+            out[a.value] = name
+
+    for fmt in (f for f in mime.formats() if f in _MOZ_URL):
+        raw = bytes(mime.data(fmt))
+        text = raw.decode("utf-16-le", errors="replace") if b"\x00" in raw else raw.decode("utf-8", errors="replace")
+        lines = text.replace("\x00", "").replace("\r", "").split("\n")
+        for address, title in zip(lines[0::2], lines[1::2], strict=False):
+            put(address.strip(), title)
+    if mime.hasHtml():
+        for address, words in paste.link_words(mime.html()).items():
+            put(address, words)
+    return out
 
 
 def note_drag(stage: str, mime, links: bool = False) -> str:
@@ -250,9 +282,10 @@ class ContentEdit(RichEdit):
     """The content text box, with formatting and lists (mods log round 2, M0045). Files and Outlook emails can be dropped
     on it; ``dropped`` sends read_drop's answer, with the zone a drop of files lands in (release 5.145): files from File
     Explorer put up the window's two zones, which take the drop, so one reaching the box itself goes by the half of the
-    window it's in, as the zones would (``zone_of``, given the point on the screen)."""
+    window it's in, as the zones would (``zone_of``, given the point on the screen). With links, the words each came with
+    (``link_labels``, release 5.204), or None."""
 
-    dropped = Signal(str, list, str)
+    dropped = Signal(str, list, str, object)
     zone_of: Callable[[QPoint], str] | None = None
     #: Whether a web link dropped on it is added as a link, as the pinned window's box does, rather than typed in.
     take_links = False
@@ -287,7 +320,7 @@ class ContentEdit(RichEdit):
             point = event.position().toPoint()
             self.setTextCursor(self.cursorForPosition(point))
             zone = self.zone_of(self.mapToGlobal(point)) if kind == "files" and self.zone_of else ""
-            self.dropped.emit(kind, paths, zone)
+            self.dropped.emit(kind, paths, zone, link_labels(event.mimeData()) if kind == "links" else None)
         else:
             super().dropEvent(event)
 
@@ -2260,23 +2293,25 @@ class CaptureWindow(QWidget):
             _accept_copy(event)
             self.zones.uncover()
             # Files the zones didn't take go by the half of the window they landed in, as the zones would.
-            self.dropped(kind, paths, zone_at(self.width(), event.position().x()) if kind == "files" else "")
+            self.dropped(kind, paths, zone_at(self.width(), event.position().x()) if kind == "files" else "",
+                         link_labels(event.mimeData()) if kind == "links" else None)
 
     def zone_dropped(self, zone: str, paths: list[str]) -> None:
         """Files dropped on one of the two zones (release 5.145): saved in DocRepo, or linked."""
         self.dropped("files", paths, zone)
 
-    def dropped(self, kind: str, paths: list[str], zone: str = "") -> None:
+    def dropped(self, kind: str, paths: list[str], zone: str = "", names: Mapping[str, str] | None = None) -> None:
         """What a drop on the window, the content text or the pinned window brought: files, an Outlook email, web links,
         or files DocRepo can't read. Files dropped on Save in DocRepo are saved, any others linked (release 5.145,
-        decision 627)."""
+        decision 627). ``names``: the words each link was dragged with (``link_labels``), which it's listed by (release
+        5.204, decision 908), as a pasted link is."""
         if self.pin_window is not None:
             self.pin_window.show_message("")
         if kind == "files":
             self.add_paths(paths, saved=zone == SAVE)
         elif kind == "links":
             for url in paths:
-                self.add_link_url(url)
+                self.add_link_url(url, (names or {}).get(read_address(url).value, ""))
         elif kind == "outlook":
             # Outlook is asked only after its drag is over: asking during the drop can hang it (release 5.33).
             QTimer.singleShot(0, self._add_dropped_outlook)

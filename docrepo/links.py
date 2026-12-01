@@ -72,6 +72,97 @@ def short_name(name: str) -> str:
     return name if len(name) <= NAME_CHARS else name[: NAME_CHARS - 1].rstrip() + "…"
 
 
+# ---- a link's name read from its address, and its two lines (release 5.204, decisions 906 and 907) ----
+#: Pages that are the program rather than the file or page it shows: their names say nothing about what the link is.
+_APP_PAGES = frozenset({"onenote.aspx", "home.aspx", "doc.aspx", "allitems.aspx"})
+#: The site a SharePoint address is on: /sites/Ops/… or /teams/Ops/….
+_SITE = re.compile(r"/(?:sites|teams)/([^/]+)", re.IGNORECASE)
+#: Words DocRepo writes as a description left empty (``save.default_description``), as ``notes_page.made_up`` reads them.
+_MADE_UP = tuple(f" – {how} {kind} – " for how in ("Attached", "Pasted") for kind in ("picture", "document", "link", "folder"))
+
+
+def _app_page(path: str) -> bool:
+    """A path whose last part is an app page: any page in SharePoint's ``_layouts`` or a library's ``Forms``, OneNote.aspx,
+    Home.aspx, Doc.aspx and AllItems.aspx, and a OneNote section file (``.one``), which is read for its page instead."""
+    parts = [p.lower() for p in path.split("/") if p]
+    if not parts:
+        return False
+    last = parts[-1]
+    if last.endswith(".one"):
+        return True
+    return last.endswith(".aspx") and (last in _APP_PAGES or "_layouts" in parts[:-1] or (len(parts) > 1 and parts[-2] == "forms"))
+
+
+def _onenote_target(value: str) -> str:
+    """OneNote's ``wd=target(Section.one|…/Page title|…/)``: the page's title, else the section's name without ``.one``."""
+    inner = value.strip()
+    if not inner.lower().startswith("target(") or not inner.endswith(")"):
+        return ""
+    # A title's own / and | are written \/ and \|: kept aside while the parts are split.
+    inner = inner[len("target("):-1].replace("\\/", "\u0000").replace("\\|", "\u0001").replace("\\)", ")")
+
+    def back(text: str) -> str:
+        return text.replace("\u0000", "/").replace("\u0001", "|").strip()
+
+    parts = inner.split("|")
+    page = back(parts[1].split("/", 1)[1]) if len(parts) > 1 and "/" in parts[1] else ""
+    section = back(parts[0].rstrip("/").rpartition("/")[2])
+    return page or (section[:-4].strip() if section.lower().endswith(".one") else section)
+
+
+def _read_name(url: str) -> str:
+    """What an address says it is, in the order 906 tries: SharePoint's ``file=``; the path's last part when it's a file
+    and not an app page (a site page without its ".aspx"); OneNote's page or section in ``wd=target(…)``; the last part of
+    ``id=``, a library's server-relative path; a OneNote section file's page, named after its ``#``, else the section's own
+    name; the site in /sites/…/; then the host."""
+    parts = urlsplit(url.strip())
+    query = parse_qs(parts.query)
+    path = unquote(parts.path)
+    last = path.rstrip("/").rpartition("/")[2].strip()
+    found = next((f.strip() for f in query.get("file", []) if _FILE_NAME.match(f.strip())), "")
+    if not found and _FILE_NAME.match(last) and not _app_page(path):
+        found = last[:-5] if last.lower().endswith(".aspx") else last
+    found = found or next((n for n in (_onenote_target(v) for v in query.get("wd", [])) if n), "")
+    found = found or next((p.rstrip("/").rpartition("/")[2].strip() for p in query.get("id", []) if p.startswith("/")), "")
+    if not found and last.lower().endswith(".one"):  # OneNote's Copy link to a page: Section.one#Page title&section-id=…
+        page = unquote(parts.fragment).split("&", 1)[0].strip()
+        found = page if page and "=" not in page else last[:-4].strip()
+    site = _SITE.search(path)
+    return found or (site.group(1).strip() if site else "") or parts.hostname or url.strip()
+
+
+def display_name(url: str, stored: str | None = None) -> str:
+    """How a link is listed (release 5.204, decision 906): the name it was given (by the owner, or the words it was pasted
+    or dropped with) when it has one, else what its address says it is. ``stored`` is DocRepo's own when it's what
+    ``link_name`` makes of the address, so a link kept before 5.204 lists by its better name without its record being
+    rewritten. An address alone (``stored`` None or "", as in a note's words) is read for its name too."""
+    if stored and stored.strip() and stored != link_name(url):
+        return stored
+    name = " ".join(_read_name(url).split())
+    return name if len(name) <= NAME_CHARS else name[: NAME_CHARS - 1].rstrip() + "…"
+
+
+def own_words(description: str | None, name: str) -> str:
+    """A link's or folder's description when it's the owner's words, on one line; "" when it's empty or one DocRepo made up
+    ("Rigging plan – Attached link – OneNote.aspx", or the name alone), as ``notes_page.made_up`` tells them."""
+    d, name = " ".join((description or "").split()), " ".join((name or "").split())
+    if not d or d == name or any(f"{made}{name}" in d for made in _MADE_UP):
+        return ""
+    return d
+
+
+def link_lines(original: str, stored: str | None, description: str | None) -> tuple[str, str]:
+    """A link document's first and second lines wherever it's listed (release 5.204, decisions 906 and 907): its name
+    (``display_name``) and its host. The owner's description, when there is one, takes the host's place; when the name is
+    only the host, the description is the first line and the host stays under it."""
+    address = (original or "").strip()
+    name, host = display_name(address, stored), urlsplit(address).hostname or ""
+    words = own_words(description, stored or "")
+    if not words:
+        return name, host
+    return (short_name(words), host) if name == host else (name, words)
+
+
 def folder_name(original: str) -> str:
     """How a folder is listed: its own name, or the whole path for a drive or a share."""
     path = original.rstrip("\\")
