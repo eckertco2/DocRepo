@@ -164,7 +164,103 @@ def test_the_budget_s_glossary_is_made_up_and_the_same_each_time():
     assert timings.BUDGET["lookup"].seconds == 0.05
 
 
-def test_the_lookup_is_timed_on_20000_rows():
+def test_the_lookup_is_timed_over_two_glossaries_of_25000_rows():
+    # Release 5.215 (decision 932): over every glossary at once, the instrument list beside the equipment list.
     x = timings._lookup(1)
-    assert x.key == "lookup" and x.note.startswith("20,000 rows")
+    assert x.key == "lookup" and x.note.startswith("25,000 rows in 2 glossaries") and "one glossary of 20,000 rows" in x.note
     assert x.seconds < 1.0  # the budget itself is the scale run's; this only says it ran
+
+
+# ---- every glossary at once (release 5.215, decisions 928 to 932) ----
+INSTRUMENTS = (("Tag", "Instrument", "Area", "Range"), [
+    ["FT-101", "Flow transmitter on P-204A discharge", "Line 2", "0-50 m3/h"],
+    ["PT-204", "Pressure transmitter", "Line 2", "0-16 bar"],
+    ["LT-110", "Level transmitter on V-110", "Line 1", "0-100 %"],
+    ["PG-12", "Pressure gauge on the skid", "Line 3", "0-25 bar"],
+])
+ACRONYMS = (("Term", "Meaning"), [
+    ["HAZOP", "Hazard and operability study"],
+    ["FT", "Flow transmitter, such as FT-101"],
+    ["NPSH", "Net positive suction head of a pump"],
+])
+
+
+def three(conn) -> tuple[Glossary, Glossary, Glossary]:
+    """The equipment list (tags in its second column), an instrument list (tags in its first) and acronyms (no tag
+    column): by name, Acronyms, Equipment, Instruments."""
+    acronyms = made(conn, rows=ACRONYMS[1], columns=ACRONYMS[0], tag=None, name="Acronyms")
+    equipment = made(conn)
+    instruments = made(conn, rows=INSTRUMENTS[1], columns=INSTRUMENTS[0], tag=0, name="Instruments")
+    return acronyms, equipment, instruments
+
+
+def listed(found, *gs: Glossary) -> list[tuple[str, str]]:
+    """Each row found as (its glossary's name, its tag)."""
+    by_id = {g.id: g for g in gs}
+    return [(by_id[f.glossary].name, glossaries.tag_of(by_id[f.glossary], f.cells)) for f in found]
+
+
+def test_a_tag_typed_comes_first_whichever_glossary_it_is_in(sample_conn):
+    a, e, i = three(sample_conn)
+    found, total = glossaries.lookup_all(sample_conn, "ft-101")
+    assert listed(found, a, e, i) == [("Instruments", "FT-101"), ("Acronyms", "FT")] and total == 2
+    # The last used first doesn't put a mention before the tag itself.
+    found, _ = glossaries.lookup_all(sample_conn, "P204A", [str(i.id)])
+    assert listed(found, a, e, i)[0] == ("Equipment", "P-204A")
+    assert all(isinstance(f, glossaries.FoundIn) for f in found)
+
+
+def test_a_word_in_several_glossaries_lists_them_ranked_together(sample_conn):
+    a, e, i = three(sample_conn)
+    found, total = glossaries.lookup_all(sample_conn, "pump")
+    # A cell starting with the word first (XP-2040's "Pump skid"), then the rest, glossary by glossary in the list's
+    # order (by name, with none used yet), each in its sheet's order.
+    assert listed(found, a, e, i) == [("Equipment", "XP-2040"), ("Acronyms", "NPSH"), ("Equipment", "P-204A"),
+                                      ("Equipment", "P-204B")] and total == 4
+    found, _ = glossaries.lookup_all(sample_conn, "line 2")
+    assert {g for g, _t in listed(found, a, e, i)} == {"Equipment", "Instruments"}
+
+
+def test_ties_follow_the_last_used_first(sample_conn):
+    a, e, i = three(sample_conn)
+    # P-204A's own row first; then two rows that only mention it, in Equipment and in Instruments.
+    assert listed(glossaries.lookup_all(sample_conn, "p-204a")[0], a, e, i) == [
+        ("Equipment", "P-204A"), ("Equipment", "E-301"), ("Instruments", "FT-101")]
+    recent = glossaries.remember([], i.id)
+    assert listed(glossaries.lookup_all(sample_conn, "p-204a", recent)[0], a, e, i) == [
+        ("Equipment", "P-204A"), ("Instruments", "FT-101"), ("Equipment", "E-301")]
+
+
+def test_every_glossary_lists_fifty_with_the_count_of_all(sample_conn):
+    a, e, i = three(sample_conn)
+    made(sample_conn, rows=[[f"FT-{n:03d}", "Flow transmitter", "Line 1", ""] for n in range(200, 280)],
+         columns=INSTRUMENTS[0], tag=0, name="More instruments")
+    found, total = glossaries.lookup_all(sample_conn, "flow transmitter")
+    assert len(found) == glossaries.LOOKUP_SHOWN and total == 80 + 2  # FT-101's row, and the acronym FT
+    assert len(glossaries.lookup_all(sample_conn, "flow", limit=3)[0]) == 3
+    assert glossaries.lookup_all(sample_conn, "") == ([], 0) and glossaries.lookup_all(sample_conn, "nothing like it") == ([], 0)
+
+
+def test_one_glossary_s_lookup_reads_only_its_own_rows(sample_conn):
+    # Decision 932: one glossary's lookup no slower with others beside it. Its query searches the key by glossary, so the
+    # other glossaries' rows are never read; every glossary's is one pass over them all.
+    a, e, i = three(sample_conn)
+    assert tags(glossaries.lookup(sample_conn, e, "p-204a")[0]) == ["P-204A", "E-301"]  # FT-101's row is the instruments'
+    where, params = glossaries._match(["p-204a"], e.id)
+    plan = " ".join(r[3] for r in sample_conn.execute(f"EXPLAIN QUERY PLAN SELECT pos, folded FROM glossary_rows WHERE {where}", params))  # noqa: S608 - the test's own query
+    assert "SEARCH glossary_rows" in plan and "(glossary=?)" in plan
+
+
+def test_the_budget_s_database_has_two_made_up_glossaries():
+    rows = sample_scale.instrument_rows(500)
+    assert rows == sample_scale.instrument_rows(500) and all(len(r) == len(sample_scale.INSTRUMENT_COLUMNS) for r in rows)
+    assert len({r[0] for r in rows}) == 500
+    mem, equipment, instruments = timings.lookup_database()
+    try:
+        counts = {g.name: g.rows for g in glossaries.all_glossaries(mem)}
+        assert counts == {"Equipment": 20_000, "Instruments": 5_000}
+        found, total = glossaries.lookup_all(mem, "pump")
+        assert {f.glossary for f in glossaries.lookup_all(mem, "pressure")[0]} <= {equipment, instruments} and total > 50
+        assert len(found) == 50
+    finally:
+        mem.close()

@@ -111,10 +111,11 @@ SEARCH_KEYS = (
     ("Ctrl+Shift+C (file search)", "Copies its path"),
     ("Tab (file search)", "Goes to its task's page"),
     ("Enter or Tab (recent captures)", "Opens the capture at its block on its notes page, to work on its words there; on no page, its capture page (release 5.158)"),
-    ("Enter (glossary lookup)", "On the glossaries, opens one; on its rows, copies the row's tag and closes, for pasting where you were (release 5.172)"),
+    ("Type (glossary lookup)", "Searches every glossary; Down then Enter: one glossary (release 5.215)"),
+    ("Enter (glossary lookup)", "On a row, copies its tag and closes, for pasting where you were (release 5.172); on the list of glossaries, opens the one moved to"),
     ("Ctrl+C (glossary lookup)", "Copies the whole row, its cells separated by tabs, and closes"),
     ("Ctrl+Enter (glossary lookup)", "Opens the tag's tagged label page in the browse tool"),
-    ("Backspace (glossary lookup)", "In an empty box, goes back to the list of glossaries"),
+    ("Backspace (glossary lookup)", "In an empty box, goes back from one glossary to every glossary"),
     ("Esc", "Clears what's typed; again, closes it (recent captures and the glossary lookup: closes it)"),
 )
 
