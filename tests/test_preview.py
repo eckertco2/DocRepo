@@ -1,9 +1,10 @@
 """A task's preview on hover, without Qt (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``,
-decision 885): level A's facts from ``docrepo.preview``, and the workspace's per-task dates they share with Dates, a routine
+decision 885, with 922 of the memos of 2026-12-01): level A's facts from ``docrepo.preview``, the task's state and its
+last three updates among them, and the workspace's per-task dates they share with Dates, a routine
 task's next occurrence among them. Over the workspace's made-up project (``workspace_example``); every name here is made up."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -62,6 +63,47 @@ def test_a_task_under_two_parents_says_under_both(sample_root, work):
 def test_the_latest_update_with_its_day(sample_root, work):
     p = preview.facts(model(sample_root), work.project, TODAY)
     assert ("Latest update", "Survey booked for 17 Nov. · Thu 12 Nov", "") in lines(p)
+
+
+# ---- the state and the updates before the latest (decision 922) ----
+def test_the_state_shows_after_the_project(sample_root, work):
+    p = preview.facts(model(sample_root), work.crane, TODAY)
+    names = [f.name for f in p.rows(TODAY)]
+    assert p.state == model(sample_root).task(work.crane).state and ("State", p.state, "") in lines(p)
+    assert names.index("Project") < names.index("State") < names.index("Latest update")
+
+
+def test_the_last_three_updates_newest_first(sample_root, work):
+    """Four updates written after the example's own: the latest, then the two before it, each with its day; the rest are
+    left out."""
+    conn = sample_root[0]
+    for hours, words in ((1, "Crane company called back."), (2, "Lift plan drafted."), (3, "Lift plan sent for review."),
+                         (4, "Lift plan approved.")):
+        tasks.update_task(conn, SETTINGS, work.crane, at=AT + timedelta(hours=hours), via="test", current_status=words)
+    p = preview.facts(model(sample_root), work.crane, TODAY)
+    got = lines(p)
+    i = got.index(("Latest update", "Lift plan approved. · Thu 12 Nov", ""))
+    assert got[i + 1:i + 3] == [("", "Lift plan sent for review. · Thu 12 Nov", ""), ("", "Lift plan drafted. · Thu 12 Nov", "")]
+    assert "Crane company called back." not in " ".join(t for _, t, _ in got)
+
+
+def test_a_cleared_or_repeated_update_isnt_counted_again(sample_root, work):
+    conn = sample_root[0]
+    for hours, words in ((1, "Survey done."), (2, ""), (3, "Survey done."), (4, "Report drafted.")):
+        tasks.update_task(conn, SETTINGS, work.crane, at=AT + timedelta(hours=hours), via="test", current_status=words)
+    p = preview.facts(model(sample_root), work.crane, TODAY)
+    # the clearing and the same words again aren't updates of their own: the one before them is the example's
+    assert [e.text for e in p.earlier][0] == "Survey done." and [e.text for e in p.earlier].count("Survey done.") == 1
+
+
+def test_an_earlier_update_is_cut_shorter():
+    assert preview.EARLIER_CHARS < preview.UPDATE_CHARS and preview.UPDATES == 3
+
+
+def test_a_collection_has_no_state_or_updates(sample_root, work):
+    tasks.set_collection(sample_root[0], SETTINGS, work.survey, True, at=AT, via="test")
+    p = preview.facts(model(sample_root), work.survey, TODAY)
+    assert p.state == "" and p.earlier == () and "State" not in [f.name for f in p.rows(TODAY)]
 
 
 def test_no_update_yet(sample_root, work):
@@ -157,5 +199,5 @@ def test_dates_are_as_before_for_the_rest(sample_root, work):
 
 
 def test_levels_live_in_the_code_only():
-    assert preview.Level.A.value == ("project", "parent", "update", "waiting", "dates")
+    assert preview.Level.A.value == ("project", "parent", "state", "update", "waiting", "dates")
     assert [x.name for x in preview.Level] == ["A"]

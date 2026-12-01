@@ -7,9 +7,11 @@ says the same.
 - its **project**, the top-level task of its first chain (``Model.chains_of``), labelled "Project"; none when it's a
   top-level task itself;
 - its **parent**, when that isn't the project: its title, or "A and B" under several parents;
+- its **state** ("In progress", "Parked"…; decision 922 of the design workspace's ``docs/mods/memos-2026-12-01-plan.md``,
+  the owner's memo of 2026-12-01); none for a collection;
 - its **latest update** (``Task.current_status``; "Last update" once it's closed) with the day it was written, from the
   status log (``Model.status_log_of``, indexed), else the day the task was made, as the status card has it; "No update
-  yet" when there's none;
+  yet" when there's none; then the **two updates before it** (decision 922), each with its day, cut shorter;
 - the **waiting mark** while it waits (``waits.words``), which carries the follow-up's day;
 - the **next two dates** from today, each with its days to go: Due, Deadline, key dates and plant events, Reminder, and a
   meeting's or routine task's next one, as the workspace's Dates reads them (``workspace.task_dates``). The follow-up is
@@ -34,6 +36,10 @@ from docrepo.workspace import KINDS, task_dates
 NEXT_DATES = 2
 #: An update longer than this is cut at a word, with "…": the card is a glance, the task page has the rest.
 UPDATE_CHARS = 160
+#: How many updates the card names, the latest first (decision 922).
+UPDATES = 3
+#: The updates before the latest are cut shorter, so three still read at a glance.
+EARLIER_CHARS = 100
 #: A day's words are kept on one line where the card wraps ("Mon 5 Oct", never "Mon 5" then "Oct").
 NBSP = "\u00a0"
 
@@ -47,7 +53,7 @@ class Level(Enum):
     """How much a preview shows: the facts of each level, in the card's order. Level A is the only one built (decision
     885); a later level adds facts here and the card draws what its level names."""
 
-    A = ("project", "parent", "update", "waiting", "dates")
+    A = ("project", "parent", "state", "update", "waiting", "dates")
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,14 @@ class Fact:
 
 
 @dataclass(frozen=True)
+class Said:
+    """An update before the latest (decision 922): its words, cut, and the day they were written."""
+
+    text: str
+    day: date
+
+
+@dataclass(frozen=True)
 class Preview:
     """What a task's card says (``facts``). ``rows`` lays it out as the card's lines."""
 
@@ -93,6 +107,8 @@ class Preview:
     waiting_late: bool
     dates: tuple[Ahead, ...]
     collection: bool = False
+    state: str = ""  # decision 922; "" for a collection
+    earlier: tuple[Said, ...] = ()  # the updates before the latest, newest first (decision 922)
 
     def rows(self, today: date, level: Level = Level.A) -> list[Fact]:
         """The card's lines for ``level``: each fact it shows that the task has, in order."""
@@ -102,10 +118,13 @@ class Preview:
                 out.append(Fact("Project", self.project))
             elif fact == "parent" and self.parent:
                 out.append(Fact("Under", self.parent))
+            elif fact == "state" and self.state:
+                out.append(Fact("State", self.state))
             elif fact == "update" and not self.collection:
                 if self.update:
                     when = day_words(self.update_day, today) if self.update_day else ""
                     out.append(Fact(self.update_name, " · ".join(x for x in (self.update, when) if x)))
+                    out.extend(Fact("", f"{e.text} · {day_words(e.day, today)}") for e in self.earlier)
                 else:
                     out.append(Fact(self.update_name, "No update yet", "quiet"))
             elif fact == "waiting" and self.waiting:
@@ -135,6 +154,25 @@ def update_day(m: Model, task_id: str) -> date | None:
         return None
     changes = [e.at for e in m.status_log_of(task_id) if e.field == "Current status"]
     return to_date((max(changes) if changes else t.created)[:10])
+
+
+def earlier_updates(m: Model, task_id: str, n: int = UPDATES - 1) -> tuple[Said, ...]:
+    """The ``n`` updates written before the task's latest, newest first (decision 922): the status log's "Current status"
+    lines with words, the latest's own line left out, a line that only repeats the one after it skipped."""
+    t = m.task(task_id)
+    lines = sorted(((e.at, (e.to_value or "").strip()) for e in m.status_log_of(task_id) if e.field == "Current status"),
+                   reverse=True)
+    out: list[Said] = []
+    last = " ".join(t.current_status.split())
+    for at, words in lines:
+        words = " ".join(words.split())
+        if not words or words == last:  # cleared, the latest itself, or the same words again
+            continue
+        out.append(Said(_cut(words, EARLIER_CHARS), to_date(at[:10])))
+        last = words
+        if len(out) == n:
+            break
+    return tuple(out)
 
 
 def next_dates(m: Model, task_id: str, today: date, n: int = NEXT_DATES) -> tuple[Ahead, ...]:
@@ -180,4 +218,6 @@ def facts(m: Model, task_id: str, today: date) -> Preview:
         waiting_late=bool(w is not None and w.late(today)),
         dates=() if t.collection else next_dates(m, task_id, today),
         collection=t.collection,
+        state="" if t.collection else t.state,
+        earlier=earlier_updates(m, task_id) if t.current_status and not t.collection else (),
     )
