@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import timedelta
 from pathlib import Path
 
@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from docrepo import all_notes, db, edits, notes_page, task_tile, topics
+from docrepo import all_notes, db, edits, notes_page, quiet_notes, task_tile, topics
 from docrepo.dates import long_date, to_date
 from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
@@ -92,6 +92,61 @@ class NotesPages:
         # The outline beside the notes (release 5.113): shown until the owner hides it, then kept so for every task.
         pane.set_outline_on(db.get_state(self.conn, "notes_outline") != "0")
         pane.summary.folded.connect(lambda folded: self._save_summary_folded(folded, pane))
+        # Only the notes (release 5.201, the notes history plan's decisions 890 to 896): Show what DocRepo added, one setting
+        # for every page; a paperclip's files read from the data root's documents.
+        notes.documents_of = lambda: self.model().documents
+        on = self.notes_show_added()
+        notes.show_added = on
+        pane.added_action.setChecked(on)
+        pane.old_days_action.setVisible(on)
+
+    # ---- Show what DocRepo added (release 5.201, the notes history plan's decision 895) ----
+    def notes_show_added(self) -> bool:
+        """Whether Show what DocRepo added is on: kept in docs.db for every page and All notes, off until the owner turns it on."""
+        if getattr(self, "_notes_show_added", None) is None:
+            self._notes_show_added = quiet_notes.shows_added(self.conn)
+        return self._notes_show_added
+
+    def apply_show_added(self, on: bool) -> None:
+        """Show what DocRepo added turned on or off: kept, and every open notes page and All notes drawn again."""
+        self._notes_show_added = on
+        db.set_state(self.conn, quiet_notes.SETTING, "1" if on else "0")
+        for pane in self.note_panes():
+            pane.added_action.setChecked(on)
+            pane.old_days_action.setVisible(on)
+            if pane.task_id:
+                pane.notes.set_show_added(on)
+                if on and self._page_folds(pane.task_id).get("old_days"):  # the page as it opened before 5.201
+                    pane.notes.fold_old_days(self.today() - timedelta(days=OLD_DAYS))
+                pane.old_days_action.setChecked(bool(self._page_folds(pane.task_id).get("old_days")))
+            else:
+                pane.notes.show_added = on
+        ws = getattr(self, "workspace", None)
+        if ws is not None and ws.pane.all_mode:
+            ws.render()
+        if self.task_pane.all_mode and self.task_pane.task_id:
+            self.draw_all_notes(self.task_pane.task_id, keep_scroll=True)
+        self.say("The notes show what DocRepo added: days, captions, file lines, updates and what each change did." if on
+                 else "The notes show only the notes. Notes ⋯ → Show what DocRepo added brings back the days, captions, files and updates.")
+
+    def files_menu(self, ids: str) -> None:
+        """A paperclip's click in All notes or a page read in place, for several files (release 5.201, decision 891): a menu
+        of them, each opening its document as its name did."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QMenu
+
+        m = self.model()
+        found = [d for d in ids.split(",") if d in m.documents]
+        if not found:
+            return
+        menu = QMenu(self)
+        for d in found:
+            menu.addAction(f"Open {m.documents[d].name}", lambda d=d: self.on_link(QUrl(f"doc:{d}")))
+        self._files_menu = menu  # kept, so tests can reach it
+        try:
+            self.run_menu(menu, QCursor.pos())
+        finally:
+            menu.deleteLater()
 
     def note_panes(self) -> list[TaskPane]:
         """Every notes page that's open: the task page's, and the workspace's once it's been opened (release 5.152). Until
@@ -143,10 +198,10 @@ class NotesPages:
             pane.show_all_notes(None)
 
     def notes_group_of(self, task_id: str) -> str:
-        """All notes' grouping on a task (release 5.157, decision 709): "day" until the owner picks another, kept with the
-        page's folds."""
+        """All notes' grouping on a task (release 5.157, decision 709): By topic until the owner picks another (release
+        5.201, decision 896; By day before), kept with the page's folds."""
         group = self._page_folds(task_id).get("notes_group")
-        return group if group in topics.GROUPS else "day"
+        return group if group in topics.GROUPS else topics.DEFAULT_GROUP
 
     def _set_notes_group(self, group: str, pane: TaskPane | None = None) -> None:
         """The Group strip picked a grouping: kept for this task, and All notes drawn again from its top."""
@@ -265,6 +320,17 @@ class NotesPages:
             self._show_notes_mode(task_id)
         QTimer.singleShot(0, lambda: self.task_pane.verticalScrollBar().setValue(scroll))
 
+    def _added_of(self, task_id: str) -> Callable[[str], Iterable]:
+        """For the quiet page (release 5.201, decision 894): an update-only capture's block on this task's page as DocRepo
+        added it, read from this model when first asked for."""
+        added: list[quiet_notes.Added] = []
+
+        def blocks(capture_id: str) -> list:
+            if not added:
+                added.append(quiet_notes.Added(self.model(), self.pages().stories))
+            return added[0].candidates(capture_id, task_id)
+        return blocks
+
     def _tile_of(self, task_id: str):
         """A task line's tile (release 5.150, decision 652): None for a task that's gone or discarded, drawn as its words."""
         m = self.model()
@@ -288,6 +354,7 @@ class NotesPages:
         notes, m = pane.notes, self.model()
         body, day = m.pages.get(task_id, ""), m.uses_day_headings(task_id)
         notes.page_task = task_id
+        notes.added_of = self._added_of(task_id)
         if pane.task_id == task_id:
             notes.day_headings = day
             if body == notes.saved_body:
@@ -557,6 +624,8 @@ class NotesPages:
             self.page_history(task_id, pane)
         elif which == "outline":
             db.set_state(self.conn, "notes_outline", "1" if pane.outline_on else "0")
+        elif which == "added":
+            self.apply_show_added(pane.added_action.isChecked())
 
     def page_history(self, task_id: str, pane: TaskPane | None = None) -> None:
         """Page history (decision 103): the page as it stood at the end of each day it changed, and Restore, which is an

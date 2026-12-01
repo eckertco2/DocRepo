@@ -386,6 +386,29 @@ The words used here are defined in `GLOSSARY.md`.
   their cells' words.
 - **captures stay the record** (101): a capture's `capture.md` is written once when it's saved, and then only ever filed
   (112). Its words are fixed on the page; Edit fixes only its title and summary, in docs.db.
+- **Only the notes** (release 5.201; the design workspace's `docs/mods/notes-history-plan.md`, decisions 890 to 896;
+  `docrepo/quiet_notes.py`): the page is drawn as a log of what's known about the task, not of what was done to it in
+  DocRepo. **Display only** (890): every line above is still written and kept, and Task.md, search, the agent layer and
+  every check that reads a page (`on_page`, `find_block`, `add_capture`, the Captures tab) read it as before; saving the
+  page writes back exactly what was read. What the editor (`NotesEdit`, `show_added` off) leaves out: day headings, the
+  owner's Alt+Shift+D ones among them (892: so the outline, Jump to and the scroll bar's landmarks list the owner's
+  headings only, and a day folded before folds nothing while it's hidden); every caption, and its gutter mark (893); an
+  update-only capture's block (its types are only `update`) as DocRepo added it, matched line for line against
+  `notes_page.block` in either words (`quiet_notes.Added`; a block the owner changed is drawn, and so are lines typed
+  after it), its words being the task's History (894); set lines and lead lines; and a change line's "what it did" (its
+  words stay, as a link). A capture that's a Note and an Update is drawn, and so are pictures, task lines (as tiles) and
+  pointer lines. **A file is a mark** (891): a run of file and attachment lines (an attachment with its description) is
+  hidden behind a paperclip in the gutter, beside the nearest line of its block that shows, above it, else below it, else
+  the nearest line that shows (never a heading, whose fold arrow is there); with no line to go beside, the run shows. Its
+  tooltip lists each file, "name — description", a description DocRepo made up left out (`detail.run_files`,
+  `detail.files_text`); its click is a menu: Open each (its document, as a file line's click opened it) and Remove from
+  the page (Ctrl+Z puts them back). A file put on the page shows as its line until the page is drawn again, for its
+  description to be typed. Moving lines carries the hidden caption above and the hidden file lines under; Backspace and
+  Delete never join a line to one that's hidden; going to a capture the page doesn't show lands on the line it shows by.
+  **Notes ⋯ → Show what DocRepo added** (895), off by default, one setting for every page and All notes (`app_state`,
+  `notes_show_added`), draws everything as before, with Fold days older than two weeks, which shows only while it's on.
+  Page history shows each version whole. `detail.attached_text(model, capture)` gives a capture's files, then its links,
+  as the same hover text.
 
 ### 6.12 Task templates (releases 5.44 and 5.45)
 
@@ -881,8 +904,8 @@ state on a soft square-cornered fill). From 540 px wide the two sit side by side
     busiest project" (300 ms).
   - **All notes grouped** (release 5.157, the design workspace's `docs/mods/notes-topics-plan.md`, decisions 709 to 717;
     `topics.occasions`, `by_topic` and `outline`, `Pages.grouped_notes`): while All notes is on, a **Group** strip
-    beside the switch, **By day · By meeting · By topic**, kept per task with the page's folds (`notes_group`; By day
-    until another is picked), in the workspace's middle column too; in a narrow pane it goes on the line under the heading, with the format bar. By meeting and By topic are task first: a **band**
+    beside the switch, **By day · By meeting · By topic**, kept per task with the page's folds (`notes_group`; By topic
+    until another is picked since release 5.201, decision 896, By day before), in the workspace's middle column too; in a narrow pane it goes on the line under the heading, with the format bar. By meeting and By topic are task first: a **band**
     for the task and each live task under it in tree order, meetings not among them (a meeting's page goes in its home
     task's band, decision 610), each band with something to show led by its line: its fold, the tasks from the All
     notes' task down to it in grey, its chip ("this task" after its own) and the pencil, which opens its page.
@@ -905,7 +928,16 @@ state on a soft square-cornered fill). From 540 px wide the two sit side by side
     there, as in By day (each run, occasion, topic and band line holds a `block:` anchor). In every grouping (715) a
     run of file, attachment and picture lines, with the description lines under them, is one line: a paperclip and the
     files' names, each opening its file with its description as its tooltip, "+3 more" after four (their names in its
-    tooltip). This page, the editor, doesn't change (717).
+    tooltip). This page, the editor, doesn't change (717). Since release 5.201 (decisions 891 and 896), while Show what
+    DocRepo added is off, All notes draws only the notes too: the run of files is the paperclip alone, the files in its
+    tooltip (one file opens its document, several a menu of them, `files:`), at the end of the line above it when there's
+    one on its page, as the notes page puts it beside that line, and files one block after another one paperclip; By day's block lines are only a page's chip
+    where the page changes, with no caption's words or time; By topic has no grey tags naming a run's occasion (a little
+    room between occasions instead) and no counts; By meeting has no lead tags; no email's line, no update-only block as
+    DocRepo added it (`quiet_notes.quiet_blocks`, the `trim` that `all_notes.compose` and `topics.grouped` take), no set
+    line and no change line's "what it did". Band lines, By meeting's occasion lines, By day's day lines and "Not under a
+    topic heading" stay. A page read in place in the workspace (`workspace.read_html`) is drawn the same way, and it and
+    a meeting row's unfolded notes roll a run of files up into one line too.
   - **The Notes heading** (release 5.113, decision 423) is a section's head over the notes (Notes, Saved, the format
     bar while typing, the outline's button, Jump to and the menu), not a band inside it. Since release 5.186 (the redesign's
     decision 860) it sits under the page's one hairline, and the format bar keeps its room while hidden, so the notes don't

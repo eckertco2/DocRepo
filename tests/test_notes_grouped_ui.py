@@ -15,7 +15,7 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db  # noqa: E402
+from docrepo import db, quiet_notes  # noqa: E402
 from docrepo.ui import workspace as workspace_ui  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
@@ -37,6 +37,8 @@ def setup(qapp, sample_root):
     conn, root, fs = sample_root
     ex = build(conn, root, fs)
     give_topics(conn, ex, NOW)
+    # The groupings as they were drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    db.set_state(conn, quiet_notes.SETTING, "1")
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)
     w = BrowseWindow(ctx, capture)
@@ -73,7 +75,10 @@ def test_the_strip_shows_in_all_notes_and_is_kept_per_task(setup):
     assert not pane.mode_strip.isHidden() and pane.group_box.isHidden()  # This page: no Group strip (709)
     pane.mode_buttons["all"].click()
     QApplication.processEvents()
-    assert not pane.group_box.isHidden() and pane.group_buttons["day"].isChecked()
+    assert not pane.group_box.isHidden() and pane.group_buttons["topic"].isChecked()  # By topic first since release 5.201 (896)
+    pane.group_buttons["day"].click()
+    QApplication.processEvents()
+    assert folds(w, ex.project)["notes_group"] == "day" and pane.group_buttons["day"].isChecked()
     pane.group_buttons["topic"].click()
     QApplication.processEvents()
     assert folds(w, ex.project)["notes_group"] == "topic" and pane.group_buttons["topic"].isChecked()
@@ -116,6 +121,8 @@ def test_a_narrow_pane_puts_the_strip_on_a_line_of_its_own(setup):
 def test_the_outline_follows_the_grouping(setup):
     w, ex = setup
     pane = all_notes_on(w, ex.project)
+    pane.group_buttons["day"].click()  # By topic first since release 5.201 (decision 896)
+    QApplication.processEvents()
     assert words(pane)[:3] == [(1, "Mon 2 Nov 2026"), (1, "Tue 3 Nov 2026"), (1, "Tue 10 Nov 2026")]  # By day's days, as before
     pane.group_buttons["meeting"].click()
     QApplication.processEvents()

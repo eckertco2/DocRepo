@@ -453,7 +453,7 @@ def _in_tree(tree: str, first: str, rw: page_lines.Rewrite) -> dict[int, str]:
 
 
 def block(model: Model, stories, c: Capture, task_id: str, content: str | None, rewrite: bool = True,
-          made_lines: bool = True) -> list[str]:
+          made_lines: bool = True, made_from: Mapping[str, Sequence[Capture]] | None = None) -> list[str]:
     """A capture's block on a task's page (decisions 96, 114, 115, 120): its caption, its note text in full, and a file
     line for each of its files. ``content`` is its typed text: an email's own text stays with the email. Since release
     5.83 (the task pane review's R4 and R4b): text that only repeats a file's description isn't written, a block with no
@@ -462,7 +462,9 @@ def block(model: Model, stories, c: Capture, task_id: str, content: str | None, 
     whole bullet tree as its block's text on its own page (``sub_bullet_tree``). Since release 5.150 (decisions 653 and
     654) a line whose operators did what they say is a change line, and a made task's own line loses its operators, with
     a set line under it (``page_lines``); ``rewrite`` False gives the block as it was written before, and ``made_lines``
-    False as it was before release 5.83, its items' lines as typed (Tidy the notes reads old pages so)."""
+    False as it was before release 5.83, its items' lines as typed (Tidy the notes reads old pages so). ``made_from``, the
+    captures made from each capture's words by its ID (``from_notes``), saves reading every capture for each block
+    (release 5.201, ``quiet_notes.Added``); the block is the same with it or without."""
     tree = sub_bullet_tree(model, stories, c, task_id, content)
     rw = rewrite_of(model, stories, c, task_id, content) if rewrite else page_lines.NONE
     if tree:
@@ -476,8 +478,9 @@ def block(model: Model, stories, c: Capture, task_id: str, content: str | None, 
     if words and all(w in descriptions for w in words):
         text = []
     text += list(rw.after)
+    source = model.captures.values() if made_from is None else made_from.get(c.id, ())
     made = [(x.created_task, note_markup(stories.content_of(x.id), x.formatted, "", task_id))
-            for x in model.captures.values() if x.from_notes == c.id and x.item == "task" and x.created_task]
+            for x in source if x.from_notes == c.id and x.item == "task" and x.created_task]
     if made and made_lines:
         text = task_lines(text, made, model, stories.today)
     if c.item == "notes":  # a meeting's #task sections point to their tasks' pages (release 5.143, decision 614)

@@ -23,6 +23,7 @@ Nothing here touches Qt; ``detail.Pages.all_notes`` draws it.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -34,6 +35,9 @@ from docrepo.model import Model
 WEEKS = 8
 #: The kinds of item a meeting's notes make, whose blocks show in the meeting's place.
 ITEMS = ("task", "note", "update", "decision")
+#: What a view does to the blocks it's given before it shows them: the quiet page's (release 5.201,
+#: ``quiet_notes.quiet_blocks``) leaves out emails and updates as DocRepo added them.
+Trim = Callable[[list["Block"]], list["Block"]]
 
 
 @dataclass
@@ -124,9 +128,10 @@ def shown_in_meeting(model: Model, b: Block, notes: set[str]) -> bool:
     return c is not None and c.item in ITEMS and c.from_notes in notes
 
 
-def compose(model: Model, task_id: str, weeks: int | None = WEEKS, only: str = "") -> AllNotes:
+def compose(model: Model, task_id: str, weeks: int | None = WEEKS, only: str = "", trim: Trim | None = None) -> AllNotes:
     """A task's All notes: its pages' blocks by day, the last ``weeks`` weeks of days (all of them with None), narrowed
-    to one page with ``only`` (the outline's Pages, decision 603)."""
+    to one page with ``only`` (the outline's Pages, decision 603). ``trim`` (release 5.201) takes what the view doesn't
+    show out of the blocks first, so a day or a page with nothing left to show isn't listed."""
     scope = [x for x in model.scope_ids(task_id, "descendants") if x in model.tasks and not model.tasks[x].discarded]
     rank = {x: i for i, x in enumerate(scope)}
     blocks = [b for x in scope for b in blocks_of(model, x)]
@@ -134,6 +139,8 @@ def compose(model: Model, task_id: str, weeks: int | None = WEEKS, only: str = "
     in_scope = set(scope)
     # A caption alone says nothing here; lines moved from a page in view show at its pointer line (release 5.143).
     kept = [b for b in blocks if b.lines and not shown_in_meeting(model, b, notes) and b.came_from not in in_scope]
+    if trim is not None:
+        kept = trim(kept)
     pages = sorted({b.page for b in kept}, key=lambda x: rank[x])
     only = only if only in pages else ""
     shown = [b for b in kept if not only or b.page == only]

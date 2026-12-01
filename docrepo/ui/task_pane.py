@@ -135,7 +135,8 @@ class AllNotesView(FitPageView):
 class TaskPane(QScrollArea):
     """The task page's one scroll: ``top``, the Notes heading with its menu, ``notes``, and ``bottom``."""
 
-    #: A Notes menu choice: "fold", "unfold", "old_days", "history" or "outline" (the outline shown or hidden, release 5.113).
+    #: A Notes menu choice: "fold", "unfold", "old_days", "history", "outline" (the outline shown or hidden, release 5.113) or
+    #: "added" (Show what DocRepo added, release 5.201).
     notes_menu = Signal(str)
     #: The pane crossed a width at which the page lays itself out differently (release 5.84; PageView's did this before).
     layout_changed = Signal()
@@ -211,7 +212,7 @@ class TaskPane(QScrollArea):
         self.saved.setFont(tokens.ui_font(tokens.CAPTION))
         self.menu_button = QToolButton(objectName="notesMenu")
         self.menu_button.setIcon(icon("more"))
-        self.menu_button.setToolTip("Notes: fold, and the page's history")
+        self.menu_button.setToolTip("Notes: fold, what DocRepo added, and the page's history")
         self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_button.setAutoRaise(True)
         menu = QMenu(self.menu_button)
@@ -224,6 +225,15 @@ class TaskPane(QScrollArea):
         self.old_days_action.triggered.connect(lambda: self.notes_menu.emit("old_days"))
         # Release 5.69 retired "Day headings for new captures" (decision 119): new notes and captures always go under
         # their day's heading, or a note under its own headings (the notes workspace plan's decision 345).
+        # Show what DocRepo added (release 5.201, the notes history plan's decision 895): off, the notes show only the notes
+        # (no days, captions, file lines or updates); on, everything, as before. One setting for every page and All notes,
+        # which the window keeps and sets here (``NotesPages.apply_show_added``). Folding old days is there only while it's on.
+        menu.addSeparator()
+        self.added_action = menu.addAction("Show what DocRepo added")
+        self.added_action.setCheckable(True)
+        self.added_action.setToolTip("Days, captions, file lines, updates and what each change line did, on every notes page and All notes")
+        self.added_action.triggered.connect(lambda: self.notes_menu.emit("added"))
+        self.old_days_action.setVisible(False)
         menu.addSeparator()
         menu.addAction("Page history…", lambda: self.notes_menu.emit("history"))
         self.menu_button.setMenu(menu)
@@ -311,7 +321,7 @@ class TaskPane(QScrollArea):
                                    "then the lines under no topic heading")):
             b = QPushButton(topics.GROUPS[key], objectName="subtle")
             b.setCheckable(True)
-            b.setChecked(key == "day")
+            b.setChecked(key == topics.DEFAULT_GROUP)
             b.setToolTip(tip)
             b.setAccessibleName(f"All notes: {topics.GROUPS[key]}")
             b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -557,13 +567,13 @@ class TaskPane(QScrollArea):
         return [self.top, self.bottom, *self.header.views(), self.history.summary, self.all_view]
 
     # ---- All notes (release 5.140, the notes consolidation plan's decisions 602 to 605) ----
-    def set_mode_switch(self, shown: bool, mode: str, group: str = "day") -> None:
+    def set_mode_switch(self, shown: bool, mode: str, group: str = topics.DEFAULT_GROUP) -> None:
         """The Notes heading's switch, shown when there's more than the page to read, on ``mode``; and while All notes is
         on, its Group strip on ``group`` (release 5.157)."""
         self.mode_strip.setVisible(shown)
         self.mode_buttons["all" if mode == "all" and shown else "page"].setChecked(True)
         self.group_box.setVisible(shown and mode == "all")
-        self.group_buttons[group if group in self.group_buttons else "day"].setChecked(True)
+        self.group_buttons[group if group in self.group_buttons else topics.DEFAULT_GROUP].setChecked(True)
         self._fit_head()
 
     def show_all_notes(self, html: str | None, entries=(), targets=(), current: int = -1, counts: dict[int, int] | None = None) -> None:

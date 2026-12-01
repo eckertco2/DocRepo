@@ -260,6 +260,7 @@ def test_the_outline_is_a_gutter(setup):
     from PySide6.QtGui import QColor
 
     w, _ = setup
+    w.apply_show_added(True)  # the sample's page has days for headings, which the quiet page doesn't list (release 5.201)
     pane = task_page(w, "T000008")
     assert "border-right" not in rule(tokens.qss(), "QFrame#outlineSlot")
     outline = pane.outline

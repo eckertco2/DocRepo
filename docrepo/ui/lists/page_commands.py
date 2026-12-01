@@ -228,6 +228,8 @@ class PageCommands:
             self.open_capture(task=rest, meeting=True)
         elif kind in ("allnotes", "notesgo"):  # All notes' links (release 5.140, decisions 603, 605 and 609)
             self.all_notes_link(kind, rest)
+        elif kind == "files":  # a paperclip for several files, in All notes (release 5.201, decision 891): a menu of them
+            self.files_menu(rest)
         elif kind == "doc":
             self.view = "docs"
             self.select("doc", rest, update_list=True)

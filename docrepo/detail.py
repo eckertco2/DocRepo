@@ -17,19 +17,19 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from urllib.parse import quote
 
-from docrepo import (all_notes, capacity, decisions, email_conversations, items, markup, meeting_rows, notes_page, repeats, tagged, task_tile,
-                     ties, topics, transcripts, waits)
+from docrepo import (all_notes, capacity, decisions, email_conversations, items, markup, meeting_rows, notes_page, quiet_notes, repeats, tagged,
+                     task_tile, ties, topics, transcripts, waits)
 from docrepo.colours import colour
 from docrepo.dates import ago, days_words, long_date, monday_of, short, to_date
 from docrepo.file_rows import dated_name, type_name
 from docrepo.markup import esc, page_title
 from docrepo.links import FOLDER_TEXT, NO_TEXT, is_folder, is_link, reference_link
-from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Model, Task, is_person
+from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Document, Model, Task, is_person
 from docrepo.overview import file_type, sender_of
 from docrepo.pages import num
 from docrepo.kinds import is_work
@@ -79,6 +79,8 @@ NEST_BAR, UNFOLD_BAR = "nest_bar", "unfold_bar"
 MOVED_BAR = "moved_bar"
 #: The line between a conversation's emails: a block one pixel high in the rule's grey (Qt draws an <hr> dark).
 RULE = '<p class="rule" style="font-size: 1px; margin-top: 16px; margin-bottom: 0px">&nbsp;</p>'
+#: The room between two runs of a topic from different occasions, in place of the occasion's grey tag (release 5.201).
+RUN_GAP = '<p style="font-size: 1px; margin-top: 6px; margin-bottom: 0px">&nbsp;</p>'
 SCOPE_NAMES = {"self": "This task", "ancestors": "With parent tasks", "descendants": "With subtasks", "family": "Whole family"}
 SOURCE_NAMES = {"typed": "Typed", "outlook_email": "Email", "file_path": "File path"}
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -234,6 +236,58 @@ def box(inner: str, cls: str = "box") -> str:
     return f'<table width="100%" cellspacing="0" cellpadding="7"><tr><td class="{cls}">{inner}</td></tr></table>'
 
 
+# ---- what came with a capture, as hover text (release 5.201, the notes history plan's decision 891) ----
+def run_files(documents: Mapping[str, Document], lines: list[notes_page.Line], i: int) -> tuple[list[tuple[str, str, str]], int]:
+    """The run of file, attachment and picture lines from ``i``, each with the description line under it: each file's
+    document, name and description (its own words, or its document's), and where the run ends. A description DocRepo made
+    up is left out (``notes_page.made_up``). The notes page's paperclip (``NotesEdit``) and All notes both read a run so."""
+    out: list[tuple[str, str, str]] = []
+    while i < len(lines) and lines[i].kind in FILE_KINDS:
+        x = lines[i]
+        i += 1
+        d = documents.get(x.ref)
+        words = x.text.removeprefix("File: ").removeprefix("Picture: ")
+        name, desc = (d.name, "") if d is not None else (words, "")
+        if x.kind == "file":
+            if d is None:
+                name, _, desc = words.partition(", ")
+            elif words.startswith(d.name):
+                desc = words[len(d.name):].lstrip(",").strip()
+        elif i < len(lines) and lines[i].kind == "text" and (m := markup.LIST_LINE.match(lines[i].text)) \
+                and len(m.group(1)) // 2 + 1 == x.level + 1:
+            desc = " ".join(markup.to_plain(lines[i].text[m.end():]).split())
+            i += 1
+        if notes_page.made_up(desc, name):
+            desc = ""
+        if not desc and d is not None and not notes_page.made_up(d.description, d.name):
+            desc = " ".join((d.description or "").split())
+        out.append((x.ref, name, desc))
+    return out, i
+
+
+def files_text(files: Iterable[tuple[str, str]]) -> str:
+    """Files as hover text: a line each, "name — description", or the name alone when it has none."""
+    return "\n".join(f"{name} — {desc}" if desc else name for name, desc in files)
+
+
+def attached_text(m: Model, capture_id: str) -> str:
+    """The files and links a capture brought, as hover text (release 5.201, decision 891): its files, then its links, a line
+    each, "name — description", a description DocRepo made up left out (``files_text``). "" when it brought none. The marks
+    beside the History's updates (release 5.203, decision 904) read it too."""
+    c = m.captures.get(capture_id)
+    if c is None:
+        return ""
+    files: list[tuple[str, str]] = []
+    links: list[tuple[str, str]] = []
+    for document_id in c.document_ids:
+        d = m.documents.get(document_id)
+        if d is None:
+            continue
+        desc = "" if notes_page.made_up(d.description, d.name) else " ".join((d.description or "").split())
+        (links if is_link(d.original) else files).append((d.name, desc))
+    return files_text(files + links)
+
+
 @dataclass
 class PageState:
     """What a task page shows: its tab, scope and order, and which chapters and entries are open."""
@@ -256,18 +310,23 @@ class PageState:
     notes_weeks: int = all_notes.WEEKS
     notes_only: str = ""
     # Release 5.157 (the notes topics plan's decisions 709 and 713): All notes' grouping ("day", "meeting" or "topic"),
-    # kept per task with the page's folds, and the bands folded in By meeting and By topic.
-    notes_group: str = "day"
+    # kept per task with the page's folds, and the bands folded in By meeting and By topic. By topic until the owner picks
+    # another since release 5.201 (the notes history plan's decision 896).
+    notes_group: str = "topic"
     notes_folded: set[str] = field(default_factory=set)
 
 
 class Pages:
     """Builds the pages for one Model, as of ``today``. ``content_of`` reads a capture's content text. ``hints`` adds the sentences
-    that say how a page works, which show only with Show hints on (decision 7, release 5.59)."""
+    that say how a page works, which show only with Show hints on (decision 7, release 5.59). ``quiet`` draws All notes and a
+    page read in place with only the notes (release 5.201, ``docrepo.quiet_notes``): Show what DocRepo added off."""
 
     def __init__(self, model: Model, today: date, content_of: Callable[[str], str], me: str | None = None,
-                 conn: sqlite3.Connection | None = None, hints: bool = True, reference_links: Mapping[str, str] | None = None) -> None:
+                 conn: sqlite3.Connection | None = None, hints: bool = True, reference_links: Mapping[str, str] | None = None,
+                 quiet: bool = False) -> None:
         self.m = model
+        self.quiet = quiet
+        self._added: quiet_notes.Added | None = None
         #: Settings' link address for each reference field (release 5.67, round 6's decision 320).
         self.reference_links = dict(reference_links or {})
         self.hints = hints
@@ -1110,8 +1169,17 @@ class Pages:
 
     def meeting_unfold(self, t: Task, r: meeting_rows.MeetingRow) -> str:
         """A meeting's notes under its row (decision 607): its page, the lines about this task or a task under it marked,
-        and Open its notes."""
-        lines = [self.note_line_html(x, hit, page=r.meeting) for x, hit in meeting_rows.marked_lines(self.m, r, t.id, self.content_of) if x.kind != "caption"]
+        and Open its notes. A run of files is one line since release 5.201 (decision 891), as All notes has it."""
+        marked = [(x, hit) for x, hit in meeting_rows.marked_lines(self.m, r, t.id, self.content_of) if x.kind != "caption"]
+        found = [x for x, _hit in marked]
+        lines, i = [], 0
+        while i < len(marked):
+            if found[i].kind in FILE_KINDS:
+                files, i = self.file_run(found, i)
+                lines.append(self.files_line(files))
+                continue
+            lines.append(self.note_line_html(found[i], marked[i][1], page=r.meeting))
+            i += 1
         body = "".join(lines) or '<p class="note">Its notes page is empty.</p>'
         foot = link(f"task:{r.meeting}", "Open its notes", f"Open {self.m.task(r.meeting).title}")
         return self._barred(body + f'<p class="rel" style="margin-top: 4px">{foot}</p>', UNFOLD_BAR, 0)
@@ -1139,8 +1207,10 @@ class Pages:
                      f"{task_tile.extras_html(t)} &nbsp;{task_tile.marks_html(t)} {task_tile.days_html(t.days, block=False)}")
             return f'<p class="{cls}" style="{tight}">{inner}</p>'
         if x.kind in ("change", "set"):  # its words, then what it did, quietly (decisions 653 and 654)
+            if self.quiet and x.kind == "set":  # release 5.201 (decision 894): no set line, and a change line's words alone
+                return ""
             words = (link(f"task:{x.ref}", x.text) if x.text and x.ref in self.m.tasks and x.ref != page else esc(x.text))
-            did = f'<span class="rel">{" · " if x.text else ""}{esc(x.did)}</span>' if x.did else ""
+            did = f'<span class="rel">{" · " if x.text else ""}{esc(x.did)}</span>' if x.did and not (self.quiet and x.text) else ""
             if x.kind == "set":
                 return f'<p class="rel" style="{tight}">{words}{did}</p>'
             margin = f"; margin-left: {12 * (x.level - 1)}px" if x.level > 1 else ""
@@ -1178,13 +1248,43 @@ class Pages:
         mark = '<img src="lk:meeting" width="14" height="14"> ' if t.meeting else ""
         return f'{mark}<a href="task:{esc(page)}" title="Open {esc(t.title)}"><span class="{"lbl" if t.meeting else "multi"}">&nbsp;{esc(t.title)}&nbsp;</span></a>'
 
+    # ---- only the notes (release 5.201, the notes history plan's decisions 891 to 896) ----
+    def added_blocks(self) -> quiet_notes.Added:
+        """The update-only captures' blocks as DocRepo added them, read once for these pages."""
+        if self._added is None:
+            self._added = quiet_notes.Added(self.m, self.stories)
+        return self._added
+
+    def merged_files(self, items: list, same: Callable[[object, object], bool]) -> list:
+        """Blocks or runs as quiet All notes reads them (release 5.201, decision 891): one after another that are only files
+        (and ``same``, on the same page) are one, so their files are one paperclip, not a paperclip a line. The ones given
+        aren't changed; while All notes shows everything, they're as given."""
+        if not self.quiet:
+            return items
+        out: list = []
+        only: list[bool] = []
+        for x in items:
+            files, end = self.file_run(x.lines, 0)
+            alone = bool(files) and end == len(x.lines)
+            if alone and out and only[-1] and same(out[-1], x):
+                out[-1] = replace(out[-1], lines=[*out[-1].lines, *x.lines])
+                continue
+            out.append(x)
+            only.append(alone)
+        return out
+
+    def trim(self) -> Callable[[list[all_notes.Block]], list[all_notes.Block]] | None:
+        """What All notes does to its blocks while it's quiet (``quiet_notes.quiet_blocks``); None while it shows everything."""
+        return (lambda blocks: quiet_notes.quiet_blocks(self.m, blocks, self.added_blocks())) if self.quiet else None
+
     def all_notes(self, task_id: str, state: PageState) -> tuple[str, all_notes.AllNotes]:
         """All notes By day (decisions 602 to 606 and 609; 715 and 716 since release 5.157): this task's page and every
         page under it as one, by day, read only. A day's line ends with the pencil, which opens its first lines on their
         page; a block's line names its page and what it is only when they change from the block above, its time in grey; a
         meeting's task lines open in place, a run of files is one line, and an email is one line that opens its
-        conversation. The last ``state.notes_weeks`` weeks, with Show earlier above them."""
-        an = all_notes.compose(self.m, task_id, state.notes_weeks or None, state.notes_only)
+        conversation. The last ``state.notes_weeks`` weeks, with Show earlier above them. Quiet (release 5.201, decision
+        896), a block's line is only its page's chip, when the page changes, and emails and updates aren't drawn."""
+        an = all_notes.compose(self.m, task_id, state.notes_weeks or None, state.notes_only, trim=self.trim())
         cache: dict[str, list[all_notes.Block]] = {}
         convs = self.conversations_of(task_id)
         out = []
@@ -1200,9 +1300,17 @@ class Pages:
             out.append(f'<p class="anday"><a name="day:{day.isoformat()}"><span class="anday">{esc(notes_page.day_title(day))}</span></a>'
                        f' &nbsp;{pen}</p>')
             before: tuple[str, str] | None = None
-            for b in blocks:
+            words = False  # quiet: whether the last thing drawn is a block's lines, which a block of only files goes beside
+            for b in self.merged_files(blocks, lambda x, y: x.page == y.page):
+                files, end = self.file_run(b.lines, 0)
+                alone = bool(files) and end == len(b.lines)
+                # Quiet, the files a block starts with go beside the line above, on the same page; the rest of it follows.
+                if files and words and before is not None and before[0] == b.page and self.beside(out, files):
+                    if alone:
+                        continue
+                    b = replace(b, lines=b.lines[end:])
                 out.append(self.all_notes_block(task_id, b, cache, convs, before))
-                before = (b.page, self.block_what(b))
+                before, words = (b.page, self.block_what(b)), not alone
         if not an.days:
             out.append('<p class="note">No notes yet, on this page or under it.</p>')
         return "".join(out), an
@@ -1231,6 +1339,8 @@ class Pages:
         is that one line, its page and time at its right; an email is one line (decision 606)."""
         c = self.m.captures.get(b.capture or "")
         name = f"block:{b.page}:{b.capture or ''}"  # where a double-click finds the block's page (decision 605)
+        if self.quiet:
+            return self.quiet_block(here, b, cache, before)
         when = f' <span class="faint">{esc(b.time)}</span>' if b.time else ""
         if c is not None and c.source == "outlook_email":
             href = f"conv:{here}/{convs[c.id]}" if c.id in convs else f"capture:{c.id}"
@@ -1250,6 +1360,22 @@ class Pages:
         return (f'<p class="src">{self.page_chip(b.page, here)} <a name="{esc(name)}"><span class="src">{esc(what)}</span></a>{when}</p>'
                 + lines)
 
+    def quiet_block(self, here: str, b: all_notes.Block, cache: dict, before: tuple[str, str] | None = None) -> str:
+        """One block of All notes By day, quiet (release 5.201, decision 896): its lines, led by its page's chip only when
+        the page isn't the block above's (the day's first block on the All notes' own page needs none); no caption's words,
+        no time. A block that's only files is the paperclip, its chip at its right."""
+        c = self.m.captures.get(b.capture or "")
+        name = f"block:{b.page}:{b.capture or ''}"
+        same = b.page == (before[0] if before is not None else here)
+        chip = "" if same else self.page_chip(b.page, here)
+        files, end = self.file_run(b.lines, 0)
+        if files and end == len(b.lines):
+            return self.files_line(files, chip, name)
+        lines = self.note_lines_html(b.lines, b.page, notes=c.id if c is not None and c.item == "notes" else None, cache=cache)
+        if not chip:
+            return anchored(lines, name)
+        return f'<p class="src">{chip}{self.anchors(name)}</p>' + lines
+
     def note_lines_html(self, lines: list[notes_page.Line], page: str, notes: str | None = None, cache: dict | None = None,
                         opened: bool = True, anchor: str = "") -> str:
         """Lines of a block, read only (All notes), each as ``note_line_html`` draws it and a run of files as one line
@@ -1262,8 +1388,10 @@ class Pages:
         while i < len(lines):
             x = lines[i]
             if x.kind in FILE_KINDS:
+                after_words = i > 0 and lines[i - 1].kind not in ("heading", "task", "pointer") and bool(lines[i - 1].text.strip())
                 files, i = self.file_run(lines, i)
-                out.append(self.files_line(files))
+                if not (after_words and self.beside(out, files)):  # quiet: beside the line above it (release 5.201)
+                    out.append(self.files_line(files))
                 continue
             i += 1
             nb = all_notes.follow_up_block(self.m, notes, x.ref, cache) if opened and notes and x.kind == "task" else None
@@ -1284,51 +1412,54 @@ class Pages:
         return anchored("".join(out), anchor)
 
     def file_run(self, lines: list[notes_page.Line], i: int) -> tuple[list[tuple[str, str, str]], int]:
-        """The run of file, attachment and picture lines from ``i``, each with the description line under it: each file's
-        document, name and description (its own words, or its document's unless DocRepo made that up), and where it ends."""
-        out: list[tuple[str, str, str]] = []
-        while i < len(lines) and lines[i].kind in FILE_KINDS:
-            x = lines[i]
-            i += 1
-            d = self.m.documents.get(x.ref)
-            words = x.text.removeprefix("File: ").removeprefix("Picture: ")
-            name, desc = (d.name, "") if d is not None else (words, "")
-            if x.kind == "file":
-                if d is None:
-                    name, _, desc = words.partition(", ")
-                elif words.startswith(d.name):
-                    desc = words[len(d.name):].lstrip(",").strip()
-            elif i < len(lines) and lines[i].kind == "text" and (m := markup.LIST_LINE.match(lines[i].text)) \
-                    and len(m.group(1)) // 2 + 1 == x.level + 1:
-                desc = " ".join(markup.to_plain(lines[i].text[m.end():]).split())
-                i += 1
-            if not desc and d is not None and not notes_page.made_up(d.description, d.name):
-                desc = " ".join((d.description or "").split())
-            out.append((x.ref, name, desc))
-        return out, i
+        """The run of file, attachment and picture lines from ``i`` (``run_files``)."""
+        return run_files(self.m.documents, lines, i)
 
     def files_line(self, files: list[tuple[str, str, str]], right: str = "", anchor: str = "") -> str:
         """A run of files as one line (decision 715): the paperclip and the files' names, each opening its file with its
         description in its tooltip, "+3 more" after four (their names in its tooltip); ``right``, at the line's right,
-        is a block's page and time when the block is only files."""
-        sep = ' <span class="faint">·</span> '
-        names = sep.join(link(f"doc:{d}", name, desc or name) for d, name, desc in files[:ROLLED_SHOWN])
-        rest = files[ROLLED_SHOWN:]
-        if rest:
-            names += f'{sep}<span class="rel" title="{esc(", ".join(n for _d, n, _x in rest))}">+{len(rest)} more</span>'
+        is a block's page and time when the block is only files. Quiet (release 5.201, decision 891), the paperclip alone,
+        its tooltip each file's name and description (``files_text``): one file opens its document, as its name did, and
+        several open a menu of them (``files:``)."""
+        if self.quiet:
+            names = self.clip(files)
+        else:
+            sep = ' <span class="faint">·</span> '
+            names = CLIP + " " + sep.join(link(f"doc:{d}", name, desc or name) for d, name, desc in files[:ROLLED_SHOWN])
+            rest = files[ROLLED_SHOWN:]
+            if rest:
+                names += f'{sep}<span class="rel" title="{esc(", ".join(n for _d, n, _x in rest))}">+{len(rest)} more</span>'
         a = f'<a name="{esc(anchor)}"></a>' if anchor else ""
         if right:
             return (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: 6px; margin-bottom: 2px"><tr>'
-                    f'<td valign="top">{a}{CLIP} {names}</td><td valign="top" align="right" class="src">{right}</td></tr></table>')
-        return f'<p class="nl" style="margin-top: 0px; margin-bottom: 0px">{a}{CLIP} {names}</p>'
+                    f'<td valign="top">{a}{names}</td><td valign="top" align="right" class="src">{right}</td></tr></table>')
+        return f'<p class="nl" style="margin-top: 0px; margin-bottom: 0px">{a}{names}</p>'
+
+    @staticmethod
+    def clip(files: list[tuple[str, str, str]]) -> str:
+        """The quiet paperclip (release 5.201, decision 891): its tooltip each file's name and description, a line each; one
+        file opens its document, as its name did, and several a menu of them (``files:``)."""
+        href = f"doc:{files[0][0]}" if len(files) == 1 else "files:" + ",".join(d for d, _n, _x in files)
+        tip = esc(files_text((n, x) for _d, n, x in files)).replace("\n", "&#10;")  # a line a file, in Qt's tooltip too
+        return f'<a href="{esc(href)}" title="{tip}">{CLIP}</a>'
+
+    def beside(self, out: list[str], files: list[tuple[str, str, str]]) -> bool:
+        """Quiet, a run of files' paperclip at the end of the line above it, as the notes page puts it beside that line
+        (release 5.201, decision 891), when ``out`` ends with a line of notes; says whether it did."""
+        last = out[-1].rstrip() if out and self.quiet else ""
+        if not last.endswith("</p>"):
+            return False
+        out[-1] = last[:-4] + " " + self.clip(files) + "</p>"
+        return True
 
     # ---- All notes By meeting and By topic (release 5.157, the notes topics plan's decisions 709 to 717) ----
     def grouped_notes(self, task_id: str, state: PageState) -> tuple[str, topics.Grouped]:
         """All notes By meeting or By topic, as ``state.notes_group`` says, every day of it (decision 714): a band per task
         in tree order, each led by its line (its fold, the tasks above it, its chip and the pencil, decision 716), unless
         it's folded (713). By meeting, each band's occasions oldest first (710); By topic, its topics in the order first
-        used, each topic's runs oldest first, then its lines under no topic heading (711)."""
-        g = topics.grouped(self.m, task_id, state.notes_group)
+        used, each topic's runs oldest first, then its lines under no topic heading (711). Quiet (release 5.201, decision
+        896): no counts after a topic, no grey tags or lead tags, no emails and no updates; the bands' lines stay."""
+        g = topics.grouped(self.m, task_id, state.notes_group, self.trim())
         convs = self.conversations_of(task_id)
         out = []
         for band in g.bands:
@@ -1339,18 +1470,20 @@ class Pages:
             if g.group == "meeting":
                 for n, (o, blocks) in enumerate(band.occasions):
                     out.append(self.occasion_line(o, topics.occasion_anchor(band.task, n), blocks[0]))
-                    out += [self.grouped_block(b, o, convs, task_id) for b in blocks]
+                    out += [self.grouped_block(b, o, convs, task_id) for b in self.merged_files(blocks, lambda x, y: x.page == y.page)]
                 continue
             here = f"block:{band.task}:"  # a double-click on a topic's line opens the band's page
             for n, (t, level) in enumerate(band.ordered()):
                 # A level 1 topic as a heading, its level 2 and 3 topics as bold lines, not indented (decision 711, P9).
                 style = f"margin-top: {14 if level == 1 else 8}px; margin-bottom: 2px"
+                count = "" if self.quiet else f' <span class="rel">· {topics.runs_words(band.runs_in(t))}</span>'
                 out.append(f'<p class="{"topic" if level == 1 else "sub2"}" style="{style}">{self.anchors(topics.topic_anchor(band.task, n), here)}'
-                           f'{esc(t.words)} <span class="rel">· {topics.runs_words(band.runs_in(t))}</span></p>')
+                           f'{esc(t.words)}{count}</p>')
                 out += self.runs_html(t.runs, convs, task_id)
             if band.loose:
+                count = "" if self.quiet else f' <span class="rel">· {topics.runs_words(len(band.loose))}</span>'
                 out.append(f'<p class="loose" style="margin-top: 14px; margin-bottom: 2px">{self.anchors(topics.loose_anchor(band.task), here)}'
-                           f'{topics.LOOSE} <span class="rel">· {topics.runs_words(len(band.loose))}</span></p>')
+                           f'{topics.LOOSE}{count}</p>')
                 out += self.runs_html(band.loose, convs, task_id)
         if not g.bands:
             out.append('<p class="note">No notes yet, on this page or under it.</p>')
@@ -1403,19 +1536,29 @@ class Pages:
         if topics.is_email(self.m, b):
             return self.email_line(b, convs, here, name)
         c = self.m.captures.get(b.capture or "")
-        lead = f'<p class="tag" style="margin-top: 4px; margin-bottom: 1px">{esc(b.label)}</p>' if b.key and not o.meeting else ""
+        lead = f'<p class="tag" style="margin-top: 4px; margin-bottom: 1px">{esc(b.label)}</p>' if b.key and not o.meeting and not self.quiet else ""
         lines = self.note_lines_html(b.lines, b.page, notes=c.id if c is not None and c.item == "notes" else None, opened=False)
         return anchored(lead + lines, name)
 
     def runs_html(self, runs: list[topics.Run], convs: dict[str, str], here: str) -> list[str]:
         """A topic's runs, or a band's lines under no topic heading (decision 711): each run's lines, led by its occasion in
-        grey when that changes from the run above."""
+        grey when that changes from the run above; quiet (release 5.201, decision 896), a little room in its place."""
         out: list[str] = []
         last: topics.Occasion | None = None
-        for r in runs:
+        words = False  # quiet: whether the last thing drawn is a run's lines, which a run of only files goes beside
+        for r in self.merged_files(runs, lambda x, y: x.block.page == y.block.page):
             name = f"block:{r.block.page}:{r.block.capture or ''}"
-            if r.occasion != last:
+            files, end = self.file_run(r.lines, 0)
+            alone = bool(files) and end == len(r.lines)
+            if files and words and self.beside(out, files):  # the files it starts with beside the line above, as the notes page puts them
+                if alone:
+                    continue
+                r = replace(r, lines=r.lines[end:])
+            words = not alone
+            if r.occasion != last and not self.quiet:
                 out.append(self.tag_line(r.occasion, name))
+            elif r.occasion != last and last is not None:
+                out.append(RUN_GAP)
             last = r.occasion
             if not r.lines:
                 out.append(self.email_line(r.block, convs, here, name))

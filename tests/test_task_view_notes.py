@@ -15,6 +15,7 @@ from PySide6.QtGui import QShortcut, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from docrepo import db, quiet_notes  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
@@ -33,6 +34,8 @@ def qapp():
 @pytest.fixture
 def browse(qapp, sample_root):
     conn, root, fs = sample_root
+    # As drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    db.set_state(conn, quiet_notes.SETTING, "1")
     capture = CaptureWindow(AppContext(conn, root, fs, Settings(me="P001"), now=lambda: NOW))
     w = BrowseWindow(capture.ctx, capture)
     w.confirm = lambda title, text: True
