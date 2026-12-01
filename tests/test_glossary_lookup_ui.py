@@ -2,7 +2,10 @@
 wheel's NE, the palettes and its hotkey; the popup on the list of glossaries, the last used first, or straight on the only
 one; rows narrowing as words are typed, the tag first and bold, and how many places mention it; Enter copying the tag,
 Ctrl+C the row and Ctrl+Enter opening the tag's page; Backspace back to the glossaries and Esc closing; and the Browse
-wheel's NE added once to a file from before. The glossaries are made up: P-204A, V-110 and Line 2 are nobody's plant."""
+wheel's NE added once to a file from before. Since release 5.215 (the design workspace's paths-glossaries-meetings plan,
+decisions 928 to 931): typing searches every glossary, each row with its glossary's name, acting as its own glossary's
+and remembering it; Down then Enter opens one glossary, and Backspace goes back to every glossary. The glossaries are made
+up: P-204A, V-110 and Line 2 are nobody's plant."""
 from __future__ import annotations
 
 import os
@@ -135,41 +138,127 @@ def test_with_none_it_says_where_to_import_one(host):
     assert p.glossary is None and labels(p) == [gl.NONE_YET]
 
 
-def test_the_last_used_first_and_enter_opens_one(host, ctx):
+def test_typing_searches_every_glossary_and_down_then_enter_opens_one(host, ctx):
+    # Release 5.215 (decisions 928 and 929): typing searches every glossary; with the box empty, Down moves into the list
+    # of glossaries, the last used first, and Enter or Tab opens one.
     add(ctx, "Acronyms", rows=[["HAZOP", "Hazard and operability study"]], columns=("Term", "Meaning"), tag=None)
     eq = add(ctx, "Equipment")
     add(ctx, "Instruments", rows=[["Line 1", "FT-101", "Feed flow", ""]])
     p = open_it(host)
-    assert labels(p) == ["Acronyms", "Equipment", "Instruments"] and p.note.text() == gl.HINT_LIST
-    type_in(p, "equip")
-    assert labels(p) == ["Equipment"]
+    assert p.glossary is None and labels(p) == ["Acronyms", "Equipment", "Instruments"] and p.note.text() == gl.HINT_LIST
+    assert p.search.placeholderText() == gl.SEARCH_ALL and p.list.currentRow() == -1  # none current until Down
+    type_in(p, "line 1")
+    assert p.glossary is None and tags_listed(p) == ["V-110", "E-301", "FT-101"] and p.note.text() == gl.HINT_ALL
+    assert p.title.text() == "Every glossary · 3 rows"
+    assert [p.parts(o)[1] for o in p.list.rows()] == ["Equipment", "Equipment", "Instruments"]  # each row's glossary
+    type_in(p, "")
+    assert labels(p) == ["Acronyms", "Equipment", "Instruments"] and p.list.currentRow() == -1
+    press(p.search, Qt.Key.Key_Return)  # none moved to: Enter waits for Down
+    assert p.glossary is None and p.isVisible()
+    press(p.search, Qt.Key.Key_Down)
+    press(p.search, Qt.Key.Key_Down)
     press(p.search, Qt.Key.Key_Return)
     assert p.glossary is not None and p.glossary.id == eq and p.search.text() == "" and p.note.text() == gl.HINT_ROWS
+    assert p.search.placeholderText() == "Search Equipment: every word, any column"
+    type_in(p, "line 1")
+    assert tags_listed(p) == ["V-110", "E-301"]  # its rows alone
     assert ctx.settings.glossary_recent == [str(eq)]
     assert Settings.load(ctx.data_root).glossary_recent == [str(eq)]  # kept for the next time DocRepo starts
     p.close()
     p = open_it(host)
     assert labels(p) == ["Equipment", "Acronyms", "Instruments"]
-    press(p.search, Qt.Key.Key_Down)
+    press(p.search, Qt.Key.Key_Up)  # into the list from its end
     press(p.search, Qt.Key.Key_Tab)  # Tab opens one too
-    assert p.glossary is not None and p.glossary.name == "Acronyms"
+    assert p.glossary is not None and p.glossary.name == "Instruments"
 
 
-def test_backspace_in_an_empty_box_goes_back_and_esc_closes(host, ctx):
+def test_backspace_in_an_empty_box_goes_back_to_every_glossary_and_esc_closes(host, ctx):
     add(ctx, "Equipment")
     add(ctx, "Instruments", rows=[["Line 1", "FT-101", "Feed flow", ""]])
     p = open_it(host)
+    press(p.search, Qt.Key.Key_Down)
     press(p.search, Qt.Key.Key_Return)
-    assert p.glossary is not None
+    assert p.glossary is not None and p.glossary.name == "Equipment"
     type_in(p, "p")
     press(p.search, Qt.Key.Key_Backspace)  # with words in the box, Backspace is the box's
     assert p.glossary is not None
     type_in(p, "")
     press(p.search, Qt.Key.Key_Backspace)
-    assert p.glossary is None and labels(p)[:1] == ["Equipment"]
+    assert p.glossary is None and labels(p)[:1] == ["Equipment"] and p.search.placeholderText() == gl.SEARCH_ALL
+    assert p.note.text() == gl.HINT_LIST and p.list.currentRow() == -1
+    type_in(p, "ft-101")
+    assert tags_listed(p) == ["FT-101"]  # every glossary again
     press(p.search, Qt.Key.Key_Escape)
     QApplication.processEvents()
     assert not p.isVisible() and host.given_back == [True]
+
+
+# ---- every glossary at once (release 5.215, decisions 928 to 931) ----
+INSTRUMENT_COLUMNS = ("Tag", "Instrument", "Area", "Range")
+INSTRUMENTS = [["FT-101", "Flow transmitter on P-204A discharge", "Line 2", "0-50 m3/h"],
+               ["PT-204", "Pressure transmitter", "Line 2", "0-16 bar"]]
+
+
+def test_enter_on_a_row_of_another_glossary_copies_its_tag_and_remembers_it(host, ctx):
+    add(ctx, "Equipment")
+    ins = add(ctx, "Instruments", rows=INSTRUMENTS, columns=INSTRUMENT_COLUMNS, tag=0)
+    p = open_it(host)
+    type_in(p, "p-204a")
+    assert [(o.value, p.parts(o)[1]) for o in p.list.rows()] == [("P-204A", "Equipment"), ("FT-101", "Instruments")]
+    press(p.search, Qt.Key.Key_Down)
+    press(p.search, Qt.Key.Key_Return)
+    QApplication.processEvents()
+    assert QGuiApplication.clipboard().text() == "FT-101"  # its own glossary's tag column, the first
+    assert not p.isVisible() and host.given_back == [True]
+    assert ctx.settings.glossary_recent == [str(ins)] and Settings.load(ctx.data_root).glossary_recent == [str(ins)]
+    p = open_it(host)
+    assert labels(p) == ["Instruments", "Equipment"]  # the list's order follows use
+
+
+def test_ctrl_c_and_a_click_over_every_glossary(host, ctx):
+    eq = add(ctx, "Equipment")
+    ins = add(ctx, "Instruments", rows=INSTRUMENTS, columns=INSTRUMENT_COLUMNS, tag=0)
+    p = open_it(host)
+    type_in(p, "pressure")
+    press(p.search, Qt.Key.Key_C, "c", Qt.KeyboardModifier.ControlModifier)
+    QApplication.processEvents()
+    assert QGuiApplication.clipboard().text() == "PT-204\tPressure transmitter\tLine 2\t0-16 bar" and not p.isVisible()
+    assert ctx.settings.glossary_recent == [str(ins)]
+    p = open_it(host)
+    type_in(p, "drum")
+    p.list.picked.emit(p.list.rows()[0])  # a click
+    QApplication.processEvents()
+    assert QGuiApplication.clipboard().text() == "V-110" and ctx.settings.glossary_recent == [str(eq), str(ins)]
+
+
+def test_every_glossary_s_rows_say_their_glossary_and_their_places(host, ctx):
+    add(ctx, "Equipment")
+    add(ctx, "Instruments", rows=INSTRUMENTS, columns=INSTRUMENT_COLUMNS, tag=0)
+    tagged.add_label(ctx.conn, "P-204A", NOW, "Reactor feed pump A")
+    save_capture(ctx.conn, ctx.data_root, ctx.fs, ctx.settings, CaptureDraft(content="Seal faces for P-204A are late."), NOW)
+    p = open_it(host)
+    type_in(p, "p-204")
+    rows = p.list.rows()
+    assert [o.value for o in rows] == ["P-204A", "P-204B", "FT-101"]  # FT-101's row only mentions it, so it's last
+    assert [p.parts(o)[1] for o in rows] == ["Equipment  ·  in 1 place", "Equipment", "Instruments"]
+    assert p.parts(rows[2])[0][0] == ("FT-101", "bold")  # the instruments' tag, their first column, first and bold
+    assert not p.grab().isNull()  # drawn
+    press(p.search, Qt.Key.Key_Return, mods=Qt.KeyboardModifier.ControlModifier)
+    QApplication.processEvents()
+    assert not p.isVisible() and host.app.browse.sel == ("tagged", "P204A")
+
+
+def test_every_glossary_lists_fifty_of_more_or_says_none_has_the_words(host, ctx):
+    add(ctx, "Equipment")
+    add(ctx, "Instruments", rows=[[f"FT-{n:03d}", "Flow transmitter", "Line 1", ""] for n in range(80)],
+        columns=INSTRUMENT_COLUMNS, tag=0)
+    p = open_it(host)
+    type_in(p, "line 1")
+    assert len(tags_listed(p)) == 50 and p.title.text() == "Every glossary · 50 of 82 rows"
+    type_in(p, "nothing like it")
+    assert isinstance(p.list.rows()[0], Words) and labels(p) == ["No row of any glossary has every word of “nothing like it”."]
+    press(p.search, Qt.Key.Key_Return)  # nothing to copy
+    assert p.isVisible()
 
 
 # ---- a glossary's rows (decision 807) ----
@@ -255,6 +344,14 @@ def test_it_changes_nothing_in_docs_db(host, ctx):
     p = open_it(host)
     for typed in ("p", "p-204", "feed pump", ""):
         type_in(p, typed)
+    press(p.search, Qt.Key.Key_Return)
+    QApplication.processEvents()
+    add(ctx, "Instruments", rows=INSTRUMENTS, columns=INSTRUMENT_COLUMNS, tag=0)  # and over every glossary
+    before = ctx.conn.total_changes
+    p = open_it(host)
+    for typed in ("p", "p-204", "feed pump", ""):
+        type_in(p, typed)
+    type_in(p, "pressure")
     press(p.search, Qt.Key.Key_Return)
     assert ctx.conn.total_changes == before
 

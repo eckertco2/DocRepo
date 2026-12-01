@@ -486,3 +486,35 @@ def glossary_rows(count: int = GLOSSARY_ROWS, seed: int = SEED) -> list[list[str
         keys.add(tag)
         rows.append([area, tag, f"{kind} {rnd.choice(SCOPES).split()[0]}", rnd.choice(SERVICES)])
     return rows
+
+
+#: The second glossary the lookup's budget is timed on since release 5.215 (the design workspace's
+#: ``docs/mods/paths-glossaries-meetings-plan.md``, decision 932), searched with the first by every glossary at once: a
+#: made-up instrument list, its rows and columns.
+INSTRUMENT_ROWS = 5_000
+INSTRUMENT_COLUMNS = ("Tag", "Instrument", "Area", "Range")
+#: The instruments' kinds: their letters, what they are, and their ranges. Made up.
+INSTRUMENT_KINDS = (("FT", "Flow transmitter", ("0-50 m3/h", "0-250 m3/h", "0-1200 kg/h")),
+                    ("PT", "Pressure transmitter", ("0-10 bar", "0-16 bar", "0-40 bar")),
+                    ("TT", "Temperature transmitter", ("0-150 °C", "0-400 °C", "-20-80 °C")),
+                    ("LT", "Level transmitter", ("0-100 %", "0-2500 mm")),
+                    ("FIC", "Flow controller", ("0-250 m3/h",)), ("PIC", "Pressure controller", ("0-16 bar",)),
+                    ("PSV", "Relief valve", ("Set 12 bar", "Set 18 bar")), ("XV", "Shutdown valve", ("Open/closed",)),
+                    ("PG", "Pressure gauge on pump", ("0-25 bar",)))
+
+
+def instrument_rows(count: int = INSTRUMENT_ROWS, seed: int = SEED + 1) -> list[list[str]]:
+    """A made-up instrument list of ``count`` rows in ``INSTRUMENT_COLUMNS``' four columns: a tag unique in the list, what
+    it is, an area, and its range. Some of its tags may be the equipment list's too, as two real lists' would."""
+    rnd = random.Random(seed)  # noqa: S311 - made-up sample data, the same each time
+    rows: list[list[str]] = []
+    keys: set[str] = set()
+    while len(rows) < count:
+        area = rnd.choice(AREAS)
+        letters, kind, ranges = rnd.choice(INSTRUMENT_KINDS)
+        tag = f"{letters}-{AREAS.index(area) + 1}{rnd.randrange(10_000):04d}"
+        if tag in keys:
+            continue
+        keys.add(tag)
+        rows.append([tag, kind, area, rnd.choice(ranges)])
+    return rows

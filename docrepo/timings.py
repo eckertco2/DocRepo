@@ -55,8 +55,9 @@ BUDGETS = (
     Budget("counts", "The view counts", 0.3),
     Budget("search", "Search everything, three words", 0.3),
     # Release 5.172 (the glossaries plan's decision 809): the slowest key typed in the glossary lookup, on a made-up
-    # glossary of 20,000 rows in four columns (``sample_scale.glossary_rows``), in a database of its own in memory.
-    Budget("lookup", "The glossary lookup, a key typed, on 20,000 rows", 0.05),
+    # glossary of 20,000 rows in four columns (``sample_scale.glossary_rows``), in a database of its own in memory. Since
+    # release 5.215 (decision 932), over every glossary at once, with a made-up instrument list of 5,000 rows beside it.
+    Budget("lookup", "The glossary lookup, a key typed, over two glossaries of 25,000 rows", 0.05),
     Budget("page", "A task page with 300 notes", 0.3),
     # Release 5.200 (the design workspace's docs/mods/today-work-preview-plan.md, decision 885): a task's preview on hover,
     # its facts (``preview.facts``) on the task with the most captures, given the browse tool's Model as it is.
@@ -328,24 +329,42 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
 LOOKUP_TYPED = ("p", "p-", "p-2", "p-26", "p-267", "p267", "pump", "pump feed", "line 2 pump")
 
 
-def _lookup(runs: int) -> Timing:
-    """The glossary lookup (release 5.172, decision 809): each of ``LOOKUP_TYPED`` looked up ``runs`` times on a made-up
-    glossary of 20,000 rows and four columns, in a database of its own in memory; the slowest key's median counts. The
-    data root's own glossaries aren't read: the budget is the lookup's, on a list of that size."""
+def lookup_database() -> tuple[sqlite3.Connection, int, int]:
+    """The lookup's budget's database, in memory: a made-up equipment list of 20,000 rows and four columns, and since
+    release 5.215 (decision 932) a made-up instrument list of 5,000 beside it, for every glossary at once. Returns the
+    connection and the two glossaries' IDs."""
     from docrepo import glossaries, sample_scale
 
     mem = db.connect_memory()
+    at = datetime(2026, 11, 19)
+    equipment = glossaries.create(mem, "Equipment", sample_scale.GLOSSARY_COLUMNS, 1, sample_scale.glossary_rows(), "made up", at)
+    instruments = glossaries.create(mem, "Instruments", sample_scale.INSTRUMENT_COLUMNS, 0, sample_scale.instrument_rows(),
+                                    "made up", at)
+    return mem, equipment, instruments
+
+
+def _lookup(runs: int) -> Timing:
+    """The glossary lookup (release 5.172, decision 809): each of ``LOOKUP_TYPED`` looked up ``runs`` times, the slowest
+    key's median counting. Since release 5.215 (decision 932) the keys are typed over every glossary at once
+    (``glossaries.lookup_all``), on a made-up equipment list of 20,000 rows and an instrument list of 5,000, in a database
+    of their own in memory; the note gives one glossary's slowest key too (``glossaries.lookup`` on the equipment list).
+    The data root's own glossaries aren't read: the budget is the lookup's, on lists of that size."""
+    from docrepo import glossaries
+
+    mem, equipment, _instruments = lookup_database()
     try:
-        rows = sample_scale.glossary_rows()
-        gid = glossaries.create(mem, "Equipment", sample_scale.GLOSSARY_COLUMNS, 1, rows, "made up", datetime(2026, 11, 19))
-        g = glossaries.get(mem, gid)
+        g = glossaries.get(mem, equipment)
         assert g is not None
-        slowest, which = 0.0, ""
+        total = int(mem.execute("SELECT count(*) FROM glossary_rows").fetchone()[0])
+        slowest, which, one = 0.0, "", 0.0
         for typed in LOOKUP_TYPED:
-            t, _ = _clock(lambda typed=typed: glossaries.lookup(mem, g, typed), runs)
+            t, _ = _clock(lambda typed=typed: glossaries.lookup_all(mem, typed), runs)
             if t >= slowest:
                 slowest, which = t, typed
-        return Timing("lookup", slowest, runs, f"{len(rows):,} rows, {len(LOOKUP_TYPED)} keys, the slowest {len(which)} characters")
+            t, _ = _clock(lambda typed=typed: glossaries.lookup(mem, g, typed), runs)
+            one = max(one, t)
+        return Timing("lookup", slowest, runs, f"{total:,} rows in 2 glossaries, {len(LOOKUP_TYPED)} keys, the slowest "
+                                               f"{len(which)} characters; one glossary of {g.rows:,} rows {duration(one)}")
     finally:
         mem.close()
 
