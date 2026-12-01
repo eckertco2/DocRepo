@@ -148,7 +148,10 @@ def test_links_change_the_tab_scope_and_chapters(browse):
     browse.on_link(QUrl("scope:family"))
     browse.on_link(QUrl("chap:T000012"))
     assert (browse.state.tab, browse.state.scope, browse.state.chapters) == ("log", "family", {"T000012"})
-    assert "Work started" in shown(browse)
+    # The rigging plan's chapter is open; its Work started, a change of state alone, is under Show every change (decision 921)
+    assert "Work started" not in shown(browse)
+    browse.on_link(QUrl("history:every"))
+    assert browse.state.chapters == {"T000012"} and "Work started" in shown(browse)
     browse.go_task("T000009")  # another task: the scope goes back to With subtasks, the chapters close, the tab stays
     assert (browse.state.tab, browse.state.scope, browse.state.chapters) == ("log", "descendants", set())
     browse.on_link(QUrl("person:P003"))
