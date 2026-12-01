@@ -414,8 +414,7 @@ class Workspace(QWidget):
         t = m.task(task_id)
         name, when, age, body = pages.status_parts(t, acts=False)  # its commands are the card's buttons (release 5.185)
         wait, wait_tip, late = pages.wait_parts(t)
-        log = pages.stories.story(task_id)
-        log_html = pages.story_list(log, lambda e: pages.log_item(e), self.state) if log else ""
+        log_html, changes = pages.history_log(task_id, self.state)  # the owner's updates (release 5.203, decisions 901 and 921)
         whose = "" if task_id == self.here else (
             f'<a href="wspick:{esc(task_id)}" style="text-decoration: none"><span style="color: {tokens.colour("text")}">{esc(t.title)}</span></a> ·')
         editable = task_id == self.acting and not t.discarded
@@ -424,7 +423,7 @@ class Workspace(QWidget):
         return CardFacts(whose=whose, name=name, when=when, when_tip=f"The latest update was written {age}" if age else "",
                          wait=wait, wait_tip=wait_tip, late=bool(late),
                          body=body, actions=pages.status_actions(t) if editable else [],
-                         log=log_html, changes=f"{len(log)} change{'s' if len(log) != 1 else ''}" if log else "",
+                         log=log_html, changes=changes,
                          entry=editable, title=t.title, state=t.state, later=on_today and not done, add=not on_today and not done)
 
     def _draw_middle(self, m, pages, today) -> None:
@@ -610,6 +609,8 @@ class Workspace(QWidget):
             return
         self.pane.notes.save_now()
         self._left_notes()
+        if task_id != self.picked:  # Show every change isn't kept: the card is another task's now (decision 902)
+            self.state.every_change = False
         self.picked, self.meeting, self.editing = task_id, "", ""
         self.render()
         if task_id != self.here:
@@ -1040,6 +1041,9 @@ class Workspace(QWidget):
                 self.state.notes_weeks = 0
             elif rest.startswith("only:"):
                 self.state.notes_only = rest.removeprefix("only:")
+            self.render()
+        elif kind == "history" and rest in ("every", "updates"):  # the card's Show every change (release 5.203, decision 902)
+            self.state.every_change = rest == "every"
             self.render()
         elif kind == "new":
             b.open_capture(task=rest, mode="new_task")
