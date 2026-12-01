@@ -12,7 +12,7 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton, QSystemTrayIcon  # noqa: E402
 
 from docrepo import capacity, db, edits, hotkey, prompts  # noqa: E402
 from docrepo.app import CaptureApp  # noqa: E402
@@ -20,7 +20,7 @@ from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.sample import load_sample  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, KEY_ROLE  # noqa: E402
+from docrepo.ui.tree_view import ACTIONS_ROLE, KEY_ROLE, MENU_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -197,3 +197,72 @@ def test_edit_task_sets_a_repeating_reminder(app):
     assert (t.reminder_repeat, t.reminder_until, t.reminder) == ("days:5", "2027-01-31", "2026-10-08")
     again = TaskEditDialog(browse, browse.model(), "T000012", browse._label_options, browse._people_options)
     assert again.reminder_repeat.value() == "days:5" and again.reminder_until.value() == "2027-01-31"
+
+
+# ---- Work on it in place of Done and Remove (release 5.199, the design workspace's docs/mods/today-work-preview-plan.md) ----
+def _strip(browse, item) -> list[str]:
+    return [b.accessibleName() for b in browse.tree.action_strip(item).findChildren(QPushButton)]
+
+
+def _menu(browse, item) -> list[str]:
+    menu = browse.tree.row_menu(item)
+    words = [a.text().split("\t")[0] for a in menu.actions() if not a.isSeparator() and a.menu() is None]
+    menu.deleteLater()
+    return words
+
+
+def test_a_tasks_strip_has_work_on_it_and_its_menu_done_and_remove(app, monkeypatch):
+    """Decision 883: the strip is Edit, Note, Later… and Work on it, its icon the workspace's; Done and Remove are on the
+    right-click menu, with the tile's own Work on it there once."""
+    from docrepo import current
+    from docrepo.ui import tree_view
+    from docrepo.ui import workspace as workspace_ui
+
+    browse = _today(app, "T000008", "T000012")
+    item = _row(browse.tree, ("task", "T000008"))
+    assert _strip(browse, item) == ["Edit", "Note", "Later…", "Work on it"]
+    assert tree_view.ACTION_ICONS["Work on it"] == "workspace"
+    words = _menu(browse, item)
+    assert {"Done", "Remove"} <= set(words) and words.count("Work on it") == 1
+    assert words.index("Later…") < words.index("Done") == words.index("Remove") - 1 < words.index("Note…")  # Today's own, on top
+    opened = []
+    monkeypatch.setattr(workspace_ui, "open_workspace", lambda b, task_id, from_today=None, origin=None: opened.append(task_id))
+    work = next(a for a in item.data(0, ACTIONS_ROLE).actions if a[0] == "Work on it")
+    work[1]()
+    assert opened == ["T000008"] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
+
+
+def test_the_menus_done_and_remove_do_what_they_did(app):
+    browse = _today(app, "T000008", "T000012")
+    item = _row(browse.tree, ("task", "T000012"))
+    remove = next(a for a in item.data(0, MENU_ROLE).actions if a[0] == "Remove")
+    remove[1]()
+    assert "T000012" not in [a.subject for a in Model(app.ctx.conn).today_items()]
+    item = _row(browse.tree, ("task", "T000008"))
+    done = next(a for a in item.data(0, MENU_ROLE).actions if a[0] == "Done")
+    done[1]()
+    lp = app.wheels._log_progress
+    assert lp.isVisible() and lp.task == "T000008" and lp.state_key == "Closed"
+    lp.hide()
+
+
+def test_a_notes_strip_and_menu(app):
+    """A note has Edit and Make it a task on its strip, and Done and Remove on its menu."""
+    browse = _today(app, note="Sign the sheets")
+    item = next(i for i in browse.tree.items() if i.data(0, ACTIONS_ROLE) is not None and i.data(0, KEY_ROLE) is None)
+    assert _strip(browse, item) == ["Edit", "Make it a task"]
+    assert {"Done", "Remove"} <= set(_menu(browse, item))
+
+
+def test_the_now_row_in_the_view_has_no_work_on_it(app):
+    """Decision 882, in the view too: the task under Now is being worked; its menu keeps Done and Remove."""
+    from docrepo import current
+    from docrepo.ui.tree_view import NOW_ROLE
+
+    edits.add_to_today(app.ctx.conn, app.ctx.data_root, app.ctx.fs, "T000008", "", NOW)
+    current.start(app.ctx.conn, "T000008")
+    browse = _today(app)
+    now = next(i for i in browse.tree.items() if i.data(0, NOW_ROLE))
+    assert "Work on it" not in _strip(browse, now) and "Done" not in _strip(browse, now)
+    words = _menu(browse, now)
+    assert {"Done", "Remove"} <= set(words) and words.count("Work on it") == 1  # the tile's own line
