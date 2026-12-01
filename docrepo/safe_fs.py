@@ -25,7 +25,7 @@ import re
 import shutil
 import tempfile
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import NoReturn
 
@@ -86,20 +86,26 @@ def _is_within(path: Path, root: Path) -> bool:
     return p == r or p.startswith(r + os.sep)
 
 
-def _replace(source: PathLike, target: PathLike) -> None:
-    """``os.replace``, waiting out "access denied" for a moment. Windows gives that while anything has either file open, which
-    happens to a file just written or being watched. It's how pip replaces files too, for the same reason."""
+def _patiently(step: Callable[[PathLike, PathLike], None], source: PathLike, target: PathLike) -> None:
+    """``step`` (``os.replace`` or ``os.rename``), waiting out "access denied" for a moment. Windows gives that while anything
+    has either file open, which happens to a file just written or being watched (an indexer, antivirus, Explorer's
+    preview). It's how pip replaces files too, for the same reason."""
     deadline = time.monotonic() + REPLACE_PATIENCE
     wait = REPLACE_FIRST_WAIT
     while True:
         try:
-            os.replace(source, target)
+            step(source, target)
             return
         except PermissionError:
             if time.monotonic() + wait > deadline:
                 raise
         time.sleep(wait)
         wait = min(wait * 2, 0.1)
+
+
+def _replace(source: PathLike, target: PathLike) -> None:
+    """``os.replace``, waiting out "access denied" for a moment (``_patiently``)."""
+    _patiently(os.replace, source, target)
 
 
 class SafeFS:
@@ -264,6 +270,30 @@ class SafeFS:
             raise FileExistsError(f"{target} already exists.")
         self.makedirs(target.parent)
         shutil.move(source, target)
+        return target
+
+    def rename(self, src: PathLike, dst: PathLike) -> Path:
+        """Rename a file to another place inside the allowed roots, on the same volume, in one step (release 5.206: an old
+        version into its folder's ``_old versions``). Unlike ``move`` it never falls back to copying, so a file another
+        program holds is refused where it is, with no copy left behind; and a target that exists is refused (Windows'
+        rename never replaces one, and it's checked first everywhere). "Access denied" is waited out for a moment, as
+        ``_replace`` does. The target's folder is made only once the checks have passed, and taken away again, if this call
+        made it and the rename then fails, so a refused rename leaves nothing behind (the second review of 2026-11-30)."""
+        source = self.checked_path(src)
+        target = self.checked_path(dst)
+        if target.exists():
+            raise FileExistsError(f"{target} already exists.")
+        if not os.path.lexists(source):
+            raise FileNotFoundError(f"{source} isn't there.")
+        made = not target.parent.exists()
+        self.makedirs(target.parent)
+        try:
+            _patiently(os.rename, source, target)
+        except BaseException:
+            if made:
+                with contextlib.suppress(OSError):
+                    os.rmdir(target.parent)  # only the empty folder this call just made
+            raise
         return target
 
     def _refuse(self, path: str, reason: str) -> NoReturn:

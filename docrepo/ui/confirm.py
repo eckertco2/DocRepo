@@ -6,6 +6,11 @@ The safe answer is the default, as release 5.61 made it: in a question, Enter an
 question with a box, Enter does it, as the stock box's OK did, and Esc still cancels. ``run`` shows the dialog and waits;
 tests replace it, so no window is shown.
 
+A question with three answers (release 5.206, the design workspace's docs/mods/workspace-files-plan.md, decision 916:
+"Keep both", "Replace it", "Use the one there") is the same dialog with a third button between the two, rather than a
+dialog of its own: ``choose`` asks it. Its default is the answer the caller recommends, filled and on Enter; Esc closes it
+with no answer.
+
 The buttons' words for each question the browse tool asks live in one table, ``verbs``, found by the question's title,
 so a caller changes one string and every test that replaces ``browse.confirm`` with a two-argument lambda keeps working.
 """
@@ -30,18 +35,23 @@ GAP_TEXT, GAP_BOX, GAP_BUTTONS, GAP_BETWEEN = 6, 12, 18, 8
 
 @dataclass(frozen=True)
 class Verbs:
-    """A question's two buttons: the one that does it, and the safe one."""
+    """A question's buttons: the one that does it, and the safe one; and a third, between them, for a question with three
+    answers (release 5.206)."""
 
     yes: str              # the button that does it: "Discard task"
     no: str = "Cancel"    # the safe answer: "Keep it"
     danger: bool = False  # the doing button filled in ``critical``, for what can't be undone from the same place
+    other: str = ""       # a third answer, between the two: "Replace it"
+
+#: The answers ``Confirm.answer`` and ``choose`` give: the button pressed, or "" when the question was closed with Esc.
+YES, OTHER, NO = "yes", "other", "no"
 
 
 class Confirm(QDialog):
-    """A title, a sentence, an optional one-line box, and two buttons named by the caller."""
+    """A title, a sentence, an optional one-line box, and two buttons named by the caller, or three (release 5.206)."""
 
     def __init__(self, parent: QWidget | None, title: str, text: str, verbs: Verbs, *, value: str | None = None,
-                 placeholder: str = "") -> None:
+                 placeholder: str = "", default: str = "") -> None:
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("confirm")
         self.setWindowTitle(title)
@@ -71,13 +81,35 @@ class Confirm(QDialog):
         row = QHBoxLayout()
         row.setSpacing(GAP_BETWEEN)
         row.addStretch(1)
+        #: The button pressed (``YES``, ``OTHER`` or ``NO``); "" until one is, and after Esc.
+        self.answer = ""
         self.stay = QPushButton(verbs.no)
         self.go = QPushButton(verbs.yes, objectName="danger" if verbs.danger else "primary")
+        self.other: QPushButton | None = QPushButton(verbs.other) if verbs.other else None
         row.addWidget(self.stay)
+        if self.other is not None:
+            row.addWidget(self.other)
         row.addWidget(self.go)
         lay.addLayout(row)
-        self.stay.clicked.connect(self.reject)
-        self.go.clicked.connect(self.accept)
+        self.stay.clicked.connect(lambda: self._answer(NO))
+        self.go.clicked.connect(lambda: self._answer(YES))
+        if self.other is not None:
+            self.other.clicked.connect(lambda: self._answer(OTHER))
+        if self.other is not None or default:
+            # The caller's recommended answer filled and on Enter, and Esc giving none (release 5.206, decision 916).
+            buttons = {YES: self.go, OTHER: self.other, NO: self.stay}
+            pick = buttons.get(default) or self.go
+            for button in (x for x in buttons.values() if x is not None):
+                button.setAutoDefault(False)
+                button.setObjectName("primary" if button is pick else "")
+            pick.setDefault(True)
+            pick.setFocus()
+            if self.other is not None:
+                self.setTabOrder(self.stay, self.other)
+                self.setTabOrder(self.other, self.go)
+            else:
+                self.setTabOrder(self.stay, self.go)
+            return
         if self.box is not None:  # Enter does it, from the box
             self.go.setDefault(True)
             self.stay.setAutoDefault(False)
@@ -86,6 +118,14 @@ class Confirm(QDialog):
             self.stay.setDefault(True)
             self.stay.setFocus()
         self.setTabOrder(self.stay, self.go)
+
+    def _answer(self, which: str) -> None:
+        """A button pressed: ``go`` accepts, as it always has; the others reject, the answer saying which it was."""
+        self.answer = which
+        if which == YES:
+            self.accept()
+        else:
+            self.reject()
 
     def typed(self) -> str:
         """What's in the box, or nothing when there's none."""
@@ -164,6 +204,15 @@ def ask_for(parent: QWidget | None, title: str, text: str) -> bool:
     """``ask``, with the buttons ``verbs`` gives the title."""
     v = verbs(title, text)
     return ask(parent, title, text, v.yes, v.no, danger=v.danger)
+
+
+def choose(parent: QWidget | None, title: str, text: str, verbs: Verbs, default: str) -> str:
+    """A question with three answers (release 5.206, decision 916): ``YES``, ``OTHER`` or ``NO``, as the button pressed
+    says, with ``default`` filled and on Enter; "" when it was closed with Esc. A ``run`` that answers True without
+    pressing a button, as a test's may, gives ``YES``."""
+    box = Confirm(parent, title, text, verbs, default=default)
+    accepted = run(box)
+    return box.answer or (YES if accepted else "")
 
 
 def ask_text(parent: QWidget | None, title: str, text: str, value: str = "", *, yes: str = "OK", no: str = "Cancel",

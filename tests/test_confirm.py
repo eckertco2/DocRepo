@@ -129,3 +129,55 @@ def test_no_stock_message_box_is_left_in_the_windows():
         assert "QMessageBox" not in text, path.name
         if path.relative_to(UI).as_posix() not in ("lists/today.py", "lists/tagged.py"):
             assert not re.search(r"\bQInputDialog\b", text), path.name
+
+
+# ---- a third button (release 5.206, the design workspace's docs/mods/workspace-files-plan.md, decision 916) ----
+THREE = confirm.Verbs("Use the one there", "Keep both", other="Replace it")
+
+
+@pytest.mark.parametrize(("default", "key", "answer"), [
+    (confirm.YES, Qt.Key.Key_Return, confirm.YES), (confirm.OTHER, Qt.Key.Key_Return, confirm.OTHER),
+    (confirm.NO, Qt.Key.Key_Enter, confirm.NO), (confirm.OTHER, Qt.Key.Key_Escape, ""),
+])
+def test_three_answers_with_the_default_on_enter_and_none_on_esc(qapp, monkeypatch, default, key, answer):
+    seen = []
+
+    def run(box: confirm.Confirm) -> bool:
+        seen.append(box)
+        box.show()
+        QTest.keyClick(box.focusWidget(), key)
+        accepted = box.result() == QDialog.DialogCode.Accepted
+        box.close()
+        return accepted
+
+    monkeypatch.setattr(confirm, "run", run)
+    assert confirm.choose(None, "Is Rigging plan rev B.xlsx a new version?", "It looks like one.", THREE, default) == answer
+    box = seen[0]
+    assert [b.text() for b in (box.stay, box.other, box.go)] == ["Keep both", "Replace it", "Use the one there"]
+    picked = {confirm.YES: box.go, confirm.OTHER: box.other, confirm.NO: box.stay}[default]
+    assert picked.isDefault() and picked.objectName() == "primary"
+    assert [b.objectName() for b in (box.stay, box.other, box.go) if b is not picked] == ["", ""]
+
+
+@pytest.mark.parametrize(("button", "answer"), [("go", confirm.YES), ("other", confirm.OTHER), ("stay", confirm.NO)])
+def test_each_of_three_buttons_gives_its_answer(qapp, monkeypatch, button, answer):
+    run, _seen = pressing(button=button)
+    monkeypatch.setattr(confirm, "run", run)
+    assert confirm.choose(None, "DocRepo has Pump curve.pdf already", "It's the same file.", THREE, confirm.YES) == answer
+
+
+def test_a_run_that_answers_without_a_button_gives_yes(qapp, monkeypatch):
+    monkeypatch.setattr(confirm, "run", lambda box: True)
+    assert confirm.choose(None, "DocRepo has Pump curve.pdf already", "It's the same file.", THREE, confirm.OTHER) == confirm.YES
+    monkeypatch.setattr(confirm, "run", lambda box: False)
+    assert confirm.choose(None, "DocRepo has Pump curve.pdf already", "It's the same file.", THREE, confirm.OTHER) == ""
+
+
+def test_two_buttons_take_a_default_too_and_keep_theirs_without_one(qapp):
+    two = confirm.Confirm(None, "DocRepo has Pump curve.pdf already", "Linked there.", confirm.Verbs("Use the one there", "Keep both"),
+                          default=confirm.YES)
+    assert two.other is None and two.go.isDefault() and not two.stay.isDefault() and two.go.objectName() == "primary"
+    plain = confirm.Confirm(None, "Detach from its template?", "Its values stay.", confirm.Verbs("Detach", "Keep it attached"))
+    assert plain.other is None and plain.stay.isDefault() and plain.go.objectName() == "primary" and plain.answer == ""
+    two.deleteLater()
+    plain.deleteLater()

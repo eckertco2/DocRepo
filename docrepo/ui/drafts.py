@@ -3,7 +3,8 @@ draft's folder and back out of it, and the footer's Drafts list. ``docrepo.draft
 
 A draft holds the whole form, as the Capture wheel's draft set aside did (release 5.41, which this replaces), and its
 files: an email as its .msg file, with the description and Keep of each of its parts; a file a program handed over as
-its bytes; a pasted picture as its PNG; a path or a link as text.
+its bytes; a pasted picture as its PNG; a path or a link as text. Each row keeps the owner's answer when Save asked about
+a file DocRepo holds already (release 5.206, decision 916): brought back, it's only that question's default, as Save asks again.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from docrepo import drafts, msg
+from docrepo.duplicates import ANSWERS
 from docrepo.layer0 import LinkRules, Part
 from docrepo.save import Attachment, EmailItem, FileRow, email_rows
 from docrepo.tasks import KeyDateRow
@@ -116,11 +118,11 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
             j = email_parts.get(i, 0)
             email_parts[i] = j + 1
             rows.append({"kind": "part", "part_of_email": i, "n": j, "name": row.name, "keep": row.keep, "description": row.description,
-                         "save_a_copy": row.save_a_copy, "extract": row.extract, "path": row.path})
+                         "save_a_copy": row.save_a_copy, "extract": row.extract, "path": row.path, **_answer_of(row)})
             continue
         record: dict[str, Any] = {"kind": "file", "name": row.name, "path": row.path, "description": row.description,
                                   "save_a_copy": row.save_a_copy, "extract": row.extract, "keep": row.keep, "section": row.section,
-                                  "src": e.src, "line": e.line, "stored": None, "part": None}
+                                  "src": e.src, "line": e.line, "stored": None, "part": None, **_answer_of(row)}
         part = row.part
         if part is not None and part.attachment is not None:
             a = part.attachment
@@ -232,6 +234,7 @@ def restore_files(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list
                     mine.remove(p)
                     row.keep, row.description = bool(p.get("keep")), str(p.get("description") or "")
                     row.save_a_copy, row.extract = bool(p.get("save_a_copy")), bool(p.get("extract"))
+                    _answer_back(row, p)
             for row in rows:
                 c._add_file(row, str(record.get("src") or "outlook") if row.email else "email", focus=False)
                 _fill(c, row)
@@ -253,10 +256,24 @@ def restore_files(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list
         row = FileRow(str(record.get("name") or ""), record.get("path"), description=str(record.get("description") or ""),
                       save_a_copy=bool(record.get("save_a_copy")), extract=bool(record.get("extract")), part=part,
                       keep=bool(record.get("keep", True)), section=record.get("section"))
+        _answer_back(row, record)
         c._add_file(row, str(record.get("src") or "dropped"), line=record.get("line"), focus=False)
         _fill(c, row)
     c._show_layer0()  # each email's line, once its parts' rows are back (release 5.146)
     return lost
+
+
+def _answer_of(row: FileRow) -> dict[str, Any]:
+    """A row's answer about a file DocRepo holds already (release 5.206), as a draft keeps it."""
+    return {"answer": row.answer, "match": row.match} if row.answer else {}
+
+
+def _answer_back(row: FileRow, record: dict[str, Any]) -> None:
+    """A row's answer, back from its draft: only the default of the question Save asks again (the review of 2026-11-30,
+    ruling 3). One DocRepo doesn't know is left out."""
+    answer, match = record.get("answer"), record.get("match")
+    if answer in ANSWERS and isinstance(match, str) and match:
+        row.answer, row.match = answer, match
 
 
 def _fill(c: CaptureWindow, row: FileRow) -> None:

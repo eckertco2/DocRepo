@@ -522,5 +522,9 @@ class Stories:
 
     def version_item(self, v: Version) -> RawItem:
         d = self.m.documents[v.document]
-        return RawItem(v.at, "Document version · found by the document check", f"{d.name} changed", None, d.id, v.difference,
+        # Release 5.206 (decision 917): a version a capture's Replace it made says so; its new saved file came with that
+        # capture, saved at the version's time.
+        replaced = any(f.from_capture in self.m.captures and self.m.captures[f.from_capture].saved == v.at for f in self.m.saved_of(d.id))
+        how = "replaced at Save" if replaced else "found by the document check"
+        return RawItem(v.at, f"Document version · {how}", f"{d.name} changed", None, d.id, v.difference,
                        v.summary, v.summary_type, "What changed")

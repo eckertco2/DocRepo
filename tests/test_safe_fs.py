@@ -146,6 +146,44 @@ def test_moves_only_within_the_roots(fs, data_root, tmp_path):
     assert outside.exists() and moved.exists()
 
 
+def test_a_rename_never_copies_never_overwrites_and_stays_inside(fs, data_root, tmp_path):
+    """Release 5.206, after the review of 2026-11-30 (ruling 7): an old version is renamed into ``_old versions``, which
+    can't leave a copy behind as shutil.move's fallback can, refuses a target that exists, and stays inside the roots."""
+    old = fs.write_text(data_root / "Tasks" / "T1" / "Files" / "a.md", "x")
+    renamed = fs.rename(old, data_root / "Tasks" / "T1" / "Files" / "_old versions" / "a (replaced 2026-11-09).md")
+    assert renamed.read_text(encoding="utf-8") == "x" and not old.exists()
+    other = fs.write_text(data_root / "Tasks" / "T1" / "Files" / "b.md", "y")
+    with pytest.raises(FileExistsError):
+        fs.rename(other, renamed)
+    assert other.read_text(encoding="utf-8") == "y" and renamed.read_text(encoding="utf-8") == "x"
+    with pytest.raises(WriteRefused):
+        fs.rename(other, tmp_path / "out.md")
+    outside = tmp_path / "outside.md"
+    outside.write_text("z", encoding="utf-8")
+    with pytest.raises(WriteRefused):
+        fs.rename(outside, data_root / "in.md")
+    assert other.exists() and outside.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows holds an open file where it is")
+def test_a_rename_of_a_file_held_open_leaves_no_copy(fs, data_root):
+    """A program holding the file (here, an open handle, as Excel's would) refuses the rename, and nothing is copied."""
+    files = data_root / "Tasks" / "T1" / "Files"
+    held = fs.write_copy(files / "2026-11-02 Plan.xlsx", b"x" * 1000)
+    target = files / "_old versions" / "2026-11-02 Plan (replaced 2026-11-09).xlsx"
+    with open(held, "rb"), pytest.raises(OSError):
+        fs.rename(held, target)
+    assert held.exists() and not target.exists()
+    assert not target.parent.exists()  # the second review, 5: the folder isn't left behind
+
+
+def test_a_rename_of_nothing_makes_no_folder(fs, data_root):
+    files = data_root / "Tasks" / "T1" / "Files"
+    with pytest.raises(FileNotFoundError):
+        fs.rename(files / "gone.xlsx", files / "_old versions" / "gone (replaced 2026-11-09).xlsx")
+    assert not (files / "_old versions").exists()
+
+
 def test_allows_every_root_given(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     fs = SafeFS([a, b])
