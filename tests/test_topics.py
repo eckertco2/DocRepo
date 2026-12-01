@@ -299,9 +299,10 @@ def test_by_topic_draws_topics_runs_and_their_occasions_once(grouped):
     m, ex, root = grouped
     html, _g = pages_of(m, root).grouped_notes(ex.project, PageState(notes_group="topic"))
     text = plain(html)
+    # A meeting's name without its day, said after it (release 5.216, decision 937): not "weekly 10 Nov · Tue 10 Nov".
     assert ("Schedule · 2 runs Outage window · 1 run Cooling tower kickoff · Tue 3 Nov Tower 2 offline 9 to 20 Mar, from 6 am on the 9th. "
-            "Tie-in · 1 run Cooling tower weekly 10 Nov · Tue 10 Nov Tie in the new basin heater") in text
-    assert "vendor · 4 runs Quotes · 2 runs Cooling tower weekly 10 Nov · Tue 10 Nov Vendor B 18 % under vendor A. Notes · Thu 12 Nov" in text
+            "Tie-in · 1 run Cooling tower weekly · Tue 10 Nov Tie in the new basin heater") in text
+    assert "vendor · 4 runs Quotes · 2 runs Cooling tower weekly · Tue 10 Nov Vendor B 18 % under vendor A. Notes · Thu 12 Nov" in text
     assert "Not under a topic heading · 3 runs Notes · Mon 2 Nov Rebuild of cooling tower 2" in text
 
 

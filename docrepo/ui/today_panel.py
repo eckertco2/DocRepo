@@ -1063,8 +1063,8 @@ class TodayPanel(QWidget):
     # ================= the next meeting (release 5.127, the cold-eyes plan's decision 490) =================
     def _add_meeting_line(self, m: Model) -> None:
         """The first line: the meeting under way, else the next one, its subject and its minutes ("in 20 min", "now"), with
-        Agenda and Notes once it's linked, or Link…, which opens it on Today in the browse tool. A short quiet line when the
-        calendar couldn't be read; nothing when no meeting is left today, or with the switch off."""
+        Agenda and Notes once it's linked, or Link…, which opens it on Today in the browse tool, and Notes (release 5.216).
+        A short quiet line when the calendar couldn't be read; nothing when no meeting is left today, or with the switch off."""
         self.meeting_line: _EdgeFrame | None = None
         self.meeting_drawn: tuple = ()
         day, cal = today_meetings.day_of(self.ctx)
@@ -1080,8 +1080,10 @@ class TodayPanel(QWidget):
         if target:
             links = [("Agenda", "Its agenda, in the browse tool", lambda: self._agenda_in_browse(target)),
                      ("Notes", "Notes of a discussion or meeting, for today's meeting", lambda: today_meetings.open_notes(self.browse, x))]
-        elif x.appointment.key and not x.appointment.private:
-            links = [("Link…", "Link it to a meeting task or a person, on Today in the browse tool", lambda: self._link_in_browse(x))]
+        elif x.appointment.key and not x.appointment.private:  # Notes for an unlinked one too (release 5.216, decision 934)
+            links = [("Link…", "Link it to a meeting task or a person, on Today in the browse tool", lambda: self._link_in_browse(x)),
+                     ("Notes", f"Notes of a discussion or meeting: a new meeting, “{today_meetings.notes_name(x)}”, under the task you pick there",
+                      lambda: today_meetings.open_notes(self.browse, x))]
         else:
             links = []
         line = self.meeting_line = self._add_line(x.appointment.title, today_meetings.time_cell(x, self._today()), links,

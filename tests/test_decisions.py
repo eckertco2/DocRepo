@@ -104,7 +104,7 @@ def test_where_it_was_decided(env, meeting):
         ("Vendor call", "Vendor call, 9 Oct"),  # a new meeting: its name, and its day
         ("Business team meeting", "Business team meeting, 8 Oct"),  # a regular meeting's name without its day
         ("Business team meeting", "Business team meeting, 8 Oct")]
-    assert m.task(found[1].meeting).title == "Vendor call" and m.task(found[2].meeting).title == "Business team meeting 8 Oct"
+    assert m.task(found[1].meeting).title == "Vendor call" and m.task(found[2].meeting).title == "2026-10-08 Business team meeting"
     assert decisions.every(m)[2].where(date(2027, 1, 4)) == "Business team meeting, 8 Oct 2026"  # another year says it
 
 
@@ -233,3 +233,23 @@ def test_task_md_has_the_register(env, meeting):
 def test_renaming_a_meeting_rewrites_the_registers_that_name_it(env, meeting):
     m = env[4]()
     assert {REACTOR, RIGGING, INSTALLATION} <= pages_touched(m, [meeting.meeting])
+
+
+# ================= a meeting's name by its day (release 5.216, decision 936) =================
+def test_the_meetings_name_leaves_out_its_day_in_either_form():
+    assert decisions._meeting_name("2026-10-08 Business team meeting", "2026-10-08") == "Business team meeting"  # release 5.216's
+    assert decisions._meeting_name("Business team meeting 8 Oct", "2026-10-08") == "Business team meeting"  # release 5.8's
+    assert decisions._meeting_name("2026-10-01 Business team meeting", "2026-10-08") == "2026-10-01 Business team meeting"  # not its day
+    assert decisions._meeting_name("Business team meeting 1 Oct", "2026-10-08") == "Business team meeting 1 Oct"
+    assert decisions._meeting_name("Vendor call", "2026-10-09") == "Vendor call"
+
+
+def test_an_older_meetings_decisions_read_as_a_newer_ones(env, meeting):
+    """A meeting named before release 5.216 ("Business team meeting 15 Oct", typed here as Alt+M gave it then) and one named
+    now read the same in the register; nothing is renamed."""
+    env[3]("**decision, we hire the second crane.", BUSINESS, datetime(2026, 10, 15, 14, 10), meeting=True,
+           meeting_name="Business team meeting 15 Oct")
+    m = env[4]()
+    found = decisions.every(m)
+    assert [d.where(TODAY) for d in found] == ["Business team meeting, 15 Oct", "Business team meeting, 8 Oct", "Business team meeting, 8 Oct"]
+    assert {m.task(d.meeting).title for d in found} == {"Business team meeting 15 Oct", "2026-10-08 Business team meeting"}

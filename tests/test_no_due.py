@@ -81,7 +81,7 @@ def test_this_times_meeting_of_a_regular_meeting_has_no_due(env):
     conn = env[0]
     r = save(env, CaptureDraft(content="Impeller is on site.", task="T000010", meeting=True))
     meeting = Model(conn).task(r.meeting)
-    assert (meeting.title, meeting.start, meeting.due) == ("Business team meeting 8 Oct", "2026-10-08", None)
+    assert (meeting.title, meeting.start, meeting.due) == ("2026-10-08 Business team meeting", "2026-10-08", None)
     assert meeting.id not in on_lists(conn)[0]
 
 

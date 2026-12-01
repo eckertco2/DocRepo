@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import date
 from html import escape
 
-from docrepo import items, markup
+from docrepo import items, markup, meetings
 from docrepo.dates import short, to_date
 from docrepo.model import Capture, Model
 
@@ -51,7 +51,7 @@ class Decision:
     more: str  # all its words, for the row's tooltip, when there's more than the first line
     task: str  # the task it's on: on a task page, the one in the page's tasks
     meeting: str | None = None  # the meeting whose notes it came from
-    meeting_name: str = ""  # that meeting's name, without the day a regular meeting's name ends with
+    meeting_name: str = ""  # that meeting's name, without the day a regular meeting's name starts (or ended) with
     meeting_day: str | None = None  # the meeting's day: its Start, else its Due, else the day of its notes
 
     @property
@@ -90,14 +90,10 @@ def words_of(c: Capture, content: str | None) -> tuple[str, str]:
 
 
 def _meeting_name(title: str, day: str | None) -> str:
-    """A meeting's name without the day a regular meeting's name ends with ("Business team meeting 8 Oct", release 5.8),
-    since the register says the day."""
-    if day:
-        d = to_date(day)
-        end = " " + short(d, d)
-        if title.endswith(end) and len(title) > len(end):
-            return title[: -len(end)]
-    return title
+    """A meeting's name without its day, since the register says the day: the day a regular meeting's name starts with
+    ("2026-10-08 Business team meeting", release 5.216) or ended with before ("Business team meeting 8 Oct", release 5.8),
+    so an older meeting's decisions read as a newer one's (decision 936). Nothing is renamed."""
+    return meetings.name_without_day(title, day)
 
 
 def meeting_of(model: Model, c: Capture) -> tuple[str | None, str, str | None]:

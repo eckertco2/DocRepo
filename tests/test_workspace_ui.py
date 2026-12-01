@@ -405,6 +405,7 @@ def test_the_page_says_its_words(setup):
     w = opened(browse, work.crane)
     text = w.text()
     for words in ("Crane for the fan lift", "Latest update", "Asked Mike for the crane vendor's quote", "Follow up with Mike",
-                  "Crane on site", "Cooling tower weekly 10 Nov"):
+                  "Crane on site", "Cooling tower weekly"):  # its day at the row's end, not twice (release 5.216, decision 937)
         assert words in text, words
+    assert "Cooling tower weekly 10 Nov" not in text
     assert w.pane.facts.isHidden() and w.pane.history.isHidden()

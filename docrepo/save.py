@@ -22,11 +22,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import (agenda, captures, conversations, duplicates, edits, items, layer0, markup, page_lines, people, priorities, quick, search,
+from docrepo import (agenda, captures, conversations, duplicates, edits, items, layer0, markup, meetings, page_lines, people, priorities, quick, search,
                      tasks, transcripts, waits)
 from docrepo.captures import copy_name
 from docrepo.config import Settings
-from docrepo.dates import long_date, short, stamp, workday_numbers
+from docrepo.dates import long_date, stamp, workday_numbers
 from docrepo.duplicates import BOTH, REPLACE, USE
 from docrepo.db import next_id, transaction
 from docrepo.extract import extract_text, file_info
@@ -360,9 +360,12 @@ def follow_up_home(model: Model, task_id: str | None) -> str | None:
 
 
 def meeting_name(model: Model, task_id: str | None, today: date) -> str:
-    """The name the meeting starts with: a regular meeting's with today's date, a one-off meeting's own, else none."""
+    """The name the meeting starts with: a regular meeting's occurrence by its day, "2026-10-08 Business team meeting"
+    (release 5.216, decision 935; "Business team meeting 8 Oct" before it), a one-off meeting's own title, since it's the
+    meeting itself, else none."""
     case = meeting_case(model, task_id)
-    return f"{model.task(task_id).title} {short(today, today)}" if case == "regular" else model.task(task_id).title if case == "oneoff" else ""
+    return (meetings.name_with_day(today, model.task(task_id).title) if case == "regular"
+            else model.task(task_id).title if case == "oneoff" else "")
 
 
 def item_names(model: Model, settings: Settings, refs: dict[str, str] | None = None) -> items.Names:

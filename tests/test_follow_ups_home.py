@@ -133,7 +133,9 @@ def test_a_series_lists_its_occurrences_in_meetings(sample_root, ex):
     r = notes(sample_root, series, "- Basin drain valve @Tom")
     p = page(sample_root, series)
     assert "subtasks" not in p and "follow_ups" not in p  # its occurrence is a meeting; the valve is under the project
-    assert Model(sample_root[0]).task(r.meeting).title in p["meetings"]
+    # Named by its day (release 5.216, decision 935), listed without it, since the row's end says the day (937).
+    assert Model(sample_root[0]).task(r.meeting).title == "2026-11-13 Cooling tower weekly"
+    assert "Cooling tower weekly" in p["meetings"] and "2026-11-13 Cooling tower weekly" not in p["meetings"]
 
 
 # ---- decision 612: Tidy ----

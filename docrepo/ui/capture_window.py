@@ -1560,7 +1560,8 @@ class CaptureWindow(QWidget):
             (self.meet_name if self.meeting_on and not self.meet_name.text() else self.content).setFocus()
 
     def _fill_meet_name(self) -> None:
-        """The meeting's name, unless you typed one: a regular meeting's with today's date, a one-off's own, else empty."""
+        """The meeting's name, unless you typed one: a regular meeting's by today's date ("2026-10-08 Business team meeting",
+        release 5.216), a one-off's own, else empty."""
         m = self.ctx.model()
         case = meeting_case(m, self.task)
         if not self._meet_name_typed:

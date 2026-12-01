@@ -31,7 +31,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
-from docrepo import all_notes, db, edits, meeting_rows, notes_page, progress, task_tile, topics, waits
+from docrepo import all_notes, db, edits, meeting_rows, meetings, notes_page, progress, task_tile, topics, waits
 from docrepo import workspace as ws
 from docrepo.dates import days_words, long_date, short, to_date
 from docrepo.detail import PageState, esc, link
@@ -440,7 +440,8 @@ class Workspace(QWidget):
             said = ws.meeting_words(pages, self.meeting, self.picked) or ws.meeting_words(pages, self.meeting, self.here)
             day = meeting_rows.rows(m, self.picked)
             when = next((r.day for r in day if r.meeting == self.meeting), "")
-            self.card.show_facts(CardFacts(whose=f"{esc(mt.title)} ·", name="Meeting", when=short(to_date(when), today) if when else "",
+            self.card.show_facts(CardFacts(whose=f"{esc(meetings.name_without_day(mt.title, when))} ·", name="Meeting",  # its day once (5.216)
+                                           when=short(to_date(when), today) if when else "",
                                            body=f'<p class="stext">{esc(said) or "Its notes, read here."}</p>'))
         else:
             self.card.show_facts(self._card_facts(m, pages, self.picked, today))
