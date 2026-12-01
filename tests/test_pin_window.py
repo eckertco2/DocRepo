@@ -72,13 +72,15 @@ def test_pinning_keeps_the_capture(window, tmp_path):
     assert pin.status.text() == "1 file, 1 link added"
     window.dropped("files", [str(tmp_path)])  # a folder is kept (release 5.66, round 6's decision 318)
     assert pin.status.text() == "1 file, 1 folder, 1 link added"
-    window.dropped("files", [str(tmp_path / "Not there.pdf")])  # a path that isn't there: the pinned window says so, and stays
-    assert window.pinned and pin.message.isVisibleTo(pin) and "can't be found" in pin.message.text() and not pin.status.isVisibleTo(pin)
+    # A path that isn't there is kept, linked (release 5.214, decision 923): the pinned window says so, and stays
+    window.dropped("files", [str(tmp_path / "Not there.pdf")])
+    assert window.pinned and pin.message.isVisibleTo(pin) and not pin.status.isVisibleTo(pin)
+    assert pin.message.toolTip() == "Not there.pdf can't be reached now: kept as a link to where it is."
     window.dropped("files", [str(tmp_path / "Pump datasheet.pdf")])  # the next drop clears it
-    assert not pin.message.isVisibleTo(pin)
+    assert not pin.message.isVisibleTo(pin) and pin.status.text() == "2 files, 1 folder, 1 link added"
     window.unpin()
     assert not window.pinned and window.isVisible() and not pin.isVisible()
-    assert window.task == "T000008" and len(window.files) == 3 and "Guards fitted" in window.content.toPlainText()
+    assert window.task == "T000008" and len(window.files) == 4 and "Guards fitted" in window.content.toPlainText()
     window.toggle_pin()  # F12 pins it again, and again brings it back
     assert window.pinned
     window.toggle_pin()
@@ -144,8 +146,9 @@ def test_the_pinned_window_picks_types_paths_and_descriptions(window, tmp_path, 
     pin._step(-1)
     assert pin.desc.text() == "Seal kit datasheet"
     pin.path.setText(str(tmp_path / "nothing here.pdf"))
-    pin.add_typed()
-    assert "can't be found" in pin.message.text() and pin.path.text().endswith("nothing here.pdf")  # kept, to fix
+    pin.add_typed()  # release 5.214 (decisions 923 and 924): kept as a linked file, and the pinned window says so once
+    assert pin.message.toolTip() == "nothing here.pdf can't be reached now: kept as a link to where it is." and pin.path.text() == ""
+    assert window.files[-1].row.found is False and pin.desc.placeholderText().startswith("nothing here.pdf:")
     opened = []
     monkeypatch.setattr(window, "_open_picker", lambda anchor=None: opened.append(anchor))
     pin.task_button.click()

@@ -123,6 +123,8 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
         record: dict[str, Any] = {"kind": "file", "name": row.name, "path": row.path, "description": row.description,
                                   "save_a_copy": row.save_a_copy, "extract": row.extract, "keep": row.keep, "section": row.section,
                                   "src": e.src, "line": e.line, "stored": None, "part": None, **_answer_of(row)}
+        if not row.found:  # a path DocRepo couldn't reach (release 5.214): it comes back as it was, not looked for again
+            record["found"] = False
         part = row.part
         if part is not None and part.attachment is not None:
             a = part.attachment
@@ -255,7 +257,7 @@ def restore_files(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list
             part = Part(str(p.get("kind") or "attachment"), str(p.get("name") or record.get("name")), attachment=a, size=len(raw), pasted=bool(p.get("pasted")))
         row = FileRow(str(record.get("name") or ""), record.get("path"), description=str(record.get("description") or ""),
                       save_a_copy=bool(record.get("save_a_copy")), extract=bool(record.get("extract")), part=part,
-                      keep=bool(record.get("keep", True)), section=record.get("section"))
+                      keep=bool(record.get("keep", True)), section=record.get("section"), found=record.get("found") is not False)
         _answer_back(row, record)
         c._add_file(row, str(record.get("src") or "dropped"), line=record.get("line"), focus=False)
         _fill(c, row)

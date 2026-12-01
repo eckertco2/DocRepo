@@ -980,7 +980,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.reveal_key(key)
 
     def reveal_key(self, key) -> None:
-        """Show what a row or link points to in File Explorer."""
+        """Show what a row or link points to in File Explorer. A file that isn't there says so at the bottom (release 5.214,
+        decision 927), as Find files does: rather than nothing at all when nothing could be shown."""
         if not key:
             return
         kind, item = key
@@ -995,12 +996,26 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                 return
             source = edits.source_of(root, m, item)
             if source:
-                self.reveal(source)
+                self._reveal_said(Path(source), m.documents[item].name)
                 self._used(item, "show")
         elif kind == "copy":
             f = next((x for x in m.copies if str(x.id) == item), None)
             if f:
-                self.reveal(root / "Tasks" / f.task / "Files" / ("_old versions" if f.old else "") / f.name)
+                self._reveal_said(root / "Tasks" / f.task / "Files" / ("_old versions" if f.old else "") / f.name, f.name)
+
+    def _reveal_said(self, path: Path, name: str) -> None:
+        """Show a file in File Explorer, and say so when it isn't there (release 5.214, decision 927): its folder can't be
+        reached now, or, with its folder there, it isn't in it any more, in Find files' words."""
+        if self.reveal(path) is not False:
+            return
+        try:
+            folder_there = path.parent.is_dir()
+        except OSError:
+            folder_there = False
+        if folder_there:
+            self.say(f"{name} isn't at {opener.folder_of(str(path))} any more. File Explorer shows the nearest folder that's there.", error=True)
+        else:
+            self.say(f"{name}'s folder can't be reached now.", error=True)
 
     # ================= navigation =================
     def _row_picked(self, key) -> None:

@@ -210,21 +210,24 @@ def test_a_path_with_no_break_spaces_finds_the_file(window, tmp_path):
     assert [e.row.path for e in window.files] == [str(folder / "Pump spec.txt")]
 
 
-def test_a_path_that_isnt_a_file_says_so_once_the_cursor_leaves_it(window, tmp_path):
-    """Release 5.26.1: a path line DocRepo couldn't find was left as text without a word."""
+def test_a_path_that_isnt_a_file_is_kept_once_the_cursor_leaves_it(window, tmp_path):
+    """Release 5.26.1: a path line DocRepo couldn't find was left as text without a word; from 5.214 (decisions 923 and
+    924) it's kept as a linked file, its row saying so, and nothing is called an error."""
     missing = tmp_path / "Parent 1" / "Downloads.xls"
     window.content.setPlainText(f"The download log.\n{missing}")
     cursor = window.content.textCursor()
     cursor.movePosition(cursor.MoveOperation.End)
     window.content.setTextCursor(cursor)  # still on the path line, as while typing it
     window._sync_paths()
-    assert window.files == [] and "Downloads.xls" not in window.error.text()
+    assert window.files == []  # a path being typed matches before it's finished
     cursor.movePosition(cursor.MoveOperation.Start)
     window.content.setTextCursor(cursor)  # the cursor leaves the line
-    assert window.error.text().startswith("Downloads.xls isn't a file DocRepo can find, so it's kept as text and not attached.")
-    window.error.setText("")
+    [row] = window.files
+    assert (row.row.name, row.row.path, row.row.found, row.line) == ("Downloads.xls", str(missing), False, str(missing))
+    assert not row.switch.saved() and row.switch.fixed and row.extract.isHidden()
+    assert row.note.text() == "Not found now: kept as a link to this path" and window.error.text() == ""
     window._sync_paths()
-    assert window.error.text() == ""  # said once
+    assert len(window.files) == 1  # once
 
 
 def test_a_pasted_path_on_a_mapped_drive_stays_put(window, tmp_path, monkeypatch):

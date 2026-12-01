@@ -151,6 +151,17 @@ def add_saved_copy(
     return int(cur.lastrowid)
 
 
+def unsave(conn: sqlite3.Connection, capture: str, document: str, *, task: str | None, name: str | None) -> None:
+    """A saved file that couldn't be made at Save (release 5.214, the design workspace's
+    docs/mods/paths-glossaries-meetings-plan.md, decision 926): the file is linked after all. Its saved file's record, in
+    ``task``'s Files folder as ``name``, goes, since no file was made for it, and the capture no longer says it saved it.
+    Nothing on disk is touched."""
+    with transaction(conn):
+        if task and name:
+            conn.execute("DELETE FROM saved_copies WHERE task = ? AND name = ? AND document = ? AND old = 0", (task, name, document))
+        conn.execute("UPDATE capture_documents SET save_a_copy = 0 WHERE capture = ? AND document = ?", (capture, document))
+
+
 def capture_folder(data_root: Path, capture_id: str, saved: str) -> Path:
     """A capture's folder, ``Captures\\YYYY\\MM\\<id>``. It never moves."""
     return data_root / "Captures" / saved[:4] / saved[5:7] / capture_id

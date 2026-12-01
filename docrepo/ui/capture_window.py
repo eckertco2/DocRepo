@@ -115,7 +115,7 @@ from docrepo.ui.icons import icon, icon_size, set_fold
 from docrepo.ui.items_panel import AgendaPanel, ItemCards, OperatorHighlighter, RefPopup, _drop, task_colour, where_text
 from docrepo.ui.keymap import KeyMapDialog
 from docrepo.ui.drop_target import MAX_DROP, too_big
-from docrepo.ui.save_link import SAVE, SaveLinkSwitch, SaveLinkZones, zone_at
+from docrepo.ui.save_link import SAVE, UNFOUND_SWITCH_TIP, SaveLinkSwitch, SaveLinkZones, zone_at
 from docrepo.ui.explorer import show_in_explorer
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.look import LOOK, Help, KeyBadge, KeyTips, set_hints, tip
@@ -146,6 +146,13 @@ log = logging.getLogger(__name__)
 #: A line of the content text that is a file path adds that file; deleting the line removes it. A link on a line of its
 #: own does the same (``links.LINK_LINE``).
 PATH_LINE = re.compile(r"^(?:\\\\[^\\\s][^\\]*\\.+|[A-Za-z]:\\.+)\.[A-Za-z0-9]{1,5}$")
+#: A name that ends in a file's type, as ``PATH_LINE`` reads one: a path that can't be reached is a file with one, else a
+#: folder (release 5.214, decision 923).
+_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+#: A path DocRepo couldn't reach when it was added (release 5.214, the design workspace's
+#: docs/mods/paths-glossaries-meetings-plan.md, decisions 923 and 924): its row's grey note, and its tooltip after the path.
+UNFOUND_NOTE = "Not found now: kept as a link to this path"
+UNFOUND_TIP = "DocRepo couldn't reach it when it was added, so its text isn't read: Open works once it can be reached"
 
 
 def existing_file(path: str) -> str | None:
@@ -158,6 +165,13 @@ def existing_file(path: str) -> str | None:
         except OSError:
             continue
     return None
+
+
+def unfound_words(names: list[str]) -> str:
+    """What the pinned window says of paths kept though DocRepo couldn't reach them (release 5.214, decision 924)."""
+    if len(names) == 1:
+        return f"{names[0]} can't be reached now: kept as a link to where it is."
+    return f"{and_list(names)} can't be reached now: kept as links to where they are."
 
 
 WIDTH = 940
@@ -519,7 +533,8 @@ class CaptureWindow(QWidget):
         self.zones = SaveLinkZones(self, self.zone_dropped)
         self._saving = False
         self.today_on = False  # Today, beside the capture types (M0037)
-        self._missing_paths: dict[str, bool] = {}  # path lines that aren't files DocRepo can find, and whether it's said so
+        # Path lines looked for and not found, waiting for the cursor to leave them before they're kept (release 5.214)
+        self._unfound_waiting: set[str] = set()
         self._link_names: dict[str, str] = {}  # a link pasted with its name: the name its row is listed by (release 5.66)
         self._path_timer = QTimer(self)
         self._path_timer.setSingleShot(True)
@@ -747,7 +762,7 @@ class CaptureWindow(QWidget):
         self.content.drag_entered = self._drag_entered
         self.content.zone_of = lambda point: zone_at(self.width(), self.mapFromGlobal(point).x())
         self.content.cursorPositionChanged.connect(self._ref_list)
-        self.content.cursorPositionChanged.connect(self._tell_missing_paths)
+        self.content.cursorPositionChanged.connect(self._keep_unfound_paths)
         self.content.list_keys = lambda key: self.ref_popup.handle_key(key)
         self.content.left = lambda: self.ref_popup.hide()
         # The heading list (release 5.156, the notes topics plan's decisions 704 to 708): the picked task's topic headings,
@@ -2829,15 +2844,18 @@ class CaptureWindow(QWidget):
             self.refresh()
 
     def _sync_paths(self) -> None:
-        """A line of the content text that's an existing file's path, or a link, adds a row for it; deleting the line
-        removes it. A path may have the quotes File Explorer's Copy as path puts round it (release 5.26.1). A path line
-        that isn't a file DocRepo can find says so once the cursor leaves it, rather than staying text without a word. Only
-        a row that came from a line goes with its line: a pasted picture has none, and stays (release 5.135, decision 548)."""
+        """A line of the content text that's a file's path, or a link, adds a row for it; deleting the line removes it. A
+        path may have the quotes File Explorer's Copy as path puts round it (release 5.26.1). Only a row that came from a
+        line goes with its line: a pasted picture has none, and stays (release 5.135, decision 548).
+
+        A path line that isn't a file DocRepo can find now, on a drive or a share that isn't there at the moment, is kept
+        all the same, as a linked file whose row says so (release 5.214, decisions 923 and 924), once the cursor has left the
+        line: a path being typed matches the pattern before it's finished. It isn't looked for again until it's edited."""
         lines = [line.strip() for line in self.content.toPlainText().split("\n") if PATH_LINE.match(typed_path(line)) or link_of_line(line)]
         keep = {line.lower() for line in lines}
         for entry in [e for e in self.files if e.src == "pasted" and e.line and e.line.lower() not in keep]:
             self._remove_file(entry, from_content=False)
-        self._missing_paths = {line: told for line, told in self._missing_paths.items() if line in lines}
+        self._unfound_waiting &= set(lines)
         for line in lines:
             link = link_of_line(line)  # with angle brackets or a full stop taken off, or www. made https:// (release 5.66)
             if not any(line.lower() == (e.line or "").lower() or typed_path(line).lower() == (e.row.path or "").lower()
@@ -2846,37 +2864,67 @@ class CaptureWindow(QWidget):
                     # No focus move: a link typed by hand matches before it's finished, and typing must go on.
                     self._add_file(FileRow(self._link_names.get(link) or link_name(link), link), "pasted", line, focus=False)
                     continue
-                if line in self._missing_paths:
+                if line in self._unfound_waiting:
                     continue  # looked for already; editing the line looks again
                 path = existing_file(typed_path(line))
                 if path:
                     self._add_file(FileRow(Path(path).name, to_unc(path)), "pasted", line)
                 else:
-                    self._missing_paths[line] = False
-        self._tell_missing_paths()
+                    self._unfound_waiting.add(line)
+        self._keep_unfound_paths()
 
-    def _tell_missing_paths(self) -> None:
-        """Say which path lines aren't files DocRepo can find, each once, and not while the cursor is still on it: a path
-        being typed matches the pattern before it's finished."""
-        if not self._missing_paths:
+    def _typing_box(self) -> QPlainTextEdit:
+        """The box the content text is typed in: the pinned window's while it's pinned, which shares its document."""
+        return self.pin_window.text if self.pinned and self.pin_window is not None else self.content
+
+    def _keep_unfound_paths(self, everywhere: bool = False) -> None:
+        """Each path line DocRepo couldn't find, kept as a linked file once the cursor has left it (release 5.214, decisions
+        923 and 924), or every one at Save (``everywhere``). A line edited since it was looked for is looked for again
+        instead. Its row says it; nothing is called an error."""
+        if not self._unfound_waiting:
             return
-        here = self.content.textCursor().block().text().strip()
-        untold = [line for line, told in self._missing_paths.items() if not told and line != here]
-        if not untold:
+        now = list(dict.fromkeys(line.strip() for line in self.content.toPlainText().split("\n")))
+        self._unfound_waiting &= set(now)
+        here = "" if everywhere else self._typing_box().textCursor().block().text().strip()
+        ready = [line for line in now if line in self._unfound_waiting and line != here]  # in the text's order
+        if not ready:
             return
-        for line in untold:
-            self._missing_paths[line] = True
-        names = ", ".join(Path(typed_path(line)).name for line in untold)
-        verb = "isn't a file" if len(untold) == 1 else "aren't files"
-        self._fail(f"{names} {verb} DocRepo can find, so it's kept as text and not attached. Check the path (the drive "
-                   "and each folder's name), or drop the file on the window.")
+        names = []
+        for line in ready:
+            self._unfound_waiting.discard(line)
+            # A path copied from an email or a chat can have no-break spaces: kept as spaces, as existing_file reads them.
+            names.append(self._add_unfound(typed_path(line).replace(" ", " "), "pasted", line))
+        self._say_unfound(names)
+
+    def _add_unfound(self, typed: str, src: str, line: str | None = None) -> str:
+        """A path that isn't a file or a folder now, or can't be reached, kept as a linked file all the same (release 5.214,
+        decision 923): a file when its name has a type, else a folder, its original ending in ``\\``. A mapped drive's path
+        is its network path when Windows can say, else as typed. Returns the name its row is listed by, or "" when it's
+        added already. A row from a line of the text leaves the keyboard there; a dropped or added one gets its
+        description ready, as any file does."""
+        original = to_unc(typed)
+        name = Path(original).name
+        if not _EXTENSION.search(name):
+            original = folder_original(original)
+            name = folder_name(original)
+        if any((e.row.path or "").lower() == original.lower() for e in self.files):
+            return ""
+        self._add_file(FileRow(name, original, found=False), src, line, focus=line is None)
+        return name
+
+    def _say_unfound(self, names: list[str]) -> None:
+        """While pinned, where the rows aren't in view, the pinned window's message line says it once (decision 924)."""
+        names = [n for n in names if n]
+        if names and self.pinned and self.pin_window is not None:
+            self.pin_window.show_message(unfound_words(names))
 
     def add_paths(self, paths: list[str], saved: bool = False) -> None:
         """Files and folders dropped, picked or typed: ``saved`` for those dropped on Save in DocRepo or picked with Save
         files…, which become saved files; the rest are linked (release 5.145, decisions 627 and 630). A .msg file is read
         as an email, whichever (decision 628). A folder is kept as where it is (release 5.66, round 6's decision 318), so
-        it's linked, and one dropped on Save says so. Something that isn't there is left out, and the window says so."""
-        left_out = []
+        it's linked, and one dropped on Save says so. Something that isn't there, or can't be reached, is kept as a linked
+        file all the same, its row saying so (release 5.214, decisions 923 and 924)."""
+        unfound: list[str] = []
         folders_linked = []
         for p in paths:
             path = Path(p)
@@ -2901,14 +2949,14 @@ class CaptureWindow(QWidget):
                     if saved:
                         folders_linked.append(folder_name(original))
                         self.files[-1].note.setText("Dropped on Save: a folder isn't copied, so it's linked. DocRepo keeps where it is.")
-            elif not is_file:
-                left_out.append(f"{path.name or p} can't be found. Check the path (the drive and each folder's name).")
+            elif not is_file:  # not there now, or can't be reached: kept, linked (release 5.214, decision 923)
+                unfound += [name] if (name := self._add_unfound(str(path), "dropped")) else []
             elif not any((e.row.path or "").lower() == to_unc(str(path)).lower() for e in self.files):
                 self._add_file(FileRow(path.name, to_unc(str(path)), save_a_copy=saved), "dropped")
-        if left_out:
-            self._fail(" ".join(left_out), self.content)
-        elif folders_linked and self.pinned and self.pin_window is not None:  # its rows aren't in view: the pinned window says so
-            self.pin_window.show_message(f"{and_list(folders_linked)}: a folder isn't copied, so it's linked.")
+        if self.pinned and self.pin_window is not None and (unfound or folders_linked):  # its rows aren't in view: it says so
+            said = [unfound_words(unfound)] * bool(unfound)
+            said += [f"{and_list(folders_linked)}: a folder isn't copied, so it's linked."] * bool(folders_linked)
+            self.pin_window.show_message(" ".join(said))
 
     def _pick_files(self, saved: bool = False) -> None:
         """Attach's Save files… or Link files… (release 5.145, decision 630)."""
@@ -3047,6 +3095,8 @@ class CaptureWindow(QWidget):
             # Saved in DocRepo, with no choice (decisions 628 and 629): it has no place on disk to link to.
             return size + ("An email's attachment is always saved in DocRepo." if row.of is not None
                            else "A program handed it over, with no place on disk to link to, so it's saved in DocRepo.")
+        if not row.found:  # release 5.214 (decision 924): the row says it, rather than an error line
+            return UNFOUND_NOTE
         if doc_id:
             return f"Already tracked as {doc_id}, so that record is reused."
         if link:
@@ -3120,10 +3170,12 @@ class CaptureWindow(QWidget):
         mark.setAccessibleName(label)
         top.addWidget(mark)
         name = QLabel(f"<b>{esc(row.name)}</b>")
-        name.setToolTip(row.path or "")
+        name.setToolTip(row.path or "" if row.found else f"{row.path}\n{UNFOUND_TIP}")  # release 5.214 (decision 924)
         name.setAccessibleName(f"{label} {row.name}")
         top.addWidget(name)
         entry.note = QLabel(self._file_note(row, doc.id if doc else None, link), objectName="hint")
+        if not row.found:
+            entry.note.setToolTip(UNFOUND_TIP)
         top.addWidget(entry.note, 1)
         if row.of is None:
             entry.goes = QToolButton(objectName="goes")
@@ -3160,17 +3212,20 @@ class CaptureWindow(QWidget):
         opts.setSpacing(10)
         opts.addWidget(entry.desc, 1)
         # Saved · Linked (release 5.145, decision 630), set by where the file was dropped. A picture stays with the capture,
-        # so it has none; an attachment is always saved, and a folder or a web link always linked.
+        # so it has none; an attachment is always saved, and a folder, a web link or a path DocRepo couldn't reach (release
+        # 5.214, decision 923: there's nothing to copy) always linked.
         if kind != "picture":
-            fixed = link or folder or kind == "attachment"
-            entry.switch = SaveLinkSwitch(kind == "attachment" or (row.save_a_copy and not fixed), fixed=fixed)
+            fixed = link or folder or kind == "attachment" or not row.found
+            entry.switch = SaveLinkSwitch(kind == "attachment" or (row.save_a_copy and not fixed), fixed=fixed,
+                                          tip=UNFOUND_SWITCH_TIP if not row.found else "")
             entry.switch.setAccessibleName(f"Saved or linked: {row.name}")
             entry.switch.changed.connect(lambda _on: self._apply_same_all())
             opts.addWidget(entry.switch)
         entry.extract = QCheckBox("Extract information")
         opts.addWidget(entry.extract)
         fl.addLayout(opts)
-        entry.extract.setVisible(not link and not folder and kind != "picture")  # a link or a folder has nothing to read, a picture no text
+        # A link or a folder has nothing to read, a picture no text, and a path DocRepo couldn't reach isn't read (5.214).
+        entry.extract.setVisible(not link and not folder and kind != "picture" and row.found)
         entry.desc.textEdited.connect(self._apply_same_all)
         entry.extract.toggled.connect(self._apply_same_all)
         self._apply_same_all()
@@ -3681,6 +3736,12 @@ class CaptureWindow(QWidget):
         try:
             if self._items_timer.isActive():  # keys just before Save: a # among them still fills the task picker
                 self.read_items()
+            # A path typed just before Save is looked for, and one DocRepo couldn't find is kept even with the cursor still
+            # on its line (release 5.214, decision 923).
+            if self._path_timer.isActive():
+                self._path_timer.stop()
+                self._sync_paths()
+            self._keep_unfound_paths(everywhere=True)
             if not self._check_fields():
                 return
             draft = self.draft()
