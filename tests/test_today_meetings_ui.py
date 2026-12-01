@@ -25,7 +25,7 @@ from docrepo.ui import today_meetings, today_panel  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from docrepo.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE, MENU_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 10, 40)
 BUSINESS, TOM = "T000010", "P003"
@@ -92,6 +92,12 @@ def actions(item) -> dict:
     return {a[0]: a[1] for a in item.data(0, ACTIONS_ROLE).actions}
 
 
+def menu_lines(item) -> dict:
+    """The row's right-click menu's own lines, after its strip's (release 5.216: what the strip has no room for)."""
+    lines = item.data(0, MENU_ROLE)
+    return {a[0]: a[1] for a in lines.actions} if lines is not None else {}
+
+
 def html_rows(browse) -> list[str]:
     return [html.unescape(i.data(0, HTML_ROLE) or "") for i in browse.tree.items()]
 
@@ -123,8 +129,15 @@ def test_the_earlier_fold_stays_as_its_left(browse):
 
 
 def test_each_rows_commands(browse):
-    assert set(actions(row_of(browse, "Business team meeting"))) == {"Link", "Link…"}
-    assert list(actions(row_of(browse, "Updated: Rigging plan review"))) == ["Link…", "Make a meeting task"]
+    # Every row but a private one opens its notes (release 5.216, decision 934). Its strip holds two, the rest on its
+    # right-click menu (the planning session's amendment to 934): three wide commands covered the subject.
+    business, rigging = row_of(browse, "Business team meeting"), row_of(browse, "Updated: Rigging plan review")
+    assert (list(actions(business)), list(menu_lines(business))) == (["Link", "Discussion or meeting"], ["Link…"])
+    assert (list(actions(rigging)), list(menu_lines(rigging))) == (["Link…", "Discussion or meeting"], ["Make a meeting task"])
+    for item, words in ((business, ["Link", "Discussion or meeting", "Link…"]), (rigging, ["Link…", "Discussion or meeting", "Make a meeting task"])):
+        menu = browse.tree.row_menu(item)
+        assert [a.text() for a in menu.actions()] == words  # every command a right-click away
+        menu.deleteLater()
     assert row_of(browse, "Private appointment").data(0, ACTIONS_ROLE).actions == []
     meetings.set_link(browse.conn, "Tom / Me: weekly 1:1", TOM, NOW)
     browse.render_list()
@@ -161,7 +174,7 @@ def test_link_lists_meetings_and_people_and_a_pick_links(browse, monkeypatch):
 
 
 def test_make_a_meeting_task_and_meeting_notes(browse):
-    actions(row_of(browse, "Updated: Rigging plan review"))["Make a meeting task"]()
+    menu_lines(row_of(browse, "Updated: Rigging plan review"))["Make a meeting task"]()  # on its menu since release 5.216
     cap = browse.capture
     assert cap.types == {"new_task"} and cap.title.text() == "Updated: Rigging plan review" and cap.n_meeting.isChecked()
     cap.hide()
@@ -169,10 +182,10 @@ def test_make_a_meeting_task_and_meeting_notes(browse):
     meetings.set_link(browse.conn, "Tom / Me: weekly 1:1", TOM, NOW)
     browse.render_list()
     actions(row_of(browse, "Business team meeting"))["Discussion or meeting"]()
-    assert cap.meeting_on and cap.task == BUSINESS and cap.meet_name.text() == "Business team meeting 8 Oct"  # today's occurrence
+    assert cap.meeting_on and cap.task == BUSINESS and cap.meet_name.text() == "2026-10-08 Business team meeting"  # today's occurrence
     cap.file_draft()
     actions(row_of(browse, "Tom / Me: weekly 1:1"))["Discussion or meeting"]()
-    assert cap.meeting_on and cap.meet_name.text() == "Tom / Me: weekly 1:1"
+    assert cap.meeting_on and cap.meet_name.text() == "2026-10-08 Tom / Me: weekly 1:1"  # named by its day (release 5.216)
 
 
 def test_agenda_opens_the_task_at_its_agenda_or_the_persons_agenda(browse, qapp):
@@ -281,7 +294,7 @@ def test_the_panels_first_line_is_the_meeting_under_way_or_next(panel, clock):
     assert panel.list_lay.itemAt(0).widget() is line and line.isVisible()  # first, and at rest too
     assert line.title == "Updated: Rigging plan review" and line.findChild(QLabel, "tpDue").property("days") == "now"
     links = line.findChildren(QPushButton, "tpLink")
-    assert [b.text() for b in links] == ["Link…"] and not any(b.isVisible() for b in links)  # its commands once widened
+    assert [b.text() for b in links] == ["Link…", "Notes"] and not any(b.isVisible() for b in links)  # its commands once widened
     clock["now"] = at(11, 5)
     panel._tick_meeting()
     line = panel.meeting_line
@@ -315,6 +328,35 @@ def test_the_panel_says_when_outlook_isnt_open(panel, clock):
     panel.refresh()
     assert panel.meeting_line is None
     assert "Meetings: Outlook isn't open" in [w.text() for w in panel.list_widget.findChildren(QLabel)]
+
+
+# ---- every meeting row opens its notes, named by its day (release 5.216, decisions 934 and 935) ----
+def test_an_unlinked_rows_notes_open_a_new_meeting_named_by_its_day(browse):
+    actions(row_of(browse, "Updated: Rigging plan review"))["Discussion or meeting"]()
+    cap = browse.capture
+    assert cap.meeting_on and cap.task is None and cap.meet_name.text() == "2026-10-08 Updated: Rigging plan review"
+    assert "A new top-level meeting" in cap.meet_what.text()  # under the task picked there, top-level with none
+    cap.file_draft()
+    actions(row_of(browse, "Business team meeting"))["Discussion or meeting"]()  # unlinked, with a suggestion
+    assert cap.meeting_on and cap.task is None and cap.meet_name.text() == "2026-10-08 Business team meeting"
+
+
+def test_a_row_linked_to_a_task_thats_no_meeting_names_its_new_meeting_by_day(browse):
+    meetings.set_link(browse.conn, "Updated: Rigging plan review", "T000012", NOW)  # Rigging plan, not a meeting
+    browse.render_list()
+    actions(row_of(browse, "Updated: Rigging plan review"))["Discussion or meeting"]()
+    cap = browse.capture
+    assert cap.meeting_on and cap.task == "T000012" and cap.meet_name.text() == "2026-10-08 Updated: Rigging plan review"
+    assert "A new meeting under Rigging plan" in cap.meet_what.text()
+
+
+def test_the_panels_unlinked_meeting_has_notes(panel, browse):
+    line = panel.meeting_line
+    assert line.title == "Updated: Rigging plan review"
+    notes = next(b for b in line.findChildren(QPushButton, "tpLink") if b.text() == "Notes")
+    notes.click()
+    cap = browse.capture
+    assert cap.meeting_on and cap.meet_name.text() == "2026-10-08 Updated: Rigging plan review"
 
 
 def test_no_model_change_comes_from_drawing(browse):

@@ -103,7 +103,7 @@ def test_the_at_and_hash_lists(window):
 def test_meeting_notes(window, ctx):
     window.show_capture(task="T000010", meeting=True)
     assert window.meeting_on and window.expanded and window.meeting_button.isChecked()
-    assert window.meet_name.text() == "Business team meeting 8 Oct" and not window.types_box.isVisibleTo(window)
+    assert window.meet_name.text() == "2026-10-08 Business team meeting" and not window.types_box.isVisibleTo(window)
     assert window.meet_what.text().startswith("This time's meeting: a new subtask of Business team meeting")
     assert window.agenda_panel.isVisibleTo(window) and len(window.agenda_panel.boxes) == 4
     window.start_from_agenda()
@@ -113,12 +113,12 @@ def test_meeting_notes(window, ctx):
     window.read_items()
     discussed = [b.text() for b in window.agenda_panel.boxes.values() if b.isChecked()]
     assert discussed == ["Reactor impeller upgrade  ·  Bring up the reactor impeller status at the next business team meeting."]
-    assert window.does.text().startswith("Save makes <b>Business team meeting 8 Oct</b>, a meeting under <b>Business team meeting</b>")
+    assert window.does.text().startswith("Save makes <b>2026-10-08 Business team meeting</b>, a meeting under <b>Business team meeting</b>")
     # Tick a note on its own by hand.
     note_id = next(i for i, b in window.agenda_panel.boxes.items() if b.text().startswith("Ask whether"))
     window.agenda_panel.boxes[note_id].setChecked(True)
     window.save()
-    assert ctx.messages[-1][1].startswith("Saved C000026. Made the meeting Business team meeting 8 Oct, under Business team meeting.")
+    assert ctx.messages[-1][1].startswith("Saved C000026. Made the meeting 2026-10-08 Business team meeting, under Business team meeting.")
     assert "2 agenda items closed as Discussed." in ctx.messages[-1][1]
     assert not window.meeting_on and not window.expanded and not window.isVisible()
     m = Model(ctx.conn)
@@ -240,16 +240,16 @@ def test_meeting_notes_take_files_as_any_capture_does(window, ctx, tmp_path, mon
     assert window.files_area.isVisibleTo(window) and all(e.widget.isVisibleTo(window) for e in window.files)
     assert window.meeting_on and window.expanded and not window.lower.isVisibleTo(window)  # the rest stays folded away
     assert window.files[0].desc.placeholderText() == (
-        "What's in this file? Left empty: Business team meeting 8 Oct – Attached document – Pump curve.txt")
+        "What's in this file? Left empty: 2026-10-08 Business team meeting – Attached document – Pump curve.txt")
     assert "and keeps these notes on it, with 1 email, 3 files, 1 folder and 1 link." in window.does.text()
     assert window.files_line.text() == "Saved files go in the meeting's Files folder, once Save makes the meeting."
     window.files[0].switch.buttons[True].click()  # Saved (release 5.145, decision 630)
     window.save()
-    assert not window.isVisible() and ctx.messages[-1][1].startswith("Saved C000026. Made the meeting Business team meeting 8 Oct")
+    assert not window.isVisible() and ctx.messages[-1][1].startswith("Saved C000026. Made the meeting 2026-10-08 Business team meeting")
     m = Model(ctx.conn)
     notes = m.captures["C000026"]
     meeting = notes.task
-    assert m.task(meeting).title == "Business team meeting 8 Oct" and notes.item == "notes"
+    assert m.task(meeting).title == "2026-10-08 Business team meeting" and notes.item == "notes"
     assert sorted(m.documents[d.document].name for d in notes.documents) == sorted(
         ["Pump curve.txt", "Drawings", "Seal sketch.txt", "example.com", "Picture 2026-10-08 1410.png"])
     assert [e.subject for e in notes.emails] == ["Revised guard delivery"]
@@ -304,7 +304,7 @@ def test_a_meeting_notes_draft_keeps_its_files(window, ctx, tmp_path):
         again.save()
         m = Model(ctx.conn)
         notes = max(m.captures.values(), key=lambda c: c.id)
-        assert notes.item == "notes" and m.task(notes.task).title == "Business team meeting 8 Oct" and len(notes.documents) == 2
+        assert notes.item == "notes" and m.task(notes.task).title == "2026-10-08 Business team meeting" and len(notes.documents) == 2
         assert drafts.listed(ctx.data_root) == []
     finally:
         again._draft_timer.stop()

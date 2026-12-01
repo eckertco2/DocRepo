@@ -67,15 +67,15 @@ def test_this_times_meeting_keeps_the_notes_files(env, tmp_path):
     r = save(env, CaptureDraft(content="Impeller is on site.", task="T000010", meeting=True, files=files))
     m = Model(conn)
     meeting, notes = m.task(r.meeting), m.captures[r.capture_id]
-    assert meeting.title == "Business team meeting 8 Oct" and m.parents_of(meeting.id) == ["T000010"]
-    assert (notes.task, notes.item, notes.meeting, notes.title) == (meeting.id, "notes", meeting.id, "Notes of Business team meeting 8 Oct")
+    assert meeting.title == "2026-10-08 Business team meeting" and m.parents_of(meeting.id) == ["T000010"]
+    assert (notes.task, notes.item, notes.meeting, notes.title) == (meeting.id, "notes", meeting.id, "Notes of 2026-10-08 Business team meeting")
     docs = {m.documents[d.document].name: (m.documents[d.document].description, d.save_a_copy) for d in notes.documents}
     assert docs == {
-        "Pump curve.txt": ("Business team meeting 8 Oct – Attached document – Pump curve.txt", True),
-        "Drawings": ("Business team meeting 8 Oct – Attached folder – Drawings", False),
-        "Crane booking": ("Business team meeting 8 Oct – Attached link – Crane booking", False),
-        "Picture 2026-10-08 1410.png": ("Business team meeting 8 Oct – Pasted picture – Picture 2026-10-08 1410.png", False),
-        "Lift plan.txt": ("Business team meeting 8 Oct – Attached document – Lift plan.txt", True),  # always saved (release 5.145)
+        "Pump curve.txt": ("2026-10-08 Business team meeting – Attached document – Pump curve.txt", True),
+        "Drawings": ("2026-10-08 Business team meeting – Attached folder – Drawings", False),
+        "Crane booking": ("2026-10-08 Business team meeting – Attached link – Crane booking", False),
+        "Picture 2026-10-08 1410.png": ("2026-10-08 Business team meeting – Pasted picture – Picture 2026-10-08 1410.png", False),
+        "Lift plan.txt": ("2026-10-08 Business team meeting – Attached document – Lift plan.txt", True),  # always saved (release 5.145)
     }
     assert [e.subject for e in notes.emails] == ["Crane booking"]
     folder = folder_of(env, r.capture_id)

@@ -35,7 +35,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from docrepo import (decisions, edits, email_conversations, items, key_dates, later, markup, meeting_rows, notes_page, tasks,
+from docrepo import (decisions, edits, email_conversations, items, key_dates, later, markup, meeting_rows, meetings, notes_page, tasks,
                      transcripts, waits)
 from docrepo.config import Settings
 from docrepo.dates import days_words, long_date, short, stamp, to_date
@@ -591,7 +591,8 @@ def _emails(pages: Pages, picked: str, order: list[str]) -> list[Row]:
 
 def _meetings(pages: Pages, picked: str, order: list[str]) -> list[Row]:
     """The picked task's meetings (``meeting_rows``: under it, or whose notes did something on it or under it), and each
-    task above's own: a meeting directly under it, or whose notes did something on that task itself, not its other work."""
+    task above's own: a meeting directly under it, or whose notes did something on that task itself, not its other work.
+    A meeting's name leaves out its day, said at the row's end (release 5.216, decision 937)."""
     m = pages.m
     found: dict[str, tuple[meeting_rows.MeetingRow, str]] = {r.meeting: (r, picked) for r in meeting_rows.rows(m, picked)}
     for tid in order:
@@ -604,7 +605,7 @@ def _meetings(pages: Pages, picked: str, order: list[str]) -> list[Row]:
     out = []
     for r, tid in sorted(found.values(), key=lambda x: x[0].day or "", reverse=True):
         said = meeting_rows.words(m, r, tid, pages.content_of)
-        out.append(Row("meetings", tid, m.task(r.meeting).title, said, short(to_date(r.day), pages.today) if r.day else "",
+        out.append(Row("meetings", tid, meetings.name_without_day(m.task(r.meeting).title, r.day), said, short(to_date(r.day), pages.today) if r.day else "",
                        f"wsmeet:{r.meeting}", "lk:meeting", "Read its notes here, read only"))
     return out
 

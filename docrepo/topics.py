@@ -34,7 +34,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import lru_cache
 
-from docrepo import markup, meeting_rows, notes_page
+from docrepo import markup, meeting_rows, meetings, notes_page
 from docrepo.all_notes import Block, Trim, blocks_of
 from docrepo.model import Model
 from docrepo.stock_headings import StockHeading
@@ -505,8 +505,9 @@ def runs_words(n: int) -> str:
 
 
 def occasion_words(o: Occasion, today: date) -> str:
-    """An occasion as a line says it: "Cooling tower weekly 10 Nov · Tue 10 Nov", "Notes · Thu 5 Nov"."""
-    return f"{o.label} · {short_day(o.day, today)}"
+    """An occasion as a line says it: "Cooling tower weekly · Tue 10 Nov", "Notes · Thu 5 Nov". A meeting's name leaves out
+    the day it starts or ends with when that's the day said after it (release 5.216, decision 937)."""
+    return f"{meetings.name_without_day(o.label, o.day) if o.meeting else o.label} · {short_day(o.day, today)}"
 
 
 def outline(model: Model, g: Grouped, today: date, folded: set[str] | frozenset[str] = frozenset()) -> list[Entry]:

@@ -273,14 +273,14 @@ def test_the_resources_gather_and_say_whose(sample_root, work):
     found = ws.resources(pages(sample_root), work.rig)
     # Named by the label it was written with on its notes line (release 5.204, decision 908), not its path's "booking".
     assert [(r.name, r.whose) for r in found["links"]] == [("Crane vendor's booking page", "Crane for the fan lift")]
-    assert {r.name for r in found["meetings"]} >= {"Cooling tower weekly 10 Nov"}
+    assert {r.name for r in found["meetings"]} >= {"Cooling tower weekly"}  # its day at the row's end, once (release 5.216)
     assert [r.whose for r in found["decisions"]] == ["Crane for the fan lift"]
     assert found["decisions"][0].href.startswith("capture:")
 
 
 def test_a_meeting_row_reads_its_notes_in_the_workspace(sample_root, work):
     rows = ws.resources(pages(sample_root), work.crane)["meetings"]
-    assert [(r.name, r.href) for r in rows] == [("Cooling tower weekly 10 Nov", f"wsmeet:{work.weekly}"),
+    assert [(r.name, r.href) for r in rows] == [("Cooling tower weekly", f"wsmeet:{work.weekly}"),  # "… 10 Nov" said once (decision 937)
                                                 ("Cooling tower kickoff", f"wsmeet:{work.kickoff}")]
     assert rows[0].second.startswith("made Rig the east cell first")
 

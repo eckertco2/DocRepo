@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from urllib.parse import quote
 
-from docrepo import (all_notes, capacity, decisions, email_conversations, items, markup, meeting_rows, notes_page, quiet_notes, repeats, stories,
+from docrepo import (all_notes, capacity, decisions, email_conversations, items, markup, meeting_rows, meetings, notes_page, quiet_notes, repeats, stories,
                      tagged, task_tile, ties, topics, transcripts, waits)
 from docrepo.colours import colour
 from docrepo.dates import ago, days_words, long_date, monday_of, short, to_date
@@ -1262,13 +1262,14 @@ class Pages:
     def meeting_rows_html(self, t: Task, found: list[meeting_rows.MeetingRow], state: PageState) -> str:
         """The Meetings section's body (decision 607): a row per meeting, the newest first, drawn as a decision's row is:
         the meeting's mark, its name in the text's colour, a grey line saying what it did here, and its day at the end.
-        A click on the name or the chevron unfolds its notes under the row; the first ``SHOWN``, then Show all."""
+        A click on the name or the chevron unfolds its notes under the row; the first ``SHOWN``, then Show all. The name
+        leaves out its day when that's the day at the row's end (release 5.216, decision 937)."""
         shown = found if state.meetings else found[:meeting_rows.SHOWN]
         rows = []
         for r in shown:
             opened = state.meeting_open == r.meeting
             tip = "Fold its notes" if opened else "Show its notes here, with the lines about this task marked"
-            name = link(f"meetrow:{r.meeting}", self.m.task(r.meeting).title, tip, "tl")
+            name = link(f"meetrow:{r.meeting}", meetings.name_without_day(self.m.task(r.meeting).title, r.day), tip, "tl")
             said = meeting_rows.words(self.m, r, t.id, self.content_of)
             arrow = f'<a href="meetrow:{esc(r.meeting)}" title="{esc(tip)}">{CHEVRON_DOWN if opened else CHEVRON_RIGHT}</a>'
             rows.append(f'<tr><td valign="top" width="22"><img src="lk:meeting" width="14" height="14"></td>'
@@ -1652,9 +1653,10 @@ class Pages:
 
     def occasion_line(self, o: topics.Occasion, anchor: str, first: all_notes.Block) -> str:
         """By meeting's line for an occasion (decision 710): a meeting's mark and name, which opens it, or "Notes" or
-        "Email"; then its day, once (716)."""
+        "Email"; then its day, once (716): a meeting's name without the day it starts or ends with (release 5.216,
+        decision 937)."""
         mark = '<img src="lk:meeting" width="14" height="14"> ' if o.meeting else ""
-        name = link(f"task:{o.meeting}", o.label, f"Open {o.label}", "tl") if o.meeting else esc(o.label)
+        name = link(f"task:{o.meeting}", meetings.name_without_day(o.label, o.day), f"Open {o.label}", "tl") if o.meeting else esc(o.label)
         anchors = self.anchors(anchor, f"block:{first.page}:{first.capture or ''}")
         return (f'<p class="occ" style="margin-top: 10px; margin-bottom: 2px">{anchors}{mark}{name}'
                 f' <span class="rel">· {esc(topics.short_day(o.day, self.today))}</span></p>')

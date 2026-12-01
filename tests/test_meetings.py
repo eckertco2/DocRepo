@@ -419,3 +419,17 @@ def test_the_sample_loads_with_the_link_table_empty():
     conn = db.connect_memory()
     load_sample(conn)
     assert meetings.links(conn) == {}
+
+
+# ---- a meeting's name by its day (release 5.216, decisions 935 to 937) ----
+def test_a_meetings_name_by_its_day_and_without_it():
+    assert meetings.name_with_day(date(2026, 12, 1), "Weekly sync") == "2026-12-01 Weekly sync"
+    assert meetings.name_with_day(datetime(2026, 12, 1, 9, 30), " Weekly sync ") == "2026-12-01 Weekly sync"  # the day alone
+    for title in ("2026-12-01 Weekly sync", "Weekly sync 1 Dec"):  # release 5.216's form, and release 5.8's
+        assert meetings.name_without_day(title, "2026-12-01") == "Weekly sync"
+        assert meetings.name_without_day(title, date(2026, 12, 1)) == "Weekly sync"
+    assert meetings.name_without_day("2026-11-24 Weekly sync", "2026-12-01") == "2026-11-24 Weekly sync"  # another day's: whole
+    assert meetings.name_without_day("Weekly sync 24 Nov", "2026-12-01") == "Weekly sync 24 Nov"
+    assert meetings.name_without_day("Weekly sync", "2026-12-01") == "Weekly sync"  # no day in it
+    assert meetings.name_without_day("2026-12-01 Weekly sync", None) == "2026-12-01 Weekly sync"  # no day beside it
+    assert meetings.name_without_day("1 Dec", "2026-12-01") == "1 Dec"  # only the day: whole

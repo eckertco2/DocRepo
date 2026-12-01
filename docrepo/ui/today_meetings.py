@@ -7,9 +7,12 @@
   says why there are none, or how old the list is when a read failed. Free ones are grey; a private one is its time and
   "Private appointment".
 - **The commands** (``actions``, decisions 490 to 492): a linked meeting has **Agenda** (its task's page at its Agenda
-  section, or the person's agenda) and **Meeting notes** (the capture window's, with that meeting and today's occurrence);
-  an unlinked one has **Link** when a meeting task has its words, else **Make a meeting task**, and **Link…**, the `#` list
-  of meetings and people (``MeetingPicker``).
+  section, or the person's agenda) and **Discussion or meeting** (the capture window's notes, with that meeting and today's
+  occurrence); an unlinked one has **Link** when a meeting task has its words, else **Make a meeting task**, and **Link…**,
+  the `#` list of meetings and people (``MeetingPicker``), then **Discussion or meeting** too (release 5.216, decision 934):
+  a new meeting named by its day and subject, "2026-12-01 Weekly sync" (decision 935), under the task picked there. A
+  row's strip holds two (``STRIP_MOST``): Link or Link…, and Discussion or meeting; Link… or Make a meeting task is on its
+  right-click menu (``commands``).
 - **The minute tick** (``tick``): while Today shows, each minute the next one's "in 20 min" moves on in place; when the list
   itself changed (a meeting ended, a read found another), Today is drawn again, unless its box is being typed in.
 - **Settings' links** (``MeetingLinks``, decision 491): each linked subject with what it's linked to, and Remove.
@@ -126,7 +129,10 @@ def add_group(browse: BrowseWindow, grey) -> None:
 def _add_row(browse: BrowseWindow, parent: QTreeWidgetItem, m: Model, x: Meeting) -> None:
     cell = time_cell(x, browse.today())
     item = browse.tree.add_row(parent, row_key(x), _shape([meeting_line(m, x), _row_word("Meeting"), _due_html(cell)]), tip=cell.tip)
-    browse.tree.set_actions(item, actions(browse, x))
+    strip, menu = commands(browse, x)
+    browse.tree.set_actions(item, strip)
+    if menu:
+        browse.tree.set_menu_lines(item, menu)
     browse.meeting_rows[x.appointment] = item
 
 
@@ -139,23 +145,39 @@ def signature(day: DayMeetings | None, cal: meetings.TodayCalendar) -> tuple:
 
 
 # ---- the commands (decisions 490 to 492) ----
-def actions(browse: BrowseWindow, x: Meeting) -> list[tuple[str, Callable[[], None], str]]:
-    """A meeting row's commands: Agenda and Meeting notes once it's linked; Link (the suggestion) or Make a meeting task, and
-    Link…, until it is. None for a private one, or one with no subject to remember a link by."""
+Command = tuple[str, Callable[[], None], str]
+#: The most commands a meeting row's strip holds (release 5.216, the planning session's amendment to decision 934): three
+#: words-wide commands covered the row's subject at the browse window's usual width. The rest are on its right-click menu.
+STRIP_MOST = 2
+
+
+def commands(browse: BrowseWindow, x: Meeting) -> tuple[list[Command], list[Command]]:
+    """A meeting row's commands, as its strip's (at most ``STRIP_MOST``) and its right-click menu's own lines, the menu
+    listing the strip's first. Linked: Agenda and Discussion or meeting. Unlinked (release 5.216, decision 934, so every
+    meeting row opens its notes): with a meeting task suggested, Link and Discussion or meeting, and Link… on the menu;
+    with none, Link… and Discussion or meeting, and Make a meeting task on the menu. None for a private one, or one with
+    no subject to remember a link by."""
     a = x.appointment
     if a.private or not a.key:
-        return []
+        return [], []
     m = browse.model()
     if x.target:
         whose = f"{meetings.target_name(m, x.target)}'s agenda" if is_person(x.target) else "its page, at its Agenda section"
         return [("Agenda", lambda: open_agenda(browse, x.target), f"Open {whose}"),
-                ("Discussion or meeting", lambda: open_notes(browse, x), "The capture window's notes of a discussion or meeting, for today's meeting")]
+                ("Discussion or meeting", lambda: open_notes(browse, x), "The capture window's notes of a discussion or meeting, for today's meeting")], []
     pick = ("Link…", lambda: pick_link(browse, x), "Link it to a meeting task, or to a person for a one-to-one: it stays linked each time it's on your calendar")
+    notes = ("Discussion or meeting", lambda: open_notes(browse, x),
+             f"The capture window's notes of a discussion or meeting: a new meeting, “{notes_name(x)}”, under the task you pick there")
     if x.suggestion:
         name = meetings.target_name(m, x.suggestion)
         return [("Link", lambda: link(browse, a.subject, x.suggestion), f"Link it to “{name}”, the meeting task with its words: it stays "
-                                                                       "linked each time it's on your calendar"), pick]
-    return [pick, ("Make a meeting task", lambda: make_task(browse, x), "New task, with Meeting ticked and the subject as its title")]
+                                                                       "linked each time it's on your calendar"), notes], [pick]
+    return [pick, notes], [("Make a meeting task", lambda: make_task(browse, x), "New task, with Meeting ticked and the subject as its title")]
+
+
+def actions(browse: BrowseWindow, x: Meeting) -> list[Command]:
+    """A meeting row's strip: the first of ``commands``."""
+    return commands(browse, x)[0]
 
 
 def link(browse: BrowseWindow, subject: str, target: str) -> None:
@@ -206,13 +228,24 @@ def show_section(browse: BrowseWindow, key: str) -> bool:
     return True
 
 
+def notes_name(x: Meeting) -> str:
+    """The name a meeting's notes give a new meeting from its row (release 5.216, decision 935): its day and its subject,
+    "2026-10-08 Spring outage review"."""
+    return meetings.name_with_day(x.appointment.start.date(), x.appointment.subject)
+
+
 def open_notes(browse: BrowseWindow, x: Meeting) -> None:
-    """Meeting notes (decision 492): on the linked task, today's meeting of a regular one or the one-off as it is; for a
-    one-to-one linked to a person, a new meeting named by the subject."""
-    if x.target and not is_person(x.target):
-        browse.open_capture(task=x.target, meeting=True)
+    """Discussion or meeting (decision 492; release 5.216, decision 934): on a linked meeting task, today's meeting of a
+    regular one (named by its day, as Alt+M names it) or the one-off as it is; on a linked task that isn't a meeting, a new
+    meeting under it; for a one-to-one linked to a person, or a meeting not linked yet, a new meeting, top-level until a
+    task is picked in the window. A new meeting is named by its day and subject (``notes_name``)."""
+    t = browse.model().tasks.get(x.target) if x.target and not is_person(x.target) else None
+    if t is not None and t.meeting:
+        browse.open_capture(task=t.id, meeting=True)
+    elif t is not None:
+        browse.open_capture(task=t.id, meeting=True, meeting_name=notes_name(x))
     else:
-        browse.open_capture(meeting=True, meeting_name=x.appointment.subject)
+        browse.open_capture(meeting=True, meeting_name=notes_name(x))
 
 
 def make_task(browse: BrowseWindow, x: Meeting) -> None:

@@ -84,7 +84,8 @@ def test_the_section_on_the_page(sample_root, ex):
     assert plain(parts["meetings_summary"]) == "2 · last 10 Nov Discussion or meeting" and parts["meetings_short"] == "2 · last 10 Nov"
     assert f'href="meetingnotes:{ex.project}"' in parts["meetings_summary"]
     body = plain(parts["meetings"])
-    assert body.startswith("Cooling tower weekly 10 Nov made Fan blade inspection") and "Attendees" not in body
+    # The name without the day it ends with, said at the row's end (release 5.216, decision 937).
+    assert body.startswith("Cooling tower weekly made Fan blade inspection") and "Attendees" not in body
     opened = pages.task_parts(ex.project, PageState(meeting_open=ex.kickoff))["meetings"]
     assert "Attendees: Priya, Tom, Mike." in plain(opened) and f'href="task:{ex.kickoff}"' in opened and "Open its notes" in opened
     assert "meetings" not in pages.task_parts(ex.weekly, PageState())  # no meetings: no section

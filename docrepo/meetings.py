@@ -12,6 +12,8 @@ decisions 488 to 495). No Qt here: the windows draw what this works out.
   title has the subject's words, for the owner to confirm once with Link.
 - **When it's read** (493; ``TodayCalendar``): when Today is drawn and the list is 5 minutes old, and on F5. A read that
   fails keeps the last list, and its problem is said once.
+- **A meeting's name by its day** (release 5.216, decisions 935 to 937; ``name_with_day``, ``name_without_day``): "2026-12-01
+  Weekly sync", as saved files are named, and the day taken off again where a line says it beside the name.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
+from docrepo.dates import short, to_date
 from docrepo.db import transaction
 from docrepo.model import Model, Task, is_person
 
@@ -175,9 +178,33 @@ def target_name(model: Model, target: str) -> str:
     return t.title if t else target
 
 
+# ---- a meeting's name by its day (release 5.216, decisions 935 to 937) ----
+def name_with_day(day: date, name: str) -> str:
+    """A meeting named by its day (decision 935): the day in ISO form, a space, then the name, "2026-12-01 Weekly sync", as
+    saved files are named, so a regular meeting's occurrences sort by date under it and in any list sorted by title."""
+    return f"{day:%Y-%m-%d} {name.strip()}"
+
+
+def name_without_day(title: str, day: str | date | None) -> str:
+    """A meeting's title without its day, when that's the day said beside it (decisions 936 and 937): a leading
+    "2026-12-01 " (``name_with_day``'s form) or a trailing " 1 Dec" (release 5.8's, "Business team meeting 1 Dec"). A title
+    whose day is another, a title that is only the day, and a title with no day come back whole."""
+    if not day:
+        return title
+    d = to_date(day)
+    lead = f"{d:%Y-%m-%d} "
+    if title.startswith(lead) and title[len(lead):].strip():
+        return title[len(lead):].strip()
+    end = " " + short(d, d)
+    if title.endswith(end) and title[: -len(end)].strip():
+        return title[: -len(end)]
+    return title
+
+
 # ---- the suggestion ----
 def occurrence(model: Model, t: Task) -> bool:
-    """A regular meeting's occurrence (made by Meeting notes, "Business team meeting 8 Oct"): never suggested or offered first."""
+    """A regular meeting's occurrence (made by Meeting notes, "2026-10-08 Business team meeting"; "Business team meeting 8 Oct"
+    before release 5.216): never suggested or offered first."""
     return any(model.task(p).meeting and model.task(p).recurrence for p in model.parents_of(t.id) if p in model.tasks)
 
 
