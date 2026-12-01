@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Train of 2026-12-01
 
-Releases 5.197 and 5.198 fix errors the owner reported in their voice memo of 2026-11-20 (the design workspace's `docs/mods/fixes-2026-11-20-plan.md`), so they ship as a train of their own once merged (decision 466); not pushed yet.
+Releases 5.197 to 5.206, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("if there's unreleased content that's been built, I want to close the gaps and release those also"), ahead of the Thursday they were planned for. They are the owner's voice memo of 2026-11-20 (the design workspace's `docs/mods/memos-2026-11-20-plan.md`, decisions 873 to 920, taken as recommended): two reported faults fixed (5.197, 5.198), Work on it on Today's rows and a preview on hover (5.199, 5.200), notes that are only the notes, the workspace on the project's notes and a History of the owner's updates (5.201 to 5.203), and links named, the workspace's drop box with Add a date, and versions of a file caught at Save (5.204 to 5.206). 5.200 and 5.203 were changed before they merged, at the owner's memo of 2026-12-01 (its `docs/mods/memos-2026-12-01-plan.md`, decisions 921 and 922). 5.200 and 5.206, planned for the train after the settling one (decision 920), come now at the owner's word. The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-test.md`.
 
 | Release | Date | What |
 |---|---|---|
