@@ -207,14 +207,46 @@ def test_a_key_date_is_done_taken_off_and_put_back(sample_root, work):
     assert [(k.start, k.end, k.description) for k in kd] == [("2026-11-24", "2026-11-26", "Crane on site")]
 
 
-def test_add_a_key_date_reads_its_day_and_words(sample_root, work):
+def test_add_a_date_reads_a_key_date_as_a_capture_does(sample_root, work):
+    """Release 5.205 (decision 913): Add a date's Key date… and Plant event… words mean what a ``**key date,`` line means
+    (``items.read_key_date``), where 5.152 read a start alone and kept "by" in the words."""
+    from docrepo import items
+
+    def read(text: str, plant: bool = False) -> tuple:
+        kd = ws.read_key_date(text, TODAY, plant=plant)
+        return kd.start, kd.end, kd.description, kd.plant, kd.deadline, bool(kd.problem)
+
+    assert read("Vendor visit by fri") == (None, "2026-11-13", "Vendor visit", False, False, False)  # an end: due on Friday
+    assert read("Turnaround plant activity from 7 dec to 18 dec") == ("2026-12-07", "2026-12-18", "Turnaround", True, False, False)
+    assert read("24 nov Base plate drawing") == ("2026-11-24", "2026-11-24", "Base plate drawing", False, False, False)  # one day
+    assert read("Pump trial from monday") == ("2026-11-16", None, "Pump trial", False, False, False)  # a start alone
+    assert read("Hand over 30 nov deadline") == ("2026-11-30", "2026-11-30", "Hand over", False, True, False)
+    assert read("Line 2 outage 30 nov", plant=True) == ("2026-11-30", "2026-11-30", "Line 2 outage", True, False, False)  # Plant event…
+    assert read("no day here")[-1] and read("from 18 dec to 7 dec Trial")[-1]  # no day; an end before its start
+    for text in ("Vendor visit by fri", "Turnaround plant activity from 7 dec to 18 dec", "Hand over 30 nov deadline"):
+        assert ws.read_key_date(text, TODAY) == items.read_key_date(text, TODAY)  # the capture's own reading, unchanged
+    assert ws.key_date_row(ws.read_key_date("7 dec", TODAY)).description == "A key date"
+    assert ws.key_date_row(ws.read_key_date("7 dec", TODAY, plant=True)).description == "A plant event"
+
+
+def test_an_added_key_date_is_logged_and_undone(sample_root, work):
     conn, root, fs = sample_root
-    assert ws.read_key_date("24 nov Base plate drawing", TODAY, WORKDAYS) == (date(2026, 11, 24), "Base plate drawing")
-    assert ws.read_key_date("+3 Datasheet", TODAY, WORKDAYS) == (date(2026, 11, 17), "Datasheet")
-    assert ws.read_key_date("Datasheet by fri", TODAY, WORKDAYS) == (date(2026, 11, 13), "Datasheet by")
-    assert ws.read_key_date("no day here", TODAY, WORKDAYS) is None
-    ws.add_key_date(conn, root, fs, SETTINGS, work.rig, date(2026, 11, 24), "Base plate drawing", AT)
-    assert [k.description for k in model(sample_root).key_dates_of(work.rig)] == ["Base plate drawing"]
+    row = ws.key_date_row(ws.read_key_date("Turnaround plant activity from 7 dec to 18 dec", TODAY))
+    _out, held = ws.add_key_date(conn, root, fs, SETTINGS, work.crane, row, AT)
+    m = model(sample_root)
+    kd = [(k.start, k.end, k.description, k.plant) for k in m.key_dates_of(work.crane)]
+    assert kd == [("2026-11-24", "2026-11-26", "Crane on site", False), ("2026-12-07", "2026-12-18", "Turnaround", True)]
+    assert any(r.kind == "Plant event" and r.words == "Turnaround" and r.end == date(2026, 12, 18) for r in ws.dates(m, work.crane, TODAY))
+    assert any(e.via == edits.BROWSE and "Turnaround" in (e.to_value or "") for e in m.status_log_of(work.crane))
+    assert ws.added_words(m, work.crane, row, TODAY) == "Plant event on Crane for the fan lift: Turnaround, Mon 7 Dec to Fri 18 Dec."
+    ws.put_back(conn, root, fs, SETTINGS, work.crane, held, AT)  # Undo
+    assert [k.description for k in model(sample_root).key_dates_of(work.crane)] == ["Crane on site"]
+    ws.add_key_date(conn, root, fs, SETTINGS, work.rig, ws.key_date_row(ws.read_key_date("Vendor visit by fri", TODAY)), AT)
+    assert [(k.start, k.end, k.description) for k in model(sample_root).key_dates_of(work.rig)] == [(None, "2026-11-13", "Vendor visit")]
+
+
+def test_add_a_dates_menu_names_four_lines_and_no_new_editor():
+    assert [words for _key, words in ws.ADD_DATE] == ["Key date…", "Plant event…", "Due…", "Reminder…"]
 
 
 # ---- the quick entry's note (decision 701) ----

@@ -352,6 +352,7 @@ def test_add_a_key_date_on_the_task_being_edited(setup):
     browse, work = setup
     browse.ask_text = lambda title, label, text: "fri 4 dec Lift drawing to Mike"
     w = opened(browse, work.crane)
+    assert w.dates.add_button.text() == "Add a date"  # a menu since release 5.205 (decision 912); its lines are test_workspace_drop_ui's
     w.add_key_date()
     assert [k.description for k in browse.model().key_dates_of(work.crane)][-1] == "Lift drawing to Mike"
     assert any(r.words == "Lift drawing to Mike" for r, _ in w.dates.shown.values())

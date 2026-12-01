@@ -1336,10 +1336,13 @@ class CaptureWindow(QWidget):
     # ================= showing and hiding =================
     def show_capture(self, task: str | None = None, mode: str | None = None, content: str | None = None, mods: bool = False,
                      agenda: list[str] | None = None, agenda_focus: bool = False, from_capture: str | None = None, meeting: bool = False,
-                     keep: bool = False, meeting_name: str | None = None, title: str | None = None, as_meeting: bool = False) -> None:
+                     keep: bool = False, meeting_name: str | None = None, title: str | None = None, as_meeting: bool = False,
+                     pinned: bool = False) -> None:
         """Open the window. ``mode`` checks only that capture type ("note", "new_task" or "update"). ``agenda`` picks
         agenda targets under Add to agenda. ``from_capture`` starts Make it a task from an unfiled capture. ``meeting``
-        turns on meeting notes (release 5.8), for the picked task's meeting. A pinned capture comes back in full.
+        turns on meeting notes (release 5.8), for the picked task's meeting. A pinned capture comes back in full, unless
+        ``pinned`` asks for the small window (release 5.205, decision 911: the workspace's drop box), which opens without
+        the full window showing first.
 
         From Today's meetings (release 5.127, the cold-eyes plan's decisions 491 and 492): ``meeting_name`` names the meeting
         notes' meeting, as if typed; ``title`` is New task's title, and ``as_meeting`` ticks its Meeting, as if clicked.
@@ -1389,11 +1392,16 @@ class CaptureWindow(QWidget):
         self.error.hide()
         self.refresh()
         self.show_mods(mods)
-        self._place()
-        bring_to_front(self)  # restored if it was minimized (release 5.106, decision 405)
-        target = (self.mods.text if mods else self.agenda.edit if agenda_focus else self.meet_name if self.meeting_on and not self.meet_name.text()
-                  else self.title if "new_task" in self.types and not self.title.text() else self.content)
-        target.setFocus()
+        if pinned:  # the small window alone (release 5.205): its text has the cursor, and the drafts' word is its line's
+            self.pin()
+            if note:
+                self.pin_window.show_message(note)
+        else:
+            self._place()
+            bring_to_front(self)  # restored if it was minimized (release 5.106, decision 405)
+            target = (self.mods.text if mods else self.agenda.edit if agenda_focus else self.meet_name if self.meeting_on and not self.meet_name.text()
+                      else self.title if "new_task" in self.types and not self.title.text() else self.content)
+            target.setFocus()
         self.read_items()
         self._sync_drafts()
         if note:
