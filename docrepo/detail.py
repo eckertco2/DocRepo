@@ -413,7 +413,7 @@ class PageState:
     # marks with a soft edge (``own_edge``); "" on the task page, which marks none.
     notes_acting: str = ""
     # Release 5.203 (the notes history plan's decision 902): Show every change, clicked at the History's foot. Not kept: a
-    # page opened on another task, or a workspace opened again, shows the updates and changes of state alone.
+    # page opened on another task, or a workspace opened again, shows the owner's updates alone (decision 921).
     every_change: bool = False
 
 
@@ -574,7 +574,7 @@ class Pages:
         # The card's commands as buttons under its words (release 5.185, decision 859): address, words and tooltip, a line each.
         out["status_actions"] = "\n".join("\t".join(a) for a in self.status_actions(t))
         out["status_wait"], out["status_wait_tip"], out["status_wait_late"] = self.wait_parts(t)
-        # The History behind the card (release 5.203, decisions 901 and 902): updates and changes of state, Show every change.
+        # The History behind the card (release 5.203, decisions 901, 902 and 921): the owner's updates, Show every change.
         log_html, out["status_log_summary"] = self.history_log(task_id, state)
         out["status_log"] = log_html or '<p class="note">No changes yet.</p>'
         kd = self.key_dates_block(t)
@@ -1108,8 +1108,8 @@ class Pages:
         return f'<p class="sec">{fold_link("fold:details", "Details", True)}</p>{fact_rows(rows)}'
 
     def history_counts(self, ids: list[str], state: PageState | None = None) -> dict[str, int]:
-        """How many raw text log entries, History entries (as ``state`` shows them: updates and changes of state, or with Show
-        every change every one, release 5.203), summaries and files these tasks have, for the tabs."""
+        """How many raw text log entries, History entries (as ``state`` shows them: the owner's updates, or with Show every
+        change every one, release 5.203), summaries and files these tasks have, for the tabs."""
         state = state or PageState()
         raw = {r.capture or f"V{r.document}{r.at}" for x in ids for r in self.stories.raw_items(x)}
         return {"notes": len(raw), "log": sum(len(self.history_of(x, state)) for x in ids),
@@ -1829,34 +1829,44 @@ class Pages:
 
     # ---- stories ----
     def history_of(self, task_id: str, state: PageState) -> list[Event]:
-        """A task's History as ``state`` shows it (release 5.203, the notes history plan's decisions 901 to 903): its updates
-        and changes of state (``stories.history``), or with Show every change its whole story. Only the drawing filters."""
+        """A task's History as ``state`` shows it (release 5.203, the notes history plan's decisions 901 to 903, and 921): the
+        owner's updates (``stories.history``), or with Show every change its whole story. Only the drawing filters."""
         return stories.history(self.stories.story(task_id), state.every_change)
 
     @staticmethod
     def history_foot(every: int, updates: int, state: PageState) -> str:
         """Show every change at the foot of a History that leaves some out (decision 902): ``every`` entries in all, of which
-        ``updates`` are updates and changes of state. Once it's clicked, Show updates only goes back."""
+        ``updates`` are the owner's updates. Once it's clicked, Show updates only goes back."""
         hidden = every - updates
         if hidden <= 0:
             return ""
         if state.every_change:
             return (f'<p class="rel" style="margin-top: 6px">'
-                    f'{link("history:updates", "Show updates only", "Only the updates and changes of state, as the History shows them first")}</p>')
-        tip = f"{hidden} more: Today and agendas, reminders, waits, dates, people, labels, priority and subtasks"
+                    f'{link("history:updates", "Show updates only", "Only your updates, as the History shows them first")}</p>')
+        tip = f"{hidden} more: changes of state, Today and agendas, reminders, waits, dates, people, labels, priority and subtasks"
         return f'<p class="rel" style="margin-top: 6px">{link("history:every", "Show every change", tip)}</p>'
 
     def history_log(self, task_id: str, state: PageState) -> tuple[str, str]:
-        """The History behind a status card, on the task page and in the workspace (decisions 901 and 902): its entries by
-        day with Show every change at their foot, and its count's words, "3 changes", which count what's shown. ("", "")
-        when there's nothing to show."""
+        """The History behind a status card, on the task page and in the workspace (decisions 901, 902 and 921): its entries
+        by day with Show every change at their foot, and its count's words (``history_words``: "3 updates", or "8 changes"
+        with Show every change). ("", "") when there's nothing to show."""
         everything = self.stories.story(task_id)
         updates = stories.history(everything)
         log = everything if state.every_change else updates
         if not log:
             return "", ""
         foot = self.history_foot(len(everything), len(updates), state)
-        return self.story_list(log, lambda e: self.log_item(e), state) + foot, f"{len(log)} change{'s' if len(log) != 1 else ''}"
+        return self.story_list(log, lambda e: self.log_item(e), state) + foot, self.history_words(log, state)
+
+    @staticmethod
+    def history_words(log: list[Event], state: PageState) -> str:
+        """The History's count on its fold: "3 updates", the owner's updates alone, how the task began not counted
+        (decision 921); "History" when there's none yet, so the fold still opens on how it began and Show every change;
+        with Show every change, "8 changes", every entry shown."""
+        if state.every_change:
+            return f"{len(log)} change{'s' if len(log) != 1 else ''}"
+        n = sum(1 for e in log if e.kind == "update")
+        return f"{n} update{'s' if n != 1 else ''}" if n else "History"
 
     def story_tab(self, t: Task, state: PageState, ids: list[str], kind: str) -> str:
         """This task's story, with its parents' and subtasks' as chapters under sentence-case headings. The order and the

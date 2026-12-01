@@ -1,6 +1,6 @@
 """Release 5.203, a History of updates (the design workspace's ``docs/mods/notes-history-plan.md``, decisions 901 to 905),
-without Qt: the History shows how a task began, its updates in the owner's words and its changes of state, with Show
-every change for the rest; every other reader of the status log, Task.md's History among them, still sees every row;
+without Qt: the History shows how a task began and its updates in the owner's words (decision 921, of the memos of
+2026-12-01, took the changes of state out), with Show every change for the rest; every other reader of the status log, Task.md's History among them, still sees every row;
 and an update whose capture brought an email, files or links has a mark in place of its note link, naming them. Every
 name here is made up."""
 from __future__ import annotations
@@ -67,18 +67,20 @@ def worked(env):
     return env
 
 
-# ---- what the History shows (decision 901) ----
-def test_the_history_keeps_the_updates_the_changes_of_state_and_how_it_began(worked):
+# ---- what the History shows (decisions 901 and 921) ----
+def test_the_history_keeps_the_owners_updates_and_how_it_began(worked):
     p = pages(worked)
     story = p.stories.story(INSTALL)
     shown = history(story)
     words = [(e.kind, e.state_words, e.main) for e in shown]
     assert words[0][0] == "created" and ("update", "", "Crane booked for Tuesday") in words
-    assert [w for _, w, _ in words if w] == ["Work started", "Parked", "Picked back up"]
+    assert all(e.said for e in shown if e.kind == "update")  # the owner's words only (decision 921)
+    assert not [w for _, w, _ in words if w]  # Parked and back by the circle: changes of state alone, under Show every change
     assert all(e.kind != "sub" for e in shown) and all(not e.facts for e in shown if e.kind == "update")  # no subtasks or other changes
     assert shown[0].facts == story[0].facts  # how it began, whole: what it was made with
     everything = text(p.story_list(story, p.log_item, PageState()))
-    for gone in ("Added to Today.", "Reminder set for", "Waiting:", "Ranked High", "Subtask closed", "New task under this one", "Added to the agenda"):
+    for gone in ("Parked", "Picked back up", "Added to Today.", "Reminder set for", "Waiting:", "Ranked High", "Subtask closed",
+                 "New task under this one", "Added to the agenda"):
         assert gone in everything, gone
         assert gone not in text(p.story_list(shown, p.log_item, PageState())), gone
     assert history(story, every=True) == story  # Show every change: the whole story, as before (decision 902)
@@ -98,8 +100,17 @@ def test_a_change_with_no_words_of_the_owners_isnt_an_update(env):
               Event("2026-10-08 09:40:00", "update", state="Closed", state_words="Closed", facts=["Reminder cleared."]),
               Event("2026-10-08 09:50:00", "update", main="Seal fitted", said=True)]
     shown = history(events)
-    assert [e.at[11:16] for e in shown] == ["09:00", "09:40", "09:50"] and shown[1].facts == []  # a Note's words with a date aren't an update
+    assert [e.at[11:16] for e in shown] == ["09:00", "09:50"]  # a Note's words with a date aren't an update, nor Closed alone (921)
     assert events[4].facts == ["Reminder cleared."]  # the story itself is left as it was
+
+
+def test_a_change_of_state_with_the_owners_words_keeps_its_chip():
+    """Log progress on Closed with words: the update is kept, with its state chip, its other changes left out (decision 921)."""
+    events = [Event("2026-10-08 09:00:00", "created"),
+              Event("2026-10-08 09:40:00", "update", main="Seal fitted, pump back in service", state="Closed", state_words="Closed",
+                    facts=["Reminder cleared."], said=True)]
+    shown = history(events)
+    assert [e.state_words for e in shown] == ["", "Closed"] and shown[1].facts == []
 
 
 # ---- every other reader sees every row (decision 903) ----
@@ -122,7 +133,8 @@ def test_the_counts_count_what_is_shown(worked):
     p = pages(worked)
     story, shown = p.stories.story(INSTALL), history(p.stories.story(INSTALL))
     parts = p.task_parts(INSTALL, PageState())
-    assert parts["status_log_summary"] == f"{len(shown)} changes" and text(parts["status_log"]).endswith("Show every change")
+    n = sum(e.kind == "update" for e in shown)  # the fold counts the updates, how it began not among them (decision 921)
+    assert parts["status_log_summary"] == f"{n} update{'s' if n != 1 else ''}" and text(parts["status_log"]).endswith("Show every change")
     assert 'href="history:every"' in parts["status_log"] and f"{len(story) - len(shown)} more" in parts["status_log"]
     every = p.task_parts(INSTALL, PageState(every_change=True))
     assert every["status_log_summary"] == f"{len(story)} changes" and 'href="history:updates"' in every["status_log"]
@@ -134,8 +146,14 @@ def test_the_counts_count_what_is_shown(worked):
 
 def test_nothing_left_out_means_no_link(env):
     p = pages(env)
-    html, words = p.history_log(RIGGING, PageState())  # made, and work started: nothing else to show
-    assert words == "2 changes" and "history:" not in html
+    html, words = p.history_log("T000004", PageState())  # made, and nothing since: nothing else to show
+    assert words == "History" and "history:" not in html
+
+
+def test_no_update_yet_still_opens_on_how_it_began(env):
+    p = pages(env)
+    html, words = p.history_log(RIGGING, PageState())  # made, and work started by the circle: no update of the owner's yet
+    assert words == "History" and 'href="history:every"' in html and "1 more" in html
 
 
 # ---- the mark beside an update that brought something (decision 904) ----

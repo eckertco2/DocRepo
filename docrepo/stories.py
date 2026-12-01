@@ -96,23 +96,24 @@ class Event:
     verb: str = ""
     note: str = ""
     #: An update in the owner's own words (release 5.203, the notes history plan's decision 901): a latest update typed, or
-    #: an Update capture's words. The History shows it, as it shows a change of state (``history``).
+    #: an Update capture's words. The History shows it, and only it among the updates (``history``, decision 921).
     said: bool = False
 
 
 def history(events: list[Event], every: bool = False) -> list[Event]:
-    """What the History shows of a task's story (release 5.203, the notes history plan's decisions 901 to 903): how the task
-    began, each update in the owner's words and each change of state (Work started, Parked, Picked back up, Closed,
-    Reopened, Set back to Not started); an update's other changes, its subtasks' milestones and its agenda items aren't in
-    it. With ``every`` (Show every change, decision 902), the whole story. Applied only when the History is drawn: the
-    story, the status log and every other reader of them keep every change (decision 903)."""
+    """What the History shows of a task's story (release 5.203, the notes history plan's decisions 901 to 903, with 921 of
+    the memos of 2026-12-01): how the task began and each update in the owner's words, with its state chip when the same
+    update changed the state. A change of state alone (the circle, Edit task), an update's other changes, its subtasks'
+    milestones and its agenda items aren't in it. With ``every`` (Show every change, decision 902), the whole story.
+    Applied only when the History is drawn: the story, the status log and every other reader of them keep every change
+    (decision 903)."""
     if every:
         return list(events)
     out = []
     for e in events:
         if e.kind == "created":
             out.append(e)
-        elif e.kind == "update" and (e.said or e.state_words):
+        elif e.kind == "update" and e.said:
             out.append(replace(e, facts=[]) if e.facts else e)
     return out
 

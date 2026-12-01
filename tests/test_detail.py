@@ -41,7 +41,7 @@ def test_a_task_page(pages):
     order = ["Latest update Mon 5 Oct Procedure rev 2 approved. Waiting on the rigging plan.",
              "When Due Fri 30 Oct in 22 days Deadline too · Turnaround ends Starts Mon 19 Oct in 11 days",
              "Who Lead Me 8 h Assignees Tom Becker 60 h Mike Ortiz 60 h", "Subtasks 3 of 3 open New task under this one Rigging plan",
-             "Details T000008 · Created Tue 22 Sep from C000005", "Captures 6 History 8 Summaries 1 Files 2 With subtasks ⇅ Oldest first",
+             "Details T000008 · Created Tue 22 Sep from C000005", "Captures 6 History 6 Summaries 1 Files 2 With subtasks ⇅ Oldest first",
              "This task September 2026", "Subtasks · 3"]
     at = [words.find(part) for part in order]
     assert -1 not in at and at == sorted(at), dict(zip(order, at))
@@ -106,8 +106,10 @@ def test_the_wide_page_has_its_facts_on_the_right(pages):
 
 def test_tabs_scopes_and_chapters(pages):
     log = text(pages.task_page("T000008", PageState(tab="log")))
-    # Updates and changes of state (release 5.203, decision 901); the subtasks' milestones under Show every change (902).
-    assert "Work started" in log and "↳ New task under this one" not in log and log.endswith("Show every change")
+    # The owner's updates (release 5.203, decisions 901 and 921); changes of state alone and the subtasks' milestones under
+    # Show every change (902).
+    assert "Procedure rev 2 approved" in log and "Work started" not in log and "↳ New task under this one" not in log
+    assert log.endswith("Show every change")
     every = text(pages.task_page("T000008", PageState(tab="log", every_change=True)))
     assert "History 14" in every and "↳ New task under this one: Rigging plan · Mike Ortiz, due 14 Oct" in every
     assert every.endswith("Show updates only")
@@ -247,8 +249,10 @@ def test_the_page_in_parts(pages):
     assert 'href="state:T000008"' in parts["head"] and 'class="rel"' not in grid and 'class="sub"' not in grid  # one size in the grid
     assert (parts["status_name"], parts["status_when"], parts["status_age"]) == ("Latest update", "Mon 5 Oct", "3 days ago")
     assert "Procedure rev 2 approved" in parts["status_body"]
-    # The History behind the card (release 5.203, decisions 901 and 902): its count is what it shows, Show every change the rest.
-    assert parts["status_log_summary"] == "4 changes" and "Work started" in text(parts["status_log"])
+    # The History behind the card (release 5.203, decisions 901, 902 and 921): its count is the updates it shows, Show every
+    # change the rest, Work started (a change of state alone) among them.
+    assert parts["status_log_summary"] == "2 updates" and "Procedure rev 2 approved" in text(parts["status_log"])
+    assert "Work started" not in text(parts["status_log"])
     assert "Added to the agenda" not in text(parts["status_log"]) and "history:every" in parts["status_log"]
     every = pages.task_parts("T000008", PageState(every_change=True))
     assert every["status_log_summary"] == f"{len(pages.stories.story('T000008'))} changes" and "Added to the agenda" in text(every["status_log"])

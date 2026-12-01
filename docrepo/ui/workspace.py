@@ -414,7 +414,7 @@ class Workspace(QWidget):
         t = m.task(task_id)
         name, when, age, body = pages.status_parts(t, acts=False)  # its commands are the card's buttons (release 5.185)
         wait, wait_tip, late = pages.wait_parts(t)
-        log_html, changes = pages.history_log(task_id, self.state)  # updates and changes of state (release 5.203, decision 901)
+        log_html, changes = pages.history_log(task_id, self.state)  # the owner's updates (release 5.203, decisions 901 and 921)
         whose = "" if task_id == self.here else (
             f'<a href="wspick:{esc(task_id)}" style="text-decoration: none"><span style="color: {tokens.colour("text")}">{esc(t.title)}</span></a> ·')
         editable = task_id == self.acting and not t.discarded
