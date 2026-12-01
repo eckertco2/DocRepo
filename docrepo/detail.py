@@ -231,6 +231,41 @@ def anchored(html: str, name: str) -> str:
     return html[:j + 1] + a + html[j + 1:] if j >= 0 else f'<p class="nl" style="margin: 0px">{a}</p>{html}'
 
 
+#: The soft edge down the workspace's own blocks in All notes (release 5.202, the notes history plan's decision 899): the page
+#: styles' class (lane C's, in the accent's tint, ``own_edge`` in both themes), its width and the room after it.
+OWN_EDGE, OWN_EDGE_WIDTH, OWN_EDGE_GAP = "ownedge", 3, 9
+
+
+def own_edge(inner: str) -> str:
+    """``inner`` with the soft edge down its left side: the acting task's own blocks in the workspace's All notes."""
+    return (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: 2px; margin-bottom: 2px"><tr>'
+            f'<td width="{OWN_EDGE_WIDTH}" class="{OWN_EDGE}"></td><td width="{OWN_EDGE_GAP}"></td><td>{inner}</td></tr></table>')
+
+
+class Edged:
+    """All notes' lines as they're drawn, with the acting task's own blocks gathered under one soft edge a run of them
+    (decision 899): ``into(own)`` is the list a block's lines go to, the run's while it's own and ``out`` otherwise, so a
+    paperclip that goes beside the line above (``Pages.beside``) stays on its own side of the edge; ``close`` ends a run."""
+
+    def __init__(self, out: list[str], acting: str) -> None:
+        self.out, self.acting = out, acting
+        self.run: list[str] = []
+
+    def own(self, page: str) -> bool:
+        return bool(self.acting) and page == self.acting
+
+    def into(self, page: str) -> list[str]:
+        if self.own(page):
+            return self.run
+        self.close()
+        return self.out
+
+    def close(self) -> None:
+        if self.run:
+            self.out.append(own_edge("".join(self.run)))
+            self.run = []
+
+
 def box(inner: str, cls: str = "box") -> str:
     """HTML inside a full-width box of class ``cls``."""
     return f'<table width="100%" cellspacing="0" cellpadding="7"><tr><td class="{cls}">{inner}</td></tr></table>'
@@ -314,6 +349,9 @@ class PageState:
     # another since release 5.201 (the notes history plan's decision 896).
     notes_group: str = "topic"
     notes_folded: set[str] = field(default_factory=set)
+    # Release 5.202 (the notes history plan's decision 899): the task acted on in the workspace, whose own blocks All notes
+    # marks with a soft edge (``own_edge``); "" on the task page, which marks none.
+    notes_acting: str = ""
 
 
 class Pages:
@@ -1283,7 +1321,8 @@ class Pages:
         page; a block's line names its page and what it is only when they change from the block above, its time in grey; a
         meeting's task lines open in place, a run of files is one line, and an email is one line that opens its
         conversation. The last ``state.notes_weeks`` weeks, with Show earlier above them. Quiet (release 5.201, decision
-        896), a block's line is only its page's chip, when the page changes, and emails and updates aren't drawn."""
+        896), a block's line is only its page's chip, when the page changes, and emails and updates aren't drawn. With
+        ``state.notes_acting`` (the workspace's, release 5.202, decision 899) that task's own blocks are under a soft edge."""
         an = all_notes.compose(self.m, task_id, state.notes_weeks or None, state.notes_only, trim=self.trim())
         cache: dict[str, list[all_notes.Block]] = {}
         convs = self.conversations_of(task_id)
@@ -1301,16 +1340,19 @@ class Pages:
                        f' &nbsp;{pen}</p>')
             before: tuple[str, str] | None = None
             words = False  # quiet: whether the last thing drawn is a block's lines, which a block of only files goes beside
+            edged = Edged(out, state.notes_acting)  # the workspace's own blocks under a soft edge (release 5.202)
             for b in self.merged_files(blocks, lambda x, y: x.page == y.page):
+                into = edged.into(b.page)
                 files, end = self.file_run(b.lines, 0)
                 alone = bool(files) and end == len(b.lines)
                 # Quiet, the files a block starts with go beside the line above, on the same page; the rest of it follows.
-                if files and words and before is not None and before[0] == b.page and self.beside(out, files):
+                if files and words and before is not None and before[0] == b.page and self.beside(into, files):
                     if alone:
                         continue
                     b = replace(b, lines=b.lines[end:])
-                out.append(self.all_notes_block(task_id, b, cache, convs, before))
+                into.append(self.all_notes_block(task_id, b, cache, convs, before, state.notes_acting))
                 before, words = (b.page, self.block_what(b)), not alone
+            edged.close()
         if not an.days:
             out.append('<p class="note">No notes yet, on this page or under it.</p>')
         return "".join(out), an
@@ -1332,15 +1374,16 @@ class Pages:
         return f'<a href="{esc(href)}" title="{esc(tip)}">{PEN}</a>'
 
     def all_notes_block(self, here: str, b: all_notes.Block, cache: dict, convs: dict[str, str],
-                        before: tuple[str, str] | None = None) -> str:
+                        before: tuple[str, str] | None = None, acting: str = "") -> str:
         """One block of All notes By day: a line naming its page and what it is, with its time in grey, when they aren't
         the block above's (``before``, its page and what it is; decision 716); then its lines, a meeting's task lines
         opened into the follow-ups' blocks (decision 604) and a run of files as one line (715). A block that's only files
-        is that one line, its page and time at its right; an email is one line (decision 606)."""
+        is that one line, its page and time at its right; an email is one line (decision 606). A follow-up's block on
+        ``acting``'s page (the workspace's, release 5.202) is under the soft edge, and a double-click finds that page."""
         c = self.m.captures.get(b.capture or "")
         name = f"block:{b.page}:{b.capture or ''}"  # where a double-click finds the block's page (decision 605)
         if self.quiet:
-            return self.quiet_block(here, b, cache, before)
+            return self.quiet_block(here, b, cache, before, acting)
         when = f' <span class="faint">{esc(b.time)}</span>' if b.time else ""
         if c is not None and c.source == "outlook_email":
             href = f"conv:{here}/{convs[c.id]}" if c.id in convs else f"capture:{c.id}"
@@ -1354,16 +1397,16 @@ class Pages:
             right = ("" if same else self.page_chip(b.page, here)) + when
             return self.files_line(files, right, name)
         notes = c.id if c is not None and c.item == "notes" else None
-        lines = self.note_lines_html(b.lines, b.page, notes=notes, cache=cache)
+        lines = self.note_lines_html(b.lines, b.page, notes=notes, cache=cache, acting=acting, outer=name)
         if same:
             return anchored(lines, name)
         return (f'<p class="src">{self.page_chip(b.page, here)} <a name="{esc(name)}"><span class="src">{esc(what)}</span></a>{when}</p>'
                 + lines)
 
-    def quiet_block(self, here: str, b: all_notes.Block, cache: dict, before: tuple[str, str] | None = None) -> str:
+    def quiet_block(self, here: str, b: all_notes.Block, cache: dict, before: tuple[str, str] | None = None, acting: str = "") -> str:
         """One block of All notes By day, quiet (release 5.201, decision 896): its lines, led by its page's chip only when
         the page isn't the block above's (the day's first block on the All notes' own page needs none); no caption's words,
-        no time. A block that's only files is the paperclip, its chip at its right."""
+        no time. A block that's only files is the paperclip, its chip at its right. ``acting`` as ``all_notes_block``'s."""
         c = self.m.captures.get(b.capture or "")
         name = f"block:{b.page}:{b.capture or ''}"
         same = b.page == (before[0] if before is not None else here)
@@ -1371,19 +1414,38 @@ class Pages:
         files, end = self.file_run(b.lines, 0)
         if files and end == len(b.lines):
             return self.files_line(files, chip, name)
-        lines = self.note_lines_html(b.lines, b.page, notes=c.id if c is not None and c.item == "notes" else None, cache=cache)
+        lines = self.note_lines_html(b.lines, b.page, notes=c.id if c is not None and c.item == "notes" else None, cache=cache,
+                                     acting=acting, outer=name)
         if not chip:
             return anchored(lines, name)
         return f'<p class="src">{chip}{self.anchors(name)}</p>' + lines
 
     def note_lines_html(self, lines: list[notes_page.Line], page: str, notes: str | None = None, cache: dict | None = None,
-                        opened: bool = True, anchor: str = "") -> str:
+                        opened: bool = True, anchor: str = "", acting: str = "", outer: str = "") -> str:
         """Lines of a block, read only (All notes), each as ``note_line_html`` draws it and a run of files as one line
         (decision 715). With ``notes`` (a meeting's notes capture) the lines release 5.8 copied to a task's page say so;
         with ``opened`` too, each task line opens into its follow-up's block and each pointer line into the lines it points
-        to (decision 604); else both stay one line (decision 710). ``anchor`` names the first line, for a double-click."""
+        to (decision 604); else both stay one line (decision 710). ``anchor`` names the first line, for a double-click.
+        A block opened into that's on ``acting``'s page (the workspace's, release 5.202, decision 899) is under the soft edge
+        in place of its bar, named for its own page, and the line after it names ``outer``, the block it's in, again."""
         copies = all_notes.copied_to(self.m, notes) if notes else {}
-        out = []
+        out: list[str] = []
+        again = ""  # the block's own name, for the next line after a block of the acting task's opened into
+
+        def put(piece: str) -> None:
+            nonlocal again
+            out.append(anchored(piece, again) if again and piece else piece)
+            again = again if not piece else ""
+
+        def opened_into(head: str, block: all_notes.Block, bar: str) -> None:
+            nonlocal again
+            inner = head + self.note_lines_html(block.lines, block.page, opened=False)
+            if acting and block.page == acting:
+                put(own_edge(anchored(inner, f"block:{block.page}:{block.capture or ''}")))
+                again = outer
+            else:
+                put(self._barred(inner, bar, 12))
+
         i = 0
         while i < len(lines):
             x = lines[i]
@@ -1391,24 +1453,24 @@ class Pages:
                 after_words = i > 0 and lines[i - 1].kind not in ("heading", "task", "pointer") and bool(lines[i - 1].text.strip())
                 files, i = self.file_run(lines, i)
                 if not (after_words and self.beside(out, files)):  # quiet: beside the line above it (release 5.201)
-                    out.append(self.files_line(files))
+                    put(self.files_line(files))
                 continue
             i += 1
             nb = all_notes.follow_up_block(self.m, notes, x.ref, cache) if opened and notes and x.kind == "task" else None
             if nb is not None:
                 head = (f'<p class="nl" style="margin-top: 2px; margin-bottom: 2px">{self.page_chip(x.ref, "")} '
                         f'<span class="rel">follow-up, on its page</span></p>')
-                out.append(self._barred(head + self.note_lines_html(nb.lines, nb.page, opened=False), NEST_BAR, 12))
+                opened_into(head, nb, NEST_BAR)
                 continue
             # A pointer line opens into the lines it points to, on their page (release 5.143, decisions 604, 613 and 614).
             pb = all_notes.pointer_block(self.m, x.ref, cache) if opened and x.kind == "pointer" else None
             if pb is not None:
                 head = (f'<p class="nl" style="margin-top: 2px; margin-bottom: 2px">{self.page_chip(pb.page, "")} '
                         f'<span class="rel">{"moved there" if pb.key else "on its page"}</span></p>')
-                out.append(self._barred(head + self.note_lines_html(pb.lines, pb.page, opened=False), MOVED_BAR, 12))
+                opened_into(head, pb, MOVED_BAR)
                 continue
             key = " ".join(markup.to_plain(x.text).split()).casefold() if copies and x.kind == "text" else ""
-            out.append(self.note_line_html(x, also_on=copies.get(key), page=page))
+            put(self.note_line_html(x, also_on=copies.get(key), page=page))
         return anchored("".join(out), anchor)
 
     def file_run(self, lines: list[notes_page.Line], i: int) -> tuple[list[tuple[str, str, str]], int]:
@@ -1458,7 +1520,8 @@ class Pages:
         in tree order, each led by its line (its fold, the tasks above it, its chip and the pencil, decision 716), unless
         it's folded (713). By meeting, each band's occasions oldest first (710); By topic, its topics in the order first
         used, each topic's runs oldest first, then its lines under no topic heading (711). Quiet (release 5.201, decision
-        896): no counts after a topic, no grey tags or lead tags, no emails and no updates; the bands' lines stay."""
+        896): no counts after a topic, no grey tags or lead tags, no emails and no updates; the bands' lines stay. With
+        ``state.notes_acting`` (release 5.202, decision 899) that task's own blocks and runs are under a soft edge."""
         g = topics.grouped(self.m, task_id, state.notes_group, self.trim())
         convs = self.conversations_of(task_id)
         out = []
@@ -1470,7 +1533,10 @@ class Pages:
             if g.group == "meeting":
                 for n, (o, blocks) in enumerate(band.occasions):
                     out.append(self.occasion_line(o, topics.occasion_anchor(band.task, n), blocks[0]))
-                    out += [self.grouped_block(b, o, convs, task_id) for b in self.merged_files(blocks, lambda x, y: x.page == y.page)]
+                    edged = Edged(out, state.notes_acting)  # the workspace's own blocks under a soft edge (release 5.202)
+                    for b in self.merged_files(blocks, lambda x, y: x.page == y.page):
+                        edged.into(b.page).append(self.grouped_block(b, o, convs, task_id))
+                    edged.close()
                 continue
             here = f"block:{band.task}:"  # a double-click on a topic's line opens the band's page
             for n, (t, level) in enumerate(band.ordered()):
@@ -1479,12 +1545,12 @@ class Pages:
                 count = "" if self.quiet else f' <span class="rel">· {topics.runs_words(band.runs_in(t))}</span>'
                 out.append(f'<p class="{"topic" if level == 1 else "sub2"}" style="{style}">{self.anchors(topics.topic_anchor(band.task, n), here)}'
                            f'{esc(t.words)}{count}</p>')
-                out += self.runs_html(t.runs, convs, task_id)
+                out += self.runs_html(t.runs, convs, task_id, state.notes_acting)
             if band.loose:
                 count = "" if self.quiet else f' <span class="rel">· {topics.runs_words(len(band.loose))}</span>'
                 out.append(f'<p class="loose" style="margin-top: 14px; margin-bottom: 2px">{self.anchors(topics.loose_anchor(band.task), here)}'
                            f'{topics.LOOSE}{count}</p>')
-                out += self.runs_html(band.loose, convs, task_id)
+                out += self.runs_html(band.loose, convs, task_id, state.notes_acting)
         if not g.bands:
             out.append('<p class="note">No notes yet, on this page or under it.</p>')
         return "".join(out), g
@@ -1540,32 +1606,36 @@ class Pages:
         lines = self.note_lines_html(b.lines, b.page, notes=c.id if c is not None and c.item == "notes" else None, opened=False)
         return anchored(lead + lines, name)
 
-    def runs_html(self, runs: list[topics.Run], convs: dict[str, str], here: str) -> list[str]:
+    def runs_html(self, runs: list[topics.Run], convs: dict[str, str], here: str, acting: str = "") -> list[str]:
         """A topic's runs, or a band's lines under no topic heading (decision 711): each run's lines, led by its occasion in
-        grey when that changes from the run above; quiet (release 5.201, decision 896), a little room in its place."""
+        grey when that changes from the run above; quiet (release 5.201, decision 896), a little room in its place. The
+        runs of ``acting``'s own page are under a soft edge (release 5.202, decision 899)."""
         out: list[str] = []
+        edged = Edged(out, acting)
         last: topics.Occasion | None = None
         words = False  # quiet: whether the last thing drawn is a run's lines, which a run of only files goes beside
         for r in self.merged_files(runs, lambda x, y: x.block.page == y.block.page):
+            into = edged.into(r.block.page)
             name = f"block:{r.block.page}:{r.block.capture or ''}"
             files, end = self.file_run(r.lines, 0)
             alone = bool(files) and end == len(r.lines)
-            if files and words and self.beside(out, files):  # the files it starts with beside the line above, as the notes page puts them
+            if files and words and self.beside(into, files):  # the files it starts with beside the line above, as the notes page puts them
                 if alone:
                     continue
                 r = replace(r, lines=r.lines[end:])
             words = not alone
             if r.occasion != last and not self.quiet:
-                out.append(self.tag_line(r.occasion, name))
+                into.append(self.tag_line(r.occasion, name))
             elif r.occasion != last and last is not None:
-                out.append(RUN_GAP)
+                into.append(RUN_GAP)
             last = r.occasion
             if not r.lines:
-                out.append(self.email_line(r.block, convs, here, name))
+                into.append(self.email_line(r.block, convs, here, name))
                 continue
             c = self.m.captures.get(r.block.capture or "")
-            out.append(self.note_lines_html(r.lines, r.block.page, notes=c.id if c is not None and c.item == "notes" else None,
-                                            opened=False, anchor=name))
+            into.append(self.note_lines_html(r.lines, r.block.page, notes=c.id if c is not None and c.item == "notes" else None,
+                                             opened=False, anchor=name))
+        edged.close()
         return out
 
     # ---- email conversations (release 5.122, the email section plan's decisions 455 to 463) ----

@@ -772,6 +772,8 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 /* release 5.186 (lane C): the notes' days, and the other pages' soft panels */
 .anday { color: $text3; font-size: ${label}pt; font-weight: 600; margin-top: 16px; margin-bottom: 4px; }
 .box { background-color: $sunken; }
+/* release 5.202 (lane C): the soft edge down the workspace's own blocks in All notes (the notes history plan's decision 899) */
+.ownedge { background-color: $own_edge; }
 /* ---- end lane C ---- */
 
 /* ---- lane D (the floating windows) ---- */

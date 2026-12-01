@@ -94,6 +94,13 @@ class AllNotesView(FitPageView):
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("allNotes")
+        #: The words of the line last double-clicked, for the workspace to find it on its page (release 5.202); ``take_clicked``.
+        self.clicked_line = ""
+
+    def take_clicked(self) -> str:
+        """The words of the line a double-click left, read once."""
+        words, self.clicked_line = self.clicked_line, ""
+        return words
 
     @staticmethod
     def anchors_of(block) -> list[str]:
@@ -104,10 +111,12 @@ class AllNotesView(FitPageView):
         return out
 
     def block_at(self, pos: QPoint) -> tuple[str, str] | None:
-        """The page and capture of the block a point on the view is in."""
+        """The page and capture of the block a point on the view is in: the nearest "block:" anchor at or above it, the
+        last on its line (a block of the workspace's own opened into a meeting's first line names it after the meeting's,
+        release 5.202)."""
         b = self.cursorForPosition(pos).block()
         while b.isValid():
-            for name in self.anchors_of(b):
+            for name in reversed(self.anchors_of(b)):
                 if name.startswith("block:"):
                     _kind, task, capture = name.split(":", 2)
                     return task, capture
@@ -126,6 +135,8 @@ class AllNotesView(FitPageView):
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
         found = self.block_at(event.position().toPoint())
         if found is not None:
+            words = self.cursorForPosition(event.position().toPoint()).block().text().replace("￼", "")
+            self.clicked_line = " ".join(words.split())
             self.edit_there.emit(*found)
             event.accept()
             return

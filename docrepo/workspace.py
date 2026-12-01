@@ -7,6 +7,9 @@ of tasks above it, its notes and theirs, and the resources of all of them.
 - **What's gathered** (665, 680 and 700): the task picked in the chain (this task until another is picked), every live
   task under it at any depth, and every task above it. Picking a parent widens it to that parent's other subtasks; this
   task picked leaves them out, as they're other work.
+- **The project's notes** (release 5.202, decisions 897 to 900): the middle opens on the project's All notes, read only,
+  the project the first chain's root, or the highest task under a collection there (``project_of``); the switch over it
+  is Project · All notes · This page (``notes_modes``), kept per task under ``NOTES_KEY``.
 - **The outline** (669 and 683): the pages from the project down to this task, then the pages of what's under it, each
   page's days and headings under its name, with Dates at its end. DocRepo runs no model, so the outline and each task's
   status are the summary.
@@ -145,6 +148,50 @@ def gathered_words(m: Model, here: str) -> str:
     parts = ["this task"] + ([f"{n_under} under it"] if n_under else []) + ([f"{n_above} above it"] if n_above else [])
     said = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     return f"Gathered from {_count(1 + n_under + n_above, 'page', 'pages')}: {said}."
+
+
+# ---- the project's notes (release 5.202; the design workspace's docs/mods/notes-history-plan.md, decisions 897 to 900) ----
+#: The middle's notes, as its switch names them (decision 900): the project's All notes, this task's, or its page.
+NOTES_MODES = {"project": "Project", "all": "All notes", "page": "This page"}
+#: What the middle opens on until the owner picks another for the task (decision 900).
+DEFAULT_NOTES = "project"
+#: Where the workspace keeps each task's choice, in docs.db's ``app_state`` (decision 900): its own key, apart from the
+#: task page's This page · All notes (``page_folds``' ``all_notes``), which is unchanged.
+NOTES_KEY = "workspace_notes:"
+
+
+def project_of(m: Model, task_id: str) -> str:
+    """The task whose notes are the workspace's Project (decision 898): its first chain's root, the first chain as the rows
+    and the chain take it (``Model.chains_of``); where that root is a collection (Quick tasks or any other), the highest
+    task under it in that chain; a task with no parent, or with only collections above it, is its own project."""
+    path = m.chains_of(task_id)[0] if task_id in m.tasks else [task_id]
+    for x in path:
+        t = m.tasks.get(x)
+        if t is not None and not t.discarded and not t.collection:
+            return x
+    return task_id
+
+
+def notes_modes(m: Model, task_id: str) -> list[str]:
+    """The switch's choices over the middle, in its order (decision 900): Project, then All notes when the task has
+    something under it (``all_notes.has_more``) and isn't itself the project, then This page. A task that is its own
+    project with nothing under it has This page alone: its project's notes would be that one page, read only (decision
+    897 as the planning session read it on 2026-11-30, by 900's rule for All notes)."""
+    from docrepo import all_notes
+
+    own = project_of(m, task_id) == task_id
+    more = all_notes.has_more(m, task_id)
+    if own and not more:
+        return ["page"]
+    return ["project", *(["all"] if more and not own else []), "page"]
+
+
+def notes_mode(kept: str | None, modes: list[str]) -> str:
+    """The middle's notes for a task: the choice kept for it while the switch still offers it, else Project (900), else
+    This page when Project isn't offered."""
+    if kept in modes:
+        return kept
+    return DEFAULT_NOTES if DEFAULT_NOTES in modes else modes[-1]
 
 
 # ---- the outline (decisions 669 and 683) ----
@@ -744,7 +791,8 @@ def short_day(day: str | date, today: date) -> str:
     return short(to_date(day), today)
 
 
-__all__ = ["Chain", "DateRow", "Entry", "KEY", "NAME", "Row", "SECTIONS", "above", "add_key_date", "chain", "change_day", "dates",
-           "day_text", "done_today", "gathered", "gathered_words", "outline", "outline_pages", "page_entries", "read_day",
-           "read_html", "read_key_date", "resource_order", "resources", "resources_html", "scope_words", "set_follow_up",
-           "split_dates", "subtasks", "today_item", "under"]
+__all__ = ["Chain", "DEFAULT_NOTES", "DateRow", "Entry", "KEY", "NAME", "NOTES_KEY", "NOTES_MODES", "Row", "SECTIONS", "above",
+           "add_key_date", "chain", "change_day", "dates", "day_text", "done_today", "gathered", "gathered_words", "notes_mode",
+           "notes_modes", "outline", "outline_pages", "page_entries", "project_of", "read_day", "read_html", "read_key_date",
+           "resource_order", "resources", "resources_html", "scope_words", "set_follow_up", "split_dates", "subtasks",
+           "today_item", "under"]

@@ -245,7 +245,8 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
                 # Drawn with only the notes since release 5.201 (decision 896), as All notes opens until the owner asks for more.
                 pages = Pages(m, today, lambda cid: read_content(data_root, m.captures[cid]) or "" if cid in m.captures else "",
                               settings.me, conn, hints=False, reference_links=settings.reference_links, quiet=True)
-                html, _an = pages.all_notes(project, PageState())
+                # Its own blocks under the soft edge, as a top-level task's workspace opens on it (release 5.202, decision 899).
+                html, _an = pages.all_notes(project, PageState(notes_acting=project))
                 rows = meeting_rows.rows(m, project)
                 return len(html) + len(pages.meeting_rows_html(m.task(project), rows, PageState()) if rows else "")
             t, _ = _clock(all_notes, runs)
@@ -337,7 +338,8 @@ def _lookup(runs: int) -> Timing:
 
 def _grouped(m, conn: sqlite3.Connection, data_root: Path, settings: Settings, today, project: str, runs: int) -> Timing:
     """All notes By meeting and By topic on the busiest project, every day of it (release 5.157, decision 714): each timed
-    on its own, the slower kept, as each is drawn when it's picked."""
+    on its own, the slower kept, as each is drawn when it's picked. The project's own blocks are under the soft edge, as the
+    workspace opens on a top-level task's notes since release 5.202 (decisions 897 and 899), By topic unless kept otherwise."""
     from docrepo import topics
     from docrepo.captures import read_content
     from docrepo.detail import PageState, Pages
@@ -346,7 +348,7 @@ def _grouped(m, conn: sqlite3.Connection, data_root: Path, settings: Settings, t
         def draw() -> int:
             pages = Pages(m, today, lambda cid: read_content(data_root, m.captures[cid]) or "" if cid in m.captures else "",
                           settings.me, conn, hints=False, reference_links=settings.reference_links, quiet=True)  # release 5.201
-            return len(pages.grouped_notes(project, PageState(notes_group=group))[0])
+            return len(pages.grouped_notes(project, PageState(notes_group=group, notes_acting=project))[0])
         return draw
     by_meeting, _ = _clock(drawn("meeting"), runs)
     by_topic, _ = _clock(drawn("topic"), runs)

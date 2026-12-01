@@ -12,7 +12,9 @@ and the page's room. It's a way of showing the task page, not a window of its ow
 - **The chain** (664, 686): the project down to this task, then its subtasks. A click on a parent reads its notes in the
   middle (668), a click on a subtask edits its notes in place (684); a double-click works on it.
 - **The middle** (664, 678, 681, 683 and 701): the status card with the quick entry bar, the notes with the chain's
-  outline, and Dates. **The resources** (664, 679, 680, 685): a search box over Links, Files, Email conversations, Meetings
+  outline, and Dates. Since release 5.202 (decisions 897 to 900) the notes open on the project's All notes, read only, this
+  task's own blocks under a soft edge, a double-click on one writing there in place; the switch is Project · All notes ·
+  This page, kept per task. **The resources** (664, 679, 680, 685): a search box over Links, Files, Email conversations, Meetings
   and Decisions of the task picked, everything under it and every task above it (700).
 
 What's shown is ``docrepo.workspace``'s; the widgets are ``docrepo.ui.workspace_parts``. Notes are the task page's own:
@@ -26,10 +28,10 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QCursor, QKeySequence, QShortcut
+from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
-from docrepo import all_notes, edits, meeting_rows, notes_page, progress, task_tile, topics, waits
+from docrepo import all_notes, db, edits, meeting_rows, notes_page, progress, task_tile, topics, waits
 from docrepo import workspace as ws
 from docrepo.dates import days_words, long_date, short, to_date
 from docrepo.detail import PageState, esc, link
@@ -79,7 +81,11 @@ class Workspace(QWidget):
         self.from_today = False
         #: All notes' window, in the middle (release 5.140's own, kept for the workspace).
         self.state = PageState(order="new")
-        self.mode = "page"
+        #: The middle's notes (release 5.202, decision 900): "project", "all" or "page", kept per task (``ws.NOTES_KEY``).
+        self.mode = ws.DEFAULT_NOTES
+        #: Where a double-click on this task's own lines left the project's notes or All notes, for Alt+Left back (decision
+        #: 899): the switch's place and the scroll.
+        self.came_from_notes: tuple[str, int] | None = None
         self.folded: set[str] = set()
         self.show_earlier = False
         self.show_closed = False
@@ -301,6 +307,14 @@ class Workspace(QWidget):
         m = self.browse.model()
         return self.picked if self.picked and self.picked != self.here and self.picked in ws.above(m, self.here) else ""
 
+    def notes_shown(self, m) -> tuple[str, str]:
+        """The middle's notes (release 5.202, decision 900): where the switch is ("project", "all" or "page") and whose
+        page or All notes it is. While a parent, a subtask or a meeting is picked the switch isn't there: "page"."""
+        if self.picked != self.here or self.meeting:
+            return "page", self.acting
+        mode = ws.notes_mode(self.mode, ws.notes_modes(m, self.here))
+        return mode, ws.project_of(m, self.here) if mode == "project" else self.here
+
     def origin_name(self) -> str:
         from docrepo.views import VIEWS
 
@@ -427,11 +441,13 @@ class Workspace(QWidget):
         else:
             self.card.show_facts(self._card_facts(m, pages, self.picked, today))
             self._card_follows(m)
-        # The heading's words, the switch and the banner.
-        has_more = self.picked == self.here and not self.meeting and all_notes.has_more(m, self.here)
-        mode = self.mode if has_more else "page"
-        self.state.notes_group = self.browse.notes_group_of(self.here)
-        pane.set_mode_switch(has_more, mode, self.state.notes_group)
+        # The heading's words, the switch and the banner: Project · All notes · This page (release 5.202, decision 900).
+        mode, whose = self.notes_shown(m)
+        self.state.notes_group = self.browse.notes_group_of(whose)
+        self.state.notes_acting = acting  # its own blocks under a soft edge in All notes (decision 899)
+        modes = ws.notes_modes(m, self.here)
+        switch = self.picked == self.here and not self.meeting and len(modes) > 1  # a lone task has This page alone
+        pane.set_work_switch(switch, mode, "all" in modes, self.state.notes_group)
         if self.meeting:
             pane.of_label.setText(f"of {m.task(self.meeting).title}, read only")
             pane.set_banner(ws.banner_html(f"<b>{esc(m.task(self.meeting).title)}</b>: its notes, read only.",
@@ -442,25 +458,22 @@ class Workspace(QWidget):
         elif acting != self.here:
             pane.of_label.setText(f"of {m.task(acting).title}")
             pane.set_banner(ws.banner_html(f"↳ <b>{esc(m.task(acting).title)}</b>, under this task: you're editing its notes here."))
-        else:
+        elif mode == "page" and self.came_from_notes is not None:  # a double-click on its own lines (decision 899)
             pane.of_label.setText("")
+            pane.set_banner(ws.banner_html(f"<b>{esc(m.task(acting).title)}</b>: its notes, to write in here.",
+                                           back=f"Back to {notes_name(self.came_from_notes[0])}"))
+        else:
+            pane.of_label.setText(f"of {m.task(whose).title}" if whose != self.here else "")
             pane.set_banner("")
-        # The notes: read in place, All notes, or the page being edited, each with the chain's outline.
+        # The notes: read in place, the project's or this task's All notes, or the page being edited, each with an outline.
         pages_in = ws.outline_pages(m, self.here, acting if acting != self.here else None)
         if self.meeting and self.meeting not in pages_in:
             pages_in.append(self.meeting)
         if reading:
             html, places = ws.read_html(pages, reading)
             self._show_html(m, pages_in, reading, html, [("anchor", p.anchor, p.level, p.day, p.text) for p in places])
-        elif mode == "all" and self.state.notes_group != "day":  # By meeting or By topic (release 5.157)
-            html, g = pages.grouped_notes(self.here, self.state)
-            entries, targets, counts = grouped_outline(m, g, today, self.state.notes_folded)
-            places = [(*target, level + 1, quiet, words) for target, (_n, level, quiet, words) in zip(targets, entries, strict=True)]
-            self._show_html(m, pages_in, self.here, html, places, counts)
-        elif mode == "all":
-            html, an = pages.all_notes(self.here, self.state)
-            places = [("anchor", f"day:{day.isoformat()}", 2, True, notes_page.day_title(day)) for day, _blocks in an.days]
-            self._show_html(m, pages_in, self.here, html, places)
+        elif mode in ("project", "all"):
+            self._show_all_notes(m, pages, [] if mode == "project" else pages_in, whose, today)
         else:
             if pane.all_mode:
                 pane.show_all_notes(None)
@@ -477,6 +490,32 @@ class Workspace(QWidget):
         self.dates.add_button.setVisible(not reading and m.task(acting).state != "Closed")
         if self.dates.box is not None:
             QTimer.singleShot(0, lambda: self.dates.box.setFocus() if self.dates.box is not None else None)
+
+    def _show_all_notes(self, m, pages, pages_in: list[str], whose: str, today) -> None:
+        """A task's All notes in the middle, read only, in its kept grouping: the project's (release 5.202, decision 897),
+        whose outline is only what All notes gives it, else hidden (900); or this task's, the chain's pages round it (683)."""
+        counts = None
+        if self.state.notes_group != "day":  # By meeting or By topic (release 5.157)
+            html, g = pages.grouped_notes(whose, self.state)
+            entries, targets, counts = grouped_outline(m, g, today, self.state.notes_folded)
+            places = [(*target, level + 1, quiet, words) for target, (_n, level, quiet, words) in zip(targets, entries, strict=True)]
+        else:
+            html, an = pages.all_notes(whose, self.state)
+            places = [("anchor", f"day:{day.isoformat()}", 2, True, notes_page.day_title(day)) for day, _blocks in an.days]
+        if pages_in:
+            self._show_html(m, pages_in, whose, html, places, counts)
+            return
+        # The project's: the outline is what All notes gives it (its bands and topics, or its days), and Dates; else hidden.
+        entries, targets, shown_counts = [], [], {}
+        for n, (kind, anchor, level, day, text) in enumerate(places):
+            if counts and n in counts:
+                shown_counts[len(targets)] = counts[n]
+            entries.append((len(targets), max(1, level - 1), day, text))
+            targets.append((kind, anchor))
+        if entries:
+            entries.append((len(targets), 1, False, "Dates"))
+            targets.append(("dates",))
+        self.pane.show_all_notes(html, entries, targets, -1, shown_counts)
 
     def _date_cell(self, m, row: ws.DateRow) -> str:
         """A date's words: a task's own date (its Due, its Reminder, a meeting) is its title, marked ↑ when it's above the
@@ -570,6 +609,7 @@ class Workspace(QWidget):
         if task_id not in m.tasks:
             return
         self.pane.notes.save_now()
+        self._left_notes()
         self.picked, self.meeting, self.editing = task_id, "", ""
         self.render()
         if task_id != self.here:
@@ -577,9 +617,64 @@ class Workspace(QWidget):
                             "Alt+Left comes back to this task's.")
 
     def back(self) -> None:
-        """Alt+Left, or Back to this task's notes: this task picked again."""
+        """Alt+Left, or Back to this task's notes: this task picked again; or, after a double-click on its own lines in the
+        project's notes or All notes (release 5.202, decision 899), back to those notes where they were."""
+        if self.came_from_notes is not None and self.picked == self.here and not self.meeting:
+            mode, scroll = self.came_from_notes
+            self.pane.notes.save_now()
+            self._left_notes()
+            self.render()
+            bar = self.pane.verticalScrollBar()
+            bar.setValue(scroll)
+            QTimer.singleShot(0, lambda: bar.setValue(scroll))
+            self.browse.say(f"Back to {notes_name(mode)}.")
+            return
         if self.picked != self.here or self.meeting:
             self.pick(self.here)
+
+    def _left_notes(self) -> None:
+        """The switch as it was before a double-click wrote in place: that was only for the while (decision 899)."""
+        if self.came_from_notes is not None:
+            self.mode = self.came_from_notes[0]
+            self.came_from_notes = None
+
+    def edit_in_place(self, capture: str, line: str = "") -> None:
+        """A double-click, or the pencil, on this task's own lines in the project's notes or All notes (release 5.202,
+        decision 899): its page in the middle to write in, in place, at that capture's block (``NotesEdit.go_to``) and the
+        line double-clicked in it (``line``; for lines typed on the page, that line from the top); Alt+Left goes back. Not
+        kept: the switch stays as it was."""
+        b = self.browse
+        mode, _whose = self.notes_shown(b.model())
+        self.came_from_notes = (mode, self.pane.verticalScrollBar().value())
+        self.mode = "page"
+        self.render()
+        notes = self.pane.notes
+        found = bool(capture) and notes.go_to(capture, b._refs_of(capture))
+        # The line double-clicked, from its block on (lines typed after a capture's are in its block), or the page's top.
+        at = self._line_after(notes.textCursor().block() if found else notes.document().begin(), line) if line else None
+        if at is not None:
+            notes.reveal(at)
+            c = QTextCursor(at)
+            c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            notes.setFocus()
+            notes.setTextCursor(c)
+            found = True
+        if found:
+            QTimer.singleShot(0, self.pane.scroll_to_caret)
+        else:
+            self.pane.scroll_to(self.pane.notes_head)
+            notes.setFocus()
+        b.say(f"Writing in {b.model().task(self.here).title}'s notes here. Alt+Left goes back to {notes_name(mode)}.")
+
+    def _line_after(self, start, line: str):
+        """The first line of the page being edited, from ``start`` on, whose words are ``line`` and that shows; or None."""
+        notes, want = self.pane.notes, _words(line)
+        b = start
+        while want and b.isValid():
+            if _words(b.text()) == want and not notes.hidden_here(b):
+                return b
+            b = b.next()
+        return None
 
     def go_place(self, place: tuple) -> None:
         """An outline entry that isn't a heading of the page shown: another page's (its notes picked, then its heading), Dates,
@@ -619,20 +714,25 @@ class Workspace(QWidget):
             self.pane.jump_to(outline[heading][0])
 
     def set_mode(self, mode: str) -> None:
-        """This page or All notes (release 5.140), for this task; kept as its task page keeps it."""
+        """Project, All notes or This page (release 5.202, decision 900; This page or All notes since release 5.140), for
+        this task: kept in the workspace's own key, apart from the task page's switch, which is unchanged."""
+        if mode not in ws.NOTES_MODES:
+            return
         self.pane.notes.save_now()
         self.mode = mode
-        self.browse._save_page_fold("all_notes", mode == "all", self.pane)
+        self.came_from_notes = None
+        self.browse.ctx.keep_state(ws.NOTES_KEY + self.here, mode)
         self.render()
 
     def set_group(self, group: str) -> None:
-        """All notes By day, By meeting or By topic (release 5.157, decision 709), for this task; kept as its task page
-        keeps it."""
+        """All notes By day, By meeting or By topic (release 5.157, decision 709), for the task whose All notes shows (the
+        project's, since release 5.202, while Project does); kept as its task page keeps it."""
         if group not in topics.GROUPS:
             return
-        folds = self.browse._page_folds(self.here)
+        whose = self.notes_shown(self.browse.model())[1]
+        folds = self.browse._page_folds(whose)
         folds["notes_group"] = group
-        self.browse.ctx.keep_state(f"page_folds:{self.here}", json.dumps(folds))
+        self.browse.ctx.keep_state(f"page_folds:{whose}", json.dumps(folds))
         self.render()
 
     # ---- the quick entry bar (678, 701 and 702) ----
@@ -916,7 +1016,11 @@ class Workspace(QWidget):
             self._draw_chain(b.model(), b.pages(), b.today())
         elif kind == "notesgo":  # Edit there (668): that page at those lines; Alt+Left comes back
             task_id, _, capture = rest.partition(":")
+            line = self.pane.all_view.take_clicked()
             if task_id not in b.model().tasks:
+                return
+            if task_id == self.acting and self.pane.all_mode and not self.reading():  # its own lines: here (decision 899)
+                self.edit_in_place(capture, line)
                 return
             self.came_from = (self.here, self.picked, self.origin, self.from_today)
             title = b.model().task(self.here).title
@@ -976,6 +1080,16 @@ class Workspace(QWidget):
         return "\n".join(x for x in parts if x)
 
 
+def notes_name(mode: str) -> str:
+    """The notes the switch shows, as Alt+Left's words say them: "All notes", or "the project's notes"."""
+    return "All notes" if mode == "all" else "the project's notes"
+
+
+def _words(text: str) -> str:
+    """A line's words as the page being edited and All notes both show them: no bullet, box or picture, spacing aside."""
+    return " ".join(text.replace("\ufffc", "").split()).lstrip("•◦▪‣-*☐☑✓ ")
+
+
 # ---- the browse window's side ----
 def is_open(browse: BrowseWindow) -> bool:
     w = getattr(browse, "workspace", None)
@@ -1015,7 +1129,9 @@ def open_workspace(browse: BrowseWindow, task_id: str, from_today: bool | None =
     w.came_from = None
     w.show_earlier = w.show_closed = False
     w.state = PageState(order="new")
-    w.mode = "all" if browse._page_folds(task_id).get("all_notes") else "page"
+    # The project's notes first (release 5.202, decisions 897 and 900), or what the owner picked for this task since.
+    w.mode = db.get_state(browse.conn, ws.NOTES_KEY + task_id) or ws.DEFAULT_NOTES
+    w.came_from_notes = None
     w.search.blockSignals(True)
     w.search.clear()
     w.search.blockSignals(False)
@@ -1113,6 +1229,7 @@ def come_back(browse: BrowseWindow) -> bool:
     w._sizes = browse.split.sizes()
     w.here, w.picked, w.origin, w.from_today = here, picked, origin, from_today
     w.meeting = w.editing = ""
+    w._left_notes()
     _show(browse, w)
     w.render()
     _to_front(browse, w)
