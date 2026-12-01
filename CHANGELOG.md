@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Second train of 2026-12-01
 
-Release 5.214 fixes an error the owner reported (a file path DocRepo sometimes wouldn't take), so it ships as a train of its own once it's merged (decision 466; the design workspace's `docs/mods/paths-glossaries-meetings-plan.md`, decision 939).
+Releases 5.214 to 5.216, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Merge all three and then push"), a few hours after the train of 2026-12-01: 5.214 (a path kept when it can't be found) fixes an error the owner reported, and 5.215 (every glossary at once) and 5.216 (a meeting's notes from any meeting row, named by its date), planned for the next Thursday's train (decision 939), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group B (the design workspace's `docs/mods/paths-glossaries-meetings-plan.md`, decisions 923 to 939, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-second-test.md`.
 
 | Release | Date | What |
 |---|---|---|
