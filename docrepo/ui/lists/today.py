@@ -32,7 +32,7 @@ from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
 from docrepo.ui import current_ui, today_bins, today_meetings
 from docrepo.ui.lists import review as review_list
-from docrepo.ui.tree_view import MOVE_ROLE, RULE_ROLE, Line, group_ground, state_icon, with_actions
+from docrepo.ui.tree_view import MOVE_ROLE, NOTE_ROLE, RULE_ROLE, Line, group_ground, state_icon, with_actions
 from docrepo.views import (
     project_text,
     VIEW_IDS,
@@ -145,15 +145,17 @@ class TodayList:
                     days = _due_html(due_cell(t, today) if t else None)
                 tip = f"{full_path(m, t.id)}\n" if t else ""
                 why = urgency.why(m, t, today, workdays) if t and not t.urgent else ""  # first in its band by its date (821)
+                own = f"Added {long_date(date.fromisoformat(a.added[:10]), today)}" + (f"\nUrgent: {why}" if why else "")
                 item = self.tree.add_row(head, key, _shape([line, _row_state(t.state) if t else _row_word("Note"), days]),
-                                         tip=f"{tip}Added {long_date(date.fromisoformat(a.added[:10]), today)}"
-                                             + (f"\nUrgent: {why}" if why else ""))
+                                         tip=f"{tip}{own}")
+                item.setData(0, NOTE_ROLE, own)  # its card's note: its tooltip but its path (release 5.218, decision 944)
                 self.tree.set_actions(item, self._today_actions(a.id, t.id if t else None))
                 self._today_groups[band][1 if a.id in hot else 2].append(item)
                 half = halves[a.id in hot]
                 if a.id not in hot and halves[True] and a.id == half[0]:  # the hairline between the halves (decision 821)
                     item.setData(0, RULE_ROLE, today_bins.colour_of(band).name())
                     item.setToolTip(0, item.toolTip(0) + "\n" + RULE_TIP)
+                    item.setData(0, NOTE_ROLE, f"{own}\n{RULE_TIP}")
                 self._movable(item, a.id, first=a.id == half[0], last=a.id == half[-1], band=name if len(bands) > 1 else "",
                               urgent=(a.id in hot) if halves[True] and halves[False] else None,
                               own=self._today_closers(a.id, t.id if t else None))  # Done and Remove, the menu's (decision 883)

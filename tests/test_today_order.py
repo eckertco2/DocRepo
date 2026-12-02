@@ -1,6 +1,7 @@
 """Today in the owner's order (release 5.148, the design workspace's ``docs/mods/today-order-plan.md``, decisions 643 to 648),
 without Qt: one list, a place for each open item once the first move is made, new items and Back on Today at the bottom,
-Done leaving the rest as they were, Move to top and bottom, up and down, and an upgraded v28 data root."""
+Done leaving the rest as they were, Move to top and bottom, up and down, and an upgraded v28 data root. Since release 5.217
+(``docs/mods/card-and-now-plan.md``, decisions 940 and 941) the moves and a bin's drop with the current task on Today too."""
 from __future__ import annotations
 
 import sqlite3
@@ -8,7 +9,7 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import agenda, db, edits, views
+from docrepo import agenda, current, db, edits, views
 from docrepo.config import Settings
 from docrepo.model import TODAY, Model
 from docrepo.safe_fs import SafeFS
@@ -225,3 +226,62 @@ def test_an_upgraded_v28_root_keeps_today_as_it_was(tmp_path):
         assert ids(conn) == [task, carried, note] and places(conn) == {task: 1, carried: 2, note: 3}
     finally:
         conn.close()
+
+
+# ---- beside the current task (release 5.217, decisions 940 and 941) ----
+@pytest.fixture
+def working(sample_root):
+    """Four made-up tasks on Today, all Not ranked and none urgent, the first of them the current task: drawn under Now, so the
+    list shown is the other three."""
+    conn, root, fs = sample_root
+    for t in ("T000012", "T000002", "T000001", "T000016"):
+        edits.add_to_today(conn, root, fs, t, "", AT)
+    current.start(conn, "T000012")
+    return (conn, root, fs, *ids(conn))
+
+
+def shown(conn: sqlite3.Connection) -> list[int]:
+    """Today as it's drawn, the current task's item left out of its band (release 5.177, decision 828)."""
+    return [a.id for a in views.today_order(Model(conn), AT.date(), None, current.stored(conn))]
+
+
+def test_a_move_with_the_current_task_on_today_keeps_its_place(working):
+    """Every move works on the list as shown and places the whole of Today, so the current task's item keeps its place among
+    the rest, and goes back where it was when it stops being current (decision 940)."""
+    conn, root, fs, now, a, b, c = working
+    assert shown(conn) == [a, b, c]
+    title = Model(conn).task("T000016").title
+    assert edits.move_today_item(conn, root, fs, c, AT, to="top").message == f"{title}: moved to the top."  # one band: no "of"
+    assert ids(conn) == [now, c, a, b] and shown(conn) == [c, a, b]
+    edits.move_today_item(conn, root, fs, b, AT, to="up")  # Alt+Up
+    assert ids(conn) == [now, c, b, a]
+    edits.move_today_item(conn, root, fs, c, AT, to="down")  # Alt+Down
+    assert ids(conn) == [now, b, c, a]
+    assert edits.move_today_item(conn, root, fs, b, AT, to="bottom").message.endswith(": moved to the bottom.")
+    assert ids(conn) == [now, c, a, b]
+    assert edits.move_today_item(conn, root, fs, b, AT, beside=(c, "before")).message.endswith(": moved.")  # a drag's drop
+    assert ids(conn) == [now, b, c, a] and set(places(conn).values()) == {1, 2, 3, 4}  # every open item placed, its own too
+    assert edits.move_today_item(conn, root, fs, b, AT, to="up").message == ""  # first as shown: nothing to do
+    assert edits.move_today_item(conn, root, fs, c, AT, beside=(b, "after")).message == ""  # dropped where it was
+    current.stop(conn)
+    assert shown(conn) == [now, b, c, a]  # back where it was
+
+
+def test_a_move_with_the_current_task_in_the_middle(working):
+    conn, root, fs, first, now, b, c = working
+    current.take(conn, "T000012")  # Now keeps the task before when another is started (release 5.219): take it off first
+    current.start(conn, "T000002")  # the second item's task, between two that are shown
+    assert shown(conn) == [first, b, c]
+    edits.move_today_item(conn, root, fs, c, AT, to="top")
+    edits.move_today_item(conn, root, fs, first, AT, to="bottom")
+    assert shown(conn) == [c, b, first] and ids(conn) == [c, now, b, first]  # still just above the item that followed it
+
+
+def test_a_bin_drop_with_the_current_task_on_today(working):
+    """A bin's drop places the whole of Today too, the current task's item included (decision 941)."""
+    conn, root, fs, now, a, b, c = working
+    out = edits.today_bin(conn, root, fs, b, "high", AT, settings=SETTINGS)
+    assert out.message.startswith(Model(conn).task("T000001").title)
+    assert shown(conn) == [b, a, c] and ids(conn) == [b, now, a, c]  # High first; the current task's item where it was
+    edits.undo_today_bin(conn, root, fs, out.undo, AT, settings=SETTINGS)
+    assert ids(conn) == [now, a, b, c]
