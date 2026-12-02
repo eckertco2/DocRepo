@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Third train of 2026-12-01
 
-Release 5.219 goes with the next Thursday's train, 2026-12-03 (the design workspace's `docs/mods/card-and-now-plan.md`, decision 955), not yet on GitHub.
+Releases 5.217 to 5.219, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Yes, merge and push"), after the second train of 2026-12-01: 5.217 (a Today move beside the current task) fixes a fault found while planning 5.219, and 5.218 (the card on every task tile) and 5.219 (Now holds several, in your order), planned for Thursday's train (decision 955), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group C (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 940 to 955, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-third-test.md`.
 
 | Release | Date | What |
 |---|---|---|
