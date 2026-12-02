@@ -1,21 +1,29 @@
-"""A task's preview on hover (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``, decisions 886
-and 887): a card beside a row the pointer rests on, saying what the row can't, from ``docrepo.preview``'s facts.
+"""A task's card on hover (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``, decisions 886
+and 887, called its preview there): a card beside a task tile the pointer rests on, saying what the tile can't, from
+``docrepo.preview``'s facts.
 
 - ``PreviewCard`` (886): a frameless tool-tip window that never takes the keyboard or the mouse (it can't be activated or
   focused, and input passes through it), in the floating design of decision 862 (``look.floating``, so
   ``look.dress_window`` gives it Windows' round corners and edge as it shows), its colours and sizes the tokens' in both
-  themes (lane D's rules in ``tokens.py``). It follows the Today panel's ``exclude_from_capture`` (decision 223).
-- ``TaskPreview``: the one controller. ``show_for(anchor, task_id)`` arms it: after Windows' hover time the card shows
-  beside ``anchor`` (a rectangle on the screen, or a function giving one when it shows), on the side asked for, or the
-  one with room. ``hide()`` takes it away; so does any press, wheel or key anywhere in DocRepo while it's armed or shown.
-  Its first clients are the Today side panel's rows (887); a tile's hover elsewhere (``TileWidget.event``,
-  ``HtmlDelegate.helpEvent``) calls the same thing once it's built.
+  themes (lane D's rules in ``tokens.py``). The Today panel's follows its ``exclude_from_capture`` (decision 223); the
+  browse window's doesn't, as the browse window isn't kept out of captures itself (release 5.218, decision 946).
+- ``TaskPreview``: the one controller. ``show_for(anchor, task_id)`` arms it: after Windows' hover time
+  (``windows_hover_ms``) the card shows beside ``anchor`` (a rectangle on the screen, or a function giving one when it
+  shows), on the side asked for, or the one with room. ``hide()`` takes it away; so does any press, wheel or key anywhere
+  in DocRepo while it's armed or shown.
+
+Its clients: the Today side panel's rows (release 5.200, decision 887), each with a controller of its own, and since
+release 5.218 (the design workspace's ``docs/mods/card-and-now-plan.md``, decisions 942 to 947) every task tile in the
+browse window, through one controller there (``ui/browse_cards.py``): the lists' tile rows, Priorities' cards and the
+workspace's chain cards. Settings' "Show a task's card when the pointer rests on it" (decision 945) turns them all off,
+and the tooltips come back.
 """
 from __future__ import annotations
 
 import ctypes
 import os
 from collections.abc import Callable
+from ctypes import wintypes
 from datetime import date
 from typing import TYPE_CHECKING, Optional, Union
 
@@ -39,6 +47,15 @@ HIDE_ON = frozenset({QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblCli
 Anchor = Union[QRect, Callable[[], Optional[QRect]]]
 
 
+def windows_hover_ms() -> int:
+    """Windows' own hover time (SPI_GETMOUSEHOVERTIME), 400 ms unless it's been changed: the card's delay. Here since release
+    5.218 (decision 943), from the Today panel's module, which imports it."""
+    if os.name != "nt":
+        return 400
+    value = wintypes.UINT(400)
+    return value.value if ctypes.windll.user32.SystemParametersInfoW(0x0066, 0, ctypes.byref(value), 0) else 400
+
+
 def display_affinity(window: QWidget, exclude: bool) -> bool:
     """Decision 223's setting on a window of DocRepo's own: kept out of screen captures, screen shares and recordings, or
     not. Only on Windows' own platform (offscreen there's no window to ask about). Whether Windows took it."""
@@ -50,8 +67,9 @@ def display_affinity(window: QWidget, exclude: bool) -> bool:
 
 class PreviewCard(QFrame):
     """The card: the task's whole title, then a line per fact (its name in grey, its words beside it), then the place's own
-    words, if it has any ("On Today since Mon"). A fixed width (``tokens.SIZE["preview_width"]``) and as tall as it
-    needs. ``owner`` is the window it's beside (the Today panel): still a window of its own, it goes when that one does."""
+    words, if it has any ("On Today since Mon", "Added Mon"). A fixed width (``tokens.SIZE["preview_width"]``) and as tall
+    as it needs. ``owner`` is the window it's beside (the Today panel, or the browse window since release 5.218): still a
+    window of its own, it goes when that one does."""
 
     def __init__(self, owner: QWidget | None = None) -> None:
         super().__init__(owner, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
@@ -155,7 +173,8 @@ class PreviewCard(QFrame):
 class TaskPreview(QObject):
     """The one controller (decision 886): ``show_for`` arms it, the card shows after the hover time, and ``hide`` (or any
     press, wheel or key) takes it away. ``model`` and ``today`` are read when it shows; ``delay_ms`` is Windows' hover time
-    (``today_panel.windows_hover_ms``); ``excluded`` is decision 223's setting."""
+    (``windows_hover_ms``); ``excluded`` is decision 223's setting. Its parent, a window, owns the card: the Today panel's,
+    or the browse window's (release 5.218)."""
 
     def __init__(self, model: Callable[[], Model], today: Callable[[], date], delay_ms: Callable[[], int],
                  excluded: Callable[[], bool] = lambda: False, parent: QObject | None = None) -> None:

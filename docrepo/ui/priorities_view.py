@@ -133,6 +133,14 @@ class _Picked:
         if self.circle_at(event.position().toPoint()) is None:
             self.view.open_task.emit(self.task_id)
 
+    def enterEvent(self, event) -> None:  # noqa: N802 - Qt's name: its task's card (release 5.218, decision 943)
+        super().enterEvent(event)  # type: ignore[misc]
+        self.view.card_on(self)  # type: ignore[arg-type]
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().leaveEvent(event)  # type: ignore[misc]
+        self.view.card_off(self)  # type: ignore[arg-type]
+
 
 class Pips(QWidget):
     """Subtasks as small squares in their buckets' colours, Critical first and Not ranked as a hollow square (release
@@ -229,9 +237,10 @@ class TwoLines(QLabel):
 
 class Card(_Picked, QFrame):
     """A task's card, at most three lines (release 5.191, decision 866): its title on two, then Urgent's flag, its people,
-    its marks and its days, with its top-level task's colour as a mark inside its left edge. Its path is in its tooltip. A
-    parent's card adds a line for its subtasks, and in Parents the rows of those inside it (``rows_box``), opened and
-    closed by its ``opener``."""
+    its marks and its days, with its top-level task's colour as a mark inside its left edge. Its path was in its tooltip;
+    since release 5.218 (decision 944) the pointer resting on it shows the task's card, which says its project and parent,
+    and the tooltip is left only with the card switched off. A parent's card adds a line for its subtasks, and in Parents
+    the rows of those inside it (``rows_box``), opened and closed by its ``opener``."""
 
     def __init__(self, view: "PrioritiesView", t: Task, colour: str, who: str, path: str, selected: bool,
                  tile: task_tile.Tile | None = None) -> None:
@@ -241,7 +250,8 @@ class Card(_Picked, QFrame):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setAccessibleName(f"{t.title}, {priorities.name(t.priority)}")
-        self.setToolTip(f"{t.title}\n{path}" if path else t.title)
+        if not view.cards_on():
+            self.setToolTip(f"{t.title}\n{path}" if path else t.title)
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(16, 8, 10, 8)
         self.lay.setSpacing(2)
@@ -311,7 +321,9 @@ class Card(_Picked, QFrame):
 
 class Row(_Picked, QFrame):
     """A subtask inside its parent's card, in Parents (release 5.137, decisions 552 and 553): its bucket's square, its
-    title (Urgent first) and its due date. It's picked, ranked, dragged, opened and edited as a card is."""
+    title (Urgent first) and its due date. It's picked, ranked, dragged, opened and edited as a card is. Since release
+    5.218 (decision 943) the pointer resting on it shows its own task's card, its priority as the card's note, in place of
+    its tooltip ("Rigging plan: High"), which is left only with the card switched off."""
 
     def __init__(self, view: "PrioritiesView", m: Model, t: Task, today: date, selected: bool) -> None:
         super().__init__(objectName="prRow")
@@ -331,7 +343,10 @@ class Row(_Picked, QFrame):
         self.tile = tile_ui.TileWidget(task_tile.tile(m, t.id, today, task_tile.marks(m, today)), font=tokens.ui_font(tokens.CAPTION))
         self.tile.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         lay.addWidget(self.tile, 1)
-        self.setToolTip(f"{t.title}: {priorities.name(t.priority)}")
+        #: Its bucket, in words, for its card's note: the column it's in is its parent's.
+        self.priority_words = f"Priority: {priorities.name(t.priority)}"
+        if not view.cards_on():
+            self.setToolTip(f"{t.title}: {priorities.name(t.priority)}")
         for w in self.findChildren(QWidget):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._press: QPoint | None = None
@@ -564,6 +579,9 @@ class PrioritiesView(QWidget):
         self.cards: dict[str, Card] = {}
         #: The rows inside the cards, by their task: a subtask with two parents on the board is a row in each.
         self.rows: dict[str, list[Row]] = {}
+        #: The browse window's task card (release 5.218, decision 942: ``browse_cards.BrowseCards``), armed by a card or a
+        #: row the pointer rests on. None, on a board of its own, keeps their tooltips.
+        self.task_cards = None
         self._shown: set[str] = set()
         #: Show's three buttons, by key (``priorities.SHOWS``).
         self.show_buttons: dict[str, QPushButton] = {}
@@ -944,6 +962,28 @@ class PrioritiesView(QWidget):
         self.find_count.clear()
         if render and had and self.model is not None:
             self.render(self.model, self.today, self.sel, self.me)
+
+    # ---- a task's card on hover (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decisions 942 to 944) ----
+    def cards_on(self) -> bool:
+        """Whether a card or a row shows its task's card in place of its tooltip: the browse window's, switched on."""
+        return self.task_cards is not None and self.task_cards.on()
+
+    def card_on(self, w: Card | Row) -> None:
+        """The pointer came onto a card or a row inside one: its own task's card, beside it (a row's with its priority as
+        the note, as its column is its parent's). Nothing while a card is dragged."""
+        if self.task_cards is None or self.dragging:
+            return
+        self.task_cards.widget(w, w.task_id, w.priority_words if isinstance(w, Row) else "")
+
+    def card_off(self, w: Card | Row) -> None:
+        """The pointer left a card or a row: its card goes; from a row back onto its parent's card, that card's comes."""
+        if self.task_cards is None:
+            return
+        holder = self.cards.get(w.holder) if isinstance(w, Row) else None
+        if holder is not None and holder.underMouse():
+            self.card_on(holder)
+        else:
+            self.task_cards.left(w)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - the keys, on a card
         if watched is self.find_box and event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:  # type: ignore[attr-defined]

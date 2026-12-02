@@ -520,5 +520,9 @@ def test_a_card_is_at_most_three_lines(browse):
     assert long.heightForWidth(200) == 2 * step and long.lines(200)[1] and long.lines(200)[0][1].endswith("…")
     assert TwoLines("Short").heightForWidth(200) == TwoLines("Short").fontMetrics().lineSpacing()
     assert not [w for w in card.findChildren(ElidedLabel) if w.objectName() == "fieldLabel"]
+    assert card.toolTip() == ""  # its task's card says its project and parent (release 5.218, decision 944)
+    browse.ctx.settings.task_cards = False  # Settings' switch off (decision 945): its path's tooltip, as before
+    browse.render_list()
+    card = v.cards["T000012"]
     assert "Reactor impeller upgrade" in card.toolTip() and card.toolTip().startswith("Rigging plan\n")
     assert v.cards["T000008"].findChild(QWidget, "prFamily") is not None  # a parent's card keeps its subtasks' line

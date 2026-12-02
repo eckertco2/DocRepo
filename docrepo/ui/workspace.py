@@ -112,6 +112,9 @@ class Workspace(QWidget):
         self.chain.menu.connect(self._tile_menu)
         self.chain.state_clicked.connect(lambda task_id, at: browse.popup_state_menu(task_id, at))
         self.chain.link.connect(self.on_link)
+        # A chain card's task's card on hover (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decision 942).
+        self.chain.hovered.connect(lambda card, on: (browse.task_cards.widget(card, card.task_id) if on
+                                                     else browse.task_cards.left(card)))
         # The chain as a soft panel set in from the workspace's left, top and bottom (release 5.185, decision 859).
         chain_box = QVBoxLayout()
         chain_box.setContentsMargins(8, 8, 0, 8)
@@ -382,6 +385,7 @@ class Workspace(QWidget):
     def _draw_chain(self, m, pages, today) -> None:
         col = self.chain
         col.clear()
+        col.previewed = self.browse.task_cards.on()  # its tiles' tooltips are the card's while it's on (release 5.218)
         c = ws.chain(m, self.here)
         marks = task_tile.marks(m, today)
         col.add_caption("Up the chain")

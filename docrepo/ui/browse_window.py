@@ -50,6 +50,7 @@ from docrepo.safe_fs import WriteRefused
 from docrepo.save import EmailItem, SaveError, SaveResult, add_quick_task, note_to_task
 from docrepo.tasks import TaskError
 from docrepo.ui.context import AppContext
+from docrepo.ui.browse_cards import BrowseCards
 from docrepo.ui.dialogs import LabelDialog, PersonDialog
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.lists import glossaries as glossary_list
@@ -357,6 +358,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         # says since release 5.174 (decision 815; on Today only until then, the workspace plan's decisions 663 and 667).
         self.tree.tile_menu = lambda task_id, menu, own: tile_ui.fill_menu(self, task_id, menu, own, anchor=self.tree, ask_first=self._asks())
         self.tree.task_opened = lambda task_id: workspace_ui.open_row(self, task_id)  # Enter, as a double-click; Shift the other way
+        # A task's card on every task tile here (release 5.218, the design workspace's docs/mods/card-and-now-plan.md,
+        # decisions 942 to 946): one controller, armed by the lists' tile rows, Priorities' cards and the workspace's chain.
+        self.task_cards = BrowseCards(self)
+        self.tree.task_cards = self.task_cards
         lp.addWidget(self.tree, 1)
         self.middle.addWidget(list_page)
         self.settings_view = SettingsView(self.ctx, self.say, lambda title, text: self.confirm(title, text),
@@ -393,6 +398,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.quick_window = None
         self.middle.addWidget(self.timeline)
         self.priorities = PrioritiesView()  # mods log round 2, M0029, M0030 (release 5.23)
+        self.priorities.task_cards = self.task_cards  # its cards' hover (release 5.218, decision 942)
         self.priorities.picked.connect(lambda task_id: setattr(self, "sel", ("task", task_id)))
         self.priorities.open_task.connect(lambda task_id: task_open.open_task(self, task_id, other=task_open.shift_held()))  # release 5.174, decision 815
         self.priorities.state_clicked.connect(lambda task_id, at: self.popup_state_menu(task_id, at))  # decision 564
@@ -1116,6 +1122,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         if view not in VIEW_IDS:
             return
         workspace_ui.leave(self)  # a place picked in the sidebar leaves the workspace for it (release 5.152, decision 682)
+        self.task_cards.hide()  # another view: the task card goes (release 5.218, decision 943)
         if view == "capacity":  # one page for both (decision 229)
             self.timeline.show_capacity()
             view = "timeline"

@@ -56,6 +56,9 @@ RULE_ROLE = Qt.ItemDataRole.UserRole + 9
 NOW_ROLE = Qt.ItemDataRole.UserRole + 10
 #: A group's head (release 5.183, the redesign's decision 856): a ``Head``, painted as a small grey label with no band.
 HEAD_ROLE = Qt.ItemDataRole.UserRole + 11
+#: A task tile's own words for its card's note (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decision
+#: 944): what its tooltip says that the card doesn't, its path aside, such as the Today view's "Added Mon" and "Urgent: due Fri".
+NOTE_ROLE = Qt.ItemDataRole.UserRole + 12
 
 #: The categories' colours, read from the active theme when they're drawn (release 5.180).
 GROUP_COLOURS = tokens.LiveList(tokens.GROUP_KEYS)
@@ -535,25 +538,41 @@ class HtmlDelegate(QStyledItemDelegate):
                 x += 17
         return None
 
-    def helpEvent(self, event, view, option, index) -> bool:  # noqa: N802 - Qt's name
-        """Over a row's icon, what the icon means (decision L7); over a tile's ticks, flag, two-parents mark or marks, what
-        each says (decisions 566 to 570); elsewhere, the row's own tooltip."""
+    def spot_tip(self, option: QStyleOptionViewItem, index: QModelIndex, pos: QPoint) -> str | None:
+        """What a spot of a row says on its own, at ``pos`` (in the list's viewport): the state's icon, what it means
+        (decision L7); a tile's ticks, flag, two-parents mark, kind or marks, what each says (decisions 566 to 570, 786); a
+        ranked task's left edge, its priority (decision L9). None elsewhere. Since release 5.218 (decision 944) these are
+        what a task tile's row still says by tooltip, its card saying the rest."""
         line = index.data(LINE_ROLE)
         if line is not None and index.column() == 0:
             left = option.rect.left() + self.view.cell_pad + 2 + line.icon_offset
-            if line.icon_tip and left - 2 <= event.pos().x() <= left + ROW_ICON + 2:
-                tip = line.icon_tip + (". Click to change the state." if index.data(STATE_ROLE) else "")
-                QToolTip.showText(event.globalPos(), tip, view)
-                return True
-            said = self.line_tip(line, option, index, event.pos())
+            if line.icon_tip and left - 2 <= pos.x() <= left + ROW_ICON + 2:
+                return line.icon_tip + (". Click to change the state." if index.data(STATE_ROLE) else "")
+            said = self.line_tip(line, option, index, pos)
             if said:
-                QToolTip.showText(event.globalPos(), said, view)
-                return True
+                return said
+        bucket = self.view.row_priority(index)
+        if bucket and pos.x() <= 8:
+            return f"Priority: {PRIORITY_NAMES.get(bucket, bucket)}"
+        return None
+
+    def helpEvent(self, event, view, option, index) -> bool:  # noqa: N802 - Qt's name
+        """Over a row's icon, what the icon means (decision L7); over a tile's ticks, flag, two-parents mark or marks, what
+        each says (decisions 566 to 570); at a ranked task's left edge, its priority; elsewhere, the row's own tooltip, its
+        priority under it. A task tile's row with its card on (release 5.218, decision 944) shows no tooltip of its own
+        elsewhere: its card, beside it, says it (``RowTree.task_cards``)."""
+        said = self.spot_tip(option, index, event.pos())
+        if said:
+            QToolTip.showText(event.globalPos(), said, view)
+            return True
+        if self.view.carded(index):
+            QToolTip.hideText()
+            return True
         bucket = self.view.row_priority(index)
         if bucket:  # the row's tooltip names its priority, as its edge shows it only by colour (decision L9)
             said = f"Priority: {PRIORITY_NAMES.get(bucket, bucket)}"
             tip = index.data(Qt.ItemDataRole.ToolTipRole) or index.siblingAtColumn(0).data(Qt.ItemDataRole.ToolTipRole) or ""
-            QToolTip.showText(event.globalPos(), said if event.pos().x() <= 8 or not tip else "\n".join((tip, said)), view)
+            QToolTip.showText(event.globalPos(), "\n".join((tip, said)) if tip else said, view)
             return True
         return super().helpEvent(event, view, option, index)
 
@@ -615,6 +634,11 @@ class RowTree(QTreeWidget):
         self.tile_menu: Callable[[str, QMenu, list], None] | None = None
         #: Enter on a task's row (decision 572): the browse window opens its page.
         self.task_opened: Callable[[str], None] | None = None
+        #: The task card (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decisions 943 and 944): the
+        #: browse window's ``browse_cards.BrowseCards``, told the task tile's row the pointer rests on (``row``) and asked
+        #: whether its switch is on (``on``). None, as in the command palette's list, keeps every row's tooltip.
+        self.task_cards = None
+        self._carded: QTreeWidgetItem | None = None  # the row the card was last told of
         self._state_hover: tuple[QTreeWidgetItem, int] | None = None  # the State cell under the mouse
         self._state_open: tuple[QTreeWidgetItem, int] | None = None  # the State cell whose menu is open
         self._relayout = QTimer(self)
@@ -720,6 +744,7 @@ class RowTree(QTreeWidget):
 
     def startDrag(self, actions) -> None:  # noqa: N802 - Qt's name
         """A row's drag. Where the view asks for drop targets (``set_bins``), each band is one while it lasts (release 5.189)."""
+        self._card_at(None)  # the task card goes as a drag starts (release 5.218, decision 943)
         opened = self.open_bins(self.move_key(self.currentItem()))
         try:
             super().startDrag(actions)
@@ -906,6 +931,7 @@ class RowTree(QTreeWidget):
         """Start filling the list again. Changing the current row while filling doesn't count as picking."""
         self._building = True
         self._forget_strips()
+        self._card_at(None)  # drawn again: the task card goes (release 5.218, decision 943)
         self._state_hover = self._state_open = None
         self.wanted_empty = None
         if self._empty is not None:
@@ -1178,9 +1204,11 @@ class RowTree(QTreeWidget):
         self._empty.move(0, bottom + GAP)
 
     def _hover_from_cursor(self) -> None:
-        """The row under the mouse now: after the list is drawn again or scrolls, it's under a still mouse."""
+        """The row under the mouse now: after the list is drawn again or scrolls, it's under a still mouse. The task card
+        goes (release 5.218, decision 943) until the pointer moves onto a row again."""
         if self._building:
             return
+        self._card_at(None)
         at = self.viewport().mapFromGlobal(QCursor.pos())
         was = self._hover
         self._hover = self.itemAt(at) if self.viewport().rect().contains(at) else None
@@ -1200,6 +1228,7 @@ class RowTree(QTreeWidget):
                     self.viewport().update(self._row_rect(was))
             self._hover = item
             self._sync_strips()
+        self._card_at(event.position().toPoint() if event.buttons() == Qt.MouseButton.NoButton else None)
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().leaveEvent(event)
@@ -1208,6 +1237,44 @@ class RowTree(QTreeWidget):
         self._hover = None
         self._hover_state(None)
         self._sync_strips()
+        self._card_at(None)
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt's name: another view in its place, or the window hidden
+        super().hideEvent(event)
+        self._card_at(None)
+
+    # ---- the task card (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decisions 943 and 944) ----
+    def carded(self, index: QModelIndex) -> bool:
+        """Whether a row is a task tile whose card takes its tooltip's place: a ``Line`` with ``tile`` and a ("task", id)
+        key, with the browse window's card switched on (Settings, decision 945)."""
+        if self.task_cards is None or not index.isValid():
+            return False
+        first = index.siblingAtColumn(0)
+        line, key = first.data(LINE_ROLE), first.data(KEY_ROLE)
+        return (isinstance(line, Line) and line.tile and isinstance(key, tuple) and len(key) == 2 and key[0] == "task"
+                and self.task_cards.on())
+
+    def _card_at(self, pos: QPoint | None) -> None:
+        """The card follows the pointer: a task tile's row under it, away from the spots that say something of their own
+        (``HtmlDelegate.spot_tip``: the state's icon, the ticks, flag, two-parents mark, kind, marks and the priority's
+        edge), arms it; anywhere else, or None (the list left, scrolled, drawn again, hidden, a drag, a button held), takes
+        it away. The card is told only when the row changes, so it keeps its hover time while the pointer moves on a row."""
+        if self.task_cards is None:
+            return
+        item = None
+        if pos is not None:
+            index = self.indexAt(pos)
+            found = self.itemFromIndex(index) if index.isValid() else None
+            if found is not None and self.carded(index):
+                option = QStyleOptionViewItem()
+                self.initViewItemOption(option)
+                option.rect = self.visualRect(index)
+                if not self.itemDelegate().spot_tip(option, index, pos):
+                    item = found
+        if item is self._carded:
+            return
+        self._carded = item
+        self.task_cards.row(self, item)
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
         at = self.viewport().mapFromGlobal(event.globalPos())

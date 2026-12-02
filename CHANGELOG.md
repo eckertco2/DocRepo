@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.218 is for the train of Thursday 2026-12-03 (the design workspace's `docs/mods/card-and-now-plan.md`, decision 955); not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.218 | 2026-12-01 | The card on every task tile (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 942 to 947, taken as recommended). The card the Today side panel shows when the pointer rests on a task (its whole title, Project, Under, State, the latest updates, waiting and the next two dates) now shows in the browse tool too, after Windows' hover time, beside the row: a task's row in any list (the Task tree, label groups, Review, the Today view with its Due rows and Now, Agendas, the lists and Search everything's task results), a card on the Priorities board and a subtask's row inside one, and a card in a workspace's chain. In a list it goes beside the row on the right, over the page's edge, else on the left; it goes on another row, off the list, a click, a key, a scroll, a drag, the list drawn again, another view or another program in front, and never takes the keyboard. It takes the place of a task row's path tooltip; the circle's, the depth ticks', the flag's, the two parents', the kind's, the marks' and the priority mark's tooltips stay, with no card over them. Under its facts, the row's own words: the Today view's "Added Tue 1 Dec" and "Urgent: due …", "Working on it" on Now, a search result's or an agenda item's second line. Settings → Today has **Show a task's card when the pointer rests on it**, on to start: off, no card anywhere, the side panel included, and every tooltip as before. No schema change; one new setting, `task_cards`. |
+
 ## Second train of 2026-12-01
 
 Releases 5.214 to 5.216, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Merge all three and then push"), a few hours after the train of 2026-12-01: 5.214 (a path kept when it can't be found) fixes an error the owner reported, and 5.215 (every glossary at once) and 5.216 (a meeting's notes from any meeting row, named by its date), planned for the next Thursday's train (decision 939), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group B (the design workspace's `docs/mods/paths-glossaries-meetings-plan.md`, decisions 923 to 939, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-second-test.md`.
