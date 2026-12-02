@@ -269,6 +269,7 @@ def test_a_move_with_the_current_task_on_today_keeps_its_place(working):
 
 def test_a_move_with_the_current_task_in_the_middle(working):
     conn, root, fs, first, now, b, c = working
+    current.take(conn, "T000012")  # Now keeps the task before when another is started (release 5.219): take it off first
     current.start(conn, "T000002")  # the second item's task, between two that are shown
     assert shown(conn) == [first, b, c]
     edits.move_today_item(conn, root, fs, c, AT, to="top")

@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from docrepo import current as now_list
 from docrepo import appbar, db, edits, key_dates, markup, meetings, notes_page, panel_rules, selection, task_tile, urgency, waits
 from docrepo.detail import Pages, PageState, esc
 from docrepo.dates import WEEKDAYS
@@ -679,6 +680,15 @@ class TodayPanel(QWidget):
         self._dragging = False  # a drag of files, links or an email is over the panel (decision 407)
         self._moving: int | None = None  # the Today item one of its rows is being dragged to move (release 5.148)
         self._moved: tuple[int, int, str] | None = None  # where that drag was dropped: the item, the row beside, before or after
+        # Now (release 5.219, the design workspace's docs/mods/card-and-now-plan.md, decisions 951 and 952): its rows, the first
+        # the current task's, and its heading; a Now row being dragged (its task), and where a drag was dropped: a Today row
+        # joining Now at a place, a Now row to a place on Now, or off Now (onto the list, beside a row or on a bin).
+        self.now_rows: list[_Row] = []
+        self.now_row: _Row | None = None
+        self.now_head: QLabel | None = None
+        self._now_moving: str | None = None
+        self._joined: tuple[int, int] | None = None
+        self._now_dropped: tuple | None = None
         self._drop_at: _EdgeFrame | None = None  # the row a drop would go to, marked
         self._cover_target: _EdgeFrame | None = None  # the same, under the cover
         self._grow = QVariantAnimation(self)
@@ -949,7 +959,8 @@ class TodayPanel(QWidget):
         self.heads = []
         self.band_rows = {}
         self._add_meeting_line(m)  # first, the next meeting (release 5.127, decision 490)
-        # Now: the current task (release 5.177, the current task plan's decision 828), shown once, so its band leaves it out.
+        # Now: the current task (release 5.177, the current task plan's decision 828), and since release 5.219 every task on
+        # Now in the owner's order (decision 951), each shown once, so its band leaves it out.
         self.now_row = None
         now = current_ui.add_now_panel(self, m, today)
         # In priority bands (release 5.154, decision 688), each named while widened, each band's urgent tasks first (release
@@ -957,7 +968,7 @@ class TodayPanel(QWidget):
         workdays = self.browse._workdays()
         bands = today_bands(m, today, workdays, now)
         hot = urgency.urgent_ids(m, (a for _, _, g in bands for a in g), today, workdays)
-        total = sum(len(items) for _, _, items in bands) + sum(1 for a in m.today_items() if now and a.subject == now)
+        total = sum(len(items) for _, _, items in bands) + sum(1 for a in m.today_items() if a.subject in now)
         self.count.setProperty("total", total)
         self._say_count()
         shown = {band for band, _name, _items in bands}
@@ -1197,6 +1208,8 @@ class TodayPanel(QWidget):
         The panel stays open while it is."""
         task_id, item_id = row.task_id, row.item_id
         moves = self._move_lines(row)
+        if getattr(row, "on_now", False):  # a row under Now moves among Now's (release 5.219, decision 952)
+            moves = current_ui.now_moves(self.browse, task_id, [r.task_id for r in self.now_rows])
         if task_id is None:
             menu = QMenu(self)
             menu.setToolTipsVisible(True)
@@ -1338,34 +1351,186 @@ class TodayPanel(QWidget):
         return lines
 
     def can_drag_rows(self) -> bool:
-        """Today's rows are dragged into order while the panel is widened, with its list showing (decision 643)."""
-        return self.hover.wide and self._detail is None and self.stack.currentIndex() == 0 and len(self.rows) > 1
+        """Today's rows are dragged into order while the panel is widened, with its list showing (decision 643); since
+        release 5.219 Now's too, within Now or between Now and the list (decision 952)."""
+        return self.hover.wide and self._detail is None and self.stack.currentIndex() == 0 and len(self.rows) + len(self.now_rows) > 1
 
     def start_row_drag(self, row: _Row) -> None:
         """Drag a Today row to a new place. Its drag carries its item in a format of its own, so it's never taken for a file
-        (decision 648); the move is made once the drag is over, as the rows are drawn again then."""
+        (decision 648); the move is made once the drag is over, as the rows are drawn again then. Since release 5.219 a row
+        under Now is dragged the same way (decision 952): within Now, or out onto the list; and a Today row dropped on Now
+        joins it there."""
+        on_now = row in self.now_rows
+        task_id, item_id = row.task_id, row.item_id
         mime = QMimeData()
-        mime.setData(ROW_MIME, QByteArray(str(row.item_id).encode("ascii")))
+        mime.setData(ROW_MIME, QByteArray(("" if item_id is None else str(item_id)).encode("ascii")))
         drag = QDrag(row)
         drag.setMimeData(mime)
         drag.setPixmap(row.grab())
         drag.setHotSpot(row.mapFromGlobal(QCursor.pos()))
         self.preview.hide()  # release 5.200, decision 886
-        self._moving, self._moved, self._binned = row.item_id, None, None
+        self._moving, self._moved, self._binned = (None if on_now else item_id), None, None
+        self._now_moving, self._joined, self._now_dropped = (task_id if on_now else None), None, None
         self._open_bins(row)  # a task's drag makes the groups targets (release 5.154, decision 690; 5.189, 864)
+        if on_now and self._dimmed is None:  # a row under Now whose task isn't on Today: no groups, but dimmed all the same
+            effect = QGraphicsOpacityEffect(row)
+            effect.setOpacity(0.35)
+            row.setGraphicsEffect(effect)
+            self._dimmed = row
         try:
             self.run_drag(drag)
         finally:
             self._moving = None
+            self._now_moving = None
             self._show_row_line(None)
             self._close_groups()
         moved, self._moved = self._moved, None
         binned, self._binned = self._binned, None
-        if binned is not None:
+        joined, self._joined = self._joined, None
+        now_dropped, self._now_dropped = self._now_dropped, None
+        if now_dropped is not None and task_id:
+            self.now_dropped(task_id, item_id, now_dropped)
+        elif joined is not None:
+            self.join_now(*joined)
+        elif binned is not None:
             self.bin_item(*binned)
         elif moved is not None:
             self.move_item(moved[0], beside=(moved[1], moved[2]))
         self._hover_timer.start()
+
+    def _row_dragging(self) -> bool:
+        """Whether one of the panel's own rows is being dragged: a Today row, or one under Now (release 5.219)."""
+        return self._moving is not None or self._now_moving is not None
+
+    # ================= Now's rows dragged (release 5.219, the design workspace's docs/mods/card-and-now-plan.md, 952) =================
+    def now_slot(self, at: QPoint) -> int | None:
+        """Where on Now a drag at ``at``, a point on the screen, would land: 0 (the top, on its heading too) to the number of
+        tasks on Now (the bottom), by the halves of Now's rows; None away from Now."""
+        if not self.now_rows or self.stack.currentIndex() != 0:
+            return None
+        viewport = self.scroll.viewport()
+        if not viewport.rect().contains(viewport.mapFromGlobal(at)):
+            return None
+        box = self.now_rows[0].parentWidget()
+        if box is None or not box.rect().contains(box.mapFromGlobal(at)):
+            return None
+        y = box.mapFromGlobal(at).y()
+        return next((i for i, r in enumerate(self.now_rows) if y < r.geometry().center().y()), len(self.now_rows))
+
+    def _show_now_line(self, slot: int) -> None:
+        """The line where a drag will land on Now: over the ``slot``-th row, or under the last."""
+        rows = self.now_rows
+        self._show_row_line((rows[slot], "before") if slot < len(rows) else (rows[-1], "after"))
+
+    def _unlight(self) -> None:
+        """No band lit: the drag is over Now, not the groups."""
+        if self.bins is not None and self.bins.hot is not None:
+            self.bins.set_hot(None)
+            self._light(None)
+
+    def _join_over(self, moving: int, event) -> int | None | bool:
+        """A Today row's drag over Now (decision 952): the place on Now it would join at, with its line shown; None over Now
+        where it can't (a note, or a task that can't be on Now); False away from Now, where the list's own rules take it."""
+        slot = self.now_slot(self.mapToGlobal(event.position().toPoint()))
+        if slot is None:
+            return False
+        self._unlight()
+        row = next((r for r in self.rows if r.item_id == moving), None)
+        if row is None or not row.task_id or not now_list.can_be_on_now(self._model(), row.task_id):
+            self._show_row_line(None)
+            event.ignore()
+            return None
+        self._show_now_line(slot)
+        event.setDropAction(Qt.DropAction.MoveAction)
+        event.accept()
+        return slot
+
+    def _now_drag_over(self, task_id: str, event) -> tuple | None:
+        """A Now row's drag moved or dropped here (decision 952): what a drop would do, with its line shown. ("place", n): to
+        the n-th place on Now; ("bin", target): off Now and onto a bin, which sets its priority as any row's drop does;
+        ("off", beside): off Now, back into its band, beside a row of its own band and half (an item and "before" or
+        "after") or at the place it kept (None). None where nothing would change, or away from the list. A task that isn't
+        on Today moves only within Now."""
+        at = self.mapToGlobal(event.position().toPoint())
+        ids = [r.task_id for r in self.now_rows]
+        row = next((r for r in self.now_rows if r.task_id == task_id), None)
+        slot = self.now_slot(at)
+        found: tuple | None = None
+        line: tuple[_Row, str] | None = None
+        if row is not None and slot is not None:
+            self._unlight()
+            if slot not in (ids.index(task_id), ids.index(task_id) + 1):  # where it is: nothing
+                found = ("place", slot)
+        elif row is not None and row.item_id is not None:
+            viewport = self.scroll.viewport()
+            on_bin = self._bin_under(event)
+            if on_bin is not False:  # a bin, or its own band's head: off Now, into its band (and that bin's priority)
+                found = ("bin", on_bin) if on_bin is not None else ("off", None)
+            elif viewport.rect().contains(viewport.mapFromGlobal(at)):
+                line = self.row_target(at)
+                if line is not None and _half(line[0]) != _half(row):
+                    line = None  # beside a row only of its own band and half, as any row's drag (decisions 689 and 820)
+                found = ("off", (line[0].item_id, line[1]) if line is not None else None)
+        if found is not None and found[0] == "place":
+            self._show_now_line(found[1])
+        else:
+            self._show_row_line(line)
+        if found is None:
+            event.ignore()
+        else:
+            event.setDropAction(Qt.DropAction.MoveAction)
+            event.accept()
+        return found
+
+    def join_now(self, item_id: int, slot: int) -> None:
+        """A Today row dropped on Now (decision 952): its task joins Now at ``slot`` and stays on Today, said under the list."""
+        m = self._model()
+        a = next((x for x in m.today_items() if x.id == item_id), None)
+        if a is None or not a.subject or not now_list.can_be_on_now(m, a.subject):
+            return
+        now_list.put(self.ctx.conn, a.subject, slot)
+        ids = now_list.stored(self.ctx.conn)
+        at = ids.index(a.subject) if a.subject in ids else 0
+        self.tell_state(f"{m.task(a.subject).title}: on Now, "
+                        + ("the task you're working on." if at == 0 else f"{at + 1} of {len(ids)}."), None)
+        self._now_changed()
+
+    def now_dropped(self, task_id: str, item_id: int | None, found: tuple) -> None:
+        """A Now row dropped (decision 952): to a new place on Now (``current.place``), or off Now, back into its band beside
+        the row it was dropped by, or onto a bin, whose priority it takes (``bin_item``)."""
+        kind, what = found
+        ids = [r.task_id for r in self.now_rows]
+        if kind == "place" and task_id in ids:
+            at = ids.index(task_id)
+            new = [x for x in ids if x != task_id]
+            new.insert(what if what <= at else what - 1, task_id)
+            now_list.place(self.ctx.conn, new)
+            self._now_changed()
+            return
+        if kind not in ("bin", "off") or item_id is None:
+            return
+        now_list.take(self.ctx.conn, task_id)
+        if kind == "bin":
+            self.bin_item(item_id, what)  # it says what the bin did, with Undo
+            return
+        t = self._model().tasks.get(task_id)
+        self.tell_state(f"{t.title if t else 'It'}: off Now, back in its band.", None)
+        if what is not None:
+            self.move_item(item_id, beside=what)
+        self._now_changed()
+
+    def _now_changed(self) -> None:
+        """Now changed from the panel: the browse window's Today drawn again, and the panel once."""
+        with self._drawn_once():
+            current_ui.redraw(self.browse)
+        self.refresh()
+
+    def add_to_now(self, task_id: str | None) -> None:
+        """Shift+W on the keyboard's row (release 5.219, decision 949): Add to Now, the task at the bottom of Now."""
+        if task_id:
+            with self._drawn_once():
+                current_ui.add_to_now(self.browse, task_id, tell=self.tell_state)
+            self.refresh()
 
     # ================= the bins (release 5.154, decisions 690 and 691) =================
     def _open_bins(self, row: _Row) -> None:
@@ -1500,6 +1665,10 @@ class TodayPanel(QWidget):
         email (decision 648)."""
         return self._moving if self._moving is not None and event.mimeData().hasFormat(ROW_MIME) else None
 
+    def _now_drag(self, event) -> str | None:
+        """The task whose row under Now a drag over the panel is moving (release 5.219, decision 952); None for anything else."""
+        return self._now_moving if self._now_moving is not None and event.mimeData().hasFormat(ROW_MIME) else None
+
     def row_target(self, at: QPoint) -> tuple[_Row, str] | None:
         """Where a dragged row would land, for a point on the screen: before or after the Today row under it, by its halves
         (the gap between two rows is the lower one's); None away from Today's rows."""
@@ -1519,7 +1688,7 @@ class TodayPanel(QWidget):
             self.row_line.hide()
             return
         row, where = target
-        box = row.geometry()
+        box = QRect(row.mapTo(self.list_widget, QPoint(0, 0)), row.size())  # a row under Now is inside Now's box (5.219)
         self.row_line.setGeometry(box.left(), box.top() - 2 if where == "before" else box.bottom() + 1, box.width(), 2)
         self.row_line.show()
         self.row_line.raise_()
@@ -1666,12 +1835,13 @@ class TodayPanel(QWidget):
     def can_preview(self) -> bool:
         """A row's preview shows while the panel is widened on its list, with nothing dragged over it: at rest the panel is
         about to widen, and a task's page or a drag has the room."""
-        return (self.isVisible() and self.hover.wide and self._detail is None and not self._dragging and self._moving is None
+        return (self.isVisible() and self.hover.wide and self._detail is None and not self._dragging and not self._row_dragging()
                 and self.stack.currentIndex() == 0)
 
     def preview_rows(self) -> list[_EdgeFrame]:
-        """The rows that preview a task: Today's tasks, Now, and Due in the next 7 days, as shown."""
-        rows = [*self.rows, getattr(self, "now_row", None), *getattr(self, "extras", [])]
+        """The rows that preview a task: Today's tasks, Now's (release 5.219: each task on Now), and Due in the next 7 days,
+        as shown."""
+        rows = [*self.rows, *self.now_rows, *getattr(self, "extras", [])]
         return [w for w in rows if isinstance(w, _EdgeFrame) and w.preview_task and w.isVisibleTo(self)]
 
     def preview_row(self, row: _EdgeFrame) -> None:
@@ -1713,7 +1883,7 @@ class TodayPanel(QWidget):
         """What keeps it wide after the pointer leaves: the box has the cursor, a menu is open, or a detail is showing."""
         grip = getattr(self, "grip", None)
         return (self.box.hasFocus() or self._menu_open or self._detail is not None or self.isActiveWindow() or self._dragging
-                or self._moving is not None or (grip is not None and grip.dragging() and self.hover.wide))
+                or self._row_dragging() or (grip is not None and grip.dragging() and self.hover.wide))
 
     def _hover_ms(self) -> int | None:
         return self.settings.inner_edge_hover_ms if self._on_inner_edge() else None
@@ -1750,8 +1920,8 @@ class TodayPanel(QWidget):
         wide = self.hover.wide
         for row in self.rows:
             row.set_wide(wide)
-        if getattr(self, "now_row", None) is not None:  # the current task's row, under Now (release 5.177)
-            self.now_row.set_wide(wide)
+        for row in self.now_rows:  # the rows under Now (release 5.177; each task on Now since release 5.219)
+            row.set_wide(wide)
         for w in getattr(self, "extras", []):
             w.setVisible(wide)
         self.box_row.setVisible(wide and self._detail is None)
@@ -1839,7 +2009,7 @@ class TodayPanel(QWidget):
         top = self.top.height()
         x = 0 if self.place_.side == "right" else self.width() - GRIP_WIDTH
         grip.setGeometry(x, top, GRIP_WIDTH, max(0, self.height() - top))
-        shown = self._detail is None and not self._dragging and self._moving is None
+        shown = self._detail is None and not self._dragging and not self._row_dragging()
         grip.setToolTip("Drag to set the width it widens to. Right-click the top line to reset it" if self.hover.wide
                         else "Drag to set its width at rest. Right-click the top line to reset it")
         grip.setVisible(shown or grip.dragging())
@@ -1857,17 +2027,22 @@ class TodayPanel(QWidget):
     def drop_targets(self) -> list[_EdgeFrame]:
         """The rows a drop can go to: Today's tasks, and the tasks under Reminders and Due in the next 7 days, as shown; the
         meeting line's task, once it's linked to one (release 5.127); and the current task's row under Now, on Today or
-        off it (release 5.197, decision 873), which stays out of ``rows`` and ``extras``: it isn't dragged or a keyboard row."""
-        rows = [*self.rows, getattr(self, "now_row", None), *getattr(self, "extras", []), getattr(self, "meeting_line", None)]
+        off it (release 5.197, decision 873), which stays out of ``rows`` and ``extras``: it isn't a keyboard row. Since release
+        5.219 each task's row under Now (decision 951)."""
+        rows = [*self.rows, *self.now_rows, *getattr(self, "extras", []), getattr(self, "meeting_line", None)]
         return [w for w in rows if isinstance(w, _EdgeFrame) and w.task_id and w.isVisibleTo(self)]
 
     def target_at(self, at: QPoint) -> _EdgeFrame | None:
-        """The task row under ``at``, a point on the screen, in the list as it shows."""
+        """The task row under ``at``, a point on the screen, in the list as it shows. Now's heading is its first task's
+        (release 5.219, decision 953, amending 5.197's drops)."""
         if self.stack.currentIndex() != 0:
             return None
         viewport = self.scroll.viewport()
         if not viewport.rect().contains(viewport.mapFromGlobal(at)):
             return None
+        head = self.now_head
+        if head is not None and self.now_row is not None and head.isVisibleTo(self) and head.rect().contains(head.mapFromGlobal(at)):
+            return self.now_row
         return next((w for w in self.drop_targets() if w.rect().contains(w.mapFromGlobal(at))), None)
 
     def _mark_drop(self, target: _EdgeFrame | None) -> None:
@@ -1906,7 +2081,7 @@ class TodayPanel(QWidget):
         self._hover_timer.start()
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        if self._row_drag(event) is not None:  # one of its own rows, being moved (decision 648)
+        if self._row_drag(event) is not None or self._now_drag(event) is not None:  # one of its own rows, being moved (648)
             event.setDropAction(Qt.DropAction.MoveAction)
             event.accept()
             return
@@ -1921,7 +2096,13 @@ class TodayPanel(QWidget):
             self.drop_cover.cover(email=kind == "outlook")
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
+        now_task = self._now_drag(event)
+        if now_task is not None:  # a row under Now (release 5.219, decision 952)
+            self._now_drag_over(now_task, event)
+            return
         moving = self._row_drag(event)
+        if moving is not None and self._join_over(moving, event) is not False:  # over Now: it joins Now there (952)
+            return
         if moving is not None:
             on_bin = self._bin_under(event)
             if on_bin is not False:  # over the bins: no line, and a drop only on a bin (release 5.154)
@@ -1948,7 +2129,17 @@ class TodayPanel(QWidget):
             self.drag_over()
 
     def dropEvent(self, event) -> None:  # noqa: N802
+        now_task = self._now_drag(event)
+        if now_task is not None:  # a row under Now (release 5.219, decision 952): made once the drag is over
+            found = self._now_drag_over(now_task, event)
+            self._show_row_line(None)
+            self._now_dropped = found
+            return
         moving = self._row_drag(event)
+        if moving is not None and (slot := self._join_over(moving, event)) is not False:  # onto Now: it joins Now (952)
+            self._show_row_line(None)
+            self._joined = (moving, slot) if slot is not None else None
+            return
         if moving is not None and (on_bin := self._bin_under(event)) is not False:  # a drop on a bin (release 5.154, decision 691)
             self._show_row_line(None)
             if on_bin is None:
@@ -2172,6 +2363,8 @@ class TodayPanel(QWidget):
             self.remove(current.item_id)
         elif key == Qt.Key.Key_W and not event.modifiers() and current is not None and current.task_id:
             self.work_on(current.task_id)  # Work on it, as the row's link (release 5.199, decision 884)
+        elif key == Qt.Key.Key_W and event.modifiers() == Qt.KeyboardModifier.ShiftModifier and current is not None:
+            self.add_to_now(current.task_id)  # Add to Now, at its bottom (release 5.219, decision 949)
         elif key == Qt.Key.Key_N and not event.modifiers() and self.add_button.isVisible():
             self.open_box()  # "Add a task" from the keyboard (release 5.189)
         elif key == Qt.Key.Key_F5:  # the calendar read again (release 5.127, decision 493)

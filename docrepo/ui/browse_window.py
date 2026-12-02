@@ -222,7 +222,9 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                               # The weekly review (release 5.128): R marks a project reviewed in step 4.
                               ("R", lambda: None if self._typing() else review_list.mark_reviewed(self)),
                               # Work on it (release 5.152, the workspace plan's decision 663): the selected task's workspace.
-                              ("W", lambda: workspace_ui.work_key(self))):
+                              ("W", lambda: workspace_ui.work_key(self)),
+                              # Add to Now (release 5.219, decision 949): the selected task at the bottom of Now.
+                              ("Shift+W", lambda: workspace_ui.add_key(self))):
             QShortcut(QKeySequence(keys), self, handler)
         # Review's Next and Back (release 5.128) work from the list pane, so the task page keeps its own Alt+Left, back to
         # All notes (release 5.140): two shortcuts on one key where focus is would fire neither.
@@ -1146,10 +1148,12 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         new = None
         if v == "today":
             # The first task as Today shows it (release 5.176, decision 820: urgent first in each band). Since release 5.217
-            # (decision 941) the current task's item is left out, as its band leaves it out, so a task drawn under Now isn't
-            # taken for its band's first; with no other task on Today, the current task, the one task row shown.
-            now = current.get(self.conn, m)
-            first = next((a.subject for a in today_order(m, self._now().date(), self._workdays(), now) if a.subject), now)
+            # (decision 941) the current task's item is left out, as its band leaves it out, and since release 5.219 every task
+            # on Now's (decision 951), so a task drawn under Now isn't taken for its band's first; with no other task on Today,
+            # the current task, the first under Now.
+            now = current.listed(self.conn, m)
+            first = next((a.subject for a in today_order(m, self._now().date(), self._workdays(), now) if a.subject),
+                         now[0] if now else None)
             new = ("task", first) if first else None
         elif v == "unfiled":
             caps = m.unfiled_captures()

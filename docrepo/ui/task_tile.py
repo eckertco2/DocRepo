@@ -216,14 +216,22 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
         from docrepo.ui import current_ui
 
         k = task_menus.key_column()
-        if current.is_current(browse.conn, m, task_id):  # the current task's menu starts with its end (release 5.177, decision 827)
+        # The menu of a task on Now starts with its end (release 5.177, decision 827; any task on Now since 5.219, decision 950).
+        on_now = current.is_on_now(browse.conn, task_id, m)
+        if on_now:
             stop = menu.addAction(icon("close"), current_ui.STOP, lambda: current_ui.stop(browse, task_id))
-            stop.setToolTip("It's no longer the task you're working on: Now on Today goes")
+            stop.setToolTip("Off Now: it's no longer one of the tasks you're working on; the next on Now comes up if it was first")
             menu.addSeparator()
-        # Work on it makes the task the current one too (release 5.177, decision 826); Enter and a double-click only open it.
+        # Work on it makes the task the current one too (release 5.177, decision 826), first on Now (5.219, decision 949);
+        # Enter and a double-click only open it.
         work = QAction(icon("workspace"), f"{workspace_ui.WORK_ON_IT}{k}W", menu)
         work.setToolTip(workspace_ui.WORK_TIP + "; it becomes the task you're working on, first on Today under Now")
         work.triggered.connect(lambda: current_ui.work_on(browse, task_id))
+        add = None  # Add to Now, after Work on it: at the bottom of Now, opening nothing (decision 949)
+        if not on_now and current.can_be_on_now(m, task_id):
+            add = QAction(icon("add"), f"{current_ui.ADD}{k}{current_ui.ADD_KEY}", menu)
+            add.setToolTip(current_ui.ADD_TIP)
+            add.triggered.connect(lambda: current_ui.add_to_now(browse, task_id))
         opened = QAction(icon("open"), f"Open the task page{k}" if work_first else f"Open{k}Enter", menu)
         opened.setToolTip("Its page, beside the list" if work_first else "Its page, with the keyboard in it: a double-click does the same")
         opened.triggered.connect(lambda: open_task(browse, task_id))
@@ -231,8 +239,10 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
         f = QFont(first.font())
         f.setBold(True)
         first.setFont(f)
-        for a in ((work, opened) if work_first else (opened, work)):
-            menu.addAction(a)
+        # The two ways to open first, as a double-click and Shift (decision 815), then Add to Now (decision 949).
+        for a in ((work, opened, add) if work_first else (opened, work, add)):
+            if a is not None:
+                menu.addAction(a)
         menu.setDefaultAction(first)
     own = list(own)
     if own or ask_first:

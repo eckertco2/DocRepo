@@ -1270,6 +1270,17 @@ def work_key(browse: BrowseWindow) -> None:
         current_ui.work_on(browse, browse.sel[1])
 
 
+def add_key(browse: BrowseWindow) -> None:
+    """Shift+W: the selected task at the bottom of Now, nothing opened (release 5.219, the design workspace's
+    ``docs/mods/card-and-now-plan.md``, decision 949)."""
+    if browse._typing():
+        return
+    if browse.sel and browse.sel[0] == "task":
+        from docrepo.ui import current_ui
+
+        current_ui.add_to_now(browse, browse.sel[1])
+
+
 def open_row(browse: BrowseWindow, task_id: str) -> None:
     """A task row's double-click or Enter: as Settings' Open a task in says, its workspace or its page, and the other with
     Shift (release 5.174, decision 815, in place of 667's Today only and 572's page)."""
