@@ -1,6 +1,7 @@
 """Today in the owner's order (release 5.148, the design workspace's ``docs/mods/today-order-plan.md``, decisions 643 to 648),
 driven offscreen over the sample data: a row dragged in the Today view and in the widened side panel, the line where it
-lands, Alt+Up and Alt+Down, Move to top and Move to bottom, and a file still dropped on a task's row."""
+lands, Alt+Up and Alt+Down, Move to top and Move to bottom, and a file still dropped on a task's row. Since release 5.217
+(``docs/mods/card-and-now-plan.md``, decision 940) a drag in the panel and Alt+Up in the view with the current task on Today."""
 from __future__ import annotations
 
 import os
@@ -14,7 +15,7 @@ from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, Qt, Q
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, edits, hotkey, prompts  # noqa: E402
+from docrepo import capacity, current, db, edits, hotkey, prompts  # noqa: E402
 from docrepo.app import CaptureApp  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
@@ -379,3 +380,67 @@ def test_move_to_top_and_bottom_on_the_panels_menus(app, panel, monkeypatch):
     assert "Move to top" in shown[-1] and "Move to bottom" not in shown[-1] and "Work on it" in shown[-1]  # the tile's menu
     shown[-1]["Move to top"].trigger()
     assert panel.rows[0].item_id == task and Model(app.ctx.conn).today_items()[0].id == task
+
+
+# ---- with the current task on Today (release 5.217, decision 940) ----
+def put_working(app) -> tuple[int, list[int]]:
+    """``put``'s three, and a task carried over from Monday as well, made the current task: under Now, and so not one of the
+    list's rows. Its item, and the three."""
+    c = app.ctx
+    mine = put(app)
+    edits.add_to_today(c.conn, c.data_root, c.fs, "T000002", "", MONDAY)
+    current.start(c.conn, "T000002")
+    app.browse.refresh(render=False)
+    if app.panel is not None:
+        app.panel.refresh()
+    now = next(a.id for a in Model(c.conn).today_items() if a.subject == "T000002")
+    return now, mine
+
+
+def test_a_row_dragged_in_the_widened_panel_with_a_task_current(app, panel, monkeypatch):
+    now, (carried, note, task) = put_working(app)
+    said: list[str] = []
+    monkeypatch.setattr(app.browse, "say", lambda text, error=False: said.append(text))
+    wide(panel)
+    assert panel.now_row is not None and now not in [r.item_id for r in panel.rows]
+    assert order(app, [carried, now, note, task]) == [carried, now, note, task]
+    seen: list = []
+    monkeypatch.setattr(panel, "run_drag", drag_to(panel, panel_row(panel, carried), "before", seen))
+    panel.start_row_drag(panel_row(panel, task))
+    assert not any("changed since" in x for x in said)
+    assert order(app, [carried, now, note, task]) == [task, carried, now, note]  # the current task's item kept its place
+    assert [r.item_id for r in panel.rows][-3:] == [task, carried, note]
+
+
+def test_alt_up_in_the_view_with_a_task_current(app):
+    now, (carried, note, task) = put_working(app)
+    browse = show_today(app)
+    said: list[str] = []
+    browse.say = lambda text, error=False: said.append(text)
+    tree = browse.tree
+    assert rows_in_order(tree)[-3:] == [carried, note, task]  # the current task is under Now, with no place to move to
+    tree.setCurrentItem(today_row(tree, task))
+    QApplication.sendEvent(tree, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Up, Qt.KeyboardModifier.AltModifier))
+    QApplication.processEvents()
+    assert not any("changed since" in x for x in said)
+    assert order(app, [carried, now, note, task]) == [carried, now, task, note]
+    assert tree.currentItem() is today_row(tree, task)  # it stays selected, so Alt+Up can go on
+    QApplication.sendEvent(tree, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Up, Qt.KeyboardModifier.AltModifier))
+    assert order(app, [carried, now, note, task]) == [task, carried, now, note]
+
+
+def test_the_today_view_opens_on_its_bands_first_task_not_the_current_one(app):
+    """What the Today view selects when it opens (decision 941): the first task in its bands, the current task's item left out
+    as its band leaves it out; with no other task on Today, the current task, the one task row shown."""
+    c = app.ctx
+    carried, note, task = put(app)
+    current.start(c.conn, "T000012")  # the carried item's task, first on Today: drawn under Now, not first in its band
+    browse = show_today(app)
+    assert browse.sel == ("task", "T000008")  # the note, with no task, is passed over as before
+    edits.close_today_item(c.conn, c.data_root, c.fs, task, "Done", NOW)
+    browse._select_first()
+    assert browse.sel == ("task", "T000012")
+    current.stop(c.conn)
+    edits.reopen_agenda_item(c.conn, c.data_root, c.fs, task, NOW)
+    browse._select_first()
+    assert browse.sel == ("task", "T000012")  # no current task: Today's first, as before

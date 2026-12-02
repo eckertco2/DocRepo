@@ -566,19 +566,24 @@ def move_today_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_
 
     Since release 5.176 (the urgency plan's decision 820) a band's urgent tasks come first (``views.today_order``, on the
     day of ``at`` and the owner's ``workdays``, Monday to Friday when not given), and a move keeps to its half as well: the
-    top and the bottom are its half's, and a drag lands only beside an item of its own band and half."""
+    top and the bottom are its half's, and a drag lands only beside an item of its own band and half.
+
+    Since release 5.217 (the design workspace's ``docs/mods/card-and-now-plan.md``, decision 940) the move is worked out on
+    the list as shown, the current task's item left out (it's under Now), and the places are set from the whole of Today,
+    that item included: ``agenda.place_items`` needs every open item, and the current task's keeps its place among the
+    rest, so it goes back there when it stops being current."""
     before = model_now(conn, model)
     items = views.today_order(before, at.date(), workdays, current.stored(conn))  # the current task is under Now (5.177)
     a = next((x for x in items if x.id == item_id), None)
     if a is None:
         raise EditError("That item isn't on Today any more.")
-    order = [x.id for x in items]
+    order = [x.id for x in views.today_order(before, at.date(), workdays)]  # the whole of Today, to place (decision 940)
     hot = urgency.urgent_ids(before, items, at.date(), workdays)
     band = before.today_band(a)
     half = views.today_half(before, a, hot)
     in_band = [x.id for x in items if before.today_band(x) == band]
     same = [x.id for x in items if views.today_half(before, x, hot) == half]
-    where = f" of {TODAY_BAND_NAMES[band]}" if len(in_band) < len(order) else ""  # only when Today has more than one band
+    where = f" of {TODAY_BAND_NAMES[band]}" if len(in_band) < len(items) else ""  # only when Today has more than one band
     if beside is not None:
         if beside[0] in in_band and beside[0] not in same:
             raise EditError("Urgent tasks stay first in their band. Drop it on a bin to change that.")
@@ -596,7 +601,7 @@ def move_today_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_
     else:
         raise EditError(f"A Today item moves to the top, the bottom, up or down, not {to!r}.")
     if agenda.order_of(conn) != order:
-        agenda.place_items(conn, order)  # the order shown, bands and all (decision 688)
+        agenda.place_items(conn, order)  # the order shown, bands and all (decision 688), the current task's item too (940)
     agenda.move_beside(conn, item_id, place[0], place[1])
     what = before.task(a.subject).title if a.subject and a.subject in before.tasks else "The note"
     out = Outcome(f"{what}: {done}." if agenda.order_of(conn) != order else "")  # dropped where it was: nothing to say

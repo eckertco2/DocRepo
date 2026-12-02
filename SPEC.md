@@ -1087,7 +1087,11 @@ A window of its own for one task, built so any of its documents can be found and
   closed, discarded or made a collection by any route stops being current (`current.get` clears it). On Today, the view
   and the side panel, it's first under **Now** (the accent colour), its row with the accent edge and the `now` ground,
   shown once (`views.today_order`'s `current` leaves its item out of its band), on Today or not, with **Log progress** and
-  **Workspace** under its title, at rest and widened; it isn't dragged, and isn't among the panel's keyboard rows. The
+  **Workspace** under its title, at rest and widened; it isn't dragged, and isn't among the panel's keyboard rows. A move
+  of another Today item (a drag, Alt+Up or Alt+Down, Move to top or bottom, a bin's drop) keeps the current task's place:
+  it's worked out on the list as shown, and every open item gets its place, the current task's too, so it's back there
+  when it stops being current (release 5.217, decision 940). The Today view opens on the first task in its bands, and on
+  the current task only when no other task is on Today (941). The
   command `current.open` (Back to the task you're working on) and the hotkey `current_hotkey` (off until set, last in
   `hotkey.HOTKEYS`) open its workspace in front, or say "No current task. Use Work on it on a task." Log progress, opened
   with no email's conversation to go by, starts on it, marked "current task".
