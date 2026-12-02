@@ -1136,13 +1136,15 @@ def _now_on(app, panel, task="T000008", on_today=True) -> None:
     assert panel.now_row is not None and panel.now_row.task_id == task
 
 
-def test_work_on_it_replaces_the_task_worked_on_before(app, panel, monkeypatch):
+def test_work_on_it_puts_it_first_and_keeps_the_one_before_second(app, panel, monkeypatch):
+    """Release 5.219 (decision 954, changing 5.177's replace): the task worked on before stays on Now, second."""
     _now_on(app, panel, "T000012")
     put_on_today(app)
     opened = _opened(monkeypatch)
     next(r for r in panel.rows if r.task_id == "T000008").work_clicked()
     assert opened == [("T000008", True)] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
-    assert panel.now_row.task_id == "T000008" and "T000012" in [r.task_id for r in panel.rows]  # back in its band
+    assert panel.now_row.task_id == "T000008" and [r.task_id for r in panel.now_rows] == ["T000008", "T000012"]
+    assert "T000012" not in [r.task_id for r in panel.rows]  # under Now, not in its band
 
 
 @pytest.mark.parametrize("on_today", [True, False])

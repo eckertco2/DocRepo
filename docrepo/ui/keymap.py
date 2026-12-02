@@ -22,8 +22,9 @@ KEY_MAP = (
     ("P", "Parse, Plan", "", "On the timeline: Plan mode, to drag dates (Ctrl+Z undoes a drop)", "Alt+P runs Parse and populate"),
     ("M", "Discussion or meeting", "", "Notes of a discussion or meeting for the selected task: its meeting, or a new one under it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
-    ("W", "Work on it", "", "The selected task's workspace: the chain of tasks above it, its notes and theirs, its dates and resources. "
-                            "On Today, Enter and a double-click open it too; Esc goes back", ""),
+    ("W", "Work on it", "", "The selected task's workspace: the chain of tasks above it, its notes and theirs, its dates and resources; "
+                            "it's first on Now. On Today, Enter and a double-click open it too; Esc goes back. Shift+W: Add to Now, "
+                            "at its bottom, opening nothing", ""),
 )
 OTHER_KEYS = (
     ("Ctrl+Shift+Space", "Opens the capture window (the main hotkey)"),
@@ -39,7 +40,7 @@ OTHER_KEYS = (
     ("1 to 4, 0", "On the Priorities board: puts the selected card in Critical, High, Medium or Parking lot, or takes it out (0)"),
     ("Alt+Up, Alt+Down", "On the Priorities board: moves the selected card up or down in its bucket. The arrow keys move between cards; "
                          "Enter opens the task. In Templates: moves the selected row among those beside it. On Today: moves the selected "
-                         "item up or down the list, which keeps that order (release 5.148)"),
+                         "item up or down the list, which keeps that order (release 5.148), and a task under Now among Now's (release 5.219)"),
     ("Q", "On the Timeline: Quick edit for the selected row (release 5.91; a double-click is Edit task, as everywhere)"),
     ("R", "In Review's Projects step: marks the selected project reviewed (release 5.128)"),
     ("Alt+Right, Alt+Left", "In Review, from its list: the next step, or back, passing over empty ones. On a task page, Alt+Left "
@@ -98,7 +99,8 @@ PANEL_KEYS = (
     ("Enter", "Shows the item's detail"),
     ("Space", "Done: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today"),
     ("Delete", "Removes it from Today"),
-    ("W", "Work on it: the task becomes the one you're working on, under Now, and its workspace opens (release 5.199)"),
+    ("W", "Work on it: the task becomes the one you're working on, first under Now, and its workspace opens (release 5.199)"),
+    ("Shift+W", "Add to Now: the task at the bottom of Now, nothing opened (release 5.219)"),
     ("N", "A quick task, or a note, typed into Today (release 5.189)"),
     ("Esc", "Back from the detail; then it contracts and the keyboard goes back to the window you were in"),
 )

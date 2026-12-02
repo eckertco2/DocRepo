@@ -94,7 +94,8 @@ class TodayList:
         self._button("Add", self.add_today_item, where="tool")
         self.tree.set_columns(*_cols(*with_actions(["Item", "State", "Due"], [0, 96, DAYS_COL], 220)))
         grey = group_ground()
-        # Now first: the current task (release 5.177, the current task plan's decision 828), shown once, so its band leaves it out.
+        # Now first: the current task (release 5.177, the current task plan's decision 828), and since release 5.219 every task
+        # on Now in the owner's order (decision 951), each shown once, so its band leaves it out.
         now = current_ui.add_now_view(self, m, today)
         review_list.today_row(self, grey)  # on the review day, "Weekly review" first (release 5.128, decision 502)
         today_meetings.add_group(self, grey)  # Meetings first, from the Outlook calendar (release 5.127, decision 490)
@@ -210,7 +211,10 @@ class TodayList:
 
     def _today_can_drop(self, key: object, target: object, where: str) -> bool:
         """A Today item lands just before or after another (decision 643), never in one, and nothing else moves here; since
-        release 5.154 only beside an item of its own band (decision 689), and since release 5.176 of its own half (820)."""
+        release 5.154 only beside an item of its own band (decision 689), and since release 5.176 of its own half (820).
+        A row under Now lands only beside another of Now's (release 5.219, decision 952)."""
+        if isinstance(key, tuple) and key[:1] == ("now",):
+            return isinstance(target, tuple) and target[:1] == ("now",) and key != target and where in ("before", "after")
         if not (isinstance(key, tuple) and isinstance(target, tuple) and key[0] == target[0] == "today" and key != target
                 and where in ("before", "after")):
             return False
@@ -274,12 +278,18 @@ class TodayList:
             if row is not None and self.tree.currentItem() is not row:
                 self.tree.setCurrentItem(row)
 
-    def _today_dropped(self, key: tuple[str, int], target: tuple[str, int], where: str) -> None:
+    def _today_dropped(self, key: tuple, target: tuple, where: str) -> None:
+        if key[0] == "now":  # Now's own order (release 5.219, decision 952)
+            current_ui.move_on_now(self, key[1], beside=(target[1], where))
+            return
         self.move_today(key[1], beside=(target[1], where))
 
     def _today_step(self, key: object, step: int) -> None:
-        """Alt+Up and Alt+Down on a Today item: one place up or down (decision 646)."""
-        if isinstance(key, tuple) and key[0] == "today":
+        """Alt+Up and Alt+Down on a Today item: one place up or down (decision 646); on a row under Now, among Now's (release
+        5.219, decision 952)."""
+        if isinstance(key, tuple) and key[0] == "now":
+            current_ui.move_on_now(self, key[1], to="up" if step < 0 else "down")
+        elif isinstance(key, tuple) and key[0] == "today":
             self.move_today(key[1], to="up" if step < 0 else "down")
 
     def move_today(self, item_id: int, *, to: str | None = None, beside: tuple[int, str] | None = None,
