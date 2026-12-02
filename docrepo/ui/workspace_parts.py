@@ -620,12 +620,15 @@ class DatesView(QWidget):
 class ChainCard(QFrame):
     """A tile in the chain's column: the tile's line (its circle, title and days), then its status's first words and the
     day it was written; this task's says so, with its waiting mark. A click picks it, a double-click works on it, the
-    right-click is the tile's menu."""
+    right-click is the tile's menu. Since release 5.218 (the design workspace's docs/mods/card-and-now-plan.md, decisions
+    942 and 943) the pointer coming onto it and leaving it is ``hovered`` (the card, and whether it came on), for its
+    task's card; with ``previewed`` its tile has no tooltip of its own, the card saying it (944)."""
 
     clicked = Signal(str)
     opened = Signal(str)
     menu = Signal(str, QPoint)
     state_clicked = Signal(str, QPoint)
+    hovered = Signal(object, bool)
 
     def __init__(self, tile: task_tile.Tile, *, status: str = "", this: bool = False, note: str = "", picked: bool = False,
                  compact: bool = False) -> None:
@@ -666,6 +669,14 @@ class ChainCard(QFrame):
         e.accept()
         self.menu.emit(self.task_id, e.globalPos())
 
+    def enterEvent(self, e) -> None:  # noqa: N802 - Qt's name: its task's card (release 5.218, decision 943)
+        super().enterEvent(e)
+        self.hovered.emit(self, True)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        super().leaveEvent(e)
+        self.hovered.emit(self, False)
+
     def text(self) -> str:
         return "\n".join([self.tile.tile.title] + [lb.text() for lb in self.labels])
 
@@ -681,9 +692,14 @@ class ChainColumn(QScrollArea):
     menu = Signal(str, QPoint)
     state_clicked = Signal(str, QPoint)
     link = Signal(str)
+    #: A card the pointer came onto (True) or left (False), for its task's card (release 5.218, decision 943).
+    hovered = Signal(object, bool)
 
     def __init__(self) -> None:
         super().__init__(objectName="wsChain")
+        #: Whether its cards' tiles leave their tooltip to the task's card (release 5.218, decision 944): the workspace sets
+        #: it from Settings' switch before it adds them.
+        self.previewed = False
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFixedWidth(CHAIN_WIDTH)
@@ -732,6 +748,8 @@ class ChainColumn(QScrollArea):
         card.opened.connect(self.opened)
         card.menu.connect(self.menu)
         card.state_clicked.connect(self.state_clicked)
+        card.hovered.connect(self.hovered)
+        card.tile.set_previewed(self.previewed)
         if indent:
             box = QWidget()
             bl = QHBoxLayout(box)

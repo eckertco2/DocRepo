@@ -78,6 +78,7 @@ from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.page_view import PageView
 from docrepo.ui import current_ui, task_preview, today_bins, today_meetings
+from docrepo.ui.task_preview import windows_hover_ms  # Windows' hover time, in the card's module since release 5.218
 from docrepo.ui.tree_view import PRIORITY_EDGES
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import today_dock
@@ -388,13 +389,19 @@ class _Row(_EdgeFrame):
         self.tile: tile_ui.TileWidget | None = None
         if task_id and tile is not None:
             self.tile = tile_ui.TileWidget(tile)
-            self.tile.set_previewed()  # its preview takes the place of its tooltip (release 5.200, decision 887)
+            cards = panel.cards_on()  # Settings' switch (release 5.218, decision 945): off, its tooltips as before 5.200
+            if cards:
+                self.tile.set_previewed()  # its preview takes the place of its tooltip (release 5.200, decision 887)
+            else:
+                self.tile.set_more_tip(sub)
+                self.setToolTip(sub)
             self.tile.state_clicked.connect(lambda _task, at: panel.state_clicked(self, at))
             self.tile.opened.connect(panel.open_in_browse)
             lay.addWidget(self.tile, 1)
             self.title_label.hide()
             self.title_label.setToolTip("")
-            self.preview_task, self.preview_note = task_id, sub if note is None else note
+            if cards:
+                self.preview_task, self.preview_note = task_id, sub if note is None else note
         else:
             self.title_label.setToolTip(NEWLINE.join(x for x in (title, sub) if x))
             lay.addWidget(self.title_label, 1)
@@ -1144,6 +1151,8 @@ class TodayPanel(QWidget):
                                             ("Later", "Off this list until a later day, when its reminder puts it on Today",
                                              lambda i=task.id: self.later(i, None))]
             line = self._add_line(text, cell, links, edge_of(task), task.id, kind=_DueRow)
+            if not self.cards_on():  # Settings' switch off (release 5.218, decision 945): its title's tooltip, no card
+                continue
             line.preview_task = task.id
             line.preview_note = key_dates.label(t.key_date, today) if is_key_date else ""  # its own words, whole
             for label in line.findChildren(_Elided):  # its preview has the whole title (decision 887)
@@ -1649,6 +1658,11 @@ class TodayPanel(QWidget):
             task_open.open_task(self.browse, self._detail[2], other=task_open.shift_held(), from_today=True)
 
     # ================= a task's preview on hover (release 5.200, decisions 886 and 887) =================
+    def cards_on(self) -> bool:
+        """Settings' "Show a task's card when the pointer rests on it" (release 5.218, decision 945), one switch for the
+        panel and the browse window: off, the rows keep the tooltips they had before release 5.200 and show no card."""
+        return bool(self.ctx.settings.task_cards)
+
     def can_preview(self) -> bool:
         """A row's preview shows while the panel is widened on its list, with nothing dragged over it: at rest the panel is
         about to widen, and a task's page or a drag has the room."""
@@ -2280,11 +2294,3 @@ def _full_screen_candidates(own: int) -> list[Rect]:
         if user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r)):
             out.append(Rect(r.left, r.top, r.right - r.left, r.bottom - r.top))
     return out
-
-
-def windows_hover_ms() -> int:
-    """Windows' own hover time (SPI_GETMOUSEHOVERTIME), 400 ms unless it's been changed."""
-    if os.name != "nt":
-        return 400
-    value = wintypes.UINT(400)
-    return value.value if ctypes.windll.user32.SystemParametersInfoW(0x0066, 0, ctypes.byref(value), 0) else 400

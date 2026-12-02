@@ -86,6 +86,19 @@ def test_settings_file_has_the_documented_fields(tmp_path):
     ]
 
 
+def test_the_task_card_switch_is_written_only_once_its_off(tmp_path):
+    """Release 5.218 (decision 945): Show a task's card when the pointer rests on it, on to start; settings.json says so only
+    once it's turned off, and reads it back."""
+    root = tmp_path / "DocRepoData"
+    fs = make_safe_fs(root, Settings())
+    assert Settings().task_cards is True
+    Settings(me="P001").save(fs, root)
+    assert "task_cards" not in json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))
+    Settings(me="P001", task_cards=False).save(fs, root)
+    assert json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))["task_cards"] is False
+    assert Settings.load(root).task_cards is False
+
+
 def test_the_wheels_hotkeys_are_kept_once_set(tmp_path):
     root = tmp_path / "DocRepoData"
     fs = make_safe_fs(root, Settings())
