@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import activity, bulk, capacity, captures, db, edits, items, notes_page, opener, outlook, people, pins, prompts, search, whatif
+from docrepo import activity, bulk, capacity, captures, current, db, edits, items, notes_page, opener, outlook, people, pins, prompts, search, whatif
 from docrepo.agenda import AgendaError
 from docrepo.captures import capture_folder, capture_md_path
 from docrepo.dates import workday_numbers
@@ -1138,8 +1138,11 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         m, v = self.model(), self.view
         new = None
         if v == "today":
-            # The first task as Today shows it (release 5.176, decision 820: urgent first in each band).
-            first = next((a.subject for a in today_order(m, self._now().date(), self._workdays()) if a.subject), None)
+            # The first task as Today shows it (release 5.176, decision 820: urgent first in each band). Since release 5.217
+            # (decision 941) the current task's item is left out, as its band leaves it out, so a task drawn under Now isn't
+            # taken for its band's first; with no other task on Today, the current task, the one task row shown.
+            now = current.get(self.conn, m)
+            first = next((a.subject for a in today_order(m, self._now().date(), self._workdays(), now) if a.subject), now)
             new = ("task", first) if first else None
         elif v == "unfiled":
             caps = m.unfiled_captures()
