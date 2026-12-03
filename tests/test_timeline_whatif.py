@@ -14,7 +14,7 @@ from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import capacity, db, load, tasks, whatif  # noqa: E402
+from docrepo import capacity, db, load, tasks, timeline, whatif  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model, Tie, load_tasks  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
@@ -38,6 +38,9 @@ def browse(qapp, sample_root):
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)
     w = BrowseWindow(ctx, capture)
+    # The tasks made here are top-level and in no project: since release 5.221 (decision 976) they're in Not in a project's
+    # fold, so it's open, as the rows they were.
+    w.timeline.open_ids.add(timeline.NOT_IN_PROJECT)
     w.show_browse()
     w.set_view("timeline")
     w.resize(1500, 950)

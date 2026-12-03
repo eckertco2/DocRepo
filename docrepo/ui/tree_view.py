@@ -127,7 +127,8 @@ class Line:
     second: str | None = None
     #: A parent's open subtasks, shown while it's folded (decision L8).
     count: int = 0
-    #: A top-level task. Drawn no differently (no bold top-level task, decision L2); its callers still set it.
+    #: A project in a tree of tasks: its title in Semibold (release 5.221, decision 977, which amends L2's "no bold on task
+    #: rows" for projects alone). Flat lists leave it off, since a bold row there reads as urgent.
     strong: bool = False
     #: Struck through and quiet: done or closed.
     closed: bool = False
@@ -149,6 +150,10 @@ class Line:
     #: "kind-routine", ``task_tile.kind_mark``) and its words; "" for a single task.
     kind: str = ""
     kind_tip: str = ""
+    #: Quiet words after the title with a tooltip of their own: Choose projects' "looks like a project" and its reasons
+    #: (release 5.221, decision 989).
+    hint: str = ""
+    hint_tip: str = ""
 
     @property
     def icon_offset(self) -> int:
@@ -168,6 +173,8 @@ class Line:
             out += " " + (f'<span class="{kind}">{esc(text)}</span>' if kind in MARKS else chip(text, kind))
         if self.muted:
             out += f' <span class="faint">&nbsp;{esc(" · ".join(self.muted))}</span>'
+        if self.hint:
+            out += f' <span class="faint">&nbsp;{esc(self.hint)}</span>'
         if self.context:
             out += f' <span class="faint">&nbsp;{esc(self.context)}</span>'
         if self.second:
@@ -177,7 +184,7 @@ class Line:
     def words(self) -> str:
         """Everything the row says, as plain text, for its tooltip and for Find."""
         return " ".join(x for x in (self.icon_tip, self.lead, self.title, "Urgent" if self.flag else "", *(t for t, _ in self.chips), *self.muted,
-                                    self.context, self.second or "") if x)
+                                    self.hint, self.context, self.second or "") if x)
 
 
 def tint(group: int, depth: int) -> QColor | None:
@@ -406,17 +413,27 @@ class HtmlDelegate(QStyledItemDelegate):
         small = tokens.ui_font(tokens.CAPTION)
         return opt.font, small, tokens.ui_font(tokens.CAPTION, semibold=True)
 
-    def _parts(self, line: Line, width: int, fm: QFontMetrics, chip_fm: QFontMetrics, folded: bool) -> list[tuple[str, str, int]]:
+    @staticmethod
+    def _title_font(font: QFont, line: Line) -> QFont:
+        """The title's font: the row's, or Semibold at its size for a project in a tree of tasks (release 5.221, decision 977)."""
+        if not line.strong:
+            return font
+        return tokens.ui_font(font.pointSizeF() if font.pointSizeF() > 0 else tokens.BODY, semibold=True)
+
+    def _parts(self, line: Line, width: int, fm: QFontMetrics, chip_fm: QFontMetrics, folded: bool,
+               title_fm: QFontMetrics | None = None) -> list[tuple[str, str, int]]:
         """What the first line shows, left to right, as (part, text, width), cut to fit ``width``: the context goes first, then
         the quiet words, the lead, the chips and the count, then a tile's two-parents mark and flag, and the title last, which
-        is cut but never dropped: a tile's at its first sentence or clause (decision 565), any other with "…"."""
+        is cut but never dropped: a tile's at its first sentence or clause (decision 565), any other with "…". ``title_fm``
+        measures a Semibold title."""
         gap = 8
+        tfm = title_fm or fm
         parts: list[list] = []  # [part, text, width, priority, can be cut]
         if line.kind:  # the kind's mark, never dropped; drawn into the gap after it, so it sits close to the title (decision 786)
             parts.append(["kind", line.kind_tip, KIND - 3, 10, False])
         if line.lead:
             parts.append(["lead", line.lead, fm.horizontalAdvance(line.lead), 3, True])
-        parts.append(["title", line.title, fm.horizontalAdvance(line.title), 9, True])
+        parts.append(["title", line.title, tfm.horizontalAdvance(line.title), 9, True])
         if line.flag:
             parts.append(["flag", "Urgent", FLAG, 8, False])
         if line.parents:
@@ -429,6 +446,8 @@ class HtmlDelegate(QStyledItemDelegate):
         if line.muted:
             text = " · ".join(line.muted)
             parts.append(["muted", text, fm.horizontalAdvance(text), 2, True])
+        if line.hint:
+            parts.append(["hint", line.hint, fm.horizontalAdvance(line.hint), 4, True])
         if line.context:
             parts.append(["context", line.context, fm.horizontalAdvance(line.context), 1, True])
 
@@ -441,10 +460,10 @@ class HtmlDelegate(QStyledItemDelegate):
             if p[0] == "title":
                 room = max(0, room)
                 if line.tile:
-                    p[1] = fit_title(line.title, room, fm.horizontalAdvance, lambda s, w: fm.elidedText(s, Qt.TextElideMode.ElideRight, int(w)))
+                    p[1] = fit_title(line.title, room, tfm.horizontalAdvance, lambda s, w: tfm.elidedText(s, Qt.TextElideMode.ElideRight, int(w)))
                 else:
-                    p[1] = fm.elidedText(line.title, Qt.TextElideMode.ElideRight, room)
-                p[2] = fm.horizontalAdvance(p[1])
+                    p[1] = tfm.elidedText(line.title, Qt.TextElideMode.ElideRight, room)
+                p[2] = tfm.horizontalAdvance(p[1])
                 break
             if p[4] and room >= 48:
                 p[1] = fm.elidedText(p[1], Qt.TextElideMode.ElideRight, room)
@@ -476,7 +495,7 @@ class HtmlDelegate(QStyledItemDelegate):
         item = self.view.itemFromIndex(index)
         folded = item is not None and item.childCount() > 0 and not item.isExpanded()
         parts = []
-        for part, text, w in self._parts(line, right - x, fm, chip_fm, folded):
+        for part, text, w in self._parts(line, right - x, fm, chip_fm, folded, QFontMetrics(self._title_font(font, line)) if line.strong else None):
             parts.append((part, text, QRect(x, first.top(), w + 2, first.height())))
             x += w + 8
         return first, two, ticks, icon_at, parts, marks_right
@@ -512,7 +531,7 @@ class HtmlDelegate(QStyledItemDelegate):
                 painter.setPen(QColor(tokens.colour(fg)))
                 painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
             else:
-                f = QFont(font)
+                f = QFont(self._title_font(font, line) if part == "title" else font)
                 if part == "title" and line.closed:
                     f.setStrikeOut(True)
                 painter.setFont(f)
@@ -538,6 +557,8 @@ class HtmlDelegate(QStyledItemDelegate):
         for part, text, box in parts:
             if part in ("flag", "parents", "kind") and box.adjusted(0, 0, 3, 0).contains(pos):
                 return text
+            if part == "hint" and line.hint_tip and box.contains(pos):  # Choose projects' hint, its reasons (decision 989)
+                return line.hint_tip
         if marks_right is not None:
             x = marks_right - marks_width(line.marks)
             for mk in line.marks:

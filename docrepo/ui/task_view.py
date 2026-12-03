@@ -34,7 +34,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySe
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabBar, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from docrepo import db, finder, opener, overview, pins
+from docrepo import db, finder, opener, overview, pins, task_tile
 from docrepo import task_view_pages as pages
 from docrepo.captures import capture_folder
 from docrepo.overview import KIND_NAMES, KINDS, SOURCE_NAMES, SOURCES, TYPE_NAMES, TYPE_ORDER, Record
@@ -514,6 +514,11 @@ class TaskView(QWidget):
             item.setForeground(1, QColor(tokens.colour("text2")))
             if t.state == "Closed" and depth:
                 item.setForeground(0, QColor(tokens.colour("text2")))
+            if depth and m.is_project(tid):  # a project below: its mark and a Semibold name (release 5.221, decision 977)
+                item.setIcon(0, icon(task_tile.PROJECT_ICON))
+                size = self.outline.font().pointSizeF()
+                item.setFont(0, tokens.ui_font(size if size > 0 else tokens.BODY, semibold=True))
+                item.setToolTip(0, f"{t.title} (a project)")
             (parent.addChild if isinstance(parent, QTreeWidgetItem) else self.outline.addTopLevelItem)(item)
             for child in m.children_of(tid):
                 if child not in fam:

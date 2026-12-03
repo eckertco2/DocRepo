@@ -5,6 +5,7 @@ A tile, left to right:
 - depth ticks, in a flat list only (decision 570);
 - the state circle, which opens the state menu (564), or a collection's folder (release 5.167);
 - a small mark for a parent task's branches or a routine task's loop (release 5.168, decision 786): a single task has none;
+  a project's two stacked layers before either (release 5.221, decision 977);
 - the title, cut to fit (565);
 - Urgent's flag and the two-parents mark (569, 570);
 - the view's own quiet context;
@@ -43,15 +44,27 @@ def shown_state(t: Task) -> str:
 #: The mark between the circle and the title, by kind: branches for a parent task, a loop for a routine task. A single task
 #: has none, so most rows stay as quiet as they were; a collection has its folder in the circle's place.
 KIND_ICONS = {kinds.PARENT: "kind-parent", kinds.ROUTINE: "kind-routine"}
+#: A project's mark (release 5.221, the design workspace's docs/mods/project-plan.md, decisions 977 and 996: the owner's
+#: pick, two stacked layers), ahead of a parent's branches: a project stands out as a hub wherever a tile is drawn.
+PROJECT_ICON = "kind-project"
 
 
-def kind_tip(m: Model, t: Task, kind: str) -> str:
+def _subtasks_words(m: Model, t: Task) -> str:
+    """"3 subtasks, 2 open": a task's subtasks that are tasks (a discarded one and a collection don't count), and how many
+    are open work."""
+    subs = [m.tasks[c] for c in m.children_of(t.id) if c in m.tasks and not m.tasks[c].discarded and not m.tasks[c].collection]
+    n, still = len(subs), sum(kinds.is_work(x) for x in subs)
+    return f"{n} subtask{'s' if n != 1 else ''}, {still} open"
+
+
+def kind_tip(m: Model, t: Task, kind: str, project: bool = False) -> str:
     """What a kind's mark says: "Parent task: 3 subtasks, 2 open", or "Routine task: Weekly" (the rhythm the "↻ Weekly"
-    chip said), or "Routine task: an occurrence of Business team meeting"."""
+    chip said), or "Routine task: an occurrence of Business team meeting". A project's (release 5.221, decision 977): the
+    parent's words after "Project: ", or "Project: no subtasks yet"."""
+    if project:
+        return "Project: " + (_subtasks_words(m, t) if kind == kinds.PARENT else "no subtasks yet")
     if kind == kinds.PARENT:
-        subs = [m.tasks[c] for c in m.children_of(t.id) if c in m.tasks and not m.tasks[c].discarded and not m.tasks[c].collection]
-        n, still = len(subs), sum(kinds.is_work(x) for x in subs)
-        return f"Parent task: {n} subtask{'s' if n != 1 else ''}, {still} open"
+        return "Parent task: " + _subtasks_words(m, t)
     if kind == kinds.ROUTINE:
         if t.recurrence:
             return f"Routine task: {t.recurrence}" + (f" until {t.repeat_until}" if t.repeat_until else "")
@@ -61,8 +74,11 @@ def kind_tip(m: Model, t: Task, kind: str) -> str:
 
 
 def kind_mark(tile: Tile) -> tuple[str, str] | None:
-    """A tile's kind mark as (icon, tooltip), or None for a single task or a collection: the one recipe the three renderers
-    draw from (the painted tile, the lists' rows and a page's tile)."""
+    """A tile's kind mark as (icon, tooltip), or None for a single task that isn't a project, or a collection: the one recipe
+    the three renderers draw from (the painted tile, the lists' rows and a page's tile). A project's layers come first,
+    whatever its kind (release 5.221, decision 977); a mark a routine task keeps unseen shows its loop (994)."""
+    if tile.project:
+        return PROJECT_ICON, tile.kind_tip
     icon = KIND_ICONS.get(tile.kind)
     return (icon, tile.kind_tip) if icon else None
 
@@ -359,6 +375,8 @@ class Tile:
     #: Its kind (``docrepo.kinds``): "single", "parent", "routine" or "collection" (release 5.168), and the mark's words.
     kind: str = kinds.SINGLE
     kind_tip: str = ""
+    #: A project (``kinds.is_project``, release 5.221, decision 977): its mark in the kind slot, and in trees a semibold title.
+    project: bool = False
 
 
 def tile(m: Model, task_id: str, today: date, marks_: Marks | None = None, *, hide: Iterable[str] = (), flat: bool = False,
@@ -372,9 +390,10 @@ def tile(m: Model, task_id: str, today: date, marks_: Marks | None = None, *, hi
     if t.collection:  # a folder for the circle, and none of the work's priority, flag or days (release 5.167, decision 781)
         return Tile(task_id, t.title, COLLECTION_STATE, "", False, parents_tip(m, task_id, under), d, depth_tip(m, task_id) if d > 0 else "",
                     slots(task_id, marks_, hide), None, t.state == "Closed", kind)
+    project = m.is_project(task_id)
     return Tile(task_id, t.title, t.state, t.priority if t.priority and t.state != "Closed" else "", bool(t.urgent),
                 parents_tip(m, task_id, under), d, depth_tip(m, task_id) if d > 0 else "", slots(task_id, marks_, hide),
-                days(t, today), t.state == "Closed", kind, kind_tip(m, t, kind))
+                days(t, today), t.state == "Closed", kind, kind_tip(m, t, kind, project), project)
 
 
 def tooltip(t: Tile, priority_names: dict[str, str] | None = None) -> str:
@@ -419,8 +438,8 @@ def circle_html(t: Tile) -> str:
 
 
 def title_html(t: Tile, link: Callable[[str, str], str]) -> str:
-    """A page tile's title: its kind's mark first (release 5.168), then a link to its page, cut by ``page_title`` with the
-    whole in its tooltip, struck when closed."""
+    """A page tile's title: its kind's mark first (release 5.168; a project's layers since release 5.221), then a link to its
+    page, cut by ``page_title`` with the whole in its tooltip, struck when closed. Regular weight: a page isn't a tree."""
     title = page_title(t.title)
     words = link(f"task:{t.task_id}", title)
     if title != t.title:

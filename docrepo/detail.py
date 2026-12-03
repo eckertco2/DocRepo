@@ -488,12 +488,12 @@ class Pages:
 
     def kind_html(self, t: Task) -> str:
         """A task's kind mark as a page draws it (release 5.168, decision 786): branches for a parent task, a loop for a
-        routine task, its words in its tooltip; "" for a single task or a collection."""
+        routine task, its words in its tooltip; "" for a single task or a collection. A project's layers first (release 5.221)."""
         from docrepo import kinds, task_tile
 
-        kind = kinds.kind_of(self.m, t)
-        icon = task_tile.KIND_ICONS.get(kind)
-        tip = task_tile.kind_tip(self.m, t, kind)
+        kind, project = kinds.kind_of(self.m, t), self.m.is_project(t.id)
+        icon = task_tile.PROJECT_ICON if project else task_tile.KIND_ICONS.get(kind)
+        tip = task_tile.kind_tip(self.m, t, kind, project)
         return f' <img src="tm:{icon}" width="12" height="12" style="vertical-align: middle" title="{esc(tip)}">' if icon else ""
 
     def priority_chip(self, t: Task) -> str:

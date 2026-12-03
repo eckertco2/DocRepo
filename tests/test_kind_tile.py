@@ -20,28 +20,32 @@ def tile(conn, task_id: str) -> task_tile.Tile:
 
 def test_each_kind_has_its_mark_or_none(sample_conn):
     c = tasks.create_task(sample_conn, Settings(), title="Job aids", at=AT, created_by="test", collection=True)
-    got = {x: (tile(sample_conn, x).kind, task_tile.kind_mark(tile(sample_conn, x))) for x in ("T000001", "T000006", "T000016", c)}
-    assert got["T000001"][0] == kinds.PARENT and got["T000001"][1][0] == "kind-parent"
+    # Since release 5.221 (decision 977) a project's mark comes first, so the parent and the single task here aren't projects.
+    got = {x: (tile(sample_conn, x).kind, task_tile.kind_mark(tile(sample_conn, x))) for x in ("T000008", "T000006", "T000012", c)}
+    assert got["T000008"][0] == kinds.PARENT and got["T000008"][1][0] == "kind-parent"
     assert got["T000006"][0] == kinds.ROUTINE and got["T000006"][1] == ("kind-routine", "Routine task: Monthly")
-    assert got["T000016"] == (kinds.SINGLE, None) and got[c] == (kinds.COLLECTION, None)
+    assert got["T000012"] == (kinds.SINGLE, None) and got[c] == (kinds.COLLECTION, None)
+    assert task_tile.kind_mark(tile(sample_conn, "T000001"))[0] == task_tile.kind_mark(tile(sample_conn, "T000016"))[0] == "kind-project"
 
 
 def test_the_marks_words(sample_conn):
     m = Model(sample_conn)
-    assert task_tile.kind_tip(m, m.task("T000001"), kinds.PARENT).startswith("Parent task: ")
+    assert task_tile.kind_tip(m, m.task("T000008"), kinds.PARENT).startswith("Parent task: ")
+    assert task_tile.kind_tip(m, m.task("T000001"), kinds.PARENT, True).startswith("Project: ")  # release 5.221
     occ = tasks.create_task(sample_conn, Settings(), title="Business team meeting 13 Oct", at=AT, created_by="test", parents=["T000010"],
                             meeting=True, start="2026-10-13")
     t = tile(sample_conn, occ)
     assert t.kind == kinds.ROUTINE and t.kind_tip == "Routine task: an occurrence of Business team meeting"
     assert "Routine task: Monthly" in task_tile.tooltip(tile(sample_conn, "T000006"))
-    assert "Routine" not in task_tile.tooltip(tile(sample_conn, "T000016"))
+    assert "Routine" not in task_tile.tooltip(tile(sample_conn, "T000012"))
 
 
 def test_a_page_tile_draws_the_same_mark(sample_conn):
     link = lambda href, text: f'<a href="{href}">{text}</a>'  # noqa: E731
-    assert 'src="tm:kind-parent"' in task_tile.html(tile(sample_conn, "T000001"), link)
+    assert 'src="tm:kind-parent"' in task_tile.html(tile(sample_conn, "T000008"), link)
     assert 'src="tm:kind-routine"' in task_tile.html(tile(sample_conn, "T000006"), link)
-    assert "tm:kind" not in task_tile.html(tile(sample_conn, "T000016"), link)
+    assert 'src="tm:kind-project"' in task_tile.html(tile(sample_conn, "T000001"), link)  # release 5.221
+    assert "tm:kind" not in task_tile.html(tile(sample_conn, "T000012"), link)
 
 
 def test_the_chip_gives_way_where_the_mark_is(sample_conn):

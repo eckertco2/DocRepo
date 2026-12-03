@@ -5,7 +5,8 @@ at the start of the words, after any filters ("type:links #Reactor impeller upgr
 
 It's the shared task list (``docrepo/ui/task_list.py``) with its rows, matching and levels: Up and Down move, Right lists a
 task's subtasks, Enter or Tab picks, Esc hides it. Closed and parked tasks are listed too, since a search looks in them;
-discarded ones aren't.
+discarded ones aren't. With nothing typed after the ``#`` it lists the projects, then the other top-level tasks, each part
+under its heading (release 5.221, decision 992), a project inside another with its path in grey, as the capture window has it.
 """
 from __future__ import annotations
 
@@ -17,8 +18,10 @@ from PySide6.QtWidgets import QLineEdit, QWidget
 
 from docrepo import items
 from docrepo.model import Model
+from docrepo.project_lists import projects_then_tops
 from docrepo.ui.items_panel import RefPopup
-from docrepo.ui.task_list import subtask_options, task_mark
+from docrepo.ui.task_list import Row, projects_first, subtask_options, task_mark
+from docrepo.views import path_text
 
 #: The ``#`` being typed, at the start or after File search's filters (a date's value may be two words), up to the cursor.
 _FILTER = (r"(?:(?:type|in|from|is|tag):(?:\"[^\"]*\"|\S+)|(?:after|since|before):(?:\"[^\"]*\"|\d{1,2}\s+[a-z]{3,9}|[a-z]{3,9}\s+\d{1,2}"
@@ -52,11 +55,13 @@ class ScopeList(QObject):
         """The ``#`` word before the cursor, when one is being typed."""
         return _TYPING.match(self.box.text()[:self.box.cursorPosition()])
 
-    def options(self, q: str) -> list[items.Option]:
+    def options(self, q: str) -> list[Row]:
         m = self.model()
         live = [t for t in m.tasks.values() if not t.discarded]
-        if not q.strip():  # "#" alone: the top-level tasks, to walk down from
-            return [items.Option(t.title, t.title, ref=t.id) for t in m.top_level() if not t.discarded]
+        if not q.strip():  # "#" alone: since release 5.221 (decision 992) the projects, then the other top-level tasks, to walk down from
+            projects, tops = projects_then_tops(m)
+            return projects_first(m, [items.Option(m.tasks[x].title, m.tasks[x].title, path_text(m, x) or "Top-level task", ref=x)
+                                      for x in (*projects, *tops) if not m.tasks[x].discarded])
         found = items.task_matches(q, [(t.id, t.title) for t in live], lambda i: items.ancestor_titles(m, i))
         return [items.Option(m.tasks[i].title, m.tasks[i].title, ref=i) for i in found][:SHOWN]
 

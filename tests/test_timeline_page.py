@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
-from docrepo import capacity, load, tasks  # noqa: E402
+from docrepo import capacity, load, tasks, timeline  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.ui import tokens  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
@@ -224,6 +224,7 @@ def test_people_narrows_the_bars_and_the_load_together(browse):
     """Decision 232."""
     view = browse.timeline
     view._set("routine", True)  # every row, routine ones too (Show routine starts off since release 5.167)
+    view.set_open(timeline.NOT_IN_PROJECT, True)  # where they are since release 5.221
     all_rows = len(view.chart.rows)
     view._set("people", ["P004"])
     assert [p.id for p in view.cap_rows.data.people] == ["P004"] and len(view.chart.rows) < all_rows

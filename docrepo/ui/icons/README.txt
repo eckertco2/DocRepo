@@ -20,3 +20,6 @@ The weekly review (release 5.128) is review, a circling arrow around a tick, in 
 The task tile (release 5.138) adds parents, two circles joining one, after a task's title when it's under more than one
 parent; and draws sun, agenda and waiting as its marks, and urgent as its flag.
 The workspace (release 5.152) is workspace, a panel in three columns: the chain, the work and the resources, on Work on it.
+A project's mark (release 5.221) is kind-project, two stacked layers on a 1.6 px stroke as kind-parent and kind-routine are
+(a parent's branches and a routine task's loop, release 5.168): drawn in currentColor and tinted, so none of the three
+has a copy in dark/. It stands in a tile's kind slot, ahead of the parent's branches.

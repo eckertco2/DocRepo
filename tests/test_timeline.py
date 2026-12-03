@@ -36,7 +36,11 @@ def rows(tl: timeline.Timeline) -> list[str]:
 
 
 def every(m: Model) -> set[str]:
-    return set(m.tasks)
+    """Every row open: each task, and Not in a project (release 5.221)."""
+    return {*m.tasks, timeline.NOT_IN_PROJECT}
+
+
+NONE = timeline.NOT_IN_PROJECT
 
 
 def test_the_range_and_its_scale():
@@ -94,19 +98,21 @@ def test_a_typed_range_finds_what_falls_in_it(sample_conn):
 
 
 def test_one_row_per_project_folded_to_start_with(sample_conn):
-    """Decision 133: no group headers; each top-level task is a row, its subtasks shown when it's open."""
+    """Decision 133: no group headers; each project is a row, its subtasks shown when it's open. Since release 5.221
+    (decision 976) the rows start from the projects, then Not in a project holds the top-level tasks outside them."""
     m = Model(sample_conn)
     tl = timeline.build(m, TODAY, START, 9)
-    assert rows(tl) == ["T000001", "T000002", "T000006", "T000010"]
+    assert rows(tl) == ["T000001", "T000002", NONE + " ctx"]
     assert tl.undated == ("T000015", "T000016")
     top = {r.task: r for r in tl.rows}
     assert (top["T000001"].kids, top["T000001"].open) == (3, False)
     # The summary bar: its subtasks' span, with their deadlines in view.
     assert top["T000001"].span == (date(2026, 9, 22), date(2026, 10, 30))
     assert top["T000001"].sub_deadlines == (date(2026, 10, 19), date(2026, 10, 30))
-    opened = timeline.build(m, TODAY, START, 9, open_ids={"T000001", "T000008"})
+    opened = timeline.build(m, TODAY, START, 9, open_ids={"T000001", "T000008", NONE})
     # The tree's shape; parked and closed tasks are left out, and so are tasks with no dates, named below instead.
-    assert rows(opened) == ["T000001", "  T000008", "    T000012", "    T000019", "  T000009", "  T000011", "T000002", "T000006", "T000010"]
+    assert rows(opened) == ["T000001", "  T000008", "    T000012", "    T000019", "  T000009", "  T000011", "T000002", NONE + " ctx",
+                            "  T000006", "  T000010"]
     by_id = {r.task: r for r in opened.rows}
     assert by_id["T000008"].windows == ((date(2026, 10, 19), date(2026, 10, 30)),) and by_id["T000008"].deadline == date(2026, 10, 30)
     assert by_id["T000008"].sub_deadlines == (date(2026, 10, 19),) and by_id["T000008"].open
@@ -143,7 +149,8 @@ def test_plant_events_are_bands_and_name_the_dates_in_them(sample_conn):
     assert tl.events == (timeline.Band(event, "Spring outage", date(2026, 11, 3), date(2026, 11, 14)),)
     assert timeline.tasks_during(m, tl.events[0], TODAY) == 2  # the weekly meeting and the monthly safety report come round in it
     assert timeline.bands(m, date(2026, 9, 28), date(2026, 11, 3)) == ()
-    assert any(r.task == event and r.plant_event for r in timeline.build(m, TODAY, START, 9).rows)
+    # A plant event that isn't a project is in Not in a project (release 5.221, decision 976).
+    assert any(r.task == event and r.plant_event for r in timeline.build(m, TODAY, START, 9, open_ids={NONE}).rows)
     tasks.update_task(sample_conn, Settings(me="P001"), event, at=datetime(2026, 10, 8, 9, 0), via="Browse tool", recurrence="Monthly")
     assert [b.start for b in timeline.bands(Model(sample_conn), date(2026, 11, 1), date(2027, 1, 1))] == [date(2026, 11, 3), date(2026, 12, 3)]
     assert timeline.during(m, date(2026, 11, 14)).task == event and timeline.during(m, date(2026, 11, 15)) is None
@@ -156,13 +163,14 @@ def test_order_by_sorts_rows_under_their_parent_and_colours_them(sample_conn):
     """Decision 133: Order by label, person, group or a parent label sorts the rows that share a parent by their key,
     then their first date, and gives each its key's place, for its title's colour."""
     m = Model(sample_conn)
-    by_label = timeline.build(m, TODAY, START, 9, "label", open_ids={"T000001"})
+    by_label = timeline.build(m, TODAY, START, 9, "label", open_ids={"T000001", NONE})
     assert by_label.keys[:4] == ("Line 1", "Line 2", "Strategic Plan", "Safety")
-    assert rows(by_label) == ["T000001", "  T000009", "  T000011", "  T000008", "T000002", "T000006", "T000010"]
-    assert [r.key for r in by_label.rows] == [0, 0, 0, 0, 3, 3, None]  # Business team meeting has no label: last, grey
+    # Not in a project last, its rows ordered among themselves (release 5.221).
+    assert rows(by_label) == ["T000001", "  T000009", "  T000011", "  T000008", "T000002", NONE + " ctx", "  T000006", "  T000010"]
+    assert [r.key for r in by_label.rows] == [0, 0, 0, 0, 3, None, 3, None]  # Business team meeting has no label: last, grey
     by_group = timeline.build(m, TODAY, START, 9, "group", open_ids=every(m))
     assert by_group.keys == ("Engineering", "Maintenance", "Purchasing")
-    assert rows(by_group)[-2:] == ["T000010", "T000006"]
+    assert rows(by_group)[-2:] == ["  T000010", "  T000006"]  # in Not in a project (release 5.221)
     people.add_label(sample_conn, "Production line")
     for name in ("Line 1", "Line 2"):
         people.update_label(sample_conn, name, parent="Production line")
@@ -176,7 +184,8 @@ def test_order_by_sorts_rows_under_their_parent_and_colours_them(sample_conn):
 
 def test_filters_and_focus(sample_conn):
     m = Model(sample_conn)
-    assert rows(timeline.build(m, TODAY, START, 9, people=("P002",), open_ids=every(m))) == ["T000001 ctx", "  T000009", "  T000011", "T000010"]
+    assert rows(timeline.build(m, TODAY, START, 9, people=("P002",), open_ids=every(m))) == ["T000001 ctx", "  T000009", "  T000011", NONE + " ctx",
+                                                                                          "  T000010"]
     assert rows(timeline.build(m, TODAY, START, 9, "person", people=("P005",), open_ids=every(m))) == ["T000001 ctx", "  T000008 ctx", "    T000019"]
     assert rows(timeline.build(m, TODAY, START, 9, routine=False)) == ["T000001", "T000002"]
     assert rows(timeline.build(m, TODAY, START, 9, focus="T000008", open_ids={"T000008"})) == ["T000008", "  T000012", "  T000019"]
@@ -518,7 +527,7 @@ def test_a_duration_with_only_a_deadline_gets_the_grip(sample_conn):
                           duration=3, deadline="2026-10-23")
     m = Model(sample_conn)
     assert timeline.is_unplaced(m.task(t)) and not timeline.is_undated(m.task(t), TODAY, m)
-    row = next(r for r in timeline.build(m, TODAY, START, 9, plan=True).rows if r.task == t)
+    row = next(r for r in timeline.build(m, TODAY, START, 9, plan=True, open_ids={NONE}).rows if r.task == t)  # not a project
     assert row.own and row.windows == () and row.deadline == date(2026, 10, 23)
     assert row.unplaced and row.grip and not row.undated and not row.ctx
     assert t not in timeline.build(m, TODAY, START, 9).undated  # it has a date, so it isn't listed with the tasks that have none

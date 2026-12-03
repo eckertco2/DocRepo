@@ -21,7 +21,9 @@ from docrepo.ui.context import AppContext  # noqa: E402
 from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
-REACTOR, REPORT, HOLIDAY = "T000001", "T000006", "T000016"  # a parent, a monthly routine task, a single task
+# A parent, a monthly routine task, a single task; and two projects, one with subtasks and one without (release 5.221).
+INSTALLATION, REPORT, RIGGING = "T000008", "T000006", "T000012"
+REACTOR, HOLIDAY = "T000001", "T000016"
 
 
 @pytest.fixture(scope="module")
@@ -51,9 +53,10 @@ def test_the_state_circles_are_defined_once():
 def test_the_tree_rows_carry_the_mark(browse):
     browse.set_view("tasks")
     browse.render_list()
-    assert line(browse, REACTOR).kind == "kind-parent" and line(browse, REACTOR).kind_tip.startswith("Parent task: ")
+    assert line(browse, INSTALLATION).kind == "kind-parent" and line(browse, INSTALLATION).kind_tip.startswith("Parent task: ")
     assert line(browse, REPORT).kind == "kind-routine" and line(browse, REPORT).kind_tip == "Routine task: Monthly"
-    assert line(browse, HOLIDAY).kind == ""
+    assert line(browse, RIGGING).kind == ""
+    assert line(browse, REACTOR).kind == "kind-project" and line(browse, REACTOR).kind_tip.startswith("Project: ")
 
 
 def test_the_painted_tile_draws_it_and_says_it(browse):
@@ -62,7 +65,7 @@ def test_the_painted_tile_draws_it_and_says_it(browse):
     w.resize(320, 26)
     w.grab()  # paints it
     assert any(tip == "Routine task: Monthly" for _, tip in w._hits)
-    single = tile_ui.TileWidget(task_tile.tile(m, HOLIDAY, NOW.date(), task_tile.marks(m, NOW.date())))
+    single = tile_ui.TileWidget(task_tile.tile(m, RIGGING, NOW.date(), task_tile.marks(m, NOW.date())))
     single.resize(320, 26)
     single.grab()
     assert not any(tip.startswith(("Routine", "Parent")) for _, tip in single._hits)
@@ -73,10 +76,11 @@ def test_the_painted_tile_draws_it_and_says_it(browse):
 def test_a_priorities_card_has_the_mark(browse):
     browse.set_view("priorities")
     kind = browse.priorities.cards[REACTOR].findChild(QLabel, "prKind")
-    assert kind is not None and kind.toolTip().startswith("Parent task: ")
-    assert browse.priorities.cards[HOLIDAY].findChild(QLabel, "prKind") is None
+    assert kind is not None and kind.toolTip().startswith("Project: ")  # a project's layers (release 5.221)
+    holiday = browse.priorities.cards[HOLIDAY].findChild(QLabel, "prKind")
+    assert holiday is not None and holiday.toolTip() == "Project: no subtasks yet"
 
 
 def test_a_page_draws_the_marks_pictures():
-    for key in ("kind-parent", "kind-routine"):
+    for key in ("kind-parent", "kind-routine", "kind-project"):
         assert not page_view.tile_mark(key, 1.0).isNull()

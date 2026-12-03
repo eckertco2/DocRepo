@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.ui.empty_state import LEFT, Empty, has_tasks, list_empty, no_tasks_yet, say  # empty states (release 5.196)
-from docrepo import bulk, edits, key_dates, priorities, task_tile
+from docrepo import bulk, edits, key_dates, priorities, project_lists, task_tile
 from docrepo.lists import key_dates_due
 from docrepo.dates import short
 from docrepo.file_rows import doc_places, type_colour, type_icon, type_name
@@ -23,6 +23,7 @@ from docrepo.overview import file_type
 from docrepo.model import Model
 from docrepo.kinds import is_work
 from docrepo.schedule import DueDate, is_open
+from docrepo.ui.lists import choose_projects
 from docrepo.ui.task_forms import BulkEditDialog
 from docrepo.ui.tree_view import KEY_ROLE, Line, group_ground, tint, with_actions
 from docrepo.ui.widgets import label_filter, people_filter
@@ -75,7 +76,6 @@ class TaskLists:
         line, days = tile_cells(m, task_id, today, context=" · ".join(x for x in (people, *muted) if x), dim=context)
         if context:
             return _shape([line, "", ""])
-        line.strong = depth == 0
         if m.task(task_id).collection:  # no state and no dates to show (release 5.167, decision 781)
             return _shape([line, "", ""])
         if when is not None or not use_due:
@@ -83,7 +83,9 @@ class TaskLists:
         return _shape([line, _row_state(m.task(task_id).state), days])
 
     def _add_nodes(self, nodes: list[Node], parent=None, filtered: bool = False, expand_all: bool = True,
-                   row: Callable[[Node], tuple[list[str], str]] | None = None) -> None:
+                   row: Callable[[Node], tuple[list[str], str]] | None = None, opened: set[str] | None = None) -> None:
+        """The rows of ``nodes`` under ``parent``, each open when ``expand_all`` or in ``opened`` (the tree's ``open`` when
+        None; Projects only's own folds, release 5.221)."""
         m = self.model()
         places = None  # where each document is, read once when the first one comes (release 5.114)
         for n in nodes:
@@ -113,8 +115,10 @@ class TaskLists:
                 item = self.tree.add_row(parent, ("task", n.id), cells, tint(n.group, n.depth), tip=tip)
                 if self.selecting and n.match and self.view in SELECT_VIEWS:
                     self.tree.add_tick(item, n.id in self.ticked)
-            self._add_nodes(n.children, item, filtered, expand_all, row)
-            item.setExpanded(expand_all or n.id in self.open)
+                elif choose_projects.has_box(self, n.id):  # Choose projects' box, ticked on a project (release 5.221, decision 988)
+                    self.tree.add_tick(item, m.is_project(n.id))
+            self._add_nodes(n.children, item, filtered, expand_all, row, opened)
+            item.setExpanded(expand_all or n.id in (self.open if opened is None else opened))
 
     def _tree_filter(self, pin: bool = True) -> TreeFilter:
         """The task tree's filters as they're ticked, with the task just saved pinned (``pin``)."""
@@ -150,14 +154,26 @@ class TaskLists:
         self._sort_box("tasks")
         self._tree_group_box(m)
         self._select_controls()
+        choose_projects.controls(self)  # Choose projects and Projects only (release 5.221, decisions 988 and 990)
         tf = self._tree_filter()
         how = self.tree_group if self.tree_group in dict(TREE_GROUPS) or self.tree_group[3:] in {lb.name for lb in m.labels} else ""
         sections = [replace(s, nodes=sort_tree(m, s.nodes, self.sorts.get("tasks", "default"), self.today()))
                     for s in tree_sections(m, tf, how)] if how else []
         nodes = [n for s in sections for n in s.nodes] if how else sort_tree(m, task_tree(m, tf), self.sorts.get("tasks", "default"), self.today())
-        can_fold, can_open = collapse_level(nodes, self.open) != self.open, expand_level(nodes, self.open) != self.open
-        collapse = self._level_button(False, lambda: self._level(nodes, "collapse"), can_fold)
-        expand = self._level_button(True, lambda: self._level(nodes, "expand"), can_open)
+        only = choose_projects.only(self)
+        if only:  # Projects only: the projects alone, each under its nearest project above, counted (decision 990)
+            sections = [replace(s, nodes=choose_projects.shown_nodes(self, s.nodes)) for s in sections]
+            sections = [replace(s, count=project_lists.count(s.nodes)) for s in sections if s.nodes]
+            nodes = [n for s in sections for n in s.nodes] if how else choose_projects.shown_nodes(self, nodes)
+            n_projects = project_lists.count(nodes)
+            self._set_head("Task tree", "Only the projects, each under the project it's in.", f"{n_projects} project{'s' if n_projects != 1 else ''}")
+        # Projects only keeps folds of its own, open to start with, so its level buttons work in it and leave the plain
+        # tree's as they were (release 5.221).
+        fold = choose_projects.opened(self, nodes) if only else self.open
+        level = (lambda way: choose_projects.level(self, nodes, way)) if only else (lambda way: self._level(nodes, way))
+        can_fold, can_open = collapse_level(nodes, fold) != fold, expand_level(nodes, fold) != fold
+        collapse = self._level_button(False, lambda: level("collapse"), can_fold)
+        expand = self._level_button(True, lambda: level("expand"), can_open)
         collapse.setVisible(can_fold or can_open)  # gone where nothing nests
         expand.setVisible(can_fold or can_open)
         self.tree.set_columns(*_cols(["Title", "State", "Due"], [0, 96, DAYS_COL]))
@@ -165,7 +181,9 @@ class TaskLists:
         def row(n: Node) -> tuple[list, str]:
             dimmed = bool(how or filtered) and not n.match
             # A tile names no labels (release 5.138, decision 569).
-            return self._task_cells(n.id, n.depth, dimmed), full_path(m, n.id)
+            cells = self._task_cells(n.id, n.depth, dimmed)
+            choose_projects.dress(self, cells[0], n.id)  # a project's Semibold title; Choose projects' hint (release 5.221)
+            return cells, full_path(m, n.id)
 
         if how:  # a section per group, each with its tasks in tree shape (release 5.24)
             grey = group_ground()
@@ -173,12 +191,14 @@ class TaskLists:
                 sub = f' <span class="sub">{esc(s.sub)}</span>' if s.sub else ""
                 head = self.tree.add_row(None, None, [f'<b>{esc(s.name)}</b>{sub} &nbsp;<span class="sub">{s.count}</span>'], grey,
                                          selectable=False, span=True)
-                self._add_nodes(s.nodes, head, filtered=True, expand_all=False, row=row)
+                self._add_nodes(s.nodes, head, filtered=True, expand_all=False, row=row, opened=fold)
                 head.setExpanded(True)
         else:
-            self._add_nodes(nodes, filtered=filtered, expand_all=False, row=row)
+            self._add_nodes(nodes, filtered=filtered, expand_all=False, row=row, opened=fold)
         if not nodes and not has_tasks(self):  # first use, not a filter's doing
             say(self, no_tasks_yet(self))
+        elif not nodes and only:  # Projects only with none to show: what makes one, rather than "every task is closed"
+            say(self, Empty(LEFT, choose_projects.NONE_WORDS, "Choose projects", lambda: choose_projects.set_choosing(self, True)))
         elif not nodes:  # a filter's doing says so itself (empty_state.settle); otherwise every task is closed
             say(self, Empty(LEFT, "No open tasks: every task is closed."))
 
@@ -252,6 +272,8 @@ class TaskLists:
 
     def set_selecting(self, on: bool) -> None:
         self.selecting = on
+        if on:  # Select and Choose projects are never both on (release 5.221, decision 988)
+            self.choosing, self.project_hints = False, {}
         if not on:
             self.ticked.clear()
         self.render_list()
@@ -262,6 +284,9 @@ class TaskLists:
             if pick:
                 (self.act["picked"].add if on else self.act["picked"].discard)(pick)
                 self._sync_activity_bar()
+            return
+        if key[0] == "task" and self.choosing and self.view == "tasks":  # Choose projects: the mark, at once (decision 988)
+            choose_projects.tick(self, key[1], on)
             return
         if key[0] == "task":
             (self.ticked.add if on else self.ticked.discard)(key[1])

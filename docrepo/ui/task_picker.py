@@ -1,8 +1,9 @@
 """The task picker (release 5.103): a box to search, and under it the `#` list's rows, matching and levels (``task_list``), with
 Recent and None at the top. It opens as a popup, under the button or the box that opened it.
 
-Before anything is typed it lists the last tasks captures were saved to (Recent), the picker's None entry, then the top-level
-tasks (Tasks). Right goes into a task's open subtasks, under the task itself, and Left comes back out, as in the `#` list.
+Before anything is typed it lists the last tasks captures were saved to (Recent), the picker's None entry, then the open
+projects (Projects) and the other top-level tasks (Other top-level tasks; release 5.221, decision 992). Right goes into a
+task's open subtasks, under the task itself, and Left comes back out, as in the `#` list.
 Typing lists the tasks that match, up to 12, each with its path, as the `#` list finds them: words anywhere in a name, in any
 order, from the start of a word, and on the task's path. Up and Down move, Enter or Tab picks the row that's current (the
 first, until you move), a click picks a row, and Esc closes it.
@@ -24,8 +25,9 @@ from PySide6.QtWidgets import QFrame, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from docrepo import items
 from docrepo.model import Model
+from docrepo.project_lists import projects_then_tops
 from docrepo.schedule import is_open
-from docrepo.ui.task_list import Row, TaskList, Words, subtask_options, task_mark
+from docrepo.ui.task_list import OTHER_TOPS, PROJECTS, Row, TaskList, Words, subtask_options, task_mark
 
 RECENT_COUNT = 5
 SEARCH_LIMIT = 12
@@ -158,7 +160,8 @@ class TaskPicker(QFrame):
         return subtask_options(self.model, task_id, lambda k: is_open(k) and self._kept(k.id))
 
     def list_rows(self, query: str) -> list[Row]:
-        """The rows for what's typed: the matches; or, with nothing typed, Recent, None and the top-level tasks."""
+        """The rows for what's typed: the matches; or, with nothing typed, Recent, None, the projects and the other top-level
+        tasks."""
         m = self.model
         self._none = self._everything = None
         if query:
@@ -180,10 +183,14 @@ class TaskPicker(QFrame):
             title, note = self.none_entry
             self._none = items.Option("", title, note)
             rows.append(self._none)
-        tops = [t.id for t in m.top_level() if is_open(t) and self._kept(t.id)]
-        if tops:
-            rows.append(Words("Tasks"))
-            rows += [self._option(x) for x in tops]
+        # The open projects first, at any depth in the tree's order, then the other top-level tasks (release 5.221, decision
+        # 992), where "Tasks" listed the top-level tasks.
+        projects, tops = projects_then_tops(m)
+        for heading, ids in ((PROJECTS, projects), (OTHER_TOPS, tops)):
+            shown = [x for x in ids if is_open(m.task(x)) and self._kept(x)]
+            if shown:
+                rows.append(Words(heading))
+                rows += [self._option(x) for x in shown]
         return rows or [Words("No open tasks.", heading=False)]
 
     def _refill(self) -> None:

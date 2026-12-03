@@ -186,6 +186,8 @@ class ListBasics:
         if self.view != "tasks":  # release 5.24: a row folded by hand stays folded when the view is drawn again
             (self.shut.setdefault(self.view, set()).discard if on else self.shut.setdefault(self.view, set()).add)(self._row_id(item))
             self._sync_level_buttons()
+        elif key and key[0] == "task" and self.projects_only and not self.choosing:  # Projects only's own folds (release 5.221)
+            (self.projects_shut.discard if on else self.projects_shut.add)(key[1])
         elif key and key[0] == "task":
             (self.open.add if on else self.open.discard)(key[1])
 

@@ -62,7 +62,7 @@ class ActivityList:
                                            f'{f", and {loose} not filed yet" if loose else ""}. <span class="sub">{esc(" · ".join(kinds))}</span>'],
                               selectable=False, span=True)
         for t, first, last in act.plant_events(*span):
-            line = Line(t.title, chips=(("Plant event", "new"),), context=f"{long_date(first, today)} to {long_date(last, today)}", strong=True)
+            line = Line(t.title, chips=(("Plant event", "new"),), context=f"{long_date(first, today)} to {long_date(last, today)}")
             self.tree.add_row(None, ("task", t.id), [line, ""], span=True)
         for g in groups:
             self._activity_group(m, today, g)
@@ -159,9 +159,11 @@ class ActivityList:
                 above = " › ".join(m.task(x).title for x in chain[(chain.index(g.task) + 1 if g.task in chain else 0):-1])
                 icon, colour = state_icon(t.state)
                 kind = kinds.kind_of(m, t)  # the kind's mark in the "↻ Weekly" chip's place (release 5.168, decision 786)
-                cells = [Line(t.title, icon=icon, icon_colour=colour, icon_tip=t.state, lead=f"{above} ›" if above else "", strong=True,
-                              chips=tuple(markers(m, t, routine=False)), kind=task_tile.KIND_ICONS.get(kind, ""),
-                              kind_tip=task_tile.kind_tip(m, t, kind)), ""]
+                cells = [Line(t.title, icon=icon, icon_colour=colour, icon_tip=t.state, lead=f"{above} ›" if above else "",
+                              chips=tuple(markers(m, t, routine=False)),
+                              # a project's mark ahead of the kind's (release 5.221, decision 977)
+                              kind=task_tile.PROJECT_ICON if m.is_project(t.id) else task_tile.KIND_ICONS.get(kind, ""),
+                              kind_tip=task_tile.kind_tip(m, t, kind, m.is_project(t.id))), ""]
                 parent = self.tree.add_row(top, ("task", t.id), cells)
                 if select:
                     self.tree.add_tick(parent, f"t:{t.id}" in self.act["picked"])

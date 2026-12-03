@@ -11,8 +11,11 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QWidget  # noqa: E402
 
-from docrepo import search  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+from docrepo import search, tasks  # noqa: E402
 from docrepo.model import Model  # noqa: E402
+from docrepo.project_lists import projects_then_tops  # noqa: E402
 from docrepo.ui.search_scope import ScopeList  # noqa: E402
 
 RIGGING = "T000012"
@@ -51,7 +54,9 @@ def test_hash_lists_tasks_and_a_pick_writes_the_name(env):
     title = m.task(RIGGING).title
     typed(box, scope, "type:links #")
     assert scope.popup.isVisible()
-    assert [o.ref for o in scope.popup.rows()] == [t.id for t in m.top_level() if not t.discarded]
+    # Since release 5.221 (decision 992) the projects, then the other top-level tasks, each part under its heading.
+    projects, tops = projects_then_tops(m)
+    assert [o.label if o.ref is None else o.ref for o in scope.popup.rows()] == ["Projects", *projects, "Other top-level tasks", *tops]
     typed(box, scope, f"type:links #{title.split()[0].lower()}")
     assert RIGGING in [o.ref for o in scope.popup.rows()]
     scope.pick(next(o for o in scope.popup.rows() if o.ref == RIGGING))
@@ -64,12 +69,22 @@ def test_hash_lists_tasks_and_a_pick_writes_the_name(env):
     assert not scope.popup.isVisible()
 
 
+def test_hash_alone_gives_a_project_inside_another_its_path(env):
+    """The review of 5.221: as the capture window has it, a project inside another has its path in grey; a top-level
+    one says so, which the row's tooltip shows."""
+    conn, box, scope = env
+    tasks.set_project(conn, "T000008", True, at=datetime(2026, 10, 8, 9, 0), via="test")
+    typed(box, scope, "#")
+    subs = {o.ref: o.sub for o in scope.popup.rows() if o.ref}
+    assert subs["T000008"] == "Reactor impeller upgrade" and subs["T000001"] == "Top-level task"
+
+
 def test_its_keys_and_where_it_stays_shut(env):
     conn, box, scope = env
     m = Model(conn)
     typed(box, scope, "#")
     assert scope.popup.isVisible()  # a # may start the search on its own
-    first = scope.popup.rows()[0]
+    first = scope.popup.rows()[1]  # under the Projects heading, which can't be picked
     key(box, Qt.Key.Key_Return)
     assert box.text() == f"#{first.value} " and not scope.popup.isVisible()
     typed(box, scope, "#")

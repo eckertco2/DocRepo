@@ -96,6 +96,7 @@ from docrepo.views import (
     discarded_rows,
     view_counts,
 )
+from docrepo.ui.lists import choose_projects
 from docrepo.ui.lists.base import ListBasics
 from docrepo.ui.lists.tasks import TaskLists
 from docrepo.ui.lists.today import TodayList
@@ -187,6 +188,13 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         #: Select mode (mods log round 1, M0009): tick boxes on the task tree's and the lists' rows, for Edit selected.
         self.selecting = False
         self.ticked: set[str] = set()
+        #: The task tree's projects (release 5.221, decisions 988 to 990): Choose projects, its hints (read when it's turned
+        #: on) and Projects only, held in memory as Select is.
+        self.choosing = False
+        self.project_hints: dict = {}
+        self.projects_only = False
+        #: Projects only's folds, its own (``choose_projects.opened``): the rows folded there, every other one open.
+        self.projects_shut: set[str] = set()
         #: A task just marked Done on Today: the Today view asks whether to update it too (mods log round 1, M0016).
         self.today_kind = "task"  # what Today's box makes: a quick task, or a note
         self.open: set[str] = set()
@@ -342,6 +350,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.tree = RowTree()
         self.tree.picked.connect(self._row_picked)
         self.tree.ticked.connect(self._tick)
+        choose_projects.ProjectKeys(self)  # Ctrl+Down and Ctrl+Up from project to project (release 5.221, decision 991)
         self.tree.itemExpanded.connect(lambda item: self._expanded(item, True))
         self.tree.itemCollapsed.connect(lambda item: self._expanded(item, False))
         self.tree.itemDoubleClicked.connect(lambda item, _col: self.double_click(item))
@@ -1087,6 +1096,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.pin = task_id
         if self.view == "tasks":
             self.open.update(m.chains_of(task_id)[0][:-1])
+            self.projects_shut.difference_update(m.chains_of(task_id)[0][:-1])  # and in Projects only (release 5.221)
             t = m.task(task_id)
             if not pin:
                 if t.state == "Parked":

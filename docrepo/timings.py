@@ -78,6 +78,10 @@ BUDGETS = (
     # its data change and its page writes, given the browse tool's Model as it is before the change.
     Budget("state", "A state change", 0.5),
     Budget("tree", "Refreshing the task tree", 0.5),
+    # Release 5.221 (the design workspace's docs/mods/project-plan.md, decisions 988 and 989): Choose projects' hints, read
+    # once as the mode opens (``project_lists.hints``), over every task, given the browse tool's Model. At most 300 ms (the
+    # plan); 47 ms on its first run at three years (2026-12-02, with another build's tests running), so 100 ms.
+    Budget("hints", "Choose projects' hints, over every task", 0.1),
     Budget("timeline", "The Timeline over 12 months", 1.0),
     Budget("daily", "The daily work", 10.0),
     Budget("rebuild", "rebuild", 120.0),
@@ -281,6 +285,11 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
                 return shown
             t, rows = _clock(tree, runs)
             out.append(Timing("tree", t, runs, f"{rows:,} rows, the model read again"))
+        if "hints" in wanted:
+            from docrepo import project_lists
+
+            t, found = _clock(lambda: project_lists.hints(m), runs)
+            out.append(Timing("hints", t, runs, f"{len(found):,} tasks hinted, {len(m.project_ids()):,} projects"))
         if "timeline" in wanted:
             t, chart = _clock(lambda: timeline.build(m, today, timeline.default_start(today), 52), runs)
             out.append(Timing("timeline", t, runs, f"{len(chart.rows):,} rows"))
