@@ -113,14 +113,16 @@ class TodayList:
             colour = today_bins.colour_of(band).name()
             if band not in by_band:  # an empty band's head: hidden, shown as a slim target while a task is dragged
                 empty = self.tree.add_head(head, TODAY_BAND_NAMES[band], count="0", dot=colour, tag=band,
-                                           tip=f"{TODAY_BAND_NAMES[band]}: drop a task here to change its priority")
+                                           tip=f"{TODAY_BAND_NAMES[band]}: drop a task here to change its priority",
+                                           ground=today_bins.ground_of(band))
                 empty.setHidden(True)
                 self._today_groups[band] = (empty, [], [])
                 continue
             name, group = by_band[band]
-            # the band's head: its colour as a dot, its name grey like every head (release 5.183, decision 856)
+            # the band's head: its colour as a dot, its name grey like every head (release 5.183, decision 856), on a faint
+            # ground in its own hue (release 5.225, decisions 962 and 1003)
             band_head = self.tree.add_head(head, name, count=str(len(group)), dot=colour, tag=band,
-                                           tip=f"{name}: drag a task onto a group to change its priority")
+                                           tip=f"{name}: drag a task onto a group to change its priority", ground=today_bins.ground_of(band))
             self._today_groups[band] = (band_head, [], [])
             halves = {True: [a.id for a in group if a.id in hot], False: [a.id for a in group if a.id not in hot]}
             for a in group:

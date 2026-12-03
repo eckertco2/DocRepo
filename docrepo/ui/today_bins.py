@@ -29,9 +29,10 @@ from docrepo.ui.icons import tinted
 #: A target: a band ("" for Not ranked) and whether it's the band's urgent part.
 Target = tuple[str, bool]
 
-#: Each band's colour token and its ground's (decision 690): the head's dot is the first.
-COLOURS = {"critical": ("pri_critical", "critical_bg"), "high": ("pri_high", "caution_bg"), "medium": ("pri_medium", "info_bg"),
-           "": ("control", "hover"), "parking": ("pri_parking", "hover")}
+#: Each band's two colour tokens: its head's dot, then since release 5.225 (decisions 962 and 1003) its head's ground, a token
+#: of the heads' own (decision 690's bins' tints until then), never a row's, so Medium's head isn't the selected row's colour.
+COLOURS = {"critical": ("pri_critical", "head_critical"), "high": ("pri_high", "head_high"), "medium": ("pri_medium", "head_medium"),
+           "": ("control", "head"), "parking": ("pri_parking", "head")}
 #: How far a group's outline stands outside its head and rows, and the outline's and the insert line's widths, in pixels.
 OUTSET, OUTLINE, INSERT = 2, 1.5, 3
 #: The Urgent chip on a band's head, while a drag is on: its height, and the room round its words.
@@ -262,3 +263,9 @@ def counts_of(model, items) -> dict[str, int]:
 def colour_of(key: str) -> QColor:
     """A band's colour, for its head's dot."""
     return QColor(tokens.colour(COLOURS.get(key, COLOURS[""])[0]))
+
+
+def ground_of(key: str) -> str:
+    """The token of a band's head's ground (release 5.225, decision 1003): its own hue, faint; ``head`` for Not ranked and
+    Parking lot."""
+    return COLOURS.get(key, COLOURS[""])[1]

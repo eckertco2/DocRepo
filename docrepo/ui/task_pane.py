@@ -21,7 +21,7 @@ from docrepo.ui.notes_edit import LEFT, NotesEdit
 from docrepo.ui.notes_outline import OUTLINE_MIN_TEXT, OUTLINE_WIDTH, NotesOutline, OutlineSlot
 from docrepo.detail import RAIL
 from docrepo.ui.page_view import FitPageView, layout_of
-from docrepo.ui.task_header import Expander, TaskHeader
+from docrepo.ui.task_header import GROUND_IN, GROUND_PAD, Expander, TaskHeader
 from docrepo.ui.rich_edit import FormatBar
 
 #: The widest the Notes frame gets, as the task page's HTML stops widening at 1040 px (release 5.21).
@@ -206,17 +206,16 @@ class TaskPane(QScrollArea):
         head = QWidget(objectName="notesHead")
         head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         hv = QVBoxLayout(head)
-        # On the page's edge, under the one hairline on the page (release 5.186, decision 860): a rule inside the heading, so
-        # it starts where the heading's words do; the gutter of the notes under it hangs in the margin.
-        hv.setContentsMargins(margin, 0, 0, 6)
+        # On the page's edge (release 5.186, decision 860); the gutter of the notes under it hangs in the margin. Since release
+        # 5.225 (decisions 962 and 1003, which amend 860) the heading's row lies on a faint ground, as a section's head does,
+        # in place of the hairline over it: the ground GROUND_IN from the pane's edge, the heading's words on the page's edge.
+        hv.setContentsMargins(GROUND_IN, 0, 0, 6)
         hv.setSpacing(4)
-        self.rule = QFrame(objectName="notesRule")
-        self.rule.setFixedHeight(1)
-        hv.addWidget(self.rule)
-        hv.addSpacing(9)
-        hl = QHBoxLayout()
-        hl.setContentsMargins(0, 0, 0, 0)
-        hv.addLayout(hl)
+        self.head_ground = QWidget(objectName="notesHeadRow")
+        self.head_ground.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        hl = QHBoxLayout(self.head_ground)
+        hl.setContentsMargins(margin - GROUND_IN, GROUND_PAD, GROUND_PAD, GROUND_PAD)
+        hv.addWidget(self.head_ground)
         self.head_lines = hv
         self.title = QLabel("Notes", font=tokens.ui_font(tokens.SECTION, semibold=True))  # a section's head (release 5.186)
         self.saved = QLabel("", objectName="notesSaved")
@@ -651,7 +650,7 @@ class TaskPane(QScrollArea):
         of its own under the heading, there at rest and empty, so the notes don't move when it shows; and in the narrowest
         pane the This page or All notes switch and All notes' Group strip a line each too (from release 5.157 to 5.185 the
         Group strip, the switch and the bar shared one line, made only while they didn't fit)."""
-        spare = self.viewport().width() - 2 * self.head_margin - 22
+        spare = self.viewport().width() - 2 * self.head_margin - 22 - GROUND_PAD  # the ground's room at its right end (5.225)
 
         def need(widgets) -> int:
             return sum(w.sizeHint().width() + 8 for w in widgets if not w.isHidden() or w in (self.format_bar, self.table_button))
@@ -666,12 +665,13 @@ class TaskPane(QScrollArea):
         if level == 0:
             return
         moved = (self.format_bar,) if level == 1 else self.bar_widgets()
+        shown = self._shown(moved)
         if self.mode_strip in moved:
             self._mode_at = self.head_row.indexOf(self.mode_strip)  # where it goes back, after the title (and the workspace's words)
         for w in moved:
             self.head_row.removeWidget(w)
         self.bar_row = QVBoxLayout()
-        self.bar_row.setContentsMargins(0, 0, 0, 0)
+        self.bar_row.setContentsMargins(self.head_margin - GROUND_IN, 0, 0, 0)  # on the page's edge, under the ground (5.225)
         self.bar_row.setSpacing(4)
         for w in moved:
             line = QHBoxLayout()
@@ -680,12 +680,26 @@ class TaskPane(QScrollArea):
             line.addStretch()
             self.bar_row.addLayout(line)
         self.head_lines.addLayout(self.bar_row)
+        self._show_again(shown)
+
+    @staticmethod
+    def _shown(widgets) -> dict[QWidget, bool]:
+        """Whether each of ``widgets`` is shown, before a move between the heading's row and the lines under it. Since release
+        5.225 the row is on its ground's widget and the lines aren't, so a move gives each a new parent, which hides it."""
+        return {w: not w.isHidden() for w in widgets}
+
+    @staticmethod
+    def _show_again(shown: dict[QWidget, bool]) -> None:
+        """Each moved widget shown or hidden again as it was before the move (``_shown``)."""
+        for w, on in shown.items():
+            w.setVisible(on)
 
     def _unstack_head(self) -> None:
         """Everything back in the heading's row, where it was."""
         if self.bar_row is None:
             return
         moved = self.bar_lines()
+        shown = self._shown(moved)
         for i, w in enumerate(moved):
             self.bar_row.itemAt(i).layout().removeWidget(w)
         self.head_lines.removeItem(self.bar_row)
@@ -696,6 +710,7 @@ class TaskPane(QScrollArea):
             self.head_row.insertWidget(self.head_row.indexOf(self.saved), self.group_box)
         if self.mode_strip in moved:
             self.head_row.insertWidget(self._mode_at, self.mode_strip)
+        self._show_again(shown)
 
     def bar_widgets(self) -> tuple[QWidget, QWidget, QWidget]:
         """What goes under the Notes heading in the narrowest pane, a line each, in this order (the bar alone in a narrow one)."""
