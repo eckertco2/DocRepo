@@ -100,7 +100,9 @@ def test_a_hovered_row_has_the_hover_ground_and_a_head_none(browse, ctx):
     assert img.pixelColor(browse.tree.viewport().width() - ROW_INSET - 2, rect.center().y()).name() == tokens.colour("hover")
     head = next(i for i in browse.tree.items() if i.data(0, HEAD_ROLE) is not None)
     hrect = browse.tree.visualItemRect(head)
-    assert img.pixelColor(browse.tree.viewport().width() - 40, hrect.center().y()).name() == tokens.colour("content")
+    # no hover on a head; since release 5.225 (decisions 962 and 1003) its own faint ground, not the list's white
+    ground = tokens.colour(head.data(0, HEAD_ROLE).ground)
+    assert img.pixelColor(browse.tree.viewport().width() - 40, hrect.center().y()).name() == ground != tokens.colour("hover")
 
 
 # ---- group heads (decision 856) ----

@@ -73,6 +73,11 @@ LIGHT = {
     "brand": "#4a54d1", "brand_ink": "#ffffff",
     # Lane D, release 5.187 (decision 863): a confirmation's doing button for what can't be undone, filled as the primary is.
     "critical_fill": "#c9302c", "critical_hover": "#b32a27", "critical_pressed": "#9e2522",
+    # Release 5.225 (decisions 962 and 1003): the faint ground behind a section's head, on Today, in the lists and on the
+    # task page. A band's is its bin's hue, lighter than its ``_bg``; Medium's a pale sky blue, off the accent's tint; ``head``
+    # (Not ranked, Parking lot, Now, the folds, the lists' heads, the task page's) a near-white grey. None is within 6 of
+    # ``selected``, ``now``, ``hover`` or ``content`` on every channel, and the heads' words (``text2``) keep 4.5:1 on each.
+    "head": "#f7f7f6", "head_critical": "#fef5f4", "head_high": "#fef7ea", "head_medium": "#eaf5fb",
 }
 #: The dark theme's values (decision 14): the same names. Not offered yet; release 5.194 settles how dark looks.
 DARK = {
@@ -101,6 +106,8 @@ DARK = {
     "brand": "#4a54d1", "brand_ink": "#ffffff",
     # Lane D, release 5.187: the danger button's fill, dark enough for white words (6.5 to 1), as accent_fill is.
     "critical_fill": "#b8372f", "critical_hover": "#c4453c", "critical_pressed": "#a3302a",
+    # Release 5.225: the heads' grounds a step above ``content``, each band's hue kept, darker than its ``_bg``.
+    "head": "#222224", "head_critical": "#2b1e1f", "head_high": "#29241a", "head_medium": "#1c2632",
 }
 
 #: The themes by name.

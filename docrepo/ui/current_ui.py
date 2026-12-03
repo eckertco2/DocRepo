@@ -261,7 +261,7 @@ def add_now_view(lists, m: Model, today: date) -> list[str]:
     from docrepo.detail import esc
     from docrepo.ui import tokens
     from docrepo.ui.lists.common import _shape, tile_cells
-    from docrepo.ui.tree_view import MOVE_ROLE, NOW_ROLE
+    from docrepo.ui.tree_view import GROUND_ROLE, MOVE_ROLE, NOW_ROLE
 
     ids = now_tasks(lists, m)
     if not ids:
@@ -269,6 +269,7 @@ def add_now_view(lists, m: Model, today: date) -> list[str]:
     on_today = {a.subject: a for a in m.today_items() if a.subject in ids}
     head = lists.tree.add_row(None, None, [f'<span style="color:{tokens.colour("accent")}; font-weight:600">{esc(head_text(len(ids)))}</span>'],
                               selectable=False, span=True, tip=HEAD_TIP)
+    head.setData(0, GROUND_ROLE, "head")  # a section's head's faint ground (release 5.225, decision 962)
     for i, task_id in enumerate(ids):
         t = m.task(task_id)
         a = on_today.get(task_id)

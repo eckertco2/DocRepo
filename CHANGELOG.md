@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train (Thursday 2026-12-03, not pushed yet)
+
+Release 5.225 goes with the settling train of Thursday 2026-12-03 (the design workspace's `docs/mods/views-standard-plan.md`, decisions 964 and 1016): polish, no view, field or term. Not merged or pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.225 | 2026-12-02 | Sections told apart: a faint ground behind each head (the design workspace's `docs/mods/views-standard-plan.md`, decisions 962, 963, 964 and 1003; 962 the owner's pick of C from three treatments drawn for them). Every section's head now lies on a faint rounded ground, one look in three places: the Today side panel's priority bands, Now's heading and its folds (Due in the next 7 days, Done today); the browse window's Today view and every list's group heads; and the task page's sections and its Notes heading, where the ground takes the place of the hairline over Notes. A band's ground is its own hue (Critical a faint red, High a faint amber, Medium a pale sky blue), its dot kept in full colour; Not ranked, Parking lot, Now, the folds and the other heads a near-white grey. The grounds are colours of their own, never a row's: Medium's head no longer looks like the selected row, nor Now's heading like the current task's row, nor Not ranked's like the row under the pointer, and each stands 3 px off the rows next to it. In dark they're a step above the page, the hue kept. The heads' words are in the second grey, which stays readable on a ground. A head lit in a drag keeps its lit look; a section's head and a fold under the pointer show the hover grey. No schema change, no new package, no new term. |
+
 ## Third train of 2026-12-01
 
 Releases 5.217 to 5.219, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Yes, merge and push"), after the second train of 2026-12-01: 5.217 (a Today move beside the current task) fixes a fault found while planning 5.219, and 5.218 (the card on every task tile) and 5.219 (Now holds several, in your order), planned for Thursday's train (decision 955), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group C (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 940 to 955, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-third-test.md`.

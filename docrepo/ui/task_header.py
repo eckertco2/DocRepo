@@ -36,6 +36,12 @@ GROUPS = (("key_dates", "Key dates"), ("agenda", "Agenda"), ("summary", "Summary
 OPEN_BY_DEFAULT = frozenset({"key_dates", "agenda", "summary", "subtasks", "follow_ups", "meetings", "decisions", "emails"})
 #: How far a section's chevron hangs into the margin, so its title starts on the page's left edge (decision 423).
 HANG = 22
+#: A section's head on its faint ground (release 5.225, the design workspace's docs/mods/views-standard-plan.md, decisions 962
+#: and 1003): how far the ground stands in from the pane's left edge, and the room round the head's words on it.
+GROUND_IN = tokens.SPACE["s"]
+GROUND_PAD = tokens.SPACE["s"]
+#: The air above a section's head (release 5.185, the redesign's decision 859).
+SECTION_AIR = 14
 _TAGS = re.compile(r"<[^>]+>")
 
 
@@ -47,6 +53,12 @@ def fit_view(css: str, margins: tuple[int, int, int, int]) -> FitPageView:
     return view
 
 
+def head_css() -> str:
+    """The words of a section's head on its ground (release 5.225, decision 1003): its counts in the second grey, which keeps
+    4.5:1 there, as the third doesn't."""
+    return f".rel, .relb, .sub {{ color: {tokens.colour('text2')}; }}"
+
+
 def words_of(html: str) -> str:
     """A summary's words for the closed group's label: its text without the links, images and spacing."""
     text = _TAGS.sub("", html).replace("&nbsp;", " ").replace("&amp;", "&")
@@ -56,7 +68,9 @@ def words_of(html: str) -> str:
 class Expander(QWidget):
     """A section of the page: its head (the chevron and title on one button, a count or a few words, and the section's
     command at the right) and its body. Closed, the head shows ``short`` (a count) in the secondary colour; open, the
-    summary in full, with its links. ``toggled`` carries the group's key and whether it's open now."""
+    summary in full, with its links. Since release 5.225 (decisions 962 and 1003) the head lies on a faint ground
+    (``groupHeadRow``, the ``head`` token), from ``GROUND_IN`` in from the pane's edge to the page's right margin, with the air
+    above it and ``tokens.HEAD_AIR`` under it. ``toggled`` carries the group's key and whether it's open now."""
 
     toggled = Signal(str, bool)
 
@@ -70,10 +84,12 @@ class Expander(QWidget):
         self.lay.setSpacing(0)
         self.lay.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.head = QWidget(objectName="groupHeadRow")
+        self.head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # its faint ground (release 5.225)
         hl = QHBoxLayout(self.head)
         # The chevron hangs in the margin: the title's words start where the page's do.
-        # Air above each section and no rule (release 5.185, the redesign's decision 859), its title at the section size.
-        hl.setContentsMargins(max(0, margin - HANG), 14, margin, 2)
+        # Air above each section and no rule (release 5.185, the redesign's decision 859), its title at the section size; since
+        # release 5.225 on its ground, which starts GROUND_IN from the pane's edge (``wrap``'s margins, below).
+        hl.setContentsMargins(max(0, margin - HANG - GROUND_IN), GROUND_PAD, GROUND_PAD, GROUND_PAD)
         hl.setSpacing(8)
         self.button = QToolButton(objectName="groupHead")
         self.button.setText(title)
@@ -88,7 +104,7 @@ class Expander(QWidget):
         self.label.setFont(tokens.ui_font(tokens.CAPTION))
         self.label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.label.mousePressEvent = lambda _e: self.toggle()
-        self.summary = fit_view(css, (0, 2, 0, 0))  # the open group's summary in full, with its links
+        self.summary = fit_view(css + head_css(), (0, 2, 0, 0))  # the open group's summary in full, with its links
         self.summary.setObjectName("groupSummary")
         self.summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         hl.addWidget(self.button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -98,7 +114,10 @@ class Expander(QWidget):
         self.short = ""
         self.body = body if body is not None else fit_view(css, (margin, 0, margin, 8))
         self.body.hide()
-        self.lay.addWidget(self.head)
+        wrap = QHBoxLayout()  # the head's ground in from the pane's edges, the air above and under it; the head stays the section's row
+        wrap.setContentsMargins(GROUND_IN, SECTION_AIR, margin, tokens.HEAD_AIR)
+        wrap.addWidget(self.head)
+        self.lay.addLayout(wrap)
         self.lay.addWidget(self.body)
 
     def set_content(self, summary_html: str, body_html: str | None = None, short: str | None = None) -> None:
