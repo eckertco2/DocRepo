@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import priorities, quick, repeats, review, templates, ties, timeline
+from docrepo import kinds, priorities, quick, repeats, templates, ties, timeline
 from docrepo.bulk import BulkEdit, LabelMatch, TaskOutcome, summary
 from docrepo.db import RECURRENCES, STATES
 from docrepo.dates import long_date, to_date
@@ -1140,9 +1140,9 @@ class TaskEditDialog(FormDialog):
         # or never. Not a date: a project's last review is kept by Mark reviewed, in the review.
         self.review_every = QComboBox()
         self.review_every.setAccessibleName("Review every")
-        self.review_every.setToolTip("How often it comes up in Review's Projects step. A top-level task follows Settings unless it "
-                                     "has its own; a subtask comes up only with its own.")
-        default = f"As Settings has it ({(review_every_words(review_weeks) or '').lower()})" if review.is_project_like(m, t) else "Not on its own"
+        self.review_every.setToolTip("How often it comes up in Review's Projects step. A project follows Settings unless it "
+                                     "has its own; any other task comes up only with its own.")
+        default = f"As Settings has it ({(review_every_words(review_weeks) or '').lower()})" if kinds.is_project(t) else "Not on its own"
         self._review_choices = [None, *REVIEW_WEEKS, 0]
         for n in self._review_choices:
             self.review_every.addItem(default if n is None else review_every_words(n) or "", n)
@@ -1211,6 +1211,14 @@ class TaskEditDialog(FormDialog):
         plant.addWidget(self.plant_event)
         plant_note = QLabel()
         plant.addWidget(InfoButton("plantEvent", plant_note))
+        # Project (release 5.220, the design workspace's docs/mods/project-plan.md, decisions 971 and 972): beside Plant
+        # event, since a plant event can be one; its tooltip is the test. Not for a routine task or a meeting.
+        self.project = QCheckBox("Project")
+        self.project.setAccessibleName("Project")
+        self.project.setChecked(t.project)
+        plant.addSpacing(16)
+        plant.addWidget(self.project)
+        self.meeting.toggled.connect(lambda _: self._sync_project())
         plant.addStretch()
         ml.addLayout(plant)
         ml.addWidget(plant_note)
@@ -1560,6 +1568,24 @@ class TaskEditDialog(FormDialog):
         self.asg_unit.set_routine(routine)
         self._sync_ties()
         self._sync_dates()
+        self._sync_project()
+
+    #: Project's tooltip (decision 972): what a project is, and the test for marking one.
+    PROJECT_TIP = ("A project is the hub for the work under it: the notes, files, emails and updates of the tasks under it are "
+                   "gathered on it, and every view names it as their project. Mark one when all three are yes: Will it finish? "
+                   "Does information pile up about it as a whole? Would someone ask how it's going? It usually lasts more than a "
+                   "few weeks, involves people besides you, has its own change record, and is what you'd hand over as one piece. "
+                   "An area that never ends, a routine, a meeting or a single step isn't one.")
+
+    def _sync_project(self) -> None:
+        """Project is for a task that can be one (decision 971): off for a meeting or a routine task, its tooltip saying
+        why. A mark it had stays as it is, unseen (decision 994)."""
+        if not hasattr(self, "project"):
+            return
+        meeting, routine = self.meeting.isChecked(), self.recurrence.currentIndex() > 0
+        self.project.setEnabled(not meeting and not routine)
+        self.project.setToolTip("A meeting can't be a project: untick Meeting first." if meeting
+                                else "A routine task can't be a project: take its Recurrence off first." if routine else self.PROJECT_TIP)
 
     def _show_during(self) -> None:
         text = timeline.during_text(self.m, [("Start", self.start.value()), ("Due", self.due.value()), ("Deadline", self.deadline.value())],
@@ -1660,6 +1686,7 @@ class TaskEditDialog(FormDialog):
             "reminder_until": self.reminder_until.value() if self.reminder_repeat.value() else None,
             "repeat_until": self.repeat.value() if recurrence else None, "urgent": self.urgent.isChecked(), "meeting": self.meeting.isChecked(),
             "plant_event": self.plant_event.isChecked(), "parents": list(self.parents), "priority": self.priority.currentData(),
+            **({"project": self.project.isChecked()} if self.project.isEnabled() else {}),
             "key_dates": self.key_dates.rows(), "ties": {} if recurrence else self.tie_panel.values(),
             **({"references": {name: box.text() for name, box in self.references.items()}} if self.references else {}),
             **({"follow": self._following()} if self.link else {}),

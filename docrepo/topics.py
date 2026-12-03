@@ -159,13 +159,22 @@ def matches(words: str, typed: str) -> bool:
 
 def scope(model: Model, task_id: str) -> tuple[list[str], list[str], str]:
     """The pages a task's heading list reads (decision 705): the task and every live task under it; then the rest of its
-    top-level task's tree (by its first chain of parents); and that top-level task's title ("" when the task is one)."""
+    project's work, the work of the nearest project above it, not going into a project below that (``Model.work_of``;
+    release 5.220, decisions 974 and 986); and that project's title. "" with nothing else when the task is a project
+    itself. A task in no project reads the rest of its top-level task's tree (by its first chain of parents), as before."""
     live = lambda x: x in model.tasks and not model.tasks[x].discarded  # noqa: E731 - a one-line test
     here = [x for x in model.scope_ids(task_id, "descendants") if live(x)]
-    top = model.chains_of(task_id)[0][0] if task_id in model.tasks else task_id
-    if top == task_id:
+    if task_id not in model.tasks:
+        return here, [], ""
+    home = model.home_of(task_id)
+    if home == task_id:
         return here, [], ""
     seen = set(here)
+    if home is not None:
+        return here, [x for x in model.work_of(home) if live(x) and x not in seen], model.task(home).title
+    top = model.chains_of(task_id)[0][0]
+    if top == task_id:
+        return here, [], ""
     others = [x for x in model.scope_ids(top, "descendants") if live(x) and x not in seen]
     return here, others, model.task(top).title
 

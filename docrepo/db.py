@@ -26,7 +26,7 @@ from docrepo.safe_fs import SafeFS
 log = logging.getLogger(__name__)
 
 DB_FILE = Path("System") / "docs.db"
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 #: How long, in seconds, a statement waits for docs.db while another connection holds it (SQLite's busy timeout, release
 #: 5.102) before it gives up with "database is locked". A backup's copy holds it for as long as the copy takes. Python's
 #: own default is 5 seconds.
@@ -210,6 +210,24 @@ CREATE TABLE id_counters (
 #: size, modified time and checksum for the document checks; the app's daily state; reminders already shown.
 #: Version 3 (phase 4): the search index. Version 4 (release 5.3): discarded tasks and captures, and agenda items closed
 #: as Done (the Today list). Version 5 (release 5.4): each email capture's email layer 0 line.
+#: Day one of projects (release 5.220, the design workspace's docs/mods/project-plan.md, decision 973), so every view reads
+#: as it did: every task the weekly review took as a project at release 5.219 is marked, open or closed. That's a task
+#: that isn't discarded, routine, a meeting, a plant event or a collection, with nothing above it but collections (a
+#: collection stands aside for its own parents), none of them the built-in Quick tasks, known by its creator. The walk up
+#: takes each link once, so a loop in the links can't run on. Schema 32's upgrade runs it, and so does ``load-sample``
+#: (``mark_day_one_projects``), so the sample reads as an upgraded data root does.
+DAY_ONE_PROJECTS = """
+WITH RECURSIVE up(task, above) AS (
+    SELECT child, parent FROM task_parents
+    UNION
+    SELECT up.task, task_parents.parent FROM up JOIN task_parents ON task_parents.child = up.above
+)
+UPDATE tasks SET project = 1
+WHERE discarded IS NULL AND recurrence IS NULL AND meeting = 0 AND plant_event = 0 AND collection = 0
+  AND NOT EXISTS (SELECT 1 FROM up JOIN tasks AS a ON a.id = up.above
+                  WHERE up.task = tasks.id AND (a.collection = 0 OR a.created_by = 'DocRepo'));
+"""
+
 MIGRATIONS = {
     2: """
 ALTER TABLE documents ADD COLUMN text_status TEXT;
@@ -738,6 +756,12 @@ CREATE TABLE glossary_rows (
     PRIMARY KEY (glossary, pos)
 );
 """,
+    32: """
+-- Projects (release 5.220, the design workspace's docs/mods/project-plan.md, decisions 971 and 973): a project is a task the
+-- owner has marked as the hub for the work under it, a flag on the task's row as Collection is. Set and cleared only by
+-- tasks.set_project, which logs it as "Project". A routine, a meeting or a collection keeps a mark unseen (decision 994).
+ALTER TABLE tasks ADD COLUMN project INTEGER NOT NULL DEFAULT 0 CHECK (project IN (0, 1));
+""" + DAY_ONE_PROJECTS,
 }
 
 
@@ -877,6 +901,13 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         for step in range(version + 1, SCHEMA_VERSION + 1):
             _run(conn, MIGRATIONS[step])
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def mark_day_one_projects(conn: sqlite3.Connection) -> int:
+    """Mark the tasks day one marks as projects (``DAY_ONE_PROJECTS``), in the caller's transaction. Returns how many
+    tasks are projects now."""
+    _run(conn, DAY_ONE_PROJECTS)
+    return conn.execute("SELECT count(*) FROM tasks WHERE project = 1").fetchone()[0]
 
 
 def get_state(conn: sqlite3.Connection, key: str) -> str | None:

@@ -4,6 +4,13 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Built for the train of Thursday 2026-12-10, which may carry concepts (the design workspace's `docs/mods/project-plan.md`, decision 995: a large stream, with 5.221 and 5.222 after it); the settling train went out a day early, as the train of 2026-12-02. Not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.220 | 2026-12-02 | A project, marked, and one answer to "which project" (the design workspace's `docs/mods/project-plan.md`, decisions 971 to 975, 978, 993 and 994, taken as recommended). A **project** is now a task you mark as the hub for the work under it: **Make it a project** and **Not a project** on a task's right-click menu, a **Project** box in Edit task (beside Plant event, its tooltip the test for one), and `**project,` in any capture (with `**event,`, a plant event that's a project). A routine task, a meeting or a collection can't be one. Upgrading marks every task the weekly review counted as a project, open or closed, so everything reads as it did. A task's project is the nearest project above it, and every view asks the same question: a Today row's grey context, the card ("A and B" under two projects, and "Project" under a project's own title), the workspace's Project notes, the Review's projects (a plant event that's a project comes up too), Agendas, the quick summary and Activity's **Group by project** (each with **Not in a project** last), the heading list's "Elsewhere in" and Task.md's Project row. A task in no project has none. Rows of the project list imported from Excel are projects. Schema 32. |
 ## Second train of 2026-12-02
 
 Release 5.207 alone, pushed to GitHub on Wednesday 2026-12-02 at the owner's word ("Push it now"), after the train of 2026-12-02, so its results come back before the next releases of the follow-ups on what you're waiting for are built. It changes nothing you see in the app: three try-outs for the corporate computer (the design workspace's `docs/knowledge-base/follow-ups-plan.md`, the knowledge base's decisions 77 to 80). The schema stays 31, no package is new, and the version stays 5.226. Its corporate test is the design workspace's `handoff/docrepo/release-5-207-test.md`.

@@ -122,6 +122,30 @@ def test_the_data_root_holds_three_years_of_work(scale_root: Path):
         conn.close()
 
 
+def test_day_one_marks_release_5_219s_projects_over_three_years(scale_root: Path, tmp_path: Path):
+    """Release 5.220 (decision 973): schema 32's upgrade, run on a copy of the scale root's docs.db with its mark taken
+    away and set back to 31, marks exactly the tasks release 5.219's rule took as projects (a copy of the rule in
+    ``test_projects``), open and closed."""
+    from docrepo.model import Model
+    from tests.test_projects import marked, rule_5_219
+
+    copy = tmp_path / "docs.db"
+    shutil.copyfile(db.db_path(scale_root), copy)
+    conn = sqlite3.connect(copy, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("ALTER TABLE tasks DROP COLUMN project")
+        conn.execute("PRAGMA user_version = 31")
+        db._ensure_schema(conn)
+        m = Model(conn)
+        expected = {t.id for t in m.tasks.values() if rule_5_219(m, t)}
+        assert marked(conn) == expected
+        states = {m.task(x).state for x in expected}
+        assert "Closed" in states and states & {"In progress", "Not started"} and len(expected) >= YEARS * sample_scale.PER_YEAR.projects
+    finally:
+        conn.close()
+
+
 def _budget_params() -> list:
     return [pytest.param(b.key, id=b.key, marks=[pytest.mark.xfail(reason=MISSED[b.key], strict=False)] if b.key in MISSED else [])
             for b in timings.BUDGETS]

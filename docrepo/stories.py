@@ -249,6 +249,8 @@ class Stories:
             return "No longer ranked." if is_none(after) else f"Ranked {after}." if is_none(before) else f"Priority moved to {after}."
         if f == "Meeting":
             return "Made a meeting." if after == "Yes" else "No longer a meeting."
+        if f == "Project":  # release 5.220 (decision 971)
+            return "Made a project." if after == "Yes" else "No longer a project."
         if f == "Recurrence":
             return "No longer repeats." if is_none(after) else f"Now repeats {(after or '').lower()}."
         if f == "Parents":

@@ -7,9 +7,9 @@ The steps (decision 497), in order:
 1. **Unfiled:** the captures saved with no task.
 2. **Overdue and due in the next 7 days:** the list of that name, with its key dates.
 3. **Waiting on others:** that list, the longest wait first (``longest_first``): the task nothing has touched for longest.
-4. **Projects due for review** (``due_for_review``): each task whose review interval has passed. An open top-level task
-   has Settings' interval (weekly by default) unless it has its own; any task can have its own, 1, 2 or 4 weeks, or never
-   (decision 499, ``interval``). Intervals count by the week, not the day (``is_due``), so a review a day late doesn't
+4. **Projects due for review** (``due_for_review``): each task whose review interval has passed. An open project (a task
+   marked as one, ``kinds.is_project``, since release 5.220) has Settings' interval (weekly by default) unless it has its
+   own; any task can have its own, 1, 2 or 4 weeks, or never (decision 499, ``interval``). Intervals count by the week, not the day (``is_due``), so a review a day late doesn't
    push a project past the next one.
 5. **Gone quiet** (``gone_quiet``): open tasks that nothing (a capture, a status change, an edit of their notes, on them
    or under them) has touched for ``Settings.quiet_days`` days, which aren't in step 4 (decision 500), nor were in it in
@@ -18,8 +18,10 @@ The steps (decision 497), in order:
    reminder and nothing on Today (decision 501).
 7. **Done:** what the review did (``did``).
 
-Routine tasks, meetings, plant events and Quick tasks itself are none of steps 4 to 6's business by default: they're
-standing work, agendas and dates, not projects that drift.
+Steps 4 and 6 follow the project's mark (release 5.220, the design workspace's docs/mods/project-plan.md, decision 975): a
+routine task, a meeting or a collection can't be one, and a plant event that's one comes up as any project does. Routine
+tasks, meetings, plant events and Quick tasks itself are none of step 5's business: they're standing work, agendas and
+dates, not work that drifts.
 
 A review is a ``Session`` kept in ``app_state`` (``KEY``): when it started, the step it's at, and when it, and the last
 one, finished. No history of reviews is kept (decision 503), and what Done counts is read from docs.db since the start.
@@ -32,7 +34,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 
-from docrepo import kinds, quick
+from docrepo import kinds
 from docrepo.activity import Group, Heading, Line
 from docrepo.dates import WEEKDAYS, monday_of, stamp, to_date
 from docrepo.lists import LISTS, key_dates_due, list_tasks
@@ -73,26 +75,12 @@ def step_hint(step: Step, quiet_days: int) -> str:
 
 
 # ---- intervals (decisions 498 and 499) ----
-def top_work(m: Model, t: Task) -> bool:
-    """Top-level work, as the review counts it: a task with no parent that's a task. Since release 5.167 a task under a
-    top-level collection is one (decision 782), but not a quick task waiting under the built-in Quick tasks, which a
-    collection only since that release: those stay out of the review, as they were."""
-    if kinds.work_parents(m, t.id):
-        return False
-    return not any(quick.is_parent(m.task(x)) for x in m.ancestors_of(t.id) if x in m.tasks)
-
-
-def is_project_like(m: Model, t: Task) -> bool:
-    """A task the review takes as a project by default: top-level work (``top_work``), and not routine, a meeting, a plant
-    event or a collection (Quick tasks among them)."""
-    return not t.recurrence and not t.meeting and not t.plant_event and not t.collection and top_work(m, t)
-
-
 def interval(m: Model, t: Task, default_weeks: int) -> int:
-    """How many weeks apart a task comes up for review: its own interval, else Settings' for a project, else 0 (never)."""
+    """How many weeks apart a task comes up for review: its own interval, else Settings' for a project (``kinds.is_project``,
+    since release 5.220, decision 975), else 0 (never)."""
     if t.review_every is not None:
         return t.review_every
-    return default_weeks if is_project_like(m, t) else 0
+    return default_weeks if kinds.is_project(t) else 0
 
 
 def next_review(t: Task, weeks: int) -> date | None:
@@ -218,12 +206,13 @@ def gone_quiet(m: Model, today: date, quiet_days: int, leave: Iterable[str] = ()
 
 def no_next_step(m: Model, today: date) -> list[Task]:
     """Step 6: open projects with no open subtask, no Due (nor a deadline in its place), no reminder and nothing on Today,
-    in tree order."""
+    in tree order. A project is a task marked as one (``kinds.is_project``, since release 5.220, decision 975), so a plant
+    event that's one comes up too."""
     on_today = {a.subject for a in m.today_items() if a.subject}
     order = tree_order(m)
     out = []
-    for t in m.tasks.values():  # top-level work: a task under a top-level collection too (release 5.167, decision 782)
-        if not kinds.is_work(t) or standing(t) or t.reminder or t.id in on_today or due_of(t, today) is not None or not top_work(m, t):
+    for t in m.tasks.values():
+        if not kinds.is_work(t) or not kinds.is_project(t) or t.reminder or t.id in on_today or due_of(t, today) is not None:
             continue
         if any(x in m.tasks and kinds.is_work(m.task(x)) for x in m.children_of(t.id)):
             continue

@@ -181,8 +181,10 @@ def test_a_label_puts_where_they_stand_first(sample_conn):
     need = s.section("need")
     assert "Book the alignment contractor" in need.body and "Rails need to be painted red" in need.body
     assert s.section("rest").folded
-    assert s.chips[0].text == "5 open in 3 projects"
-    assert s.markdown.startswith("Safety: 5 open in 3 projects.") and "Focus:" in s.markdown
+    # Since release 5.220 (decision 974) by project: Monthly safety report is routine, so in no project, and counted apart.
+    assert s.chips[0].text == "5 open, 4 in 2 projects"
+    assert s.markdown.startswith("Safety: 5 open, 4 in 2 projects.") and "Focus:" in s.markdown
+    assert "Not in a project" in where.body
 
 
 def test_a_parent_label_groups_by_its_sublabels(sample_conn):

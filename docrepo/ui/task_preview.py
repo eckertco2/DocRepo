@@ -88,7 +88,15 @@ class PreviewCard(QFrame):
         lay.setSpacing(tokens.SPACE["m"])
         lay.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)  # as tall as its words, no taller
         self.title = self._label("previewTitle")
-        lay.addWidget(self.title)
+        # A project's own card says so under its title, in the card's caption style (release 5.220, decision 974).
+        self.kind = self._label("previewKind", "Project")
+        head = QVBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(tokens.SPACE["xs"])
+        head.addWidget(self.title)
+        head.addWidget(self.kind)
+        self.kind.hide()
+        lay.addLayout(head)
         self.grid = QGridLayout()
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(tokens.SPACE["l"])
@@ -131,6 +139,9 @@ class PreviewCard(QFrame):
         inner = self.inner_width()
         self.title.setText(p.title)
         self._sized(self.title, inner)
+        self.kind.setVisible(p.is_project)
+        if p.is_project:
+            self._sized(self.kind, inner)
         facts = p.rows(today)
         names = [self._label("previewName", f.name, wrap=False) for f in facts]
         name_w = max((n.sizeHint().width() for n in names), default=0)

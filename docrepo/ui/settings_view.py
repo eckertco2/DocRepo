@@ -700,7 +700,7 @@ class SettingsView(QWidget):
         self.quiet_days.setFixedWidth(120)
         self._card(lay, "Weekly review", [
             ("Review day", "That day, Today's first line is Weekly review, until you finish one.", self.review_day),
-            ("Projects come up", "How often an open top-level task comes up in Review's Projects step. A task can have its own "
+            ("Projects come up", "How often an open project comes up in Review's Projects step. A task can have its own "
                                  "interval, or never, in Edit task's More options.", self.review_weeks),
             ("Gone quiet after", "A task nothing has touched for this long (a capture, a change, an edit of its notes, on it or "
                                  "under it) is in Review's Gone quiet step, and grey in the quick summary.", self.quiet_days),

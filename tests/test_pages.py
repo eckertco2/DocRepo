@@ -91,5 +91,6 @@ def test_plant_events_and_reference_fields_on_the_page(sample_conn):
                       references={"Work order #": "48213"})
     model = Model(sample_conn)
     page = Pages(model, TODAY, SAMPLE_AS_OF).task_page(model.task("T000012"))
-    assert "| State | In progress |\n| Kind | Single task |\n| Plant event | Yes |\n| Parents |" in page
+    # Since release 5.220 its project comes before Parents.
+    assert "| State | In progress |\n| Kind | Single task |\n| Plant event | Yes |\n| Project | [Reactor impeller upgrade](../T000001/Task.md) |\n| Parents |" in page
     assert "| Deadline | None |\n| Work order # | 48213 |\n" in page

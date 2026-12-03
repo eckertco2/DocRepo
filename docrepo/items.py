@@ -66,6 +66,10 @@ from docrepo.text import first_sentence, sentences
 KIND_NAMES = {"task": "Task", "note": "Note", "update": "Update", "decision": "Decision", "date": "Key date", "param": "Field", "agenda": "Agenda item"}
 #: The kinds of item a parameter makes: they go on a task, with no capture of their own.
 PARAM_KINDS = ("date", "param")
+#: Why a ``**project,`` line makes nothing (release 5.220, decision 971): a collection, a routine task or a meeting can't be a
+#: project, and only a task item can be one (a note, an update or a decision with ``**project,`` on its line can't).
+PROJECT_CLASH = {"collection": "A collection can't be a project", "routine": "A routine task can't be a project",
+                 "meeting": "A meeting can't be a project", "kind": "Only a new task can be a project"}
 _NAME = re.compile(r"\*\*([A-Za-z][^,*\n]{0,40}),")
 _UNKNOWN_NAME = re.compile(r"[a-z0-9][a-z0-9 '#&/-]*")
 _NEXT_STAR = re.compile(r"(?:^|\s)\*\*[A-Za-z]")
@@ -162,6 +166,7 @@ class Token:
     event: bool = False  # **event,: a task that's a plant event
     collection: bool = False  # **collection,: a collection (release 5.167, decision 784)
     routine: bool = False  # **task-routine,: a task with Recurrence, Weekly unless **recurrence, says
+    project: bool = False  # **project,: a task that's a project (release 5.220, decision 971)
     size: int = 0
     # A parameter: its entry in the table (none for a name it can't take), what its card says, its sentence and where that
     # ends, and what stops it. ``inside``: an @ or # inside a parameter's sentence, which is the sentence's own.
@@ -221,7 +226,8 @@ def _value_token(rest: str, head: int, *, op: Operator | None = None, label: str
 
 
 def _kind_token(op: Operator, size: int) -> Token:
-    return Token("type", item_type=op.item, state=op.state, event=op.event, collection=op.collection, routine=op.routine, size=size)
+    return Token("type", item_type=op.item, state=op.state, event=op.event, collection=op.collection, routine=op.routine, project=op.project,
+                 size=size)
 
 
 def _nothing_after(after: str, names: Names) -> bool:
@@ -803,6 +809,9 @@ class Operator:
     collection: bool = False
     routine: bool = False
     quiet: tuple[str, ...] = ()
+    # Release 5.220 (decision 971): a kind that makes a project. It goes with **task, or **event, on the same line, never
+    # with **collection, or a routine task (``PROJECT_CLASH``).
+    project: bool = False
 
 
 OPERATORS: tuple[Operator, ...] = (
@@ -815,6 +824,7 @@ OPERATORS: tuple[Operator, ...] = (
     Operator(("event",), item="task", event=True),
     Operator(("collection",), item="task", collection=True, what="A collection: a place for notes, files and tasks that isn't work"),
     Operator(("task-routine",), item="task", routine=True, what="A routine task: Recurrence Weekly, unless **recurrence, says another"),
+    Operator(("project",), item="task", project=True, what="A project: the hub for the work under it, which every view names as their project"),
     Operator(("closed", "done", "complete", "completed", "finished"), item="update", state="Closed"),
     Operator(("in progress", "started", "under way", "underway", "reopened", "re-opened"), item="update", state="In progress"),
     Operator(("parked", "on hold"), item="update", state="Parked"),
@@ -1006,6 +1016,7 @@ class Item:
     start: str | None = None
     plant_event: bool = False  # made by **event, (release 5.9)
     collection: bool = False  # made by **collection, (release 5.167, decision 784)
+    project: bool = False  # made by **project, (release 5.220, decision 971)
     key_date: KeyDateText | None = None  # made by **key date, (release 5.31)
     # A parameter (release 5.38): what its card is called, its entry in the table, and what its sentence says.
     label: str = ""
@@ -1194,6 +1205,13 @@ def read(content: str, names: Names, today: date, *, labels: Sequence[ParseLabel
         params = [x for x in all_toks if x.kind == "param"]
         toks = [x for x in all_toks if x.kind != "param" and not x.inside]
         typ = next((x for x in toks if x.kind == "type"), None)
+        # **project, beside another kind (release 5.220, decision 971): with **event, in either order, it's a plant event
+        # that's a project; with **collection, or **task-routine, in either order, or after a note, an update or a decision,
+        # its card says why it makes nothing.
+        project = any(x.kind == "type" and x.project for x in toks)
+        event = bool(typ and typ.event) or (project and any(x.kind == "type" and x.event for x in toks))
+        clash = ("collection" if any(x.kind == "type" and x.collection for x in toks)
+                 else "routine" if any(x.kind == "type" and x.routine for x in toks) else "")
         people = [x for x in toks if x.kind == "person"]
         parent_item = next((x for x in items if x.block == b.parent), None) if b.parent is not None else None
         text = text_of(b)
@@ -1205,8 +1223,8 @@ def read(content: str, names: Names, today: date, *, labels: Sequence[ParseLabel
                       list(b.lines), b.owner is None, state=typ.state if typ else "", assignees=[x for x in people if not x.lead and not x.none],
                       leads=[x for x in people if x.lead and not x.none], none=any(x.none for x in people), tasks=ctx_tasks(b),
                       parent_item=parent_item.key if parent_item and parent_item.kind == "task" else None,
-                      parent_self=b.parent is not None and blocks[b.parent].is_self, plant_event=bool(typ and typ.event),
-                      collection=bool(typ and typ.collection))
+                      parent_self=b.parent is not None and blocks[b.parent].is_self, plant_event=event and kind == "task",
+                      collection=bool(typ and typ.collection), project=project and kind == "task")
             if kind == "task":
                 r = parse_capture(it.text, "new_task", today, names.people, labels, events)
                 it.title = r.title or first_sentence(it.text) or "Untitled task"
@@ -1246,18 +1264,26 @@ def read(content: str, names: Names, today: date, *, labels: Sequence[ParseLabel
                 if ov.get("due") is not None:
                     it.due = str(ov["due"]) or None
                 it.changed = ov.get("title") is not None or ov.get("due") is not None
-                if kind != "task" and not it.where:
+                if kind != "task" and project:  # release 5.220 (decision 971): **closed, **project, makes no project
+                    it.problem = PROJECT_CLASH["kind"]
+                elif kind != "task" and not it.where:
                     it.problem = "Needs a #task to update" if kind == "update" else "No task to put it on: it stays in the notes"
                 elif kind == "update" and not it.state and not it.text:
                     it.problem = "Nothing to update: add a state or some text"
                 elif kind == "note" and not it.text:
                     it.problem = "Nothing under it yet"
+                elif kind == "task" and it.project and (clash or it.recurrence):  # release 5.220 (decision 971)
+                    it.problem = PROJECT_CLASH[clash or "routine"]
                 if it.problem:
                     it.on = False
                 items.append(it)
                 mine = it
         for p in params:
             items.append(param_item(p, b, mine, parent_item))
+    for it in items:  # a project with a **recurrence, or a **meeting, of its own (release 5.220, decision 971)
+        why = _project_fields_clash(it, items) if it.kind == "task" and it.project and not it.problem else ""
+        if why:
+            it.problem, it.on = PROJECT_CLASH[why], False
     _settle(items, names, home_task)
     off = {k.lower() for k, v in ((overrides or {}).get(PEOPLE_KEY) or {}).items() if v is False}
     if off:  # an unticked new person (release 5.92): their @ makes no one, and the item is for no one yet
@@ -1719,6 +1745,7 @@ STAR_EXAMPLES = {
     "decision": "**decision, We hire the bigger crane",
     "event": "**event, Turnaround from 3 to 21 Nov",
     "collection": "**collection, Job aids",
+    "project": "**project, Fan gearbox replacement",
     "task-routine": "**task-routine, Check the seals",
     "closed": "**closed, The seals are fitted",
     "in progress": "**in progress, Drawings started",
@@ -1897,6 +1924,33 @@ def without_params(text: str, names: Names) -> str:
     return "\n".join(out)
 
 
+def _project_fields_clash(it: Item, items: Sequence[Item]) -> str:
+    """Why a ``**project,`` task item can't be one for the fields its own parameters give it (release 5.220, decision
+    971): "routine" for a Recurrence, "meeting" for Meeting yes; "" when neither. A parameter unticked, or with a problem
+    of its own, gives it nothing."""
+    for p in items:
+        if p.kind not in PARAM_KINDS or p.op is None or p.value is None or p.problem or not p.on or Where("item", it.key) not in p.where:
+            continue
+        given = p.value.changes.get(p.op.task_field)
+        if p.op.task_field == "recurrence" and given:
+            return "routine"
+        if p.op.task_field == "meeting" and given:
+            return "meeting"
+    return ""
+
+
+def card_name(it: Item) -> str:
+    """What an item's card is called: Plant event, Collection or Project for those kinds (a plant event that's a project
+    is both), else its kind, with an update's state."""
+    if it.plant_event:
+        return "Plant event and project" if it.project else "Plant event"
+    if it.collection:
+        return "Collection"
+    if it.project:
+        return "Project"
+    return KIND_NAMES[it.kind] + (f" {it.state}" if it.state else "")
+
+
 def item_text(it: Item, names: Names) -> str:
     """An item in words, as the test vectors list it (the mockup's ``itemText``)."""
     where = ", ".join("quick" if w.kind == "quick" else "home" if w.kind == "home" else f"item {w.ref}" if w.kind == "item" else w.ref or "" for w in it.where)
@@ -1906,7 +1960,7 @@ def item_text(it: Item, names: Names) -> str:
         said = key_date_text(kd) if kd else f"{it.value.shown}." if it.value and it.value.shown else ""
         more = f"{it.problem}." if it.problem and not (kd and kd.problem == it.problem) else ""
         return f"{it.label}: {' '.join(x for x in (said, more) if x)}{on}"
-    name = "Plant event" if it.plant_event else "Collection" if it.collection else KIND_NAMES[it.kind] + (f" {it.state}" if it.state else "")
+    name = card_name(it)
     who = lambda xs: ", ".join(names.person_name(x.id) if x.id else x.name for x in xs)  # noqa: E731
     facts = [] if it.kind != "task" else [it.start and f"start {it.start}", it.due and f"due {it.due}", it.deadline and f"deadline {it.deadline}",
                                           it.recurrence and f"recurrence {it.recurrence}",

@@ -99,19 +99,41 @@ def edit_entries(m: Model, task_id: str) -> list[Entry]:
             SEPARATOR, Entry("Discard…", "discard", tip="Hide it, with a reason, if it was made by mistake. Nothing is deleted.")]
 
 
+def project_entry(m: Model, task_id: str) -> Entry | None:
+    """A row's project line (release 5.220, the design workspace's docs/mods/project-plan.md, decision 971): Make it a
+    project, or Not a project on one, for a task that can be one; greyed on Quick tasks, as its kind line is; none on a
+    routine task, a meeting or another collection, nor on a discarded task."""
+    from docrepo import kinds
+    from docrepo import project_edits as pe
+
+    t = m.tasks.get(task_id)
+    if t is None or t.discarded:
+        return None
+    if quick.is_parent(t):
+        return Entry(pe.MAKE, enabled=False, tip="Quick tasks is built in, and stays a collection.")
+    if not kinds.can_be_project(t):
+        return None
+    if t.project:
+        return Entry(pe.UNMAKE, "not_project", tip=pe.UNMAKE_TIP)
+    return Entry(pe.MAKE, "project", tip=pe.MAKE_TIP)
+
+
 def kind_entries(m: Model, task_id: str) -> list[Entry]:
     """A row's lines for its kind (release 5.167, decision 779): a task's Make it a collection, with everything under it
-    too when there's something under it; a collection's Make it a task (not Quick tasks', which stays one)."""
+    too when there's something under it; a collection's Make it a task (not Quick tasks', which stays one). Since release
+    5.220 (decision 971) the project's line comes first: Make it a project, or Not a project (``project_entry``)."""
     from docrepo import collection_edits as ce
 
     t = m.tasks.get(task_id)
     if t is None or t.discarded:
         return []
+    project = project_entry(m, task_id)
+    first = [project] if project is not None else []
     if t.collection:
         if quick.is_parent(t):
-            return [Entry(ce.MAKE_TASK, enabled=False, tip="Quick tasks is built in, and stays a collection.")]
+            return [*first, Entry(ce.MAKE_TASK, enabled=False, tip="Quick tasks is built in, and stays a collection.")]
         return [Entry(ce.MAKE_TASK, "make_task", tip="Work again: its state, dates, people and the rest come back as they were")]
-    out = [Entry(ce.MAKE, "collection", tip="A place for notes, files and tasks that isn't work: off Today, the board, the Timeline and the review")]
+    out = [*first, Entry(ce.MAKE, "collection", tip="A place for notes, files and tasks that isn't work: off Today, the board, the Timeline and the review")]
     n = len(ce.below(m, task_id))
     if n:
         out.append(Entry(ce.MAKE_ALL, "collection_all", tip=f"It and the {n} under it, at every level"))

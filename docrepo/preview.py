@@ -4,9 +4,10 @@ says the same.
 
 **Level A** (decision 885): the task's whole title, then
 
-- its **project**, the top-level task of its first chain (``Model.chains_of``), labelled "Project"; none when it's a
-  top-level task itself;
-- its **parent**, when that isn't the project: its title, or "A and B" under several parents;
+- its **project**, the nearest project above it on each of its chains (``Model.projects_of``, release 5.220, decision
+  974), labelled "Project": "A and B" under two, "A, B and C" under three; none when there's no project above it. A
+  project's own card says "Project" under its title (``is_project``);
+- its **parent**, when that isn't one of its projects: its title, or "A and B" under several parents;
 - its **state** ("In progress", "Parked"…; decision 922 of the design workspace's ``docs/mods/memos-2026-12-01-plan.md``,
   the owner's memo of 2026-12-01); none for a collection;
 - its **latest update** (``Task.current_status``; "Last update" once it's closed) with the day it was written, from the
@@ -109,6 +110,7 @@ class Preview:
     collection: bool = False
     state: str = ""  # decision 922; "" for a collection
     earlier: tuple[Said, ...] = ()  # the updates before the latest, newest first (decision 922)
+    is_project: bool = False  # release 5.220: a project's own card says so under its title
 
     def rows(self, today: date, level: Level = Level.A) -> list[Fact]:
         """The card's lines for ``level``: each fact it shows that the task has, in order."""
@@ -197,13 +199,13 @@ def facts(m: Model, task_id: str, today: date) -> Preview:
     """A task's preview, level A's facts (decision 885). Reads only what's indexed or the task's own rows, so it's quick
     enough for a hover: under 20 ms on three years of work (``timings``' "preview")."""
     t = m.task(task_id)
-    chain = m.chains_of(task_id)[0]
-    project = m.task(chain[0]).title if len(chain) > 1 and chain[0] in m.tasks else ""
+    projects = m.projects_of(task_id)
+    project = listed(m.task(x).title for x in projects)
     parents = [p for p in m.parents_of(task_id) if p in m.tasks]
     parent = ""
     if len(parents) > 1:
         parent = listed(m.task(p).title for p in parents)
-    elif parents and parents[0] != chain[0]:
+    elif parents and parents[0] not in projects:
         parent = m.task(parents[0]).title
     w = waits.current(m, task_id)
     return Preview(
@@ -220,4 +222,5 @@ def facts(m: Model, task_id: str, today: date) -> Preview:
         collection=t.collection,
         state="" if t.collection else t.state,
         earlier=earlier_updates(m, task_id) if t.current_status and not t.collection else (),
+        is_project=m.is_project(task_id),
     )
