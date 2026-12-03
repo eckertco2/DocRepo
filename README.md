@@ -208,6 +208,8 @@ and start DocRepo.
 
 **To see how quick DocRepo is on your data,** run `.venv\Scripts\python.exe -m docrepo timings`. It times loading, the view counts, a search, the busiest task's page, a save, a drop on a Today bin and a move on the Priorities board (release 5.159), a state change (release 5.163), the task tree, the Timeline, the daily work and a rebuild against their budgets, in a few minutes, and changes nothing: what writes is timed on a copy of `docs.db` in memory. It prints counts and times only, never a title, a name or a word of what you captured, and keeps them in `System\diagnostics`.
 
+**To see how quickly Outlook gives DocRepo your calendar ahead** (release 5.224), with classic Outlook open, run `.venv\Scripts\python.exe -m docrepo calendar-try`. It reads the next 14 days of your calendar (`--days N` for another number, 1 to 60) a day at a time and then all at once, each way twice, and prints how many appointments each read saw and how long it took: counts and times only, never a subject, a place or a name. It writes nothing to Outlook and never starts it (with Outlook closed it says so), and keeps its report in `System\diagnostics`.
+
 ## Try it with the sample data
 
 DocRepo comes with made-up sample data: a few projects, people, captures and agendas, as of 8 October 2026. Load it into a separate, empty data root, never your real one:

@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.224 goes with the settling train of Thursday 2026-12-03 (the design workspace's `docs/mods/calendar-agendas-plan.md`: a check, which decision 467 allows), not yet on GitHub.
+
+| Release | Date | What |
+|---|---|---|
+| 5.224 | 2026-12-02 | `python -m docrepo calendar-try`, a check of reading the Outlook calendar ahead (the design workspace's `docs/mods/calendar-agendas-plan.md`, decisions 979 and 1000, taken as recommended). Run on the corporate computer with Outlook open, it reads the next 14 days of the default calendar (`--days N`, 1 to 60) two ways: each day in a Restrict of its own, as Today reads today, then all of them in one Restrict, at most 2000 items. Each way is read twice, the second straight after the first, for the warm figure. For each read it reports the items Outlook gave, the appointments kept, how many recur and how many are private, the fields Outlook refused and the milliseconds, then sets the warm reads against decision 1000's lines (1 s for the range, 300 ms for the window's own thread). The same nine fields are read as Today's meetings reads; it never starts Outlook, writes nothing to it, and prints and keeps counts and times only, never a subject, place or name, in `System\diagnostics`. With Outlook not running it says so and ends. Its numbers decide how far ahead, and how, the agenda box's calendar (release 5.231) reads. Today's meetings read today as before. No schema change, no new setting, no new package. |
+
 ## Third train of 2026-12-01
 
 Releases 5.217 to 5.219, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Yes, merge and push"), after the second train of 2026-12-01: 5.217 (a Today move beside the current task) fixes a fault found while planning 5.219, and 5.218 (the card on every task tile) and 5.219 (Now holds several, in your order), planned for Thursday's train (decision 955), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group C (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 940 to 955, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-third-test.md`.
