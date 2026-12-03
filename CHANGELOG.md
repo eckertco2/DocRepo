@@ -4,7 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Second train of 2026-12-02
+
+Release 5.207 alone, pushed to GitHub on Wednesday 2026-12-02 at the owner's word ("Push it now"), after the train of 2026-12-02, so its results come back before the next releases of the follow-ups on what you're waiting for are built. It changes nothing you see in the app: three try-outs for the corporate computer (the design workspace's `docs/knowledge-base/follow-ups-plan.md`, the knowledge base's decisions 77 to 80). The schema stays 31, no package is new, and the version stays 5.226. Its corporate test is the design workspace's `handoff/docrepo/release-5-207-test.md`.
 
 | Release | Date | What |
 |---|---|---|
