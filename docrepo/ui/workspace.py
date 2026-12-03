@@ -46,7 +46,7 @@ from docrepo.model import TODAY
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
-from docrepo.ui import tokens
+from docrepo.ui import decision_register, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
@@ -103,6 +103,8 @@ class Workspace(QWidget):
         #: Where Edit there left it, for Alt+Left back: (here, picked, origin, from_today).
         self.came_from: tuple[str, str, str, bool] | None = None
         self._found: tuple[tuple, dict] | None = None
+        #: The task Include inner projects was last read for (release 5.222): another in view folds the unfolded entries.
+        self._inner_for: str | None = None
         self._sizes: list[int] | None = None
         #: The browse window as it was before the workspace maximised it (release 5.165, decision 771): whether it was
         #: maximised, and its size and place, restored when the workspace goes.
@@ -245,6 +247,7 @@ class Workspace(QWidget):
         self.pane.notes_mode.connect(self.set_mode)
         self.pane.notes_group.disconnect()  # All notes' Group strip (release 5.157), kept as the task page keeps it
         self.pane.notes_group.connect(self.set_group)
+        self.pane.inner_toggled.connect(self.set_inner)  # Include inner projects (release 5.222, decision 986)
         self.pane.all_notes_link.disconnect()
         self.pane.all_notes_link.connect(self.on_link)
         self.pane.all_view.anchorClicked.connect(lambda url: self.on_link(url.toString()))
@@ -351,6 +354,7 @@ class Workspace(QWidget):
             self.picked = self.here
         if self.meeting and self.meeting not in m.tasks:
             self.meeting = ""
+        self._read_inner(m)
         self.host.acting(self.acting)  # the window's keys act on it (release 5.152; through the host since 5.226)
         from docrepo.ui import current_ui
 
@@ -363,6 +367,17 @@ class Workspace(QWidget):
         self._draw_middle(m, pages, today)
         self._found = None
         self.draw_resources()
+
+    def _read_inner(self, m) -> None:
+        """Include inner projects for the task in view, the one picked (release 5.222, decision 986): as the owner left it
+        for that task (``ws.INNER_KEY``), and on only where the tick is offered, so a tick left on for a task with no
+        project below any longer gathers as off. Another task in view folds the projects inside unfolded for the last."""
+        t = self.picked
+        self.state.inner_projects = (ws.inner_shown(m, self.here, t)
+                                     and db.get_state(self.browse.conn, ws.INNER_KEY + t) == "1")
+        if t != self._inner_for:
+            self._inner_for = t
+            self.state.inner_open = set()
 
     def _draw_head(self, m) -> None:
         t = m.task(self.here)
@@ -434,6 +449,8 @@ class Workspace(QWidget):
         name, when, age, body = pages.status_parts(t, acts=False)  # its commands are the card's buttons (release 5.185)
         wait, wait_tip, late = pages.wait_parts(t)
         log_html, changes = pages.history_log(task_id, self.state)  # the owner's updates (release 5.203, decisions 901 and 921)
+        # A project's In its work (release 5.222, decision 987), read when the History opens.
+        work = (lambda: pages.work_history(task_id, self.state)) if pages.has_work_history(task_id) else None
         whose = "" if task_id == self.here else (
             f'<a href="wspick:{esc(task_id)}" style="text-decoration: none"><span style="color: {tokens.colour("text")}">{esc(t.title)}</span></a> ·')
         editable = task_id == self.acting and not t.discarded
@@ -442,7 +459,7 @@ class Workspace(QWidget):
         return CardFacts(whose=whose, name=name, when=when, when_tip=f"The latest update was written {age}" if age else "",
                          wait=wait, wait_tip=wait_tip, late=bool(late),
                          body=body, actions=pages.status_actions(t) if editable else [],
-                         log=log_html, changes=changes,
+                         log=log_html, changes=changes, work=work,
                          entry=editable, title=t.title, state=t.state, later=on_today and not done, add=not on_today and not done)
 
     def _draw_middle(self, m, pages, today) -> None:
@@ -466,7 +483,9 @@ class Workspace(QWidget):
         self.state.notes_acting = acting  # its own blocks under a soft edge in All notes (decision 899)
         modes = ws.notes_modes(m, self.here)
         switch = self.picked == self.here and not self.meeting and len(modes) > 1  # a lone task has This page alone
-        pane.set_work_switch(switch, mode, "all" in modes, self.state.notes_group)
+        # Include inner projects (5.222), for the task in view: a parent picked in the chain has its own.
+        inner = self.state.inner_projects if ws.inner_shown(m, self.here, self.picked) else None
+        pane.set_work_switch(switch, mode, "all" in modes, self.state.notes_group, inner)
         if self.meeting:
             pane.of_label.setText(f"of {m.task(self.meeting).title}, read only")
             pane.set_banner(ws.banner_html(f"<b>{esc(m.task(self.meeting).title)}</b>: its notes, read only.",
@@ -485,7 +504,7 @@ class Workspace(QWidget):
             pane.of_label.setText(f"of {m.task(whose).title}" if whose != self.here else "")
             pane.set_banner("")
         # The notes: read in place, the project's or this task's All notes, or the page being edited, each with an outline.
-        pages_in = ws.outline_pages(m, self.here, acting if acting != self.here else None)
+        pages_in = ws.outline_pages(m, self.here, acting if acting != self.here else None, self.state.stop_at_projects)
         if self.meeting and self.meeting not in pages_in:
             pages_in.append(self.meeting)
         if reading:
@@ -499,7 +518,7 @@ class Workspace(QWidget):
             self._frame_outline(m, pages_in, acting)
             self.browse.load_notes(acting, pane)
         # Dates.
-        rows = ws.dates(m, self.picked, today)
+        rows = ws.dates(m, self.picked, today, self.state.stop_at_projects)
         self._rows = {r.key: r for r in rows}
         if self.editing not in self._rows:
             self.editing = ""
@@ -521,6 +540,9 @@ class Workspace(QWidget):
         else:
             html, an = pages.all_notes(whose, self.state)
             places = [("anchor", f"day:{day.isoformat()}", 2, True, notes_page.day_title(day)) for day, _blocks in an.days]
+            if an.inner and not an.only:  # each inner project's folded entry, after the days (release 5.222, decision 986)
+                places.append(("anchor", "inner", 2, True, "Projects inside"))
+                places += [("anchor", topics.inner_anchor(x), 3, False, m.task(x).title) for x in an.inner]
         if pages_in:
             self._show_html(m, pages_in, whose, html, places, counts)
             return
@@ -609,12 +631,13 @@ class Workspace(QWidget):
         m = b.model()
         if self.here not in m.tasks:
             return
-        key = (id(m), self.picked)
+        stop = self.state.stop_at_projects  # a project below stops it, unless Include inner projects (release 5.222)
+        key = (id(m), self.picked, stop)
         if self._found is None or self._found[0] != key:
-            self._found = (key, ws.resources(b.pages(), self.picked))
+            self._found = (key, ws.resources(b.pages(), self.picked, stop))
         found = self._found[1]
         back = f' {link("wsback:", "Back to this task", "Alt+Left")}' if self.picked != self.here else ""
-        self.scope.setText(esc(ws.scope_words(m, self.here, self.picked)) + back)
+        self.scope.setText(esc(ws.scope_words(m, self.here, self.picked, stop)) + back)
         bar = self.resources.verticalScrollBar()
         y = bar.value()
         self.resources.setHtml(ws.resources_html(m, found, self.picked, self.search.text(), self.folded))
@@ -744,6 +767,17 @@ class Workspace(QWidget):
         self.came_from_notes = None
         self.browse.ctx.keep_state(ws.NOTES_KEY + self.here, mode)
         self.render()
+
+    def set_inner(self, on: bool) -> None:
+        """Include inner projects ticked or not (release 5.222, the project plan's decision 986; *Claude's call*: kept per
+        task in the workspace's own key, ``ws.INNER_KEY``, beside the notes' switch's): on, the notes, Dates and the
+        resources gather the projects below as they did before; off, each is one folded entry in the notes."""
+        self.pane.notes.save_now()
+        self.state.inner_projects = on
+        self.state.inner_open = set()
+        self.browse.ctx.keep_state(ws.INNER_KEY + self.picked, "1" if on else "")  # the task in view's
+        self.render()
+        self.host.say("Gathering the projects inside it too." if on else "Each project inside gathers its own work.")
 
     def set_group(self, group: str) -> None:
         """All notes By day, By meeting or By topic (release 5.157, decision 709), for the task whose All notes shows (the
@@ -1115,7 +1149,13 @@ class Workspace(QWidget):
                 self.state.notes_weeks = 0
             elif rest.startswith("only:"):
                 self.state.notes_only = rest.removeprefix("only:")
+            elif rest.startswith("inner:"):  # an inner project's notes in place, or folded (release 5.222, decision 986)
+                self.state.inner_open ^= {rest.removeprefix("inner:")}
             self.render()
+        elif kind == decision_register.LINK:  # Copy: the decisions listed here, as they're gathered (release 5.222)
+            m = b.model()
+            if rest in m.tasks:
+                decision_register.put(self.host.say, ws.decision_register(b.pages(), rest, self.state.stop_at_projects))
         elif kind == "history" and rest in ("every", "updates"):  # the card's Show every change (release 5.203, decision 902)
             self.state.every_change = rest == "every"
             self.render()
@@ -1227,6 +1267,7 @@ def open_workspace(browse: BrowseWindow, task_id: str, from_today: bool | None =
     w.state = PageState(order="new")
     # The project's notes first (release 5.202, decisions 897 and 900), or what the owner picked for this task since.
     w.mode = db.get_state(browse.conn, ws.NOTES_KEY + task_id) or ws.DEFAULT_NOTES
+    w._inner_for = None  # Include inner projects as the owner left it for the task in view, read as it's drawn (5.222)
     w.came_from_notes = None
     w.search.blockSignals(True)
     w.search.clear()
@@ -1236,7 +1277,7 @@ def open_workspace(browse: BrowseWindow, task_id: str, from_today: bool | None =
     w.pane.verticalScrollBar().setValue(0)
     _to_front(browse, w)
     w.setFocus(Qt.FocusReason.OtherFocusReason)
-    w.host.say(f"{ws.gathered_words(m, task_id)} Esc goes back to {w.origin_name()}.")
+    w.host.say(f"{ws.gathered_words(m, task_id, w.state.stop_at_projects)} Esc goes back to {w.origin_name()}.")
 
 
 def _to_front(browse: BrowseWindow, w: Workspace) -> None:

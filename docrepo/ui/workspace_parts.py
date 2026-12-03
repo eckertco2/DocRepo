@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStyle,
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStyle,
                                QStyleOptionButton, QStylePainter, QToolButton, QVBoxLayout, QWidget)
 
 from docrepo import task_tile, topics
@@ -23,7 +23,7 @@ from docrepo import workspace as ws
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.notes_outline import NotesOutline
-from docrepo.ui.task_header import CardActions, fit_view, set_late
+from docrepo.ui.task_header import CardActions, FoldButton, fit_view, set_late
 from docrepo.ui.task_pane import TaskPane
 from docrepo.ui.task_tile import STATE_ICONS, TileWidget
 from docrepo.ui.widgets import DropButton, ElidedLabel
@@ -42,8 +42,8 @@ RESOURCES_WIDTH = 300
 STATUS_CHARS = 130
 #: The switch over the middle's words on hover (release 5.202, decision 900).
 PROJECT_TIPS = {
-    "project": "The project's notes: the project and every task and meeting under it, as one page, read only. This task's own "
-               "lines have a soft edge: double-click one to write there, Alt+Left back",
+    "project": "The project's notes: the project and every task and meeting in its work, as one page, read only, a project "
+               "inside it as one folded entry. This task's own lines have a soft edge: double-click one to write there, Alt+Left back",
     "all": "This task's page and the pages of every task and meeting under it, as one page, read only",
     "page": "This task's notes page, where you read and write its notes",
 }
@@ -99,6 +99,8 @@ class WorkPane(TaskPane):
     OUTLINE = ChainOutline
     place_picked = Signal(object)
     banner_link = Signal(str)
+    #: Include inner projects ticked or not (release 5.222, the project plan's decision 986).
+    inner_toggled = Signal(bool)
 
     def __init__(self, css: str, margin: int) -> None:
         super().__init__(css, margin)
@@ -151,15 +153,35 @@ class WorkPane(TaskPane):
         ml.addWidget(page)
         for key, tip in PROJECT_TIPS.items():
             self.mode_buttons[key].setToolTip(tip)
+        # Include inner projects (release 5.222, decision 986): beside the switch, after the Group strip, shown when the
+        # task in view (or, for the workspace's own task, its project) has a project below it, a parent picked in the chain
+        # too, the switch hidden then; in the Group strip's box, so a narrow pane moves it with that.
+        gl = self.group_box.layout()
+        self.group_parts = [gl.itemAt(i).widget() for i in range(gl.count()) if gl.itemAt(i).widget() is not None]
+        self.inner_box = QCheckBox("Include inner projects", objectName="wsInner")
+        self.inner_box.setFont(tokens.ui_font(tokens.CAPTION))
+        self.inner_box.setToolTip("Gather the projects inside this one here too: their notes, dates, links, files, emails, "
+                                  "meetings and decisions. Off, each gathers its own, and its notes are one folded entry")
+        self.inner_box.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.inner_box.clicked.connect(self.inner_toggled)
+        self.inner_box.hide()
+        gl.addSpacing(10)
+        gl.addWidget(self.inner_box)
 
-    def set_work_switch(self, shown: bool, mode: str, with_all: bool, group: str) -> None:
+    def set_work_switch(self, shown: bool, mode: str, with_all: bool, group: str, inner: bool | None = None) -> None:
         """The switch over the middle (decision 900), shown while this task is picked, on ``mode``: All notes there only
         ``with_all`` (something under the task that its project doesn't already give); the Group strip, on ``group``,
-        while a task's All notes shows, the project's or this task's."""
+        while a task's All notes shows, the project's or this task's; Include inner projects (release 5.222), ticked or
+        not, beside them, for the task in view, a parent picked in the chain too, unless ``inner`` is None."""
         self.mode_strip.setVisible(shown)
         self.mode_buttons["all"].setVisible(with_all)
         self.mode_buttons[mode if shown and mode in self.mode_buttons else "page"].setChecked(True)
-        self.group_box.setVisible(shown and mode in ("project", "all"))
+        grouped = shown and mode in ("project", "all")
+        for w in self.group_parts:
+            w.setVisible(grouped)
+        self.inner_box.setVisible(inner is not None)
+        self.inner_box.setChecked(bool(inner))
+        self.group_box.setVisible(grouped or self.inner_box.isVisibleTo(self.group_box))
         self.group_buttons[group if group in self.group_buttons else topics.DEFAULT_GROUP].setChecked(True)
         self._fit_head()
 
@@ -244,6 +266,8 @@ class CardFacts:
     add: bool = False
     #: The card's commands as buttons (release 5.185): (address, words, tooltip), as ``Pages.status_actions`` gives them.
     actions: list[tuple[str, str, str]] = field(default_factory=list)
+    #: A project's In its work (release 5.222, decision 987), read when the History opens (``Pages.work_history``).
+    work: Callable[[], str] | None = None
 
 
 class StateButton(DropButton):
@@ -313,7 +337,7 @@ class StatusCard(QFrame):
         self.when.setFont(tokens.ui_font(tokens.CAPTION))
         self.wait = QLabel("", objectName="wsWait")  # in the second grey, the caution colour when late (release 5.185)
         self.wait.setFont(tokens.ui_font(tokens.CAPTION))
-        self.log_button = QToolButton(objectName="statusLog")
+        self.log_button = FoldButton()
         self.log_button.setIcon(icon("chevron-right"))
         self.log_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.log_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
@@ -331,6 +355,8 @@ class StatusCard(QFrame):
         self.log.anchorClicked.connect(lambda url: self.link.emit(url.toString()))
         self.log.hide()
         self.log_open = False
+        self._log_html = ""
+        self._work: Callable[[], str] | None = None  # a project's In its work, once per drawing (release 5.222)
         self.actions = CardActions()
         self.actions.link.connect(self.link)
         self.actions.hide()
@@ -414,6 +440,9 @@ class StatusCard(QFrame):
 
     def set_log_open(self, on: bool) -> None:
         self.log_open = on
+        if on and self._work is not None:  # a project's In its work, read when its History opens (decision 987)
+            work, self._work = self._work, None
+            self.log.setHtml(self._log_html + work())
         self.log.setVisible(on)
         self.log_button.setIcon(icon("chevron-down" if on else "chevron-right"))
 
@@ -429,11 +458,15 @@ class StatusCard(QFrame):
         self.wait.setVisible(bool(f.wait))
         self.body.setHtml(f.body)
         self.actions.set_actions(f.actions)
-        self.log.setHtml(f.log or '<p class="note">No changes yet.</p>')
+        self._log_html = f.log or ("" if f.work else '<p class="note">No changes yet.</p>')
+        self._work = f.work
+        self.log.setHtml(self._log_html)
         self.log_button.setText(f.changes)
         self.log_button.setVisible(bool(f.changes))
         if not f.changes:
             self.set_log_open(False)
+        elif self.log_open:
+            self.set_log_open(True)
         self.setProperty("empty", not f.when)
         self.style().unpolish(self)
         self.style().polish(self)

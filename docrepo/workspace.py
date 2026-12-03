@@ -23,6 +23,10 @@ of tasks above it, its notes and theirs, and the resources of all of them.
 - **The resources** (664, 679, 680 and 685): Links, Files, Email conversations, Meetings and Decisions of what's
   gathered, the picked task's own first, each saying whose, with the search box's filter over each row's name, its second
   line and whose it is. Read from what's gathered, so there's no new index.
+- **A project below stops it** (release 5.222, the design workspace's ``docs/mods/project-plan.md``, decision 986): what's
+  under a task is its work (``Model.work_of``), not going into a project below it, whose notes the project's notes show
+  as one folded entry; unless Include inner projects is ticked, kept per task under ``INNER_KEY``. Each gatherer here
+  takes ``stop_at_projects``, False by default, as ``Model.scope_ids`` does.
 
 No Qt here: ``docrepo.ui.workspace`` draws it, and the tests feed this directly.
 """
@@ -102,20 +106,30 @@ def above(m: Model, task_id: str) -> list[str]:
     return chain(m, task_id).above
 
 
-def under(m: Model, task_id: str) -> list[str]:
-    """Every live task under a task, at any depth, in the tree's order."""
-    return _live(m, m.descendants_of(task_id))
+def under(m: Model, task_id: str, stop_at_projects: bool = False) -> list[str]:
+    """Every live task under a task, at any depth, in the tree's order; with ``stop_at_projects`` (release 5.222, decision
+    986) its work only, not going into a project below it."""
+    return _live(m, m.work_of(task_id)[1:] if stop_at_projects else m.descendants_of(task_id))
 
 
-def gathered(m: Model, picked: str) -> list[str]:
+def gathered(m: Model, picked: str, stop_at_projects: bool = False) -> list[str]:
     """What the resources and Dates gather (680 and 700): the task picked, everything under it and every task above it."""
-    return _unique([*above(m, picked), picked, *under(m, picked)])
+    return _unique([*above(m, picked), picked, *under(m, picked, stop_at_projects)])
 
 
-def resource_order(m: Model, picked: str) -> list[str]:
+def resource_order(m: Model, picked: str, stop_at_projects: bool = False) -> list[str]:
     """The tasks whose resources are listed, in their order: the picked task's own first (decision 664), then what's under
     it in the tree's order, then the tasks above it, the nearest first."""
-    return _unique([picked, *under(m, picked), *reversed(above(m, picked))])
+    return _unique([picked, *under(m, picked, stop_at_projects), *reversed(above(m, picked))])
+
+
+def inner_shown(m: Model, here: str, picked: str = "") -> bool:
+    """Whether the workspace offers Include inner projects (release 5.222, decision 986) for the task in view, the one
+    picked in the chain (``here`` until another is): when it has a project below it; for the workspace's own task, also
+    when the project whose notes it opens on has one."""
+    if picked and picked != here:
+        return bool(m.inner_projects(picked))
+    return bool(m.inner_projects(here) or m.inner_projects(project_of(m, here)))
 
 
 def subtasks(m: Model, task_id: str) -> list[str]:
@@ -128,26 +142,30 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def scope_words(m: Model, here: str, picked: str) -> str:
+def scope_words(m: Model, here: str, picked: str, stop_at_projects: bool = False) -> str:
     """The line under the resources' search box: whose they are. "Of this task, everything under it (4) and the 2 tasks
-    above it."; with a parent picked, "Of Fan deck, everything under it (7) and the task above it."."""
+    above it."; with a parent picked, "Of Fan deck, everything under it (7) and the task above it."; since release 5.222
+    (decision 986) with the projects below left out, "Not the project inside it, which gathers its own." after it."""
     name = "this task" if picked == here else m.task(picked).title
-    n_under, n_above = len(under(m, picked)), len(above(m, picked))
+    n_under, n_above = len(under(m, picked, stop_at_projects)), len(above(m, picked))
+    inner = len(m.inner_projects(picked)) if stop_at_projects else 0
+    left = ("" if not inner else " Not the project inside it, which gathers its own." if inner == 1
+            else f" Not the {inner} projects inside it, which gather their own.")
     parts = []
     if n_under:
         parts.append(f"everything under it ({n_under})")
     if n_above:
         parts.append("the task above it" if n_above == 1 else f"the {n_above} tasks above it")
     if not parts:
-        return f"Of {name} only."
+        return f"Of {name} only.{left}"
     if len(parts) == 1:
-        return f"Of {name} and {parts[0]}."
-    return f"Of {name}, {parts[0]} and {parts[1]}."
+        return f"Of {name} and {parts[0]}.{left}"
+    return f"Of {name}, {parts[0]} and {parts[1]}.{left}"
 
 
-def gathered_words(m: Model, here: str) -> str:
+def gathered_words(m: Model, here: str, stop_at_projects: bool = False) -> str:
     """The status line as it opens: "Gathered from 7 pages: this task, 4 under it and 2 above it."."""
-    n_under, n_above = len(under(m, here)), len(above(m, here))
+    n_under, n_above = len(under(m, here, stop_at_projects)), len(above(m, here))
     parts = ["this task"] + ([f"{n_under} under it"] if n_under else []) + ([f"{n_above} above it"] if n_above else [])
     said = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     return f"Gathered from {_count(1 + n_under + n_above, 'page', 'pages')}: {said}."
@@ -161,6 +179,8 @@ DEFAULT_NOTES = "project"
 #: Where the workspace keeps each task's choice, in docs.db's ``app_state`` (decision 900): its own key, apart from the
 #: task page's This page · All notes (``page_folds``' ``all_notes``), which is unchanged.
 NOTES_KEY = "workspace_notes:"
+#: Where the workspace keeps Include inner projects per task (release 5.222, decision 986; *Claude's call*): "1" ticked.
+INNER_KEY = "workspace_inner:"
 
 
 def project_of(m: Model, task_id: str) -> str:
@@ -216,10 +236,10 @@ def headings(body: str) -> list[tuple[int, bool, str]]:
     return out
 
 
-def outline_pages(m: Model, here: str, also: str | None = None) -> list[str]:
+def outline_pages(m: Model, here: str, also: str | None = None, stop_at_projects: bool = False) -> list[str]:
     """The pages the outline names, in its order (683): the project down to this task, this task, then the tasks under it
     that have notes (and ``also``, the subtask being edited, whether it has or not), in the tree's order."""
-    below = [x for x in under(m, here) if m.pages.get(x, "").strip() or x == also]
+    below = [x for x in under(m, here, stop_at_projects) if m.pages.get(x, "").strip() or x == also]
     return _unique([*above(m, here), here, *below])
 
 
@@ -230,9 +250,9 @@ def page_entries(m: Model, page: str) -> list[Entry]:
     return out
 
 
-def outline(m: Model, here: str, also: str | None = None) -> list[Entry]:
+def outline(m: Model, here: str, also: str | None = None, stop_at_projects: bool = False) -> list[Entry]:
     """The whole outline, with Dates at its end."""
-    out = [e for p in outline_pages(m, here, also) for e in page_entries(m, p)]
+    out = [e for p in outline_pages(m, here, also, stop_at_projects) for e in page_entries(m, p)]
     return out + [Entry("", 1, False, "Dates")]
 
 
@@ -313,9 +333,10 @@ def task_dates(m: Model, tid: str, today: date) -> list[DateRow]:
     return rows
 
 
-def dates(m: Model, picked: str, today: date) -> list[DateRow]:
-    """Every date of what's gathered (680), soonest first, a day's in ``KINDS`` order. Closed tasks' dates are done with."""
-    ids = gathered(m, picked)
+def dates(m: Model, picked: str, today: date, stop_at_projects: bool = False) -> list[DateRow]:
+    """Every date of what's gathered (680), soonest first, a day's in ``KINDS`` order. Closed tasks' dates are done with.
+    With ``stop_at_projects`` (release 5.222) not a project below's, nor a meeting directly under one."""
+    ids = gathered(m, picked, stop_at_projects)
     rows = [r for tid in _meetings_of(m, ids) for r in task_dates(m, tid, today)]
     rows += [r for tid in ids if not m.task(tid).meeting for r in task_dates(m, tid, today)]
     return sorted(rows, key=lambda r: (r.day, KINDS.index(r.kind), r.words.casefold()))
@@ -585,12 +606,13 @@ def _emails(pages: Pages, picked: str, order: list[str]) -> list[Row]:
     return rows
 
 
-def _meetings(pages: Pages, picked: str, order: list[str]) -> list[Row]:
+def _meetings(pages: Pages, picked: str, order: list[str], stop_at_projects: bool = False) -> list[Row]:
     """The picked task's meetings (``meeting_rows``: under it, or whose notes did something on it or under it), and each
     task above's own: a meeting directly under it, or whose notes did something on that task itself, not its other work.
     A meeting's name leaves out its day, said at the row's end (release 5.216, decision 937)."""
     m = pages.m
-    found: dict[str, tuple[meeting_rows.MeetingRow, str]] = {r.meeting: (r, picked) for r in meeting_rows.rows(m, picked)}
+    found: dict[str, tuple[meeting_rows.MeetingRow, str]] = {
+        r.meeting: (r, picked) for r in meeting_rows.rows(m, picked, stop_at_projects)}
     for tid in order:
         if tid == picked or tid not in m.tasks:
             continue
@@ -631,12 +653,22 @@ def _decisions(pages: Pages, order: list[str]) -> list[Row]:
     return rows
 
 
-def resources(pages: Pages, picked: str) -> dict[str, list[Row]]:
-    """Every resource of what's gathered (680), by section, each row's ``whose`` its task's title."""
+def decision_register(pages: Pages, picked: str, stop_at_projects: bool = False) -> list[tuple[str, str, str, str]]:
+    """What the Decisions section's Copy puts on the clipboard here: the register of the decisions it lists, those of what's
+    gathered for the task picked, with the same stop at a project below (release 5.222, decision 986), not the task
+    page's scope."""
     m = pages.m
-    order = [x for x in resource_order(m, picked) if x in m.tasks]
+    order = [x for x in resource_order(m, picked, stop_at_projects) if x in m.tasks]
+    return decisions.rows(m, decisions.of_tasks(m, order, pages.content_of), pages.today)
+
+
+def resources(pages: Pages, picked: str, stop_at_projects: bool = False) -> dict[str, list[Row]]:
+    """Every resource of what's gathered (680), by section, each row's ``whose`` its task's title. With
+    ``stop_at_projects`` (release 5.222, decision 986) not a project below's."""
+    m = pages.m
+    order = [x for x in resource_order(m, picked, stop_at_projects) if x in m.tasks]
     out = {"summary": _summary(pages, picked), "links": _links(pages, order), "files": _files(pages, order), "emails": _emails(pages, picked, order),
-           "meetings": _meetings(pages, picked, order), "decisions": _decisions(pages, order)}
+           "meetings": _meetings(pages, picked, order, stop_at_projects), "decisions": _decisions(pages, order)}
     for rows in out.values():
         for r in rows:
             r.whose = m.task(r.task).title if r.task in m.tasks else ""
@@ -815,9 +847,9 @@ def short_day(day: str | date, today: date) -> str:
     return short(to_date(day), today)
 
 
-__all__ = ["ADD_DATE", "Chain", "DEFAULT_NOTES", "DateRow", "Entry", "KEY", "NAME", "NOTES_KEY", "NOTES_MODES", "Row",
+__all__ = ["ADD_DATE", "Chain", "DEFAULT_NOTES", "DateRow", "Entry", "INNER_KEY", "KEY", "NAME", "NOTES_KEY", "NOTES_MODES", "Row",
            "SECTIONS", "above", "add_key_date", "added_words", "chain", "change_day", "dates", "day_text",
-           "done_today", "gathered", "gathered_words", "key_date_row", "notes_mode", "notes_modes", "outline",
+           "decision_register", "done_today", "gathered", "gathered_words", "inner_shown", "key_date_row", "notes_mode", "notes_modes", "outline",
            "outline_pages", "page_entries", "project_of", "read_day", "read_html", "read_key_date", "resource_order",
            "resources", "resources_html", "scope_words", "set_follow_up", "split_dates", "subtasks", "today_item",
            "under"]

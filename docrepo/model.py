@@ -738,31 +738,48 @@ class Model:
         """Where a task's work is gathered: the task itself when it's a project, else its project, else None."""
         return task_id if self.is_project(task_id) else self.project_of(task_id)
 
-    def work_of(self, task_id: str) -> list[str]:
-        """A task and every live task under it, not going into a project below it (decision 986): the project below and
-        everything under it are left out, unless another way down reaches a task. In tree order, each once."""
+    def work_walk(self, task_id: str) -> list[tuple[str, bool]]:
+        """The walk down from a task that ``work_of`` and ``inner_projects`` read (decision 986): every task under it, each
+        once, in tree order, discarded ones too (walked through, as ``descendants_of`` walks), with True for a project met,
+        which isn't gone into: the project below and everything under it are left out, unless another way down reaches a
+        task. A discarded project is no one's project, so it's walked through."""
         ids = self.project_ids()
-        out: list[str] = [task_id]
+        out: list[tuple[str, bool]] = []
         seen: set[str] = {task_id}
 
         def go(x: str) -> None:
             for y in self.children_of(x):
-                if y in seen or y in ids:
+                if y in seen:
                     continue
                 seen.add(y)
-                out.append(y)
-                go(y)
+                out.append((y, y in ids))
+                if y not in ids:
+                    go(y)
 
         go(task_id)
-        return [x for x in out if x == task_id or (x in self.tasks and not self.tasks[x].discarded)]
+        return out
 
-    def scope_ids(self, task_id: str, scope: str) -> list[str]:
-        """The tasks a scope covers: self, ancestors, descendants or family (ancestors and descendants)."""
+    def work_of(self, task_id: str) -> list[str]:
+        """A task and every live task under it, not going into a project below it (decision 986): the project below and
+        everything under it are left out, unless another way down reaches a task. In tree order, each once."""
+        return [task_id, *(x for x, project in self.work_walk(task_id)
+                           if not project and x in self.tasks and not self.tasks[x].discarded)]
+
+    def inner_projects(self, task_id: str) -> list[str]:
+        """A task's inner projects (release 5.222, decision 986): the nearest projects below it, the first met on each way
+        down, each once, in tree order. Closed ones too (a closed project is still a project, decision 994)."""
+        return [x for x, project in self.work_walk(task_id) if project]
+
+    def scope_ids(self, task_id: str, scope: str, stop_at_projects: bool = False) -> list[str]:
+        """The tasks a scope covers: self, ancestors, descendants or family (ancestors and descendants). With
+        ``stop_at_projects`` (release 5.222, decision 986: what gathers a task's work, unless Include inner projects is on)
+        the descendants don't go into a project below it; every other caller is unchanged."""
         ids = [task_id]
         if scope in ("ancestors", "family"):
             ids += self.ancestors_of(task_id)
         if scope in ("descendants", "family"):
-            ids += self.descendants_of(task_id)
+            ids += ([x for x, project in self.work_walk(task_id) if not project] if stop_at_projects
+                    else self.descendants_of(task_id))
         return _unique(ids)
 
     def labels_of(self, task_id: str) -> list[tuple[str, bool]]:

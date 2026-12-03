@@ -19,6 +19,10 @@ the page marks "also on its page".
 **Speed** (decision 609): only the pages the model already holds are read, never the captures' files, and only the
 last ``WEEKS`` weeks of days are shown until more are asked for.
 
+**A project below stops it** (release 5.222, the design workspace's ``docs/mods/project-plan.md``, decision 986): with
+``stop_at_projects`` (Include inner projects off) it reads the task's work, not going into a project below it, whose
+notes it lists as an inner project (``AllNotes.inner``), for the page to show as one folded entry.
+
 Nothing here touches Qt; ``detail.Pages.all_notes`` draws it.
 """
 from __future__ import annotations
@@ -70,6 +74,8 @@ class AllNotes:
     since: date | None = None
     earlier: bool = False
     only: str = ""
+    #: The inner projects left out (release 5.222, decision 986), in tree order: each shown as one folded entry.
+    inner: list[str] = field(default_factory=list)
 
     def blocks(self) -> list[Block]:
         return [b for _d, bs in self.days for b in bs]
@@ -128,11 +134,13 @@ def shown_in_meeting(model: Model, b: Block, notes: set[str]) -> bool:
     return c is not None and c.item in ITEMS and c.from_notes in notes
 
 
-def compose(model: Model, task_id: str, weeks: int | None = WEEKS, only: str = "", trim: Trim | None = None) -> AllNotes:
+def compose(model: Model, task_id: str, weeks: int | None = WEEKS, only: str = "", trim: Trim | None = None,
+            stop_at_projects: bool = False) -> AllNotes:
     """A task's All notes: its pages' blocks by day, the last ``weeks`` weeks of days (all of them with None), narrowed
     to one page with ``only`` (the outline's Pages, decision 603). ``trim`` (release 5.201) takes what the view doesn't
-    show out of the blocks first, so a day or a page with nothing left to show isn't listed."""
-    scope = [x for x in model.scope_ids(task_id, "descendants") if x in model.tasks and not model.tasks[x].discarded]
+    show out of the blocks first, so a day or a page with nothing left to show isn't listed. With ``stop_at_projects``
+    (release 5.222, decision 986) only the task's work, its inner projects listed apart."""
+    scope = [x for x in model.scope_ids(task_id, "descendants", stop_at_projects) if x in model.tasks and not model.tasks[x].discarded]
     rank = {x: i for i, x in enumerate(scope)}
     blocks = [b for x in scope for b in blocks_of(model, x)]
     notes = notes_in_view(model, blocks)
@@ -156,7 +164,8 @@ def compose(model: Model, task_id: str, weeks: int | None = WEEKS, only: str = "
             days[-1][1].append(b)
         else:
             days.append((b.day, [b]))
-    return AllNotes(task_id, days, pages, since if earlier else None, earlier, only)
+    inner = model.inner_projects(task_id) if stop_at_projects else []
+    return AllNotes(task_id, days, pages, since if earlier else None, earlier, only, inner)
 
 
 def follow_up_block(model: Model, notes_id: str, task_ref: str, cache: dict[str, list[Block]] | None = None) -> Block | None:
@@ -195,7 +204,8 @@ def copied_to(model: Model, notes_id: str) -> dict[str, str]:
 
 
 def has_more(model: Model, task_id: str) -> bool:
-    """Whether All notes would show more than the page itself: a task under it, or a task line on its page (decision 602)."""
+    """Whether All notes would show more than the page itself: a task under it, or a task line on its page (decision 602).
+    Unchanged by a project below (release 5.222): a live task under one means the project is there, as its folded entry."""
     if any(x in model.tasks and not model.tasks[x].discarded for x in model.descendants_of(task_id)):
         return True
     return any(x.kind in ("task", "pointer") for x in notes_page.lines_of(model.pages.get(task_id, "")))

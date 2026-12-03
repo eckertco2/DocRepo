@@ -86,6 +86,11 @@ SOURCE_NAMES = {"typed": "Typed", "outlook_email": "Email", "file_path": "File p
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 #: A raw text log entry longer than this folds, with Show all.
 FOLD_CHARS = 360
+#: How much of an inner project's latest update Projects inside and All notes' folded entry show (release 5.222).
+INNER_UPDATE_CHARS = 140
+#: Whether a project's History counts its work's updates with the page (release 5.222, decision 987): "3 updates · 12 in
+#: its work". Off, it says "· more in its work", and nothing's counted until the fold opens.
+WORK_COUNTED = True
 
 
 def multiline(text: str) -> str:
@@ -415,6 +420,16 @@ class PageState:
     # Release 5.203 (the notes history plan's decision 902): Show every change, clicked at the History's foot. Not kept: a
     # page opened on another task, or a workspace opened again, shows the owner's updates alone (decision 921).
     every_change: bool = False
+    # Release 5.222 (the design workspace's docs/mods/project-plan.md, decision 986): Include inner projects, the scope
+    # menu's tick, kept as the scope is (the workspace keeps its own per task); off, what gathers a task's work stops at a
+    # project below it. And the inner projects whose notes are unfolded in All notes.
+    inner_projects: bool = False
+    inner_open: set[str] = field(default_factory=set)
+
+    @property
+    def stop_at_projects(self) -> bool:
+        """Whether what gathers the task's work stops at a project below it: while Include inner projects is off."""
+        return not self.inner_projects
 
 
 class Pages:
@@ -546,15 +561,18 @@ class Pages:
                 if t.discarded else "") + self.page_head(t, state)  # mods log round 1, M0021
         when, who = group("When", self.when_rows(t)) + self.key_dates_block(t), group("Who", self.who_rows(t))
         links = self.links_group(t)  # release 5.67, decision 316: after When and Who, in the rail on a wide page
+        inner = self.projects_inside(t, state)  # release 5.222 (decision 986): after Subtasks
+        inside = section("Projects inside", f' <span class="rel">{esc(inner[0])}</span>') + inner[2] if inner else ""
         if width >= WIDE_PAGE:
-            main = head + self.status_block(t) + self.agenda_section(t) + self.subtask_section(t, state) + (self.history(t, state) if history else "")
+            main = (head + self.status_block(t) + self.agenda_section(t) + self.subtask_section(t, state) + inside
+                    + (self.history(t, state) if history else ""))
             return (f'<table width="{min(width, PAGE_MAX)}" cellspacing="0" cellpadding="0"><tr><td valign="top">{main}</td>'
                     f'<td width="24"></td><td width="1" class="rule"></td><td width="20"></td>'
                     f'<td width="{RAIL}" valign="top">{when}{who}{links}{self.details(t, state, rail=True)}</td></tr></table>')
         facts = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: 8px"><tr><td width="50%" valign="top">{when}</td>'
                  f'<td width="50%" valign="top">{who}</td></tr></table>' if width >= SIDE_BY_SIDE else when + who)
-        return (head + self.status_block(t) + facts + links + self.agenda_section(t) + self.subtask_section(t, state) + self.details(t, state)
-                + (self.history(t, state) if history else ""))
+        return (head + self.status_block(t) + facts + links + self.agenda_section(t) + self.subtask_section(t, state) + inside
+                + self.details(t, state) + (self.history(t, state) if history else ""))
 
     # ---- the page in parts (release 5.84, the task pane review's T2: R1, R2, R6 and decisions P1, P4, P10; release 5.113's
     # facts grid took the fact line's and the When and who group's place, the task panel plan's decision 422) ----
@@ -577,6 +595,11 @@ class Pages:
         # The History behind the card (release 5.203, decisions 901, 902 and 921): the owner's updates, Show every change.
         log_html, out["status_log_summary"] = self.history_log(task_id, state)
         out["status_log"] = log_html or '<p class="note">No changes yet.</p>'
+        # A project's History gathers its work's updates (release 5.222, decision 987), read when the fold opens
+        # (``work_history``): "1" when there's a work or an inner project to read.
+        out["status_log_work"] = "1" if self.has_work_history(task_id) else ""
+        if out["status_log_work"] and not log_html:
+            out["status_log"] = ""  # the project's own History is empty, In its work follows
         kd = self.key_dates_block(t)
         if kd:
             kds = self.m.key_dates_of(t.id)
@@ -607,15 +630,22 @@ class Pages:
             out[key + "_summary"] = section_head(f'{esc(out[key + "_short"])} &nbsp;{bar}',
                                                  link(f"new:{t.id}", "New task under this one", "A new task under this one (T)", "cmd"), raw=True)
             out[key] = split_section(subtasks)[1]
+        # Projects inside (release 5.222, the project plan's decision 986): the nearest projects below, after Subtasks, with
+        # the switch on or off.
+        inner = self.projects_inside(t, state)
+        if inner:
+            out["projects_inside_short"], out["projects_inside_summary"], out["projects_inside"] = inner
         # Meetings (release 5.140, the notes consolidation plan's decision 607): every meeting under the task, or whose
         # notes made, named or decided something on it or a task under it, newest first, after Subtasks and before
-        # Decisions, with Meeting notes at the right; the section isn't there when there's none.
-        met = meeting_rows.rows(self.m, t.id)
+        # Decisions, with Meeting notes at the right; the section isn't there when there's none. Since release 5.222
+        # (decision 986) the sections below gather the task's work, not going into a project below it, unless Include
+        # inner projects is on.
+        met = meeting_rows.rows(self.m, t.id, state.stop_at_projects)
         if met:
             out["meetings_short"] = f"{len(met)} · last {self.day(met[0].day)}"
             out["meetings_summary"] = section_head(out["meetings_short"], link(f"meetingnotes:{t.id}", "Discussion or meeting", MEETING_NOTES_TIP, "cmd"))
             out["meetings"] = self.meeting_rows_html(t, met, state)
-        ids = self.m.scope_ids(t.id, state.scope)
+        ids = self.m.scope_ids(t.id, state.scope, state.stop_at_projects)
         # Decisions (release 5.124, decisions 477 to 479): the task's and its subtasks' decisions, newest first, after
         # Subtasks and before Email conversations, with Copy at the right; the section isn't there when they have none.
         found = decisions.of_tasks(self.m, ids)  # their words are read for the rows shown (decision_rows)
@@ -772,7 +802,7 @@ class Pages:
     def status_since(self, t: Task) -> str | None:
         """When the current status last changed: its latest status log entry, or the day the task was made, for a status
         that came with it (the Excel import's)."""
-        changes = [e.at for e in self.m.status if e.task == t.id and e.field == "Current status"]
+        changes = [e.at for e in self.m.status_log_of(t.id) if e.field == "Current status"]  # the task's own, indexed
         return max(changes)[:10] if changes else t.created[:10] if t.current_status else None
 
     def status_actions(self, t: Task) -> list[tuple[str, str, str]]:
@@ -1015,6 +1045,34 @@ class Pages:
             return self.task_rows_section("Follow-ups", t, self.follow_up_ids(t), state)
         return self.task_rows_section("Subtasks", t, self.work_ids(t.id), state)
 
+    def projects_inside(self, t: Task, state: PageState) -> tuple[str, str, str] | None:
+        """Projects inside (release 5.222, the design workspace's docs/mods/project-plan.md, decision 986): a task's inner
+        projects (``Model.inner_projects``), each a tile, a click opening it, with its latest update and its day under it;
+        one deeper down says what it's under. Shown when there's one, with Include inner projects on or off, whose state
+        its few words say. Its few words, its head and its body; None when there's none."""
+        inner = self.m.inner_projects(t.id)
+        if not inner:
+            return None
+        work = set(self.m.work_of(t.id))
+        marks = task_tile.marks(self.m, self.today)
+        rows = []
+        for x in inner:
+            parents = self.m.parents_of(x)
+            up = next((p for p in parents if p in work), parents[0] if parents else t.id)
+            where = "" if up == t.id else f'<span class="sub">· under {esc(self.m.task(up).title)}</span>'
+            rows.append(task_tile.html(task_tile.tile(self.m, x, self.today, marks, under=up), lambda href, text: link(href, text, quiet="tl"), where))
+            rows.append(f'<tr><td width="20"></td><td colspan="3" style="padding-top: 0px; padding-bottom: 6px">{self.update_line(self.m.task(x))}</td></tr>')
+        short_words = str(len(inner)) + (" · their work included" if state.inner_projects else "")
+        if state.inner_projects:
+            act = link("innerprojects:off", "Leave their work out",
+                       "Include inner projects is on: their notes, meetings, decisions, emails and files are gathered on this page "
+                       "too. Click to leave them to each project (also in the History's menu of which tasks to show)", "cmd")
+        else:
+            act = link("innerprojects:on", "Include their work",
+                       "Each project inside gathers its own notes, meetings, decisions, emails and files. Click to gather them on "
+                       "this page too: Include inner projects (also in the History's menu of which tasks to show)", "cmd")
+        return short_words, section_head(short_words, act), f'{ROWS}{"".join(rows)}</table>'
+
     def task_rows_section(self, title: str, t: Task, ids: list[str], state: PageState) -> str:
         """Subtasks' (or a meeting's Follow-ups') rows: the open ones, the closed ones behind Show closed. A follow-up that
         isn't under the meeting says where it is."""
@@ -1120,7 +1178,7 @@ class Pages:
         """The tabs with their counts for the scope, and the scope and order as two menus on the same line. ``tabs`` is
         HISTORY_TABS on the pane since release 5.84; a tab that isn't there shows the captures."""
         tab = "notes" if state.tab == "subtasks" or state.tab not in {k for k, _ in tabs} else state.tab
-        ids = self.m.scope_ids(t.id, state.scope)
+        ids = self.m.scope_ids(t.id, state.scope, state.stop_at_projects)
         counts = self.history_counts(ids, state)
         cells = "".join(f'<td class="tabon">{esc(label)} <span class="rel">{counts[key]}</span></td>' if key == tab
                         else f'<td><a href="tab:{key}"><span class="tab">{esc(label)}</span></a> <span class="rel">{counts[key]}</span></td>'
@@ -1253,10 +1311,10 @@ class Pages:
             table += f'<p style="margin-top: 4px">{link("fold:decisions", words)}</p>'
         return table
 
-    def decision_register(self, task_id: str, scope: str = "descendants") -> list[tuple[str, str, str, str]]:
+    def decision_register(self, task_id: str, scope: str = "descendants", stop_at_projects: bool = False) -> list[tuple[str, str, str, str]]:
         """The decision register the Decisions section's Copy puts on the clipboard (decision 479): every decision on the
         task and the tasks under it (the page's scope), newest first, as Date, Decision, Task and Where."""
-        return decisions.rows(self.m, decisions.of_tasks(self.m, self.m.scope_ids(task_id, scope), self.content_of), self.today)
+        return decisions.rows(self.m, decisions.of_tasks(self.m, self.m.scope_ids(task_id, scope, stop_at_projects), self.content_of), self.today)
 
     # ---- Meetings and All notes (release 5.140, the notes consolidation plan's decisions 602 to 607) ----
     def meeting_rows_html(self, t: Task, found: list[meeting_rows.MeetingRow], state: PageState) -> str:
@@ -1276,17 +1334,19 @@ class Pages:
                         f'<td valign="top">{name}{"<br>" + f"<span class=sub>{esc(said)}</span>" if said else ""}</td>'
                         f'<td valign="top" align="right" class="rel" width="84">{esc(self.day(r.day)) if r.day else ""}&nbsp;{arrow}</td></tr>')
             if opened:
-                rows.append(f'<tr><td></td><td colspan="2">{self.meeting_unfold(t, r)}</td></tr>')
+                rows.append(f'<tr><td></td><td colspan="2">{self.meeting_unfold(t, r, state.stop_at_projects)}</td></tr>')
         table = f'<table width="100%" cellspacing="0" cellpadding="3">{"".join(rows)}</table>'
         if len(found) > meeting_rows.SHOWN:
             words = "Show fewer" if state.meetings else f"Show all {len(found)} meetings"
             table += f'<p style="margin-top: 4px">{link("fold:meetings", words)}</p>'
         return table
 
-    def meeting_unfold(self, t: Task, r: meeting_rows.MeetingRow) -> str:
-        """A meeting's notes under its row (decision 607): its page, the lines about this task or a task under it marked,
-        and Open its notes. A run of files is one line since release 5.201 (decision 891), as All notes has it."""
-        marked = [(x, hit) for x, hit in meeting_rows.marked_lines(self.m, r, t.id, self.content_of) if x.kind != "caption"]
+    def meeting_unfold(self, t: Task, r: meeting_rows.MeetingRow, stop_at_projects: bool = False) -> str:
+        """A meeting's notes under its row (decision 607): its page, the lines about this task or a task under it marked
+        (not a project below's, with ``stop_at_projects``, as the section's rows, release 5.222), and Open its notes. A run
+        of files is one line since release 5.201 (decision 891), as All notes has it."""
+        marked = [(x, hit) for x, hit in meeting_rows.marked_lines(self.m, r, t.id, self.content_of, stop_at_projects)
+                  if x.kind != "caption"]
         found = [x for x, _hit in marked]
         lines, i = [], 0
         while i < len(marked):
@@ -1400,10 +1460,13 @@ class Pages:
         meeting's task lines open in place, a run of files is one line, and an email is one line that opens its
         conversation. The last ``state.notes_weeks`` weeks, with Show earlier above them. Quiet (release 5.201, decision
         896), a block's line is only its page's chip, when the page changes, and emails and updates aren't drawn. With
-        ``state.notes_acting`` (the workspace's, release 5.202, decision 899) that task's own blocks are under a soft edge."""
-        an = all_notes.compose(self.m, task_id, state.notes_weeks or None, state.notes_only, trim=self.trim())
+        ``state.notes_acting`` (the workspace's, release 5.202, decision 899) that task's own blocks are under a soft edge.
+        Since release 5.222 (decision 986) it reads the task's work, and each inner project is one folded entry after the
+        days, under Projects inside, unless Include inner projects is on."""
+        an = all_notes.compose(self.m, task_id, state.notes_weeks or None, state.notes_only, trim=self.trim(),
+                               stop_at_projects=state.stop_at_projects)
         cache: dict[str, list[all_notes.Block]] = {}
-        convs = self.conversations_of(task_id)
+        convs = self.conversations_of(task_id, state.stop_at_projects)
         out = []
         if an.only:
             out.append(f'<p class="rel">Only {esc(self.m.task(an.only).title)}\'s page. {link("allnotes:only:", "Show every page")}</p>')
@@ -1431,13 +1494,64 @@ class Pages:
                 into.append(self.all_notes_block(task_id, b, cache, convs, before, state.notes_acting))
                 before, words = (b.page, self.block_what(b)), not alone
             edged.close()
-        if not an.days:
+        if an.inner and not an.only:
+            out.append('<p class="anday"><a name="inner"><span class="anday">Projects inside</span></a></p>')
+            out += [self.inner_entry(task_id, x, state) for x in an.inner]
+        elif not an.days:
             out.append('<p class="note">No notes yet, on this page or under it.</p>')
         return "".join(out), an
 
-    def conversations_of(self, task_id: str) -> dict[str, str]:
-        """The email conversation each email capture under a task is in, by its capture: where its line in All notes goes."""
-        return {e.capture: cv.id for cv in email_conversations.for_tasks(self.m, self.m.scope_ids(task_id, "descendants")) for e in cv.emails}
+    def conversations_of(self, task_id: str, stop_at_projects: bool = False) -> dict[str, str]:
+        """The email conversation each email capture under a task is in, by its capture: where its line in All notes goes.
+        ``stop_at_projects`` as ``Model.scope_ids`` takes it (release 5.222)."""
+        ids = self.m.scope_ids(task_id, "descendants", stop_at_projects)
+        return {e.capture: cv.id for cv in email_conversations.for_tasks(self.m, ids) for e in cv.emails}
+
+    # ---- an inner project in All notes (release 5.222, the design workspace's docs/mods/project-plan.md, decision 986) ----
+    def project_mark(self, task_id: str, marks: task_tile.Marks | None = None) -> str:
+        """A task's mark as its tile draws it (``task_tile.kind_mark``: since release 5.221 a project's), as a page's small
+        picture before its name; "" for none."""
+        found = task_tile.kind_mark(task_tile.tile(self.m, task_id, self.today, marks))
+        if not found:
+            return ""
+        icon, tip = found
+        return f'<img src="tm:{icon}" width="12" height="12" style="vertical-align: middle" title="{esc(tip)}"> '
+
+    def update_line(self, t: Task) -> str:
+        """An inner project's latest update and its day, under its name (decision 986): "Crane booked for the 14th · 3 Nov";
+        "No update yet" when it has none."""
+        words = " ".join((t.current_status or "").split())
+        if not words:
+            return '<span class="rel">No update yet</span>'
+        since = self.status_since(t)
+        day = f' <span class="rel">· {esc(self.day(since))}</span>' if since else ""
+        return f'<span class="sub">{esc(clip(words, INNER_UPDATE_CHARS))}</span>{day}'
+
+    def inner_entry(self, here: str, task_id: str, state: PageState) -> str:
+        """An inner project's entry in All notes (decision 986), in its place: its fold, the tasks from the All notes' task
+        down to it in grey, its mark and its name (a link to its page), how many notes unfolding it shows, then its latest
+        update and day. Unfolded (``state.inner_open``), its own All notes under it, read only, in the same grouping, behind
+        a bar: its own inner projects folded in turn. By day, the count is of the weeks shown, "· more earlier" after it
+        when there are earlier days, as the unfolded notes have Show earlier; by meeting or topic, of every day."""
+        t = self.m.task(task_id)
+        is_open = task_id in state.inner_open
+        tip = "Fold its notes" if is_open else "Show its notes here, read only"
+        fold = f'<a href="allnotes:inner:{esc(task_id)}" title="{esc(tip)}">{CHEVRON_DOWN if is_open else CHEVRON_RIGHT}</a>'
+        path = " › ".join(self.m.task(x).title for x in topics.above(self.m, here, task_id))
+        where = f'<span class="rel">{esc(path)} ›</span> ' if path else ""
+        by_day = state.notes_group == "day" or state.notes_group not in topics.GROUPS
+        an = all_notes.compose(self.m, task_id, (state.notes_weeks or None) if by_day else None, trim=self.trim(), stop_at_projects=True)
+        n = len(an.blocks())
+        count = (f"{n} note{'s' if n != 1 else ''}" if n else "no notes yet") + (" · more earlier" if an.earlier else "")
+        name = link(f"task:{task_id}", t.title, f"Open {t.title}: a project of its own", "tl")
+        out = (f'<p class="band" style="margin-top: 20px; margin-bottom: 0px">{self.anchors(topics.inner_anchor(task_id))}{fold} {where}'
+               f'{self.project_mark(task_id)}{name} <span class="rel">· {esc(count)}</span></p>'
+               f'<p style="margin-top: 0px; margin-bottom: 4px">{self.update_line(t)}</p>')
+        if not is_open:
+            return out
+        inner = replace(state, notes_only="", notes_folded=state.notes_folded, inner_open=state.inner_open, inner_projects=False)
+        body = self.all_notes(task_id, inner)[0] if by_day else self.grouped_notes(task_id, inner)[0]
+        return out + self._barred(body, UNFOLD_BAR, 12)
 
     def block_what(self, b: all_notes.Block) -> str:
         """What a block of All notes is, as its line says: "Email", "Meeting notes", its caption's words, or "Notes"."""
@@ -1600,10 +1714,13 @@ class Pages:
         used, each topic's runs oldest first, then its lines under no topic heading (711). Quiet (release 5.201, decision
         896): no counts after a topic, no grey tags or lead tags, no emails and no updates; the bands' lines stay. With
         ``state.notes_acting`` (release 5.202, decision 899) that task's own blocks and runs are under a soft edge."""
-        g = topics.grouped(self.m, task_id, state.notes_group, self.trim())
-        convs = self.conversations_of(task_id)
+        g = topics.grouped(self.m, task_id, state.notes_group, self.trim(), state.stop_at_projects)
+        convs = self.conversations_of(task_id, state.stop_at_projects)
         out = []
-        for band in g.bands:
+        for band in g.places():  # an inner project (release 5.222, decision 986) is one folded entry in its place
+            if isinstance(band, str):
+                out.append(self.inner_entry(task_id, band, state))
+                continue
             folded = band.task in state.notes_folded
             out.append(self.band_line(task_id, band, folded))
             if folded:
@@ -1629,7 +1746,7 @@ class Pages:
                 out.append(f'<p class="loose" style="margin-top: 14px; margin-bottom: 2px">{self.anchors(topics.loose_anchor(band.task), here)}'
                            f'{topics.LOOSE}{count}</p>')
                 out += self.runs_html(band.loose, convs, task_id, state.notes_acting)
-        if not g.bands:
+        if not g.bands and not g.inner:
             out.append('<p class="note">No notes yet, on this page or under it.</p>')
         return "".join(out), g
 
@@ -1862,24 +1979,96 @@ class Pages:
     def history_log(self, task_id: str, state: PageState) -> tuple[str, str]:
         """The History behind a status card, on the task page and in the workspace (decisions 901, 902 and 921): its entries
         by day with Show every change at their foot, and its count's words (``history_words``: "3 updates", or "8 changes"
-        with Show every change). ("", "") when there's nothing to show."""
+        with Show every change). ("", "") when there's nothing to show. A project's words count its work's too (release
+        5.222, decision 987: "3 updates · 12 in its work"), whose lines ``work_history`` reads when the fold opens."""
         everything = self.stories.story(task_id)
         updates = stories.history(everything)
         log = everything if state.every_change else updates
+        work = self.work_count(task_id) if WORK_COUNTED else None
         if not log:
-            return "", ""
+            return ("", self.history_words([], state, work)) if work or (work is None and self.has_work_history(task_id)) else ("", "")
         foot = self.history_foot(len(everything), len(updates), state)
-        return self.story_list(log, lambda e: self.log_item(e), state) + foot, self.history_words(log, state)
+        return self.story_list(log, lambda e: self.log_item(e), state) + foot, self.history_words(log, state, work)
 
     @staticmethod
-    def history_words(log: list[Event], state: PageState) -> str:
+    def history_words(log: list[Event], state: PageState, work: int | None = 0) -> str:
         """The History's count on its fold: "3 updates", the owner's updates alone, how the task began not counted
         (decision 921); "History" when there's none yet, so the fold still opens on how it began and Show every change;
-        with Show every change, "8 changes", every entry shown."""
+        with Show every change, "8 changes", every entry shown. A project's (release 5.222, decision 987) says what its
+        work adds, "3 updates · 12 in its work", or "· more in its work" with ``work`` None, not counted with the page."""
         if state.every_change:
-            return f"{len(log)} change{'s' if len(log) != 1 else ''}"
-        n = sum(1 for e in log if e.kind == "update")
-        return f"{n} update{'s' if n != 1 else ''}" if n else "History"
+            own = f"{len(log)} change{'s' if len(log) != 1 else ''}"
+        else:
+            n = sum(1 for e in log if e.kind == "update")
+            own = f"{n} update{'s' if n != 1 else ''}" if n else "History"
+        if work is None:
+            return f"{own} · more in its work"
+        return f"{own} · {work} in its work" if work else own
+
+    # ---- a project's History, gathered (release 5.222, the design workspace's docs/mods/project-plan.md, decision 987) ----
+    def has_work_history(self, task_id: str) -> bool:
+        """Whether a task's History has an In its work to read when its fold opens: a project with a work or an inner
+        project. Read from the tree alone, with the page."""
+        return self.m.is_project(task_id) and bool(self.m.work_walk(task_id))
+
+    def work_count(self, task_id: str) -> int:
+        """How many lines a project's In its work shows (decision 987): its work's updates in the owner's words
+        (``Stories.said_count``: one pass over each task's status log and Update captures, with ``said``'s test, the
+        stories not told), and one for each inner project with an update of its own. 0 for a task that isn't a project."""
+        if not self.has_work_history(task_id):
+            return 0
+        n = sum(self.stories.said_count(x) for x in self.m.work_of(task_id)[1:])
+        return n + sum(1 for p in self.m.inner_projects(task_id) if self.stories.said_count(p))
+
+    def work_history(self, task_id: str, state: PageState) -> str:
+        """A project's History's second part, In its work (decision 987), read when the fold opens: a group for each task in
+        its work (``Model.work_of``) with updates in the owner's words, headed by its title (a link) and, when it's deeper
+        than one level, its path below the project; its updates newest first, each with its day and its state chip, as the
+        History's lines; and a group for each inner project with an update, its latest alone, its title with the project's
+        mark. The groups by their newest update, newest first, the tree's order between equals. Show every change is the
+        project's own list's, so these stay updates. "" for a task that isn't a project, or one whose work has no update."""
+        if not self.has_work_history(task_id):
+            return ""
+        newest = replace(state, order="new")
+        groups: list[tuple[str, str]] = []
+
+        def said(x: str) -> list[Event]:
+            return [e for e in stories.history(self.stories.story(x)) if e.kind == "update"]
+
+        for x in self.m.work_of(task_id)[1:]:
+            if log := said(x):
+                groups.append((log[-1].at, self.work_group(task_id, x, log, newest)))
+        marks = task_tile.marks(self.m, self.today)
+        for x in self.m.inner_projects(task_id):
+            if log := said(x):
+                groups.append((log[-1].at, self.work_group(task_id, x, log[-1:], newest, self.project_mark(x, marks))))
+        if not groups:
+            return ""
+        groups.sort(key=lambda g: g[0], reverse=True)
+        tip = "The updates of the tasks in this project, and the latest of each project inside it, newest first"
+        return (f'<p class="chs" style="margin-top: 14px"><span title="{esc(tip)}">In its work</span></p>'
+                + "".join(h for _at, h in groups))
+
+    def work_group(self, project: str, task_id: str, log: list[Event], state: PageState, mark: str = "") -> str:
+        """One group of In its work (decision 987): the task's title, a link, its path below the project in grey when it's
+        deeper than one level ("Installation › Rigging plan"), then its updates by day."""
+        path = self.path_below(project, task_id)
+        where = f'<br><span class="rel">{esc(" › ".join(self.m.task(x).title for x in path))}</span>' if path else ""
+        head = f'<p style="margin-top: 8px; margin-bottom: 0px">{mark}<span class="ttl">{self.task_link(task_id)}</span>{where}</p>'
+        return head + self.story_list(log, lambda e: self.log_item(e), state)
+
+    def path_below(self, project: str, task_id: str) -> list[str]:
+        """The tasks between a project and a task in its work, on the task's first way up through the project that meets no
+        other project: [] for one directly under it."""
+        ids = self.m.project_ids()
+        found: list[str] | None = None
+        for chain in self.m.chains_of(task_id):
+            if project in chain:
+                between = chain[chain.index(project) + 1:-1]
+                if not any(x in ids for x in between):
+                    return between
+                found = between if found is None else found
+        return found or []
 
     def story_tab(self, t: Task, state: PageState, ids: list[str], kind: str) -> str:
         """This task's story, with its parents' and subtasks' as chapters under sentence-case headings. The order and the

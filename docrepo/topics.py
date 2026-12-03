@@ -24,6 +24,10 @@ its notes, an item made from them, lines moved from its page, or anything on its
 ("Notes", "Email"). By topic lists each band's topics in the order first used, each topic's **runs** (lines of one
 block under it) oldest first, then the lines under no topic heading. Both read every day (decision 714).
 
+**A project below** (release 5.222, the design workspace's ``docs/mods/project-plan.md``, decision 986): with
+``stop_at_projects`` (Include inner projects off) the bands are the task's work, not going into a project below it; each
+inner project is one entry in its place in the tree's order (``Grouped.places``), its notes folded behind it.
+
 Nothing here touches Qt; ``docrepo.ui.heading_list`` shows the list, and ``detail.Pages.grouped_notes`` draws the groupings.
 """
 from __future__ import annotations
@@ -342,17 +346,42 @@ class Band:
 
 @dataclass
 class Grouped:
-    """A task's All notes grouped (``group``, "meeting" or "topic"): its bands with something to show, in tree order."""
+    """A task's All notes grouped (``group``, "meeting" or "topic"): its bands with something to show, in tree order; and
+    since release 5.222 (decision 986) its inner projects, each with how many bands come before it in the tree's order."""
 
     task: str
     group: str
     bands: list[Band]
+    inner: list[tuple[int, str]] = field(default_factory=list)
+
+    def places(self) -> list[Band | str]:
+        """The bands and the inner projects (by their IDs) as they read, each inner project in its place in the tree."""
+        out: list[Band | str] = []
+        at = {}
+        for n, p in self.inner:
+            at.setdefault(n, []).append(p)
+        for n, band in enumerate(self.bands):
+            out += at.get(n, [])
+            out.append(band)
+        out += [p for n, ps in at.items() if n >= len(self.bands) for p in ps]
+        return out
 
 
-def band_tasks(model: Model, task_id: str) -> tuple[list[str], list[str]]:
-    """The tasks All notes reads (the task and every live task under it, in tree order), and those that have a band
-    (decision 710): the task itself, and the rest that aren't meetings."""
-    scope = [x for x in model.scope_ids(task_id, "descendants") if x in model.tasks and not model.tasks[x].discarded]
+def inner_places(model: Model, task_id: str, bands: list[str]) -> list[tuple[int, str]]:
+    """A task's inner projects (``Model.inner_projects``), each with how many of these bands come before it in the walk
+    down from the task (``Model.work_walk``), so it reads in its place in the tree (decision 986)."""
+    rank = {task_id: -1}
+    for n, (x, _project) in enumerate(model.work_walk(task_id)):
+        rank.setdefault(x, n)
+    found = [r for x in bands if (r := rank.get(x)) is not None]
+    return [(sum(1 for r in found if r < rank[p]), p) for p in model.inner_projects(task_id)]
+
+
+def band_tasks(model: Model, task_id: str, stop_at_projects: bool = False) -> tuple[list[str], list[str]]:
+    """The tasks All notes reads (the task and every live task under it, in tree order; with ``stop_at_projects`` its work,
+    release 5.222's decision 986), and those that have a band (decision 710): the task itself, and the rest that aren't
+    meetings."""
+    scope = [x for x in model.scope_ids(task_id, "descendants", stop_at_projects) if x in model.tasks and not model.tasks[x].discarded]
     return scope, [x for x in scope if x == task_id or not model.tasks[x].meeting]
 
 
@@ -400,12 +429,12 @@ def occasion_of(model: Model, b: Block) -> Occasion:
     return Occasion(EMAIL if is_email(model, b) else NOTES, b.day)
 
 
-def band_blocks(model: Model, task_id: str, trim: Trim | None = None) -> list[tuple[str, list[Block]]]:
+def band_blocks(model: Model, task_id: str, trim: Trim | None = None, stop_at_projects: bool = False) -> list[tuple[str, list[Block]]]:
     """Each band's blocks, oldest first, every day of them (decision 714): its own page's and its meetings' pages', each
     block with lines. A block an item made from notes, and lines moved from a page, stay in their own page's band: the
     task line or pointer line where they came from stays one line (decision 710). ``trim`` (release 5.201) takes what
-    the view doesn't show out of each page's blocks first."""
-    scope, bands = band_tasks(model, task_id)
+    the view doesn't show out of each page's blocks first. ``stop_at_projects`` as ``band_tasks`` takes it."""
+    scope, bands = band_tasks(model, task_id, stop_at_projects)
     rank = {x: i for i, x in enumerate(scope)}
     band_set, scope_set = set(bands), set(scope)
     out: dict[str, list[Block]] = {x: [] for x in bands}
@@ -417,26 +446,27 @@ def band_blocks(model: Model, task_id: str, trim: Trim | None = None) -> list[tu
     return [(x, out[x]) for x in bands]
 
 
-def occasions(model: Model, task_id: str, trim: Trim | None = None) -> Grouped:
+def occasions(model: Model, task_id: str, trim: Trim | None = None, stop_at_projects: bool = False) -> Grouped:
     """All notes By meeting (decision 710): a band per task with something to show, each with its occasions oldest first,
-    each occasion's blocks in the order they came in."""
+    each occasion's blocks in the order they came in. With ``stop_at_projects`` its inner projects in their places."""
     out: list[Band] = []
-    for task, blocks in band_blocks(model, task_id, trim):
+    for task, blocks in band_blocks(model, task_id, trim, stop_at_projects):
         found: dict[Occasion, list[Block]] = {}
         for b in blocks:
             found.setdefault(occasion_of(model, b), []).append(b)
         if found:
             out.append(Band(task, above(model, task_id, task), occasions=list(found.items())))
-    return Grouped(task_id, "meeting", out)
+    inner = inner_places(model, task_id, [b.task for b in out]) if stop_at_projects else []
+    return Grouped(task_id, "meeting", out, inner)
 
 
-def by_topic(model: Model, task_id: str, trim: Trim | None = None) -> Grouped:
+def by_topic(model: Model, task_id: str, trim: Trim | None = None, stop_at_projects: bool = False) -> Grouped:
     """All notes By topic (decisions 708 and 711): a band per task with something to show, each with its topics in the
     order first used and their runs oldest first, then its lines under no topic heading. A topic is a path, its words
     matched case and spacing aside, read by 708's reach: a topic heading covers what follows it in its block up to the
-    next heading at its level or above."""
+    next heading at its level or above. With ``stop_at_projects`` its inner projects in their places (decision 986)."""
     out: list[Band] = []
-    for task, blocks in band_blocks(model, task_id, trim):
+    for task, blocks in band_blocks(model, task_id, trim, stop_at_projects):
         band = Band(task, above(model, task_id, task))
         index: dict[tuple[str, ...], Topic] = {}
         for b in blocks:
@@ -472,12 +502,13 @@ def by_topic(model: Model, task_id: str, trim: Trim | None = None) -> Grouped:
                 r.lines.pop()
         if band.topics or band.loose:
             out.append(band)
-    return Grouped(task_id, "topic", out)
+    inner = inner_places(model, task_id, [b.task for b in out]) if stop_at_projects else []
+    return Grouped(task_id, "topic", out, inner)
 
 
-def grouped(model: Model, task_id: str, group: str, trim: Trim | None = None) -> Grouped:
-    """All notes By meeting or By topic; ``trim`` as ``band_blocks`` takes it."""
-    return by_topic(model, task_id, trim) if group == "topic" else occasions(model, task_id, trim)
+def grouped(model: Model, task_id: str, group: str, trim: Trim | None = None, stop_at_projects: bool = False) -> Grouped:
+    """All notes By meeting or By topic; ``trim`` and ``stop_at_projects`` as ``band_blocks`` takes them."""
+    return by_topic(model, task_id, trim, stop_at_projects) if group == "topic" else occasions(model, task_id, trim, stop_at_projects)
 
 
 # ---- their places, for the HTML's anchors and the outline (decision 713) ----
@@ -495,6 +526,11 @@ def topic_anchor(task: str, n: int) -> str:
 
 def loose_anchor(task: str) -> str:
     return f"loose:{task}"
+
+
+def inner_anchor(task: str) -> str:
+    """An inner project's folded entry in All notes (release 5.222, decision 986)."""
+    return f"inner:{task}"
 
 
 @dataclass(frozen=True)
@@ -521,9 +557,13 @@ def occasion_words(o: Occasion, today: date) -> str:
 
 def outline(model: Model, g: Grouped, today: date, folded: set[str] | frozenset[str] = frozenset()) -> list[Entry]:
     """The outline of a grouping (decision 713): each band's task, then (unless its band is folded) its occasions, or its
-    topics indented by level with how many runs each has, and its lines under no topic heading."""
+    topics indented by level with how many runs each has, and its lines under no topic heading. An inner project (release
+    5.222, decision 986) is one entry in its place, which goes to it."""
     out: list[Entry] = []
-    for band in g.bands:
+    for band in g.places():
+        if isinstance(band, str):
+            out.append(Entry(("anchor", inner_anchor(band)), 1, model.task(band).title))
+            continue
         out.append(Entry(("band", band.task), 1, model.task(band.task).title))
         if band.task in folded:
             continue

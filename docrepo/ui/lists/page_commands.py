@@ -290,6 +290,9 @@ class PageCommands:
         elif kind == "history" and rest in ("every", "updates"):  # Show every change, and back (release 5.203, decision 902)
             st.every_change = rest == "every"
             self.render_detail(keep_scroll=True)
+        elif kind == "innerprojects" and rest in ("on", "off"):  # Include inner projects (release 5.222, decision 986)
+            st.inner_projects = rest == "on"
+            self.render_detail(keep_scroll=True)
         elif kind in ("chap", "more", "orig"):
             group = {"chap": st.chapters, "more": st.expanded, "orig": st.originals}[kind]
             group.symmetric_difference_update({rest})
@@ -353,6 +356,16 @@ class PageCommands:
                 act = menu.addAction(label, pick("scope", key))
                 act.setCheckable(True)
                 act.setChecked(st.scope == key)
+            # Include inner projects (release 5.222, the project plan's decision 986): shown when the task has a project
+            # below it, off by default, kept with the scope; on, the page gathers the inner projects' work too.
+            here = self.sel[1] if self.sel and self.sel[0] == "task" else ""
+            if here in self.model().tasks and self.model().inner_projects(here):
+                menu.addSeparator()
+                act = menu.addAction("Include inner projects",
+                                     lambda: self.on_link(QUrl(f"innerprojects:{'off' if st.inner_projects else 'on'}")))
+                act.setCheckable(True)
+                act.setChecked(st.inner_projects)
+                act.setToolTip("Gather the projects inside this one on its page too: their notes, meetings, decisions, emails and files")
             menu.addSeparator()
             menu.addAction("Open all chapters", lambda: self.on_link(QUrl("chapall:open")))
             menu.addAction("Close all chapters", lambda: self.on_link(QUrl("chapall:close")))
