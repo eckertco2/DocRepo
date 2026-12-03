@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Built for the train of Thursday 2026-12-10, which may carry concepts (the design workspace's `docs/mods/meeting-processing-plan.md`, section 11: 5.233 adds a command and a glossary term, so it isn't for the settling train of 2026-12-03, decision 467); not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.233 | 2026-12-02 | Turns numbered in every format: stage A of meeting processing (the design workspace's `docs/mods/meeting-processing-plan.md`, decisions 1017 to 1036, taken at the owner's "Approve, start A"; 1018 its turns). `docrepo/turns.py` reads a transcript into **turns**, one speaker's stretch each, numbered `T001`, `T002`… (`T1000` past 999), the words never changed: a WebVTT file (Teams' voices, Zoom's labels), a name-and-time line over the words, a label and a colon before them, or plain paragraphs. Lines outside any turn are kept, never dropped. `python -m docrepo turns-check FILE` says which format a transcript was read as, with counts only, so its output can come back from the corporate computer; it needs no data root and changes nothing. Nothing in the app uses turns yet: stage B's pack will. No schema change, no new setting, no new package; one new term, **turn**. |
+
 ## Second train of 2026-12-02
 
 Release 5.207 alone, pushed to GitHub on Wednesday 2026-12-02 at the owner's word ("Push it now"), after the train of 2026-12-02, so its results come back before the next releases of the follow-ups on what you're waiting for are built. It changes nothing you see in the app: three try-outs for the corporate computer (the design workspace's `docs/knowledge-base/follow-ups-plan.md`, the knowledge base's decisions 77 to 80). The schema stays 31, no package is new, and the version stays 5.226. Its corporate test is the design workspace's `handoff/docrepo/release-5-207-test.md`.
