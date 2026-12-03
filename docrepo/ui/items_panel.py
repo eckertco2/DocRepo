@@ -525,7 +525,9 @@ class AgendaPanel(QFrame):
         self.boxes: dict[int, QCheckBox] = {}
 
     def show_agenda(self, m: Model, meeting: str | None, open_items: list[AgendaItem], done: Callable[[AgendaItem], bool]) -> None:
-        """Show a meeting's open agenda items, each with a box ticked by ``done``; just the title with no meeting."""
+        """Show an agenda's open items, each with a box ticked by ``done``; just the title with none. ``meeting`` is the
+        agenda's target: a meeting task, or since release 5.223 (decision 984) a person or a task a new meeting's Today row
+        brought, named as an agenda target is ("Agenda of Tom Becker")."""
         _drop(self.rows)
         self.boxes = {}
         if not meeting:
@@ -534,7 +536,7 @@ class AgendaPanel(QFrame):
             self.hint.setText("A new meeting has no agenda yet. Pick a meeting at the top to work through its agenda here.")
             self.start_button.hide()
             return
-        self.title.setText(f"Agenda of {m.task(meeting).title}")
+        self.title.setText(f"Agenda of {m.target_name(meeting)}")
         n = 0
         for a in open_items:
             text = (m.task(a.subject).title + (f"  ·  {a.note}" if a.note else "")) if a.subject else a.note
