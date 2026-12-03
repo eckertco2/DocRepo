@@ -1023,17 +1023,19 @@ def _double_click(row) -> None:
 def _ws_open(app, task) -> bool:
     from docrepo.ui import workspace as workspace_ui
 
-    return workspace_ui.is_open(app.browse) and app.browse.workspace.here == task
+    return workspace_ui.is_open(app.browse) and workspace_ui.opened(app.browse).here == task
 
 
 def test_a_double_click_opens_the_workspace_with_the_browse_window_hidden(app, panel):
+    from docrepo.ui import workspace as workspace_ui
+
     put_on_today(app)
     panel.refresh()
     app.browse.hide()
     row = next(r for r in panel.rows if r.task_id == "T000008")
     _double_click(row)
     assert app.browse.isVisible() and _ws_open(app, "T000008")
-    assert app.browse.isMaximized() and app.browse.workspace.from_today
+    assert app.browse.isMaximized() and workspace_ui.opened(app.browse).from_today
 
 
 def test_a_double_click_with_the_browse_window_minimised_or_on_another_view(app, panel):

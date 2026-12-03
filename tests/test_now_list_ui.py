@@ -47,8 +47,8 @@ def browse(qapp, sample_root, monkeypatch):
     w.show_browse()
     w.resize(1440, 900)
     yield w
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     w.deleteLater()
 
 
@@ -172,7 +172,7 @@ def test_stop_on_the_second_takes_only_it(browse, panel):
 def test_the_workspace_toggle_takes_a_second_task_off_now(browse):
     current.start(browse.conn, RIGGING)
     task_open.open_task(browse, HOLIDAY)
-    toggle = browse.workspace.current_button
+    toggle = workspace_ui.opened(browse).current_button
     toggle.click()  # Work on this: first on Now, the one before second
     assert listed(browse) == [HOLIDAY, RIGGING] and toggle.isChecked()
     current.place(browse.conn, [RIGGING, HOLIDAY])

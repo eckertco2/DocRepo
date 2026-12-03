@@ -41,8 +41,8 @@ def browse(qapp, sample_root):
     w.show_browse()
     w.resize(1500, 900)
     yield w
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     capture.deleteLater()
     w.deleteLater()
 
@@ -74,7 +74,7 @@ def test_the_task_pages_history_and_show_every_change(browse):
 def test_the_workspaces_card_shows_the_same_and_forgets_it_on_another_task(browse):
     workspace_ui.open_workspace(browse, INSTALL)
     settle()
-    ws = browse.workspace
+    ws = workspace_ui.opened(browse)
     assert ws.card.log_button.text() == "2 updates"
     ws.on_link("history:every")
     settle()

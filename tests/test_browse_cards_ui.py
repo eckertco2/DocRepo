@@ -308,7 +308,7 @@ def test_a_row_inside_a_parents_card_shows_its_own_task_with_its_priority(browse
 def test_a_chain_card_arms_it(browse):
     workspace_ui.open_workspace(browse, RIGGING)
     settle()
-    chain = browse.workspace.chain
+    chain = workspace_ui.opened(browse).chain
     card = chain.cards[REACTOR]
     assert card.tile.previewed and card.tile.toolTip() == ""
     enter(card)
@@ -337,7 +337,7 @@ def test_the_switch_off_shows_the_old_tooltips_and_no_card(browse, ctx):
     assert browse.task_cards.preview.task_id is None
     workspace_ui.open_workspace(browse, RIGGING)
     settle()
-    assert not browse.workspace.chain.cards[REACTOR].tile.previewed and browse.workspace.chain.cards[REACTOR].tile.toolTip()
+    assert not workspace_ui.opened(browse).chain.cards[REACTOR].tile.previewed and workspace_ui.opened(browse).chain.cards[REACTOR].tile.toolTip()
 
 
 def test_the_switch_in_the_settings_view(browse, ctx):
