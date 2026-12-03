@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Built for the settling train of Thursday 2026-12-03 (the design workspace's `docs/mods/calendar-agendas-plan.md`: a fix, which decision 467 allows); not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.223 | 2026-12-02 | The two agenda gaps closed (the design workspace's `docs/mods/calendar-agendas-plan.md`, decision 984, taken as recommended). **Discussion or meeting** on a Today meeting's row (and **Notes** on the side panel's meeting line) now brings the agenda with it. A one-to-one linked to a person opens the capture window's notes with that person's open agenda items in the Agenda panel ("Agenda of Tom Becker"); a meeting linked to a task that isn't a meeting opens a new meeting under it with that task's agenda. **Start from the agenda** writes them in, they're ticked as the notes discuss them, and Save closes the ticked ones as Discussed, closed by the notes, as a meeting task's agenda always has; the rest stay open. A meeting task picked at the top still brings its own agenda instead. Putting a one-to-one under a task keeps the person's agenda and its ticks; unticking Meeting keeps it for ticking again; a fresh window drops it. A draft keeps it, beside its ticks. No schema change, no new package. |
+
 ## Third train of 2026-12-01
 
 Releases 5.217 to 5.219, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Yes, merge and push"), after the second train of 2026-12-01: 5.217 (a Today move beside the current task) fixes a fault found while planning 5.219, and 5.218 (the card on every task tile) and 5.219 (Now holds several, in your order), planned for Thursday's train (decision 955), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group C (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 940 to 955, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-third-test.md`.

@@ -93,6 +93,7 @@ from docrepo.save import (
     email_rows,
     follow_up_home,
     item_names,
+    meeting_agenda,
     meeting_case,
     meeting_name,
     held_text,
@@ -1354,7 +1355,7 @@ class CaptureWindow(QWidget):
     def show_capture(self, task: str | None = None, mode: str | None = None, content: str | None = None, mods: bool = False,
                      agenda: list[str] | None = None, agenda_focus: bool = False, from_capture: str | None = None, meeting: bool = False,
                      keep: bool = False, meeting_name: str | None = None, title: str | None = None, as_meeting: bool = False,
-                     pinned: bool = False) -> None:
+                     pinned: bool = False, agenda_from: str | None = None) -> None:
         """Open the window. ``mode`` checks only that capture type ("note", "new_task" or "update"). ``agenda`` picks
         agenda targets under Add to agenda. ``from_capture`` starts Make it a task from an unfiled capture. ``meeting``
         turns on meeting notes (release 5.8), for the picked task's meeting. A pinned capture comes back in full, unless
@@ -1363,6 +1364,8 @@ class CaptureWindow(QWidget):
 
         From Today's meetings (release 5.127, the cold-eyes plan's decisions 491 and 492): ``meeting_name`` names the meeting
         notes' meeting, as if typed; ``title`` is New task's title, and ``as_meeting`` ticks its Meeting, as if clicked.
+        ``agenda_from`` (release 5.223, decision 984) is the agenda a new meeting's notes work through: the person of a
+        one-to-one, or the task a meeting under it is about. A command without one starts with none.
 
         Every open starts empty, as closing files what the window held in Drafts (release 5.77, decision 333). While it's
         open, with something in it, a command for a task, a meeting, some text or Make it a task (the browse tool's, the
@@ -1377,6 +1380,8 @@ class CaptureWindow(QWidget):
         self._load_summary_types()
         self._names = None  # people and tasks may have changed in the browse tool
         self._sync_refs()  # and the reference fields, in Settings
+        if command or agenda_from:
+            self.agenda_from = agenda_from  # before the task and Meeting, so the panel shows the agenda it brings
         if from_capture:
             self.make_task_from(from_capture)
         else:
@@ -1580,13 +1585,19 @@ class CaptureWindow(QWidget):
         self.agenda_ticks[item_id] = on
         self.refresh()
 
+    def notes_agenda(self, m: Model) -> str | None:
+        """The agenda the meeting notes work through (``save.meeting_agenda``): a picked meeting task's own, or, for a new
+        meeting, the one its Today row brought (release 5.223, decision 984: a one-to-one's person, or the task it's
+        under); else none."""
+        return meeting_agenda(m, self.task, self.agenda_from)
+
     def _show_agenda(self) -> None:
         """The agenda panel: the meeting's open agenda items, each ticked once it's discussed."""
         self.agenda_panel.setVisible(self.meeting_on)
         if not self.meeting_on:
             return
         m = self.ctx.model()
-        meeting = self.task if meeting_case(m, self.task) != "new" else None
+        meeting = self.notes_agenda(m)
         if meeting is None and not LOOK.show_help:
             self.agenda_panel.hide()
             return
@@ -1618,10 +1629,11 @@ class CaptureWindow(QWidget):
     def start_from_agenda(self) -> None:
         """Each open agenda item goes into the notes: a note on its own as an "Agenda:" line, then each task as a # heading."""
         m = self.ctx.model()
-        if not self.task or meeting_case(m, self.task) == "new":
+        target = self.notes_agenda(m)
+        if not target:
             return
         have = {line.strip() for line in self.content.plain().split("\n")}
-        open_items = m.open_items_for(self.task)
+        open_items = m.open_items_for(target)
         add = [f"Agenda: {a.note}" for a in open_items if not a.subject] + [f"#{m.task(a.subject).title}" for a in open_items if a.subject]
         for a in open_items:
             if a.subject:
@@ -2063,6 +2075,7 @@ class CaptureWindow(QWidget):
         self.touched = set(data.get("touched") or [])
         self.item_ov = dict(data.get("item_ov") or {})
         self.agenda_ticks = {int(k): bool(v) for k, v in (data.get("agenda_ticks") or {}).items()}
+        self.agenda_from = str(data["agenda_from"]) if data.get("agenda_from") else None  # release 5.223
         self.from_capture = data.get("from_capture")
         # A draft from before release 5.99 kept no "quick": then a new task on Today was a quick task, as it'd have saved.
         self.quick_mode = bool(data.get("quick", bool(data.get("today")) and "new_task" in (data.get("types") or [])))
@@ -2153,7 +2166,7 @@ class CaptureWindow(QWidget):
         seconds, files and all."""
         self._file_rows()  # the description boxes into the rows
         state = {**self._draft_data(), "today": self.today_on, "note_auto": self.note_auto, "touched": sorted(self.touched),
-                 "item_ov": self.item_ov, "agenda_ticks": {str(k): v for k, v in self.agenda_ticks.items()},
+                 "item_ov": self.item_ov, "agenda_ticks": {str(k): v for k, v in self.agenda_ticks.items()}, "agenda_from": self.agenda_from,
                  "from_capture": self.from_capture, "form": draft_ui.form_of(self)}
         rows = [(e.row, e.src, e.line) for e in self.files]
         self.reset_draft()
@@ -2468,6 +2481,9 @@ class CaptureWindow(QWidget):
         if hasattr(self, "item_cards"):
             self.item_cards.show_captured_before([])
         self.agenda_ticks: dict[int, bool] = {}  # agenda items ticked or unticked by hand
+        # The agenda a new meeting's notes work through, brought by a Today meeting's row (release 5.223, decision 984):
+        # a person's or a task's ID. Kept when Meeting is unticked or another task picked; a fresh window drops it.
+        self.agenda_from: str | None = None
         self._names = None
         self._meet_name_typed = False
         self.meet_name.clear()
@@ -2513,13 +2529,15 @@ class CaptureWindow(QWidget):
             if was != self.task_auto:
                 self.refresh()
             return
-        self.task = task_id
+        before, self.task = self.task, task_id
         if not task_id and "update" in self.types and not auto:  # the # going doesn't uncheck Update: it may come back
             self._drop_type("update")
         if "update" in self.types:
             self.prefill()
-        if self.meeting_on:  # another task picked: another meeting
-            self.agenda_ticks = {}
+        if self.meeting_on:  # another task picked: another meeting, and another agenda's ticks start afresh
+            m = self.ctx.model()  # the same agenda keeps them: a one-to-one put under a task is still the person's (release 5.223)
+            if meeting_agenda(m, before, self.agenda_from) != meeting_agenda(m, task_id, self.agenda_from):
+                self.agenda_ticks = {}
             self._fill_meet_name()
         self._clear_found()
         self.error.hide()
@@ -2728,7 +2746,8 @@ class CaptureWindow(QWidget):
         if self.meeting_on:
             case, typed = meeting_case(m, self.task), self.meet_name.text().strip()
             meeting = f"<b>{esc(typed)}</b>" if typed else "the meeting (name it first)"
-            done = sum(self._discussed(a) for a in m.open_items_for(self.task)) if case != "new" else 0
+            target = self.notes_agenda(m)  # a new meeting's too, when its row brought one (release 5.223)
+            done = sum(self._discussed(a) for a in m.open_items_for(target)) if target else 0
             held = held_text([e.row for e in self.files])  # the notes' files go with them, on the meeting (release 5.135)
             with_files = f", with {held}" if held else ""
             return (f"Save keeps these notes on {name}{with_files}." if case == "oneoff" else
@@ -3707,7 +3726,7 @@ class CaptureWindow(QWidget):
             update_key_dates=self.update_key_dates() if "update" in self.types and t else None,
             from_capture=self.from_capture, quick=self._quick(),
             meeting=self.meeting_on, meeting_name=self.meet_name.text() if self.meeting_on else "", agenda_ticks=dict(self.agenda_ticks),
-            transcript=self.tabs.transcript_text(),
+            agenda_from=self.agenda_from, transcript=self.tabs.transcript_text(),
             item_overrides={k: dict(v) for k, v in self.item_ov.items()}, refs=dict(self.ref_ids), waiting_on=self.waiting_on(),
         )
 

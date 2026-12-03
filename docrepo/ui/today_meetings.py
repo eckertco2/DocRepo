@@ -238,12 +238,16 @@ def open_notes(browse: BrowseWindow, x: Meeting) -> None:
     """Discussion or meeting (decision 492; release 5.216, decision 934): on a linked meeting task, today's meeting of a
     regular one (named by its day, as Alt+M names it) or the one-off as it is; on a linked task that isn't a meeting, a new
     meeting under it; for a one-to-one linked to a person, or a meeting not linked yet, a new meeting, top-level until a
-    task is picked in the window. A new meeting is named by its day and subject (``notes_name``)."""
+    task is picked in the window. A new meeting is named by its day and subject (``notes_name``). The agenda comes with the
+    row (release 5.223, decision 984): a one-to-one's notes work through the person's agenda, and a new meeting under a
+    task through that task's (``agenda_from``); a meeting task's notes through its own, as before."""
     t = browse.model().tasks.get(x.target) if x.target and not is_person(x.target) else None
     if t is not None and t.meeting:
         browse.open_capture(task=t.id, meeting=True)
     elif t is not None:
-        browse.open_capture(task=t.id, meeting=True, meeting_name=notes_name(x))
+        browse.open_capture(task=t.id, meeting=True, meeting_name=notes_name(x), agenda_from=t.id)
+    elif x.target and is_person(x.target):
+        browse.open_capture(meeting=True, meeting_name=notes_name(x), agenda_from=x.target)
     else:
         browse.open_capture(meeting=True, meeting_name=notes_name(x))
 

@@ -230,6 +230,10 @@ class CaptureDraft:
     meeting_name: str = ""
     #: The meeting's agenda items ticked or unticked as discussed by hand, by ID; the rest follow the notes.
     agenda_ticks: dict[int, bool] = field(default_factory=dict)
+    #: The agenda a new meeting's notes work through (release 5.223, decision 984): a person's or a task's ID, brought by
+    #: a Today meeting's row linked to a person (a one-to-one) or to a task that isn't a meeting. A meeting task picked at
+    #: the top has its own agenda instead (``meeting_agenda``).
+    agenda_from: str | None = None
     #: The item cards' changes, by item key: {"0": {"off": True}, "2": {"title": "…", "due": "2026-10-23"}}.
     item_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Names picked from the @ and # lists, or kept with their IDs in the text: {"@tom becker": "P003", "#rigging plan": "T000012"}.
@@ -322,6 +326,17 @@ def meeting_case(model: Model, task_id: str | None) -> str:
     regular meeting), "oneoff" (the picked one-off meeting, as it is) or "new" (a new meeting, under the picked task)."""
     t = model.tasks.get(task_id) if task_id else None
     return "new" if not t or not t.meeting else "regular" if t.recurrence else "oneoff"
+
+
+def meeting_agenda(model: Model, task_id: str | None, agenda_from: str | None) -> str | None:
+    """The agenda a meeting's notes work through, whose ticked items close as Discussed: a picked meeting task's own; for
+    a new meeting, ``agenda_from`` (release 5.223, decision 984), the person of a one-to-one or the task its Today row is
+    linked to, while it's still there; else none."""
+    if meeting_case(model, task_id) != "new":
+        return task_id
+    if agenda_from and (agenda_from in model.people if is_person(agenda_from) else agenda_from in model.tasks):
+        return agenda_from
+    return None
 
 
 def meeting_home(conn: sqlite3.Connection, meeting_id: str) -> str:
@@ -685,7 +700,8 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         # Meeting notes (release 5.8): this time's meeting of a regular meeting, or a new meeting, is made first, and
         # the notes go on it. It stays In progress until it's closed by hand. Its day is its Start, and it has no Due
         # (release 5.82): a meeting isn't something to get done, so it stays off Today and the due lists.
-        agenda_task = t if draft.meeting and case != "new" else None  # the meeting whose agenda the notes worked through
+        # The agenda the notes worked through: the meeting's own, or, for a new meeting, the one its row brought (5.223).
+        agenda_task = meeting_agenda(model0, t, draft.agenda_from) if draft.meeting else None
         meeting_made = None
         if draft.meeting and case != "oneoff":
             meeting_made = tasks.create_task(
