@@ -44,8 +44,8 @@ def setup(qapp, sample_root):
     w.resize(1500, 900)
     w.set_view("today")
     yield w, work
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     capture.deleteLater()
     w.deleteLater()
 
@@ -70,7 +70,7 @@ def key(widget, k, mods=Qt.KeyboardModifier.NoModifier) -> None:
 def opened(browse, task_id: str):
     workspace_ui.open_workspace(browse, task_id)
     settle()
-    return browse.workspace
+    return workspace_ui.opened(browse)
 
 
 # ---- opening it and going back (decisions 663, 667, 682 and 687) ----
@@ -78,7 +78,7 @@ def test_a_today_rows_double_click_opens_the_workspace(setup):
     browse, work = setup
     browse.double_click(row(browse, work.crane))
     settle()
-    assert workspace_ui.is_open(browse) and browse.workspace.here == work.crane
+    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.crane
     assert browse.middle.isHidden() and browse.detail.isHidden() and browse.nav.isVisible()  # beside the places (682)
     assert browse.view == "today" and browse.sel == ("task", work.crane)
     assert "Gathered from 3 pages: this task, 1 under it and 1 above it." in browse.status.text()
@@ -89,13 +89,13 @@ def test_enter_and_a_double_click_open_it_as_settings_say(setup):
     browse, work = setup
     browse.tree.task_opened(work.crane)
     assert workspace_ui.is_open(browse)
-    browse.workspace.close_to_origin()
+    workspace_ui.opened(browse).close_to_origin()
     browse.set_view("tasks")
     browse.open.add(work.project)
     browse.render_list()
     browse.double_click(row(browse, work.crane))
-    assert workspace_ui.is_open(browse) and browse.workspace.here == work.crane
-    browse.workspace.close_to_origin()
+    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.crane
+    workspace_ui.opened(browse).close_to_origin()
     browse.ctx.settings.open_tasks_in = "page"
     browse.render_list()
     browse.double_click(row(browse, work.crane))
@@ -108,8 +108,8 @@ def test_w_opens_the_selected_tasks_workspace(setup):
     browse.go_task(work.rig)
     browse.tree.setFocus()
     workspace_ui.work_key(browse)
-    assert workspace_ui.is_open(browse) and browse.workspace.here == work.rig
-    assert browse.workspace.origin == "tasks" and not browse.workspace.from_today
+    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.rig
+    assert workspace_ui.opened(browse).origin == "tasks" and not workspace_ui.opened(browse).from_today
 
 
 def test_every_tiles_menu_has_what_a_double_click_does_first(setup):
@@ -125,7 +125,7 @@ def test_every_tiles_menu_has_what_a_double_click_does_first(setup):
     tile_ui.fill_menu(browse, work.crane, other)
     assert labels(other)[:2] == ["Open", "Work on it"] and other.defaultAction().text().startswith("Open")
     menu.actions()[0].trigger()
-    assert workspace_ui.is_open(browse) and browse.workspace.here == work.crane
+    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.crane
 
 
 def test_the_task_page_bar_has_work_on_it(setup):
@@ -135,7 +135,7 @@ def test_the_task_page_bar_has_work_on_it(setup):
     buttons = [b for b in browse.actions.findChildren(type(browse.tb_new)) if b.text() == "Work on it"]
     assert buttons and "W" in buttons[0].toolTip()
     buttons[0].click()
-    assert workspace_ui.is_open(browse) and browse.workspace.origin == "tasks"
+    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).origin == "tasks"
 
 
 def test_esc_goes_back_to_today_with_the_task_picked(setup):

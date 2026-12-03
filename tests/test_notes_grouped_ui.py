@@ -192,7 +192,7 @@ def test_the_workspace_has_the_strip_and_keeps_the_task_s_choice(setup):
     QApplication.processEvents()
     workspace_ui.open_workspace(w, ex.project)
     QApplication.processEvents()
-    ws = w.workspace
+    ws = workspace_ui.opened(w)
     assert ws.pane.all_mode and not ws.pane.group_box.isHidden() and ws.pane.group_buttons["meeting"].isChecked()
     assert "Cooling tower kickoff · Tue 3 Nov" in ws.pane.all_view.toPlainText()
     ws.pane.group_buttons["topic"].click()

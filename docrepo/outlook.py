@@ -56,7 +56,9 @@ and sent.
 Since release 5.127 (the cold-eyes plan's decisions 488 to 495) it reads today's appointments from the default calendar
 for Today's Meetings (``todays_appointments``): only their subject, start, end, location, whether all day, busy status,
 meeting status, sensitivity and whether recurring, never attendees, the organizer or the body. It never starts Outlook
-to do it, and writes nothing to the calendar.
+to do it, and writes nothing to the calendar. ``try_calendar`` is ``python -m docrepo calendar-try`` (release 5.224, the
+calendar agendas plan's decision 979), for the corporate computer: the next 14 days read the same way, a day at a time and
+then all at once (``read_range``), each twice, for its counts and times only.
 
 Each field is read on its own, so a field Outlook refuses (its security guard
 can refuse the sender, the recipients or the body) leaves only that field out.
@@ -73,6 +75,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from functools import partial
 from pathlib import Path
 from time import perf_counter, sleep
 from typing import TYPE_CHECKING
@@ -1549,6 +1552,13 @@ CALENDAR_FIELDS = ("Subject", "Start", "End", "Location", "AllDayEvent", "BusySt
 #: At most this many appointments are read in a day, so a calendar Outlook can't end (a recurrence it expands without end,
 #: should Restrict misread its dates) can't hold DocRepo up.
 CALENDAR_LIMIT = 300
+#: At most this many in a read of several days at once (release 5.224, decision 979), for the same reason.
+CALENDAR_RANGE_LIMIT = 2000
+#: How many days ``calendar-try`` reads, today first (decision 979), unless it's told otherwise.
+TRY_DAYS = 14
+#: Decision 1000's lines, in milliseconds, for a warm read: the range is read at once under the first; under the
+#: second, on the window's own thread.
+RANGE_LINE_MS, WINDOW_THREAD_MS = 1000, 300
 #: The COM error codes that mean Outlook is busy, and those that mean it refused.
 BUSY_CODES = frozenset({0x80010001, 0x8001010A})
 REFUSED_CODES = frozenset({0x80004004, 0x80070005})
@@ -1602,8 +1612,14 @@ def restrict_stamp(when: datetime) -> str:
 def calendar_filter(day: date) -> str:
     """Restrict's filter for what's on ``day``: whatever starts before the next midnight and ends after this one, so an
     all-day event and one that runs over midnight are in it, and yesterday's all-day event isn't."""
-    start = datetime.combine(day, time())
-    return f"[Start] < '{restrict_stamp(start + timedelta(days=1))}' AND [End] > '{restrict_stamp(start)}'"
+    return calendar_range_filter(day, 1)
+
+
+def calendar_range_filter(start: date, days: int) -> str:
+    """Restrict's filter for what's on any of the ``days`` days from ``start`` (release 5.224, decision 979): whatever
+    starts before the midnight after the last of them and ends after the one before the first."""
+    first = datetime.combine(start, time())
+    return f"[Start] < '{restrict_stamp(first + timedelta(days=days))}' AND [End] > '{restrict_stamp(first)}'"
 
 
 def problem_kind(error: BaseException) -> str:
@@ -1624,9 +1640,10 @@ def _minute(value: object) -> datetime | None:
         return None
 
 
-def appointment_of(item: object, day: date, refused: set[str]) -> Appointment | None:
+def appointment_of(item: object, day: date, refused: set[str], days: int = 1) -> Appointment | None:
     """One appointment, from only decision 488's fields, each read on its own (``refused`` gains any Outlook won't give);
-    None for a cancelled one, or one not on ``day`` after all. A private one's subject and place aren't read."""
+    None for a cancelled one, or one not on ``day`` (or the ``days`` days from it) after all. A private one's subject and
+    place aren't read."""
     from docrepo.meetings import BUSY, Appointment
 
     def get(name: str) -> object:
@@ -1641,7 +1658,7 @@ def appointment_of(item: object, day: date, refused: set[str]) -> Appointment | 
         return None
     start, end = _minute(get("Start")), _minute(get("End"))
     midnight = datetime.combine(day, time())
-    if start is None or end is None or not (start < midnight + timedelta(days=1) and end > midnight):
+    if start is None or end is None or not (start < midnight + timedelta(days=days) and end > midnight):
         return None
     private = sensitivity in (OL_PRIVATE, OL_CONFIDENTIAL)
     busy = get("BusyStatus")
@@ -1654,18 +1671,26 @@ def read_calendar(app: object, day: date, limit: int = CALENDAR_LIMIT) -> tuple[
     """``day``'s appointments in the default calendar, in the order the plan gives: Items, then ``Sort("[Start]")``, then
     ``IncludeRecurrences``, then ``Restrict`` to the day, walked with GetFirst and GetNext (a collection that includes
     recurrences has no true Count). Returns them, how many items Restrict gave, and the fields Outlook refused."""
+    return read_range(app, day, 1, limit)
+
+
+def read_range(app: object, start: date, days: int, limit: int = CALENDAR_RANGE_LIMIT) -> tuple[list[Appointment], int, set[str]]:
+    """The appointments on any of the ``days`` days from ``start`` in one ``Restrict`` (release 5.224, decision 979), read
+    as ``read_calendar`` reads a day: the same order, the same nine fields, recurrences expanded, at most ``limit``. An
+    event on several of the days is one item, so it's kept once. Returns them, how many items Restrict gave, and the fields
+    Outlook refused."""
     folder = app.Session.GetDefaultFolder(OL_FOLDER_CALENDAR)  # type: ignore[attr-defined]
     items = folder.Items
     items.Sort("[Start]")
     items.IncludeRecurrences = True
-    found = items.Restrict(calendar_filter(day))
+    found = items.Restrict(calendar_range_filter(start, days))
     out: list[Appointment] = []
     refused: set[str] = set()
     seen = 0
     item = found.GetFirst()
     while item is not None and seen < limit:
         seen += 1
-        appointment = appointment_of(item, day, refused)
+        appointment = appointment_of(item, start, refused, days)
         if appointment is not None:
             out.append(appointment)
         item = found.GetNext()
@@ -1709,3 +1734,117 @@ def todays_appointments(day: date) -> list[Appointment]:
     CALENDAR_READS.append(CalendarRead(stamp, filt, seen, len(found), ms, "refused " + ", ".join(sorted(refused)) if refused else ""))
     log.info("Outlook: read %d of today's appointments (%d items) in %d ms", len(found), seen, ms)
     return found
+
+
+# ---- the check of the read ahead (release 5.224, decisions 979 and 1000): python -m docrepo calendar-try ----
+@dataclass(frozen=True)
+class TriedRead:
+    """One read in ``calendar-try``, all its Restricts together: the items Restrict gave, the appointments kept, how many
+    of those recur and how many are private, the fields Outlook refused, its milliseconds and its slowest Restrict's,
+    whether a Restrict reached its limit, and its problem in words when it failed. Counts and times only: never a subject,
+    a place or a name."""
+
+    seen: int = 0
+    kept: int = 0
+    recurring: int = 0
+    private: int = 0
+    refused: frozenset[str] = frozenset()
+    ms: int = 0
+    slowest_ms: int = 0
+    limited: bool = False
+    problem: str = ""
+
+
+def _ms(seconds: float) -> int:
+    return round(seconds * 1000)
+
+
+def time_reads(reads: Sequence[Callable[[], tuple[list[Appointment], int, set[str]]]], limit: int,
+               clock: Callable[[], float] = perf_counter) -> TriedRead:
+    """Run ``reads`` (each a Restrict's read, at most ``limit`` items) one after another, and add up what they found and
+    how long they took. A read that fails ends it there, its problem kept in words (``describe``)."""
+    seen = kept = recurring = private = slowest = 0
+    refused: set[str] = set()
+    limited, problem = False, ""
+    began = clock()
+    for read in reads:
+        at = clock()
+        try:
+            found, n, why = read()
+        except Exception as e:  # noqa: BLE001 - COM raises its own errors; said in the report
+            problem = f"{problem_kind(e)}: {describe(e)}"
+            break
+        slowest = max(slowest, _ms(clock() - at))
+        seen, kept = seen + n, kept + len(found)
+        recurring += sum(1 for a in found if a.recurring)
+        private += sum(1 for a in found if a.private)
+        refused |= why
+        limited = limited or n >= limit
+    return TriedRead(seen, kept, recurring, private, frozenset(refused), _ms(clock() - began), slowest, limited, problem)
+
+
+def against_1000(days: int, by_day: TriedRead, whole: TriedRead) -> list[str]:
+    """The warm reads (each way's second) set against decision 1000's lines: the one Restrict's time against 1 s (the
+    range), the faster way (one read or many), and whether it's under 300 ms (the window's own thread). Facts, in words."""
+    lines = [f"- The {days} day{'s' if days != 1 else ''} in one Restrict, warm: "
+             + (f"{whole.ms} ms, {'under' if whole.ms < RANGE_LINE_MS else 'over'} 1 s" if not whole.problem else "not measured, as it failed")]
+    measured = {name: r.ms for name, r in (("the whole range in one Restrict", whole), ("day by day", by_day)) if not r.problem}
+    if not measured:
+        return [*lines, "- The faster way warm: not measured, as both failed"]
+    best = min(measured, key=lambda name: measured[name])
+    others = "; ".join(f"{name}, {ms} ms" for name, ms in measured.items() if name != best)
+    return [*lines, f"- The faster way warm: {best}, {measured[best]} ms" + (f" ({others})" if others else ""),
+            f"- The faster way warm under 300 ms, for the window's own thread: {'yes' if measured[best] < WINDOW_THREAD_MS else 'no'}"]
+
+
+def _day(d: date) -> str:
+    return f"{('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')[d.weekday()]} {d.isoformat()}"
+
+
+def try_calendar(days: int = TRY_DAYS, start: date | None = None, *, clock: Callable[[], float] = perf_counter) -> list[str]:
+    """``python -m docrepo calendar-try`` (release 5.224, the calendar agendas plan's decision 979), run on the corporate
+    computer before the agenda box reads the calendar ahead (release 5.231). It connects as ``todays_appointments`` does,
+    never starting Outlook, then reads each of the ``days`` days from ``start`` (today) in a Restrict of its own
+    (``read_calendar``), once and again straight after, then the whole range in one Restrict (``read_range``, at most
+    ``CALENDAR_RANGE_LIMIT``), once and again: the same nine fields, recurrences expanded. Returns the report's lines: per
+    read the items seen, the appointments kept, the recurring and private ones, the fields refused and the milliseconds,
+    then the warm reads against decision 1000's lines (``against_1000``). Counts and times only, never a subject, a place
+    or a name; nothing is written to Outlook. Raises CalendarProblem when Outlook can't be reached, so the command says so
+    and ends: "closed" when it isn't running, "failed" for anything else (pywin32 missing, say)."""
+    from docrepo import __version__
+
+    if days < 1:
+        raise ValueError(f"calendar-try reads 1 day or more, not {days}")
+    first = start or date.today()
+    try:
+        app, how = connect(quiet=True)
+    except OutlookError as e:
+        if e.step == "finding Outlook":
+            raise CalendarProblem("closed", "Outlook isn't open. Open classic Outlook, then run calendar-try again.", e.step, e.detail) from e
+        raise CalendarProblem("failed", str(e), e.step, e.detail) from e
+    each = [first + timedelta(days=n) for n in range(days)]
+
+    def by_day() -> TriedRead:
+        return time_reads([partial(read_calendar, app, day, CALENDAR_LIMIT) for day in each], CALENDAR_LIMIT, clock)
+
+    def whole() -> TriedRead:
+        return time_reads([partial(read_range, app, first, days, CALENDAR_RANGE_LIMIT)], CALENDAR_RANGE_LIMIT, clock)
+
+    tried = [(way, which, run()) for way, run in (("Day by day", by_day), ("The whole range", whole)) for which in ("first", "second")]
+    lines = ["# calendar-try", "", f"- DocRepo {__version__}", f"- Outlook found ({how}); nothing is written to it",
+             f"- {days} day{'s' if days != 1 else ''}, {_day(first)} to {_day(each[-1])}: each day in a Restrict of its own "
+             f"(at most {CALENDAR_LIMIT} items each), then all of them in one (at most {CALENDAR_RANGE_LIMIT}); each way read "
+             "twice, the second straight after the first",
+             f"- The one Restrict's dates: {calendar_range_filter(first, days)}",
+             "- Items seen: what Restrict gave. Kept: those not cancelled and on the days; day by day, an event on several "
+             "days is kept once on each, and once in the whole range",
+             "- Counts and times only: no subject, place or name", "",
+             "| Way | Read | Items seen | Kept | Recurring | Private | Fields refused | ms | Slowest Restrict, ms |",
+             "|---|---|---:|---:|---:|---:|---|---:|---:|"]
+    lines += [f"| {way} | {which} | {r.seen}{' (the limit)' if r.limited else ''} | {r.kept} | {r.recurring} | {r.private} | "
+              f"{', '.join(sorted(r.refused)) or 'none'} | {r.ms} | {r.slowest_ms} |" for way, which, r in tried]
+    problems = [f"- {way}, {which} read: failed after {r.ms} ms: {r.problem}" for way, which, r in tried if r.problem]
+    lines += ["", *problems] if problems else []
+    lines += ["", "## Against decision 1000", "", *against_1000(days, tried[1][2], tried[3][2]), ""]
+    log.info("Outlook: calendar-try read %d days, %s", days, ", ".join(f"{way.lower()} {which} {r.ms} ms" for way, which, r in tried))
+    return lines

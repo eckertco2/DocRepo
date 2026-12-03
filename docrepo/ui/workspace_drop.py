@@ -18,7 +18,7 @@ anywhere, and Ctrl+Enter saves. Its look is lane C's section of the token style 
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -129,12 +129,14 @@ class DropBox(QFrame):
 
 
 def hand_over(browse: BrowseWindow, task_id: str, kind: str, paths: list[str], zone: str = "",
-              names: Mapping[str, str] | None = None) -> None:
+              names: Mapping[str, str] | None = None, say: Callable[..., None] | None = None) -> None:
     """What the box took, in the pinned window as a Note on ``task_id`` (decision 911): opened pinned, without the
     full window first, then the drop handed to it as a drop on it would be, its description ready to type. A capture it
-    was holding goes to Drafts first, and its line says so."""
+    was holding goes to Drafts first, and its line says so. ``say``: where it's said (the workspace's window's line, its
+    host's, since release 5.226); the browse window's line by default."""
+    say = say or browse.say
     if kind == "virtual":
-        browse.say(HELD, error=True)
+        say(HELD, error=True)
         return
     if not kind or task_id not in browse.model().tasks:
         return
@@ -148,4 +150,4 @@ def hand_over(browse: BrowseWindow, task_id: str, kind: str, paths: list[str], z
     if kept and pin.message.isHidden():
         pin.show_message(kept)
     title = browse.model().task(task_id).title
-    browse.say(f"The pinned window has it, as a note on {title}. Add a word if you like; Ctrl+Enter saves it.")
+    say(f"The pinned window has it, as a note on {title}. Add a word if you like; Ctrl+Enter saves it.")

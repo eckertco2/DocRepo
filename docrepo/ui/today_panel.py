@@ -138,13 +138,16 @@ QLabel#tpSub, QLabel#tpDue {{ color: {text3}; font-size: {caption}pt; }}
 QWidget#tpHoverBar {{ background: {hover}; border-radius: {radius_s}px; }}
 QFrame#tpRow[current="true"] QWidget#tpHoverBar {{ background: {selected}; }}
 QLabel#tpDone {{ color: {disabled}; text-decoration: line-through; }}
-QToolButton#tpFold {{ border: 0; color: {text3}; font-size: {label}pt; font-weight: 600; text-align: left; padding: 2px; }}
+QToolButton#tpFold {{ border: 0; color: {text2}; background: {head}; border-radius: {radius_s}px; font-size: {label}pt; font-weight: 600;
+  margin: {air}px 0; padding: 5px 4px 5px 6px; }}
+QToolButton#tpFold:hover {{ background: {hover}; }}
 QPushButton#tpLink {{ border: 0; background: transparent; color: {text2}; padding: 0 3px; min-height: 0; font-size: {caption}pt; }}
 QPushButton#tpLink:hover {{ color: {text}; text-decoration: underline; }}
 QPushButton#tpState {{ border: 0; border-radius: {radius_s}px; background: transparent; color: {text2}; padding: 0 3px; min-height: 0; font-size: {caption}pt; }}
 QPushButton#tpState:hover {{ background: {pressed}; }}
 QWidget#tpNow {{ background: transparent; border: none; }}
-QLabel#tpNowHead {{ color: {text3}; font-size: {label}pt; font-weight: 600; padding: 8px 4px 2px 10px; }}
+QLabel#tpNowHead {{ color: {text2}; background: {head}; border-radius: {radius_s}px; font-size: {label}pt; font-weight: 600;
+  margin: {air}px 0; padding: 5px 4px 5px 10px; }}
 QFrame#tpRow[now="true"] {{ background: {selected}; }}
 QFrame#tpRow[now="true"]:hover {{ background: {selected}; }}
 QFrame#tpRow[now="true"][drop="true"], QFrame#tpRow[now="true"][drop="true"]:hover {{ background: {selected}; border: 1px solid {accent}; }}
@@ -155,9 +158,10 @@ QPushButton#tpAdd:hover {{ color: {text}; background: {hover}; border-radius: {r
 
 
 def panel_qss() -> str:
-    """The panel's own sheet in the active theme, its sizes from the tokens' scales (release 5.189)."""
+    """The panel's own sheet in the active theme, its sizes from the tokens' scales (release 5.189). Since release 5.225
+    (decisions 962 and 1003) Now's heading and the folds lie on the heads' faint ground, ``air`` clear of the rows round them."""
     return QSS.format(caption=tokens.CAPTION, label=tokens.LABEL, view_title=tokens.VIEW_TITLE, radius=tokens.RADIUS,
-                      radius_s=tokens.RADIUS_S, **tokens.active())
+                      radius_s=tokens.RADIUS_S, air=tokens.HEAD_AIR, **tokens.active())
 
 
 #: The hairline's tooltip (release 5.176, the urgency plan's decision 821).
@@ -263,10 +267,11 @@ DOT = 7
 
 class _GroupHead(QWidget):
     """A priority band's head on Today (release 5.189, the redesign's decision 864, in place of decision 772's thin rule): a
-    dot in its priority's colour, its name in sentence case and its count, shown at rest as well as widened. While a task's
-    row is dragged it's a target: the count gives way to what a drop does ("Make it High") when it's lit, and an Urgent chip
-    at its right end takes a drop that ticks Urgent. A band with nothing on Today has a head too, hidden but for a drag, when
-    it's a slim target."""
+    dot in its priority's colour, its name in sentence case and its count, shown at rest as well as widened, since release
+    5.225 (decisions 962 and 1003) on a faint ground in its band's own hue, ``tokens.HEAD_AIR`` clear of the rows above and
+    below. While a task's row is dragged it's a target: the count gives way to what a drop does ("Make it High") when it's
+    lit, on the drop's ground in place of its own, and an Urgent chip at its right end takes a drop that ticks Urgent. A band
+    with nothing on Today has a head too, hidden but for a drag, when it's a slim target."""
 
     def __init__(self, band: str, name: str, count: int) -> None:
         super().__init__(objectName="tpBand")
@@ -277,7 +282,8 @@ class _GroupHead(QWidget):
         self.lit = False
         self.urgent_lit = False
         self.show_urgent = False
-        self.setFixedHeight(tokens.SIZE["today_head"] if count else tokens.SIZE["today_head_empty"])
+        # its ground ``today_head`` high, with the air above and below it (release 5.225)
+        self.setFixedHeight(tokens.SIZE["today_head"] + 2 * tokens.HEAD_AIR if count else tokens.SIZE["today_head_empty"])
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
     def text(self) -> str:
@@ -298,18 +304,27 @@ class _GroupHead(QWidget):
         """The Urgent chip's rectangle, in the head's coordinates."""
         return today_bins.chip_rect(self.rect().adjusted(0, 0, -4, 0))
 
+    def ground_rect(self) -> QRect:
+        """Its faint ground (release 5.225): the head's width, ``tokens.HEAD_AIR`` in from its top and bottom."""
+        air = tokens.HEAD_AIR
+        return self.rect().adjusted(0, air, 0, -air)
+
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self.colour)
+        if not self.lit:  # lit in a drag, the drop's ground (the style sheet's) is its own
+            p.setBrush(QColor(tokens.colour(today_bins.ground_of(self.band))))
+            p.drawRoundedRect(self.ground_rect(), tokens.RADIUS_S, tokens.RADIUS_S)
+        p.setBrush(self.colour)  # the dot keeps its full colour: it names the band (decision 1003)
         p.drawEllipse(10, (self.height() - DOT) // 2, DOT, DOT)
         right = self.urgent_rect().left() - 6 if self.show_urgent else self.width() - 6
         name_font = tokens.ui_font(tokens.LABEL, semibold=True)
         x = 10 + DOT + 8
         p.setFont(name_font)
-        p.setPen(QColor(tokens.colour("accent" if self.lit else "text3")))
+        # the second grey on the ground, which keeps 4.5:1 there as the third doesn't (release 5.225, decision 1003)
+        p.setPen(QColor(tokens.colour("accent" if self.lit else "text2")))
         fm = QFontMetrics(name_font)
         name = fm.elidedText(self.name, Qt.TextElideMode.ElideRight, max(0, right - x))
         p.drawText(QRect(x, 0, max(0, right - x), self.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
@@ -1047,6 +1062,7 @@ class TodayPanel(QWidget):
         fold.setText(label)
         fold.setIcon(icon("chevron-down" if is_open else "chevron-right"))
         fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        fold.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # its ground across the list (release 5.225)
         fold.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         fold.clicked.connect(lambda: (self.ctx.keep_state(key, "0" if is_open else "1"), self.refresh()))
         self.extras.append(fold)

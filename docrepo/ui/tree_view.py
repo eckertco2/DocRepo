@@ -54,11 +54,15 @@ RULE_ROLE = Qt.ItemDataRole.UserRole + 9
 #: The current task's row under Now on Today (release 5.177, the current task plan's decision 828): the ``now`` ground and
 #: the accent edge.
 NOW_ROLE = Qt.ItemDataRole.UserRole + 10
-#: A group's head (release 5.183, the redesign's decision 856): a ``Head``, painted as a small grey label with no band.
+#: A group's head (release 5.183, the redesign's decision 856): a ``Head``, painted as a small grey label, on a faint ground of
+#: its own since release 5.225 (decisions 962 and 1003).
 HEAD_ROLE = Qt.ItemDataRole.UserRole + 11
 #: A task tile's own words for its card's note (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decision
 #: 944): what its tooltip says that the card doesn't, its path aside, such as the Today view's "Added Mon" and "Urgent: due Fri".
 NOTE_ROLE = Qt.ItemDataRole.UserRole + 12
+#: A section's head drawn as its own HTML rather than as a ``Head`` (Now's heading on Today, in the accent): the colour token of
+#: the faint ground behind it, as a ``Head``'s (release 5.225, decision 962).
+GROUND_ROLE = Qt.ItemDataRole.UserRole + 13
 
 #: The categories' colours, read from the active theme when they're drawn (release 5.180).
 GROUP_COLOURS = tokens.LiveList(tokens.GROUP_KEYS)
@@ -183,22 +187,25 @@ def tint(group: int, depth: int) -> QColor | None:
 
 
 def group_ground() -> QColor:
-    """The sign of a group's head, passed as ``add_row``'s ``background``: since release 5.183 (decision 856) a head paints no
-    band, so this is never set on the row, and a row given it that can't be selected and says ``<b>…</b>`` is a ``Head``."""
+    """The sign of a group's head, passed as ``add_row``'s ``background``: since release 5.183 (decision 856) this is never set
+    on the row, and a row given it that can't be selected and says ``<b>…</b>`` is a ``Head``, which since release 5.225 has
+    a faint ground of its own (``Head.ground``)."""
     return QColor(tokens.colour("base"))
 
 
 @dataclass
 class Head:
     """A group's head (release 5.183, the redesign's decision 856): a small grey semibold name, its count and any words after
-    it, on one line, with no band. ``dot`` is a colour for a dot before the name (Today's bands); ``tag`` is the view's own,
-    such as Today's band key."""
+    it, on one line. ``dot`` is a colour for a dot before the name (Today's bands); ``tag`` is the view's own, such as Today's
+    band key. Since release 5.225 (decisions 962 and 1003) it lies on a faint ground, ``ground`` the token of its colour:
+    ``head``, or a Today band's own (``today_bins.ground_of``)."""
 
     name: str
     count: str = ""
     sub: str = ""
     dot: str = ""
     tag: str = ""
+    ground: str = "head"
 
 
 _TAGS = re.compile(r"<[^>]+>")
@@ -340,8 +347,9 @@ class HtmlDelegate(QStyledItemDelegate):
 
     def _paint_head(self, painter: QPainter, option: QStyleOptionViewItem, head: Head) -> None:
         """A group's head (release 5.183, decision 856): on one line in the middle of the row, from the cell's own left, the dot
-        when there is one, the name small and semibold in the third grey, then its count and any words after it, small and
-        regular, cut with "…" at the row's end. No fill and no line."""
+        when there is one, the name small and semibold, then its count and any words after it, small and regular, cut with "…"
+        at the row's end. Its ground is ``RowTree.drawRow``'s (release 5.225); its words in the second grey since then, as the
+        third keeps no 4.5:1 on a ground (decision 1003)."""
         r = option.rect
         right = self.view.viewport().width() - ROW_INSET - ROW_END
         x = r.left() + self.view.cell_pad + 2
@@ -355,7 +363,7 @@ class HtmlDelegate(QStyledItemDelegate):
             x += HEAD_DOT + HEAD_DOT_GAP
         name_font, rest_font = tokens.ui_font(tokens.LABEL, semibold=True), tokens.ui_font(tokens.LABEL)
         nfm, rfm = QFontMetrics(name_font), QFontMetrics(rest_font)
-        painter.setPen(QColor(tokens.colour("text3")))
+        painter.setPen(QColor(tokens.colour("text2")))
         painter.setFont(name_font)
         name = nfm.elidedText(head.name, Qt.TextElideMode.ElideRight, max(0, right - x))
         painter.drawText(QRect(x, r.top(), max(0, right - x), r.height()), Qt.AlignmentFlag.AlignVCenter, name)
@@ -1000,13 +1008,14 @@ class RowTree(QTreeWidget):
         return item
 
     def add_head(self, parent: QTreeWidgetItem | None, name: str, count: str = "", sub: str = "", dot: str = "", tag: str = "",
-                 tip: str = "") -> QTreeWidgetItem:
+                 tip: str = "", ground: str = "head") -> QTreeWidgetItem:
         """A group's head made directly (release 5.183, decision 856): a row that can't be selected, spanning the list, its
-        ``HTML_ROLE`` written as ``add_row``'s callers write a head's, so Find and the tests read it the same."""
+        ``HTML_ROLE`` written as ``add_row``'s callers write a head's, so Find and the tests read it the same. ``ground`` is the
+        token of its faint ground (release 5.225): a Today band's own, else ``head``."""
         words = " ".join(esc(w) for w in (count, sub) if w)
         item = self.add_row(parent, None, [f"<b>{esc(name)}</b>" + (f' <span class="sub">{words}</span>' if words else "")], None, tip,
                             selectable=False, span=True)
-        item.setData(0, HEAD_ROLE, Head(name, count, sub, dot, tag))
+        item.setData(0, HEAD_ROLE, Head(name, count, sub, dot, tag, ground))
         return item
 
     @contextlib.contextmanager
@@ -1371,6 +1380,21 @@ class RowTree(QTreeWidget):
         pixel off its top and bottom, so a hovered row beside the selected one reads as two."""
         return QRect(ROW_INSET, rect.top() + 1, self.viewport().width() - 2 * ROW_INSET, rect.height() - 2)
 
+    def head_rect(self, rect: QRect) -> QRect:
+        """A section's head's ground (release 5.225, decision 1003): a row's, a little shorter, inside the head's own row, so
+        every row keeps the view's one height (``setUniformRowHeights``). With a row's own pixel off its top and bottom, it
+        stands ``tokens.HEAD_AIR`` from the grounds above and below it, so it never meets the selected row or the current
+        task's under it."""
+        inset = tokens.HEAD_AIR - 1
+        return QRect(ROW_INSET, rect.top() + inset, self.viewport().width() - 2 * ROW_INSET, rect.height() - 2 * inset)
+
+    @staticmethod
+    def head_ground(first: QModelIndex) -> str | None:
+        """The token of a row's faint ground when it's a section's head (release 5.225, decisions 962 and 1003): a ``Head``'s
+        own, or Now's heading's (``GROUND_ROLE``); None for any other row."""
+        head = first.data(HEAD_ROLE)
+        return head.ground if head is not None else first.data(GROUND_ROLE)
+
     def is_last_shown(self, column: int) -> bool:
         """Whether ``column`` is the last one not hidden: its words stop inside the row's ground."""
         return column == max((i for i in range(self.columnCount()) if not self.isColumnHidden(i)), default=0)
@@ -1379,9 +1403,18 @@ class RowTree(QTreeWidget):
         """A row flat on white (release 5.183, decision 850): under a row that can be selected, a rounded ground, the
         accent's tint when it's selected, the hover grey under the pointer, ``now`` on the current task's row; then the row;
         then, in the gutter left of the ground, its mark: the task's priority in its colour (decision L9), selected or not, or
-        the accent on the current task's row (5.177). A row kept for context has its mark faded. A head has none of it."""
+        the accent on the current task's row (5.177). A row kept for context has its mark faded. A head has none of it, but
+        since release 5.225 (decisions 962 and 1003) a faint ground of its own, a little shorter than a row's (``head_rect``)."""
         first = index.siblingAtColumn(0)
         selected = self.selectionModel().isSelected(first)
+        head = self.head_ground(first)
+        if head:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(tokens.colour(head)))
+            painter.drawRoundedRect(QRectF(self.head_rect(option.rect)), tokens.RADIUS_S, tokens.RADIUS_S)
+            painter.restore()
         ground = None
         if first.flags() & Qt.ItemFlag.ItemIsSelectable:
             item = self.itemFromIndex(first)

@@ -62,6 +62,13 @@ def a_count(value: str) -> int:
     return int(value)
 
 
+def some_days(value: str) -> int:
+    """A whole number of days from 1 to 60, for calendar-try's --days."""
+    if not value.strip().isdigit() or not 1 <= int(value) <= 60:
+        raise argparse.ArgumentTypeError(f"{value!r} isn't a whole number from 1 to 60")
+    return int(value)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The command line's commands and their options."""
     parser = argparse.ArgumentParser(prog="docrepo", description="Capture and organize work notes, tasks and documents.")
@@ -119,6 +126,14 @@ def build_parser() -> argparse.ArgumentParser:
                                                           "and sending it, and sends nothing without your yes. Kept in System\\diagnostics. "
                                                           "It opens a window")
     try_outlook.add_argument("--seconds", type=float, default=3, help="how long the blank draft stays open before it's closed (default: 3)")
+    # Release 5.224 (the calendar agendas plan, decisions 979 and 1000): for the corporate computer, with Outlook open.
+    try_calendar = commands.add_parser("calendar-try", help="time reading your Outlook calendar ahead (release 5.224): each of the "
+                                                            "next days in a Restrict of its own, then all of them in one, each "
+                                                            "way twice. It never starts Outlook and writes nothing to it, prints "
+                                                            "counts and times only, no subject, place or name, and keeps them in "
+                                                            "System\\diagnostics")
+    try_calendar.add_argument("--days", type=some_days, default=outlook.TRY_DAYS, metavar="N",
+                              help=f"how many days from today (default: {outlook.TRY_DAYS})")
     commands.add_parser("make-shortcut", help="make DocRepo.lnk, to move into your Startup folder so DocRepo starts when you sign in")
     set_hotkey = commands.add_parser("set-hotkey", help="choose the capture window's hotkey, such as \"Ctrl+Alt+Space\"")
     set_hotkey.add_argument("keys")
@@ -712,6 +727,30 @@ def cmd_outlook_try(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_calendar_try(args: argparse.Namespace) -> int:
+    """Time reading the Outlook calendar ahead (release 5.224, the calendar agendas plan's decisions 979 and 1000;
+    ``outlook.try_calendar``): each of the next ``--days`` days in a Restrict of its own, then all of them in one, each way
+    twice. Prints its report and keeps it in System\\diagnostics when the data root is set up: counts and times only. It
+    never starts Outlook and writes nothing to it; with Outlook not running, or no pywin32, it says so and exits 1."""
+    from docrepo import timings
+
+    root = _data_root(args)
+    fs = make_safe_fs(root, Settings.load(root)) if root is not None and (root / SETTINGS_FILE).exists() else None
+    _utf8_stdout()
+    print(f"Reading the next {args.days} day{'s' if args.days != 1 else ''} of your Outlook calendar, each way twice; "
+          "it writes nothing to Outlook ...", flush=True)
+    try:
+        text = "\n".join(outlook.try_calendar(args.days))
+    except outlook.CalendarProblem as e:
+        print(f"calendar-try: {e}", file=sys.stderr)
+        return 1
+    print(text)
+    if fs is not None and root is not None:
+        path = timings.save_report(fs, root, text, datetime.now(), prefix="calendar-try")
+        print(f"Kept as {path.relative_to(root)} in the data root. Bring it, or the text above, to the personal computer.")
+    return 0
+
+
 def cmd_backup(args: argparse.Namespace) -> int:
     """Make a backup now, and say what it did."""
     opened = _open(args)
@@ -796,6 +835,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "timings": cmd_timings,
     "appbar-try": cmd_appbar_try,
     "outlook-try": cmd_outlook_try,
+    "calendar-try": cmd_calendar_try,
     "make-shortcut": cmd_make_shortcut,
     "set-hotkey": cmd_set_hotkey,
     "where": cmd_where,

@@ -98,7 +98,7 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
     c._file_rows()  # the description boxes into the rows
     data = c._draft_data()
     data.update(from_capture=c.from_capture, today=c.today_on, note_auto=c.note_auto, touched=sorted(c.touched), item_ov=c.item_ov,
-                agenda_ticks={str(k): v for k, v in c.agenda_ticks.items()}, form=form_of(c))
+                agenda_ticks={str(k): v for k, v in c.agenda_ticks.items()}, agenda_from=c.agenda_from, form=form_of(c))  # 5.223
     fs = c.ctx.fs
     writes: list[tuple[str, Callable[[Any], None]]] = []
     emails: list[EmailItem] = []

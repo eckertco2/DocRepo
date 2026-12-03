@@ -50,8 +50,8 @@ def setup(qapp, sample_root):
     workspace_ui.open_workspace(w, work.crane)
     settle()
     yield w, work
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     capture.deleteLater()
     w.deleteLater()
 
@@ -82,8 +82,8 @@ def updates(conn, task: str) -> int:
 # ================= one form, two homes (decision 763) =================
 def test_the_window_and_the_card_hold_the_same_form(setup):
     browse, work = setup
-    card = browse.workspace.card
-    form = browse.workspace.card_form
+    card = workspace_ui.opened(browse).card
+    form = workspace_ui.opened(browse).card_form
     assert isinstance(form, ProgressForm) and form.line is card.box and not form.own_line
     window = LogProgress(types.SimpleNamespace(ctx=browse.ctx, progress_logged=lambda *a: None))
     assert isinstance(window.form, ProgressForm) and window.line is window.form.line and window.form.own_line
@@ -94,7 +94,7 @@ def test_the_window_and_the_card_hold_the_same_form(setup):
 # ================= the card closed (decision 764) =================
 def test_closed_the_card_keeps_an_update_as_before(setup):
     browse, work = setup
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     card = w.card
     assert not card.more_open and card.form_box.isHidden() and card.state_button.isVisibleTo(card)
     before = updates(browse.conn, work.crane)
@@ -107,11 +107,11 @@ def test_closed_the_card_keeps_an_update_as_before(setup):
 # ================= opened (decision 764) =================
 def test_more_opens_the_form_under_the_line_and_alt_down_toggles_it(setup):
     browse, work = setup
-    card = browse.workspace.card
+    card = workspace_ui.opened(browse).card
     card.box.setText("Asked Mike")
     card.more_action.trigger()
     settle()
-    form = browse.workspace.card_form
+    form = workspace_ui.opened(browse).card_form
     assert card.more_open and not card.form_box.isHidden() and card.box.text() == "Asked Mike"  # the words typed stay
     assert not card.state_button.isVisibleTo(card) and not card.later_button.isVisibleTo(card) and not card.add_button.isVisibleTo(card)
     assert form.task == work.crane and form.back.mode == back_row.ON_TODAY and form.choice == back_row.STAYS
@@ -126,7 +126,7 @@ def test_more_opens_the_form_under_the_line_and_alt_down_toggles_it(setup):
 def test_opened_enter_logs_it_all_as_log_progress_would(setup):
     browse, work = setup
     conn = browse.conn
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     card, form = w.card, w.card_form
     card.set_more(True)
     form.who.setText("Mike")
@@ -145,7 +145,7 @@ def test_opened_enter_logs_it_all_as_log_progress_would(setup):
 
 def test_opened_a_stop_is_said_in_the_card_and_keeps_nothing(setup):
     browse, work = setup
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     card, form = w.card, w.card_form
     card.set_more(True)
     form.pick_state(progress.WAITING)
@@ -160,7 +160,7 @@ def test_opened_a_stop_is_said_in_the_card_and_keeps_nothing(setup):
 def test_opened_done_for_today_and_parked(setup):
     browse, work = setup
     conn = browse.conn
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     card, form = w.card, w.card_form
     card.set_more(True)
     form.pick_state(progress.PARKED)
@@ -175,7 +175,7 @@ def test_opened_done_for_today_and_parked(setup):
 
 def test_esc_in_the_empty_box_closes_the_form_first(setup):
     browse, work = setup
-    card = browse.workspace.card
+    card = workspace_ui.opened(browse).card
     card.set_more(True)
     key(card.box, Qt.Key.Key_Escape)
     settle()
@@ -184,7 +184,7 @@ def test_esc_in_the_empty_box_closes_the_form_first(setup):
 
 def test_shift_enter_keeps_a_note_even_opened(setup):
     browse, work = setup
-    card = browse.workspace.card
+    card = workspace_ui.opened(browse).card
     card.set_more(True)
     before = updates(browse.conn, work.crane)
     card.box.setText("Lift plan needs the east cell first")

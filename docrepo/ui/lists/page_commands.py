@@ -329,13 +329,14 @@ class PageCommands:
             task_id, capture_id = rest.split(":", 1)
             (self.go_to_block if kind == "goto" else self.add_again)(task_id, capture_id)
 
-    def got_it(self, task_id: str) -> None:
-        """Got it (release 5.139, decision 581): the task's wait ends by the owner's word, and the follow-up it set goes."""
+    def got_it(self, task_id: str, say: Callable[..., None] | None = None) -> None:
+        """Got it (release 5.139, decision 581): the task's wait ends by the owner's word, and the follow-up it set goes.
+        ``say``: where it's said (a workspace's window's line, release 5.226); the status line by default."""
         from docrepo import progress
 
         title = self.model().task(task_id).title
         if progress.got_it(self.conn, self.ctx.settings, task_id, self.ctx.now()):
-            self.say(f"{title} isn't waiting any more; its follow-up is gone.", False)
+            (say or self.say)(f"{title} isn't waiting any more; its follow-up is gone.", False)
             self.ctx.today_changed()
             self.refresh()
 

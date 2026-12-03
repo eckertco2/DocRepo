@@ -46,6 +46,10 @@ FIELD = 34        # a field: one line of text, a combo box, a spin box, a date (
 ICON_BUTTON = 28  # toolbar icon buttons, with a 16 px icon
 TREE_ROW = 30  # one row height for every one-line list since release 5.183 (lane B, decision 850)
 LIST_ROW = 30
+#: The air between a section's head's ground and the rows next to it (release 5.225, the design workspace's
+#: docs/mods/views-standard-plan.md, decision 1003), so Now's heading never touches the current task's row, nor a band's head
+#: the selected row. Off the 2 px grid SIZE keeps, as the decision has it.
+HEAD_AIR = 3
 #: The corner scale (release 5.181, the redesign's decision 845): four sizes for today's nine.
 RADIUS_S = 6      # rows, chips and small controls: a row's tint, a chip, a tag, a subtask's row on a Priorities card
 RADIUS = 8        # buttons and fields
@@ -510,7 +514,7 @@ QFrame#popover[options="true"] QPushButton { text-align: left; }  /* a menu's wo
    widgets are overridden here; 5.194 tidies them. */
 QFrame#statusCard, QFrame#statusCard[empty="true"] { background: $sunken; border: none; border-radius: ${radius_l}px; }
 QLabel#statusName { color: $text2; }
-QLabel#statusWhen, QLabel#groupSummaryLabel { color: $text3; }
+QLabel#statusWhen { color: $text3; }
 QLabel#statusWhen[late="true"] { color: $caution; font-weight: 600; }
 QToolButton#statusLog { border: none; border-radius: ${radius_s}px; background: transparent; padding: 2px 4px 2px 6px; color: $text3; }
 QToolButton#statusLog:hover { background: $hover; color: $text; text-decoration: none; }
@@ -553,7 +557,6 @@ QLabel#wsKind[kind="meeting"], QLabel#wsKind[kind="follow_up"] { color: $parked;
 QFrame#notesCard { background: transparent; border: none; }
 QFrame#notesCard[typing="true"] { background: transparent; border: none; }
 QWidget#notesHead { background: transparent; border: none; }
-QFrame#notesRule { background: $stroke; border: none; }
 QWidget#notesHead QWidget#formatBar { border: none; }
 QWidget#notesHead QWidget#formatBar QToolButton { padding: 3px 4px; }
 QFrame#outlineSlot { background: transparent; border: none; }
@@ -565,6 +568,11 @@ QFrame#wsDrop { background: $sunken; border: 1px dashed $control; border-radius:
 QFrame#wsDrop[over="true"] { background: $info_bg; border: 1px solid $accent; }
 QLabel#wsDropWords, QLabel#wsDropMark { background: transparent; border: none; color: $text2; }
 QFrame#wsDrop[over="true"] QLabel#wsDropWords { color: $accent; }
+/* release 5.225 (lane C, decisions 962 and 1003): a faint ground behind each section's head and the Notes heading, in place of
+   the hairline over Notes (which amends 859 and 860); the words on it in the second grey, which keeps 4.5:1 there */
+QWidget#groupHeadRow, QWidget#notesHeadRow { background: $head; border: none; border-radius: ${radius_s}px; }
+QTextBrowser#groupSummary { background: transparent; border: none; padding: 0; }
+QLabel#groupSummaryLabel { color: $text2; }
 /* ---- end lane C ---- */
 
 /* ---- lane D (the floating windows) ---- */

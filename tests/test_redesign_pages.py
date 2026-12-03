@@ -43,8 +43,8 @@ def setup(qapp, sample_root):
     w.show_browse()
     w.resize(1500, 900)
     yield w, work
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     capture.deleteLater()
     w.deleteLater()
 
@@ -112,7 +112,7 @@ def test_the_page_keeps_one_left_edge(setup):
 def opened(w, task_id: str):
     workspace_ui.open_workspace(w, task_id)
     settle()
-    return w.workspace
+    return workspace_ui.opened(w)
 
 
 def test_the_workspace_has_no_style_sheet_of_its_own(setup):

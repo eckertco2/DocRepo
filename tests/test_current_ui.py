@@ -43,8 +43,8 @@ def browse(qapp, sample_root, monkeypatch):
     w.show_browse()
     w.resize(1440, 900)
     yield w
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     w.deleteLater()
 
 
@@ -58,7 +58,7 @@ def labels(menu: QMenu) -> list[str]:
 
 def back(browse) -> None:
     if workspace_ui.is_open(browse):
-        browse.workspace.close_to_origin()
+        workspace_ui.opened(browse).close_to_origin()
 
 
 def test_work_on_it_makes_it_current_and_a_double_click_doesnt(browse):
@@ -68,7 +68,7 @@ def test_work_on_it_makes_it_current_and_a_double_click_doesnt(browse):
     menu = QMenu()
     tile_ui.fill_menu(browse, RIGGING, menu)
     next(a for a in menu.actions() if a.text().startswith("Work on it")).trigger()
-    assert now(browse) == RIGGING and browse.workspace.here == RIGGING
+    assert now(browse) == RIGGING and workspace_ui.opened(browse).here == RIGGING
     back(browse)
     task_open.open_task(browse, HOLIDAY)  # looking another task up leaves it as it was (decision 826)
     assert now(browse) == RIGGING
@@ -179,7 +179,7 @@ def test_one_read_of_the_current_task_for_a_draw(browse, panel, monkeypatch):
 def test_the_command_back_to_it(browse):
     assert current_ui.back_to_it(browse) is False and current_ui.NONE_YET in browse.status.text()
     current.start(browse.conn, RIGGING)
-    assert current_ui.back_to_it(browse) and workspace_ui.is_open(browse) and browse.workspace.here == RIGGING
+    assert current_ui.back_to_it(browse) and workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == RIGGING
 
 
 def test_the_hotkey_is_last_and_the_command_is_registered():
@@ -191,7 +191,7 @@ def test_the_hotkey_is_last_and_the_command_is_registered():
 
 def test_the_workspace_bars_toggle_both_ways(browse):
     task_open.open_task(browse, RIGGING)
-    toggle = browse.workspace.current_button
+    toggle = workspace_ui.opened(browse).current_button
     assert toggle.text() == current_ui.WORK_ON_THIS and not toggle.isChecked()
     toggle.click()
     assert now(browse) == RIGGING and toggle.text() == current_ui.WORKING_ON_THIS and toggle.isChecked()
@@ -209,4 +209,4 @@ def test_w_makes_the_selected_task_current(browse):
     QApplication.processEvents()
     assert not browse._typing()
     workspace_ui.work_key(browse)
-    assert now(browse) == HOLIDAY and workspace_ui.is_open(browse) and browse.workspace.current_button.isChecked()
+    assert now(browse) == HOLIDAY and workspace_ui.is_open(browse) and workspace_ui.opened(browse).current_button.isChecked()

@@ -660,12 +660,15 @@ def test_a_row_keeps_one_height_at_rest_widened_and_under_the_pointer(app, panel
 
 def test_a_band_head_is_a_dot_a_name_and_a_count_at_rest(app, panel):
     """Release 5.189 (decision 864, in place of 772's thin rule): a band's head is a dot, its name in sentence case and its
-    count, 26 px high, at rest as well as widened."""
+    count, at rest as well as widened; since release 5.225 (decision 1003) on a ground 26 px high, with 3 px of air above and
+    below it."""
     put_on_today(app)
     panel.hover.contract()
     panel.refresh()
     band = next(h for h in panel.heads if h.count)
-    assert band.isVisibleTo(panel) and band.height() == today_panel.tokens.SIZE["today_head"]
+    tokens = today_panel.tokens
+    assert band.isVisibleTo(panel) and band.height() == tokens.SIZE["today_head"] + 2 * tokens.HEAD_AIR
+    assert band.ground_rect().height() == tokens.SIZE["today_head"] and band.ground_rect().top() == tokens.HEAD_AIR
     assert band.text() == f"{band.name} {band.count}" and band.name in ("Critical", "High", "Medium", "Not ranked", "Parking lot")
 
 
@@ -1020,17 +1023,19 @@ def _double_click(row) -> None:
 def _ws_open(app, task) -> bool:
     from docrepo.ui import workspace as workspace_ui
 
-    return workspace_ui.is_open(app.browse) and app.browse.workspace.here == task
+    return workspace_ui.is_open(app.browse) and workspace_ui.opened(app.browse).here == task
 
 
 def test_a_double_click_opens_the_workspace_with_the_browse_window_hidden(app, panel):
+    from docrepo.ui import workspace as workspace_ui
+
     put_on_today(app)
     panel.refresh()
     app.browse.hide()
     row = next(r for r in panel.rows if r.task_id == "T000008")
     _double_click(row)
     assert app.browse.isVisible() and _ws_open(app, "T000008")
-    assert app.browse.isMaximized() and app.browse.workspace.from_today
+    assert app.browse.isMaximized() and workspace_ui.opened(app.browse).from_today
 
 
 def test_a_double_click_with_the_browse_window_minimised_or_on_another_view(app, panel):
