@@ -1,7 +1,8 @@
 """Made-up Outlook .msg files for the tests (release 5.33), laid out as MS-OXMSG says: a stream per variable-length
 property, a properties stream for the fixed-size ones, and a storage per attachment. Classic Outlook isn't installed
 on the personal computer, so these stand in for the emails it hands over in a drag. Since release 5.102 an attachment
-can be a forwarded email of its own, an embedded message, as Outlook writes one attached as an item."""
+can be a forwarded email of its own, an embedded message, as Outlook writes one attached as an item. Since release 5.207
+it can carry each kind of sender address, the message flags and a recipient table (a storage a recipient)."""
 from __future__ import annotations
 
 import struct
@@ -33,6 +34,18 @@ class FakeAttachment:
 
 
 @dataclass
+class FakeRecipient:
+    """A row of the recipient table (release 5.207): a storage of its own. ``kind`` is PR_RECIPIENT_TYPE (1 To, 2 Cc,
+    3 Bcc); a field left None isn't written."""
+
+    name: str = "Sam Example"
+    kind: int | None = 1
+    smtp: str | None = "sam@example.com"
+    address: str | None = None
+    addrtype: str | None = None
+
+
+@dataclass
 class FakeEmail:
     subject: str = "Crane booking"
     sender: str = "Ann Example"
@@ -52,6 +65,13 @@ class FakeEmail:
     in_reply_to: str | None = None
     refs: str | None = None
     headers: str | None = None
+    # Addresses (release 5.207): each sender property, the message flags, and the recipient table (None writes none).
+    sender_smtp: str | None = None
+    representing_smtp: str | None = None
+    sender_email: str | None = None
+    sender_addrtype: str | None = None
+    flags: int | None = None
+    recipients: list[FakeRecipient] | None = None
 
 
 def _filetime(moment: datetime) -> int:
@@ -93,12 +113,26 @@ def _message(root, email: FakeEmail, header: int) -> None:
                       (msg.IN_REPLY_TO, email.in_reply_to), (msg.REFERENCES, email.refs), (msg.TRANSPORT_HEADERS, email.headers)):
         if text is not None:
             _write(root, pid, msg.PT_UNICODE, (text + "\0").encode("utf-16-le"))
+    for pid, text in ((msg.SENDER_SMTP, email.sender_smtp), (msg.SENT_REPRESENTING_SMTP, email.representing_smtp),
+                      (msg.SENDER_EMAIL, email.sender_email), (msg.SENDER_ADDRTYPE, email.sender_addrtype)):
+        if text is not None:
+            _write(root, pid, msg.PT_UNICODE, (text + "\0").encode("utf-16-le"))
+    if email.flags is not None:
+        fixed.append((msg.MESSAGE_FLAGS, msg.PT_LONG, struct.pack("<i", email.flags)))
     if email.tracking is not None:
         fixed.append((msg.CONVERSATION_TRACKING, msg.PT_BOOLEAN, struct.pack("<H", int(email.tracking))))
     if email.html is not None:
         _write(root, msg.HTML, msg.PT_BINARY, email.html.encode("utf-8"))
         fixed.append((msg.INTERNET_CPID, msg.PT_LONG, struct.pack("<i", 65001)))
     _properties(root, header, fixed)
+    for n, r in enumerate(email.recipients or []):
+        sub = root.CreateStorage(f"{msg.RECIPIENT}{n:08X}", _NEW, 0, 0)
+        for pid, text in ((msg.DISPLAY_NAME, r.name), (msg.SMTP_ADDRESS, r.smtp), (msg.EMAIL_ADDRESS, r.address), (msg.ADDRTYPE, r.addrtype)):
+            if text is not None:
+                _write(sub, pid, msg.PT_UNICODE, (text + "\0").encode("utf-16-le"))
+        _properties(sub, msg.RECIPIENT_HEADER, [] if r.kind is None else [(msg.RECIPIENT_TYPE, msg.PT_LONG, struct.pack("<i", r.kind))])
+        sub.Commit(0)
+        del sub
     for n, a in enumerate(email.attachments):
         sub = root.CreateStorage(f"{msg.ATTACHMENT}{n:08X}", _NEW, 0, 0)
         _write(sub, msg.ATTACH_LONG_FILENAME, msg.PT_UNICODE, (a.name + "\0").encode("utf-16-le"))

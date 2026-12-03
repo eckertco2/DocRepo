@@ -186,3 +186,33 @@ def test_connect_never_starts_outlook(monkeypatch):
     monkeypatch.setattr(outlook, "outlook_window_open", lambda: False)
     with pytest.raises(outlook.OutlookError, match="Outlook isn't open"):
         outlook.connect()
+
+
+# ---- the Inbox's conversation indexes (release 5.207, KB decision 79) ----
+INDEX = "01D9A1B2C3D4" + "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+
+
+def test_inbox_since_reads_only_the_index_the_time_and_the_place_newest_first():
+    from inbox_fakes import InboxFolder, InboxMail
+
+    mails = [InboxMail(datetime(2026, 12, 1, 9, 0), INDEX, "E1"), InboxMail(datetime(2026, 12, 2, 8, 0), INDEX + "8000000001", "E2"),
+             InboxMail(datetime(2026, 12, 1, 12, 0), kind=26),  # a meeting request: skipped, nothing more read of it
+             InboxMail(datetime(2026, 11, 20, 9, 0), "", "E0")]
+    found = outlook.inbox_since(InboxFolder(mails), datetime(2026, 11, 30), 500)
+    assert [(f.entry_id, f.received) for f in found] == [("E2", datetime(2026, 12, 2, 8, 0)), ("E1", datetime(2026, 12, 1, 9, 0))]
+    assert found[1].index == INDEX and found[0].store_id == "STORE1"
+    assert mails[2].asked == ["Class"] and mails[3].asked == ["Class", "ReceivedTime"]  # it stops at the first older one
+    assert set(mails[0].asked) == {"Class", "ReceivedTime", "ConversationIndex", "EntryID", "Parent"}
+
+
+def test_inbox_since_stops_at_its_limit_and_keeps_each_fields_first_refusal():
+    from inbox_fakes import InboxFolder, InboxMail
+
+    mails = [InboxMail(datetime(2026, 12, 1, h, 0), INDEX, f"E{h}", refuse=frozenset({"ConversationIndex"}), error=com_error())
+             for h in range(8, 14)]
+    refused: dict[str, str] = {}
+    found = outlook.inbox_since(InboxFolder(mails), None, 3, refused)
+    assert [f.entry_id for f in found] == ["E13", "E12", "E11"] and all(f.index == "" for f in found)
+    assert list(refused) == ["ConversationIndex"] and "0x80004004" in refused["ConversationIndex"]
+    assert [p.step for p in outlook.PROBLEMS] == ["reading an Inbox email's ConversationIndex"]  # once, not each time
+    assert mails[0].asked == []  # never looked at

@@ -24,7 +24,9 @@ so its conversation follows that task from the moment it's opened. ``new_index``
 MS-OXOMSG's shape, for a new email Outlook gives none (KB decision 39).
 
 ``backfill`` gives the emails captured before this release their identifiers, read from each saved .msg without Outlook
-(KB decision 27): the ``email-ids`` command. It never changes a .msg file.
+(KB decision 27): the ``email-ids`` command. It never changes a .msg file. On a dry run (release 5.207, KB decision 78)
+``holdings`` also reads every saved .msg and counts what it holds: addresses by kind and route, recipient tables, the
+from-me flag and the identifiers. Numbers only, never an address, a name or a subject.
 """
 from __future__ import annotations
 
@@ -365,8 +367,13 @@ class Backfill:
     keyed: int = 0  # of those, how many have a conversation key
     missing: int = 0  # .msg files named in docs.db and not in the capture's folder
     unreadable: list[str] = field(default_factory=list)  # capture IDs whose .msg couldn't be read
+    #: What every saved email holds, counted on a dry run (release 5.207, KB decision 78): the report's second block.
+    holds: Holdings | None = None
 
     def lines(self, dry_run: bool) -> list[str]:
+        return self._first(dry_run) + (["", *self.holds.lines()] if self.holds is not None else [])
+
+    def _first(self, dry_run: bool) -> list[str]:
         verb = "Would give" if dry_run else "Gave"
         return [
             f"Looked at {self.captures} capture{'s' if self.captures != 1 else ''} with saved emails.",
@@ -380,6 +387,113 @@ class Backfill:
               if self.unreadable else []),
             "No .msg file was changed." if not dry_run else "Nothing was recorded (--dry-run).",
         ]
+
+
+@dataclass
+class Holdings:
+    """What the saved emails hold (release 5.207, the knowledge base's decision 78), as counts only: for the corporate
+    computer to say whether the index can match people by address (KB decision 88), and how many old emails thread. No
+    address, name or subject is ever kept here."""
+
+    emails: int = 0  # emails in captures
+    with_msg: int = 0  # of them, those with a .msg named
+    missing: int = 0  # .msg files named and not in their capture's folder
+    unreadable: int = 0
+    read: int = 0
+    sender_routes: dict[str, int] = field(default_factory=dict)  # SMTP senders, by the route that gave the address
+    sender_exchange: int = 0  # an Exchange address only
+    sender_none: int = 0
+    with_table: int = 0  # emails with a recipient table
+    recipients_smtp: int = 0
+    recipients_exchange: int = 0
+    recipients_none: int = 0
+    from_me: int = 0
+    not_from_me: int = 0
+    no_flags: int = 0
+    keyed: int = 0  # with a conversation key
+    message_id: int = 0
+    replied: int = 0  # with In-Reply-To or References
+
+    def count(self, email: EmailItem) -> None:
+        """Count one email read from its .msg."""
+        self.read += 1
+        if email.sender_kind == "smtp":
+            self.sender_routes[email.sender_route] = self.sender_routes.get(email.sender_route, 0) + 1
+        elif email.sender_kind == "exchange":
+            self.sender_exchange += 1
+        else:
+            self.sender_none += 1
+        self.with_table += bool(email.recipients)
+        for r in email.recipients:
+            if r.address_kind == "smtp":
+                self.recipients_smtp += 1
+            elif r.address_kind == "exchange":
+                self.recipients_exchange += 1
+            else:
+                self.recipients_none += 1
+        if email.from_me is None:
+            self.no_flags += 1
+        elif email.from_me:
+            self.from_me += 1
+        else:
+            self.not_from_me += 1
+        self.keyed += bool(key(email.conversation_index))
+        self.message_id += bool(email.message_id)
+        self.replied += bool(email.in_reply_to or email.refs)
+
+    def lines(self) -> list[str]:
+        """The block, numbers and the routes' names only."""
+        from docrepo.msg import SENDER_ROUTES
+
+        smtp = sum(self.sender_routes.values())
+        routes = "; ".join(f"{self.sender_routes.get(route, 0)} by {words}" for route, words in SENDER_ROUTES.items())
+        return [
+            "What the saved emails hold (counts only, release 5.207):",
+            f"  Emails in captures: {self.emails}; with a .msg named: {self.with_msg}; .msg missing: {self.missing}; "
+            f"unreadable: {self.unreadable}; read: {self.read}.",
+            f"  Senders: {smtp} with an SMTP address ({routes}); {self.sender_exchange} with an Exchange address only; "
+            f"{self.sender_none} with none.",
+            f"  Recipients: {self.with_table} emails with a recipient table; {self.recipients_smtp} recipients with an SMTP address; "
+            f"{self.recipients_exchange} with an Exchange address only; {self.recipients_none} with none.",
+            f"  Flagged from me: {self.from_me}; not: {self.not_from_me}; without the flags: {self.no_flags}.",
+            f"  With a conversation key: {self.keyed}; with a Message-ID: {self.message_id}; with In-Reply-To or References: {self.replied}.",
+        ]
+
+
+def holdings(conn: sqlite3.Connection, data_root: Path) -> Holdings:
+    """Read every saved email's .msg, without Outlook, and count what it holds (KB decision 78). Every row of
+    ``capture_emails``, and the saved .msg files of emails captured before release 5.74, which have no rows. Reads only."""
+    from docrepo import msg
+    from docrepo.captures import capture_folder
+
+    out = Holdings()
+    for c in conn.execute("SELECT id, saved, source FROM captures ORDER BY id").fetchall():
+        held = conn.execute("SELECT file FROM capture_emails WHERE capture = ? ORDER BY pos", (c["id"],)).fetchall()
+        folder = capture_folder(data_root, c["id"], c["saved"])
+        if held:
+            out.emails += len(held)
+            paths = [folder / r["file"] for r in held if r["file"]]
+        elif c["source"] == "outlook_email":
+            paths = saved_msg_files(folder)
+            out.emails += len(paths)
+        else:
+            continue
+        out.with_msg += len(paths)
+        for path in paths:
+            try:
+                data = path.read_bytes()
+            except FileNotFoundError:
+                out.missing += 1
+                continue
+            except OSError:
+                out.unreadable += 1
+                continue
+            try:
+                out.count(msg.read(data))
+            except msg.MsgError:
+                out.unreadable += 1
+    log.info("email-ids (dry run): counted %d saved emails, %d read", out.emails, out.read)
+    return out
 
 
 def identifier_values(email: EmailItem) -> dict[str, object]:
@@ -464,4 +578,6 @@ def backfill(conn: sqlite3.Connection, data_root: Path, dry_run: bool = False) -
                                  (c["id"], pos, name, email.subject, email.sender, email.sent, *values.values()))
     log.info("email-ids%s: %d captures, %d rows filled, %d made, %d keyed", " (dry run)" if dry_run else "", out.captures, out.filled,
              out.made, out.keyed)
+    if dry_run:
+        out.holds = holdings(conn, data_root)  # the second block (release 5.207)
     return out

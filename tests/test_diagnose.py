@@ -118,3 +118,159 @@ def test_the_report_says_what_antivirus_windows_sees(data_root, monkeypatch):
     assert "Antivirus, as Windows Security Center reports it" in text and "- Example AV: on, out of date" in text
     monkeypatch.setattr(diagnose, "antivirus_status", lambda: [])
     assert "- None reported, or Security Center couldn't be read." in diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
+
+
+# ---- the corporate try-outs (release 5.207, the knowledge base's decisions 79 and 80) ----
+GUID_HEX = "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+INDEX = "01D9A1B2C3D4" + GUID_HEX
+OTHER = "01D9A1B2C3D4" + "11111111222222223333333344444444"
+
+
+def refusal():
+    import pywintypes
+
+    return pywintypes.com_error(-2147467260, "Operation aborted", None, None)
+
+
+class Selected:
+    """The email selected in Outlook: its index and place, and a Reply all."""
+
+    def __init__(self, index: str = INDEX + "8000000001", entry: str = "E2", reply=None) -> None:
+        self.ConversationIndex, self.EntryID = index, entry  # noqa: N815 - Outlook's names
+        self.reply = reply
+
+    def ReplyAll(self):  # noqa: N802
+        return self.reply
+
+
+def test_the_inbox_steps_count_and_time_and_never_read_more():
+    from inbox_fakes import InboxApp, InboxMail
+
+    mails = [InboxMail(datetime(2026, 12, 1, 9, 0), INDEX, "E1"), InboxMail(datetime(2026, 12, 2, 8, 0), INDEX + "8000000001", "E2"),
+             InboxMail(datetime(2026, 12, 1, 7, 0), OTHER, "E3"), InboxMail(datetime(2026, 12, 1, 6, 0), kind=46)]
+    app = InboxApp(mails)
+    steps = diagnose.inbox_steps(app, Selected())
+    lines = {s.name: s for s in steps}
+    assert app.Session.asked == [outlook.OL_FOLDER_INBOX]  # the default Inbox, and no other folder
+    assert lines["The Inbox's item count"].result == "4"
+    read = lines["Read the newest 500 emails' conversation index, time received and place"]
+    assert read.ok and read.result.startswith("3 emails in ")
+    assert "3 gave the conversation index, 3 gave the time received, 3 gave the EntryID, 3 gave the store's ID" in read.result
+    mine = lines["The selected email's conversation in the Inbox"]
+    assert mine.ok and mine.result == f"key {GUID_HEX[:8]}…; 2 of the 3 share it; the selected email itself among them: yes"
+    assert GUID_HEX not in " ".join(s.line() for s in steps)
+
+
+def test_the_inbox_steps_keep_each_refusal_as_a_step_and_a_code():
+    from inbox_fakes import InboxApp, InboxMail
+
+    mails = [InboxMail(datetime(2026, 12, 1, h, 0), INDEX, f"E{h}", refuse=frozenset({"ReceivedTime"}), error=refusal()) for h in (8, 9)]
+    steps = diagnose.inbox_steps(InboxApp(mails), None)
+    refused = [s for s in steps if s.name == "Outlook refused an Inbox email's ReceivedTime"]
+    assert len(refused) == 1 and not refused[0].ok and "0x80004004" in refused[0].result
+    assert "0 gave the time received" in steps[2].result and not steps[2].ok
+    assert not any("selected" in s.name for s in steps)  # nothing selected: no comparison
+
+    class NoInbox:
+        class Session:  # noqa: N801
+            @staticmethod
+            def GetDefaultFolder(number):  # noqa: N802
+                raise refusal()
+
+    assert [(s.name, s.ok) for s in diagnose.inbox_steps(NoInbox(), None)] == [("Find the default Inbox (GetDefaultFolder)", False)]
+
+
+class Range:
+    def __init__(self, doc) -> None:
+        self.doc = doc
+
+    def InsertBefore(self, text):  # noqa: N802
+        self.doc.text = text + self.doc.text
+
+
+class Doc:
+    def __init__(self) -> None:
+        self.text = ""
+
+    def Range(self, start, end):  # noqa: N802
+        return Range(self)
+
+
+class Reply:
+    """A Reply all Outlook made: with an editor (Word), or one the guard refuses, then its HTML body."""
+
+    def __init__(self, editor: bool = True, body: bool = True) -> None:
+        self.doc, self.editor, self.body = Doc(), editor, body
+        self.html, self.closed, self.shown = "<html><body><p>Signature</p></body></html>", [], False
+        self.BodyFormat = 2  # noqa: N815 - olFormatHTML
+
+    @property
+    def GetInspector(self):  # noqa: N802
+        if not self.editor:
+            raise refusal()
+        return type("Inspector", (), {"WordEditor": self.doc})()
+
+    @property
+    def HTMLBody(self):  # noqa: N802
+        if not self.body:
+            raise refusal()
+        return self.html
+
+    @HTMLBody.setter
+    def HTMLBody(self, value):  # noqa: N802
+        self.html = value
+
+    def Display(self):  # noqa: N802
+        self.shown = True
+
+    def Send(self):  # noqa: N802
+        raise AssertionError("never sent")
+
+    def Save(self):  # noqa: N802
+        raise AssertionError("never saved")
+
+    def Close(self, how):  # noqa: N802
+        self.closed.append(how)
+
+
+@pytest.mark.parametrize(("editor", "body", "ok", "said"), [
+    (True, True, True, "the words went in by the editor; closed without saving"),
+    (False, True, True, "the words went in by the html (after: putting the words in through the editor (WordEditor): com_error: 0x80004004"),
+    (False, False, False, "the words didn't go in: putting the words in through the editor (WordEditor): com_error: 0x80004004"),
+])
+def test_the_filled_reply_says_how_the_words_went_in_and_closes_it_unsaved(editor, body, ok, said):
+    reply = Reply(editor, body)
+    step = diagnose.filled_reply_step(Selected(reply=reply))
+    assert step.name == diagnose.FILLED_REPLY and step.ok is ok and step.result.startswith(said)
+    assert reply.closed == [outlook.OL_DISCARD] and not reply.shown
+    if editor:
+        assert reply.doc.text.startswith("DocRepo try-out: a reply filled with words.\r")
+    if not ok:
+        assert "putting the words in the body (HTMLBody)" in step.result
+
+
+def test_the_filled_reply_is_one_of_the_t_mail_try_outs():
+    import pywintypes  # noqa: F401 - the refusals are COM errors
+
+    class App:
+        def CreateItem(self, kind):  # noqa: N802
+            raise refusal()
+
+    steps = diagnose.t_mail_steps(App(), Selected(reply=Reply()), None)
+    assert [s.name for s in steps][3] == diagnose.FILLED_REPLY and steps[3].ok
+
+
+def test_outlook_check_takes_try_inbox_on_the_command_line(tmp_path, capsys, monkeypatch):
+    root = tmp_path / "Data"
+    assert main(["--data-root", str(root), "init"]) == 0
+    asked = {}
+
+    def check(**kwargs):
+        asked.update(kwargs)
+        return fake_check()
+
+    monkeypatch.setattr(diagnose, "outlook_check", check)
+    assert main(["--data-root", str(root), "outlook-check", "--try-inbox", "--try-t-mail"]) == 0
+    assert asked["try_inbox"] is True and asked["try_t_mail"] is True
+    assert main(["--data-root", str(root), "outlook-check"]) == 0
+    assert asked["try_inbox"] is False

@@ -17,7 +17,7 @@ from docrepo.model import Model
 from docrepo.safe_fs import SafeFS
 from docrepo.sample import load_sample
 from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture
-from msg_builder import FakeEmail, build
+from msg_builder import FakeEmail, FakeRecipient, build
 
 AT = datetime(2026, 10, 8, 9, 0)
 SETTINGS = Settings(me="P001")
@@ -243,7 +243,65 @@ def test_the_email_ids_command_says_what_it_did(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Would give 1 email row" in out and "Nothing was recorded (--dry-run)." in out
     assert main(["--data-root", str(root), "email-ids"]) == 0
-    assert "Gave 1 email row" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Gave 1 email row" in out and "What the saved emails hold" not in out  # the second block is the dry run's only
+    assert main(["--data-root", str(root), "email-ids", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "What the saved emails hold (counts only, release 5.207):" in out and "Emails in captures: 1; with a .msg named: 1" in out
+
+
+# ---- what the saved emails hold: email-ids --dry-run's second block (release 5.207, KB decision 78) ----
+def _counts(h: conversations.Holdings) -> dict[str, int]:
+    from dataclasses import asdict
+
+    return {k: v for k, v in asdict(h).items() if k != "sender_routes"}
+
+
+def test_the_saved_emails_report_counts_one_of_each_case_and_prints_only_numbers(env):
+    conn, root, _ = env
+    base = conversations.holdings(conn, root)
+    cases = {
+        "a": FakeEmail(subject="Crane booking", sender_smtp="ann@example.com", flags=0x21, conversation_index=index(),
+                       message_id="<a1@example.com>", in_reply_to="<a0@example.com>",
+                       recipients=[FakeRecipient("Sam Example", 1, "sam@example.com"),
+                                   FakeRecipient("Dana Example", 2, None, "/O=EXAMPLE/CN=DANA", "EX")]),
+        "b": FakeEmail(subject="Rigging plan", sender_email="/O=EXAMPLE/CN=MIKE", sender_addrtype="EX"),
+        "c": FakeEmail(subject="Lift plan", flags=0x01, headers="From: Priya Example <priya@example.com>\r\nMessage-ID: <c1@example.com>\r\n",
+                       recipients=[FakeRecipient("Owner Example", 1, None)]),
+        "missing": FakeEmail(subject="Gone"),
+        "unreadable": FakeEmail(subject="Broken"),
+        "no msg": FakeEmail(subject="Field by field"),
+    }
+    ids = {}
+    for name, fake in cases.items():
+        ids[name] = save_email(env, msg.read(build(fake)), RIGGING)
+    m = Model(conn)
+    folder = {name: captures.capture_folder(root, cid, m.captures[cid].saved) for name, cid in ids.items()}
+    (folder["missing"] / "email.msg").unlink()
+    (folder["unreadable"] / "email.msg").write_bytes(b"not a .msg at all")
+    with db.transaction(conn):
+        conn.execute("UPDATE capture_emails SET file = NULL WHERE capture = ?", (ids["no msg"],))
+    # An email captured before release 5.74: no row, only its saved .msg.
+    old = captures.add_capture(conn, saved="2026-09-01 08:00:00", source="outlook_email", types=["note"], title="Old email", task=RIGGING)
+    old_folder = captures.capture_folder(root, old, "2026-09-01 08:00:00")
+    old_folder.mkdir(parents=True)
+    (old_folder / "email.msg").write_bytes(build(FakeEmail(representing_smtp="desk@example.com")))
+
+    found = conversations.backfill(conn, root, dry_run=True)
+    h = found.holds
+    assert h is not None
+    after, before = _counts(h), _counts(base)
+    assert {k: after[k] - before[k] for k in after} == {
+        "emails": 7, "with_msg": 6, "missing": 1, "unreadable": 1, "read": 4, "sender_exchange": 1, "sender_none": 0,
+        "with_table": 2, "recipients_smtp": 1, "recipients_exchange": 1, "recipients_none": 1,
+        "from_me": 1, "not_from_me": 1, "no_flags": 2, "keyed": 1, "message_id": 2, "replied": 1}
+    routes = {r: h.sender_routes.get(r, 0) - base.sender_routes.get(r, 0) for r in msg.SENDER_ROUTES}
+    assert routes == {"sender smtp": 1, "representing smtp": 1, "sender address": 0, "headers": 1}
+    text = "\n".join(found.lines(dry_run=True))
+    assert "0x5D01" in text and "Nothing was recorded (--dry-run)." in text
+    for secret in ("example.com", "Example", "Crane", "Rigging", "Lift", "/O=", "Broken", "Gone"):
+        assert secret not in text
+    assert conversations.backfill(conn, root).holds is None  # a real run doesn't count them
 
 
 # ---- schema 23: 5.93's places move into capture_emails ----
@@ -342,9 +400,11 @@ def test_the_t_mail_try_outs_close_everything_without_saving(tmp_path):
     new, selected, saved = FakeMail(index(OTHER_GUID).hex().upper()), FakeMail(index(replies=1).hex().upper()), FakeMail(index().hex().upper())
     app = FakeApp(new, saved)
     steps = diagnose.t_mail_steps(app, selected, tmp_path / "email.msg")
-    assert [s.ok for s in steps] == [True, True, True, True]
+    # The filled reply (release 5.207) is fourth: this fake reply has no editor and no body, so the words don't go in.
+    assert [s.ok for s in steps] == [True, True, True, False, True]
     assert "written; Outlook reads back" in steps[1].result
-    assert "in the same conversation" in steps[2].result and "in the same conversation" in steps[3].result
+    assert steps[3].name == diagnose.FILLED_REPLY and "the words didn't go in" in steps[3].result
+    assert "in the same conversation" in steps[2].result and "in the same conversation" in steps[4].result
     assert new.closed == [outlook.OL_DISCARD, outlook.OL_DISCARD] and saved.closed == [outlook.OL_DISCARD]
     assert app.Session.opened == [str(tmp_path / "email.msg")]
     blank = diagnose.t_mail_steps(FakeApp(FakeMail(), saved), None, None)

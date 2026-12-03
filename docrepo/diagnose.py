@@ -24,6 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 from types import TracebackType
 
 from docrepo import __version__, conversations, layer0, outlook
@@ -203,7 +204,7 @@ def _length(value: object) -> str:
 
 
 def outlook_check(try_category: bool = False, scratch: Path | None = None, colour: str = "None", try_t_mail: bool = False,
-                  reply_to: Path | None = None) -> tuple[list[Step], str]:
+                  reply_to: Path | None = None, try_inbox: bool = False) -> tuple[list[Step], str]:
     """Each step DocRepo takes to read the selected email, and how it went. Also returns Outlook's version ("" if it
     wasn't reached). Values are described by their length or count only. ``try_category`` also adds a test category
     to the email and puts its categories back as they were (release 5.33), and with a ``colour``, puts it on Outlook's
@@ -211,7 +212,9 @@ def outlook_check(try_category: bool = False, scratch: Path | None = None, colou
     Outlook email copies it (release 5.33.1). Its Outlook identifiers are said by their presence and layout only, and
     the conversation's key by its first 8 characters (release 5.101); ``try_t_mail`` also makes a new email and replies
     to the selected one and to ``reply_to`` (a saved .msg), reads each one's conversation index and closes it without
-    saving, for the knowledge base's checks C1, C3 and C4."""
+    saving, for the knowledge base's checks C1, C3 and C4. ``try_inbox`` (release 5.207, KB decision 79) also reads the
+    default Inbox's newest emails' conversation index, time received and place, and nothing else of them
+    (``inbox_steps``)."""
     steps: list[Step] = []
     try:
         import win32com.client
@@ -267,7 +270,7 @@ def outlook_check(try_category: bool = False, scratch: Path | None = None, colou
         except Exception as e:  # noqa: BLE001
             steps.append(Step(f"Selected item {n}: its kind", False, outlook.describe(e)))
     if mail is None:
-        return steps, version
+        return steps + (inbox_steps(app, None) if try_inbox else []), version
     html = ""
     for name in ("Subject", "SenderName", "To", "SentOn", "ReceivedTime", "Body", "HTMLBody"):
         try:
@@ -321,6 +324,8 @@ def outlook_check(try_category: bool = False, scratch: Path | None = None, colou
             steps.append(Step("Copy the email whole (attached to a new email, never saved)", False, outlook.describe(e)))
     if try_t_mail:
         steps += t_mail_steps(app, mail, reply_to)
+    if try_inbox:
+        steps += inbox_steps(app, mail)
     if try_category:
         steps += category_steps(mail, app.Session if colour != "None" else None, colour)
     return steps, version
@@ -418,6 +423,7 @@ def t_mail_steps(app: object, mail: object | None, reply_to: Path | None, now: d
     steps.append(_written_step(app, now or datetime.now()))
     if mail is not None:
         steps.append(_reply_step("Try Reply all to the selected email (C1, C3)", mail, lambda: mail.ReplyAll()))  # type: ignore[attr-defined]
+        steps.append(filled_reply_step(mail))
     if reply_to is None:
         steps.append(Step("Try Reply all to a saved email (C4)", False, "no saved email to try it on: capture an email first"))
         return steps
@@ -430,6 +436,94 @@ def t_mail_steps(app: object, mail: object | None, reply_to: Path | None, now: d
         steps.append(_reply_step("Try Reply all to a saved email (C4)", saved, lambda: saved.ReplyAll()))  # type: ignore[attr-defined]
     finally:
         _close(saved)
+    return steps
+
+
+#: The filled-reply try-out's words (release 5.207, KB decision 80): made up, and never sent.
+TRY_WORDS = "DocRepo try-out: a reply filled with words.\nThese three lines are made up.\nThe reply is closed without saving."
+FILLED_REPLY = "Try a reply filled with words (decision 80)"
+
+
+def _problems_since(before: list[outlook.Problem]) -> str:
+    """The Outlook problems kept since ``before`` (``outlook.PROBLEMS`` as it was), each as its step and code."""
+    seen = {id(p) for p in before}
+    return "; ".join(f"{p.step}: {p.detail}" for p in outlook.PROBLEMS if id(p) not in seen)
+
+
+def filled_reply_step(mail: object) -> Step:
+    """A Reply all to the selected email, three made-up lines put first as Ask for an update puts its words
+    (``outlook.put_words_first``), then closed without saving (the knowledge base's decision 80): how the words went in,
+    "editor", "html", "text" or not at all, with each refusal by its step and code. Nothing is shown, saved or sent."""
+    mark = list(outlook.PROBLEMS)
+    try:
+        reply = mail.ReplyAll()  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        return Step(FILLED_REPLY, False, f"no reply was made: {outlook.describe(e)}")
+    try:
+        how = outlook.put_words_first(reply, TRY_WORDS)
+    except Exception as e:  # noqa: BLE001 - put_words_first keeps its own; anything else is said here
+        how = ""
+        outlook.record_problem("putting the words in the reply", e)
+    finally:
+        _close(reply)
+    refused = _problems_since(mark)
+    if how:
+        return Step(FILLED_REPLY, True, f"the words went in by the {how}" + (f" (after: {refused})" if refused else "")
+                    + "; closed without saving")
+    return Step(FILLED_REPLY, False, "the words didn't go in" + (f": {refused}" if refused else "") + "; closed without saving")
+
+
+#: How many of the Inbox's newest emails the try-out reads (KB decision 79).
+INBOX_TRY = 500
+
+
+def inbox_steps(app: object, mail: object | None, limit: int = INBOX_TRY) -> list[Step]:
+    """The Inbox try-out (release 5.207, the knowledge base's decision 79), the default Inbox only (the owner's limit of
+    2026-12-02): its item count; the time to read the newest ``limit`` emails' conversation index, time received and place,
+    and how many gave each; each read Outlook refused, as a step and a code; and for the selected email, its key's first 8
+    characters and how many of those emails share it. Nothing is opened, changed or kept, and no subject, sender,
+    recipient or body is read."""
+    steps: list[Step] = []
+    try:
+        folder = outlook.inbox(app)
+        steps.append(Step("Find the default Inbox (GetDefaultFolder)", True, "ok"))
+    except Exception as e:  # noqa: BLE001
+        return [Step("Find the default Inbox (GetDefaultFolder)", False, outlook.describe(e))]
+    try:
+        steps.append(Step("The Inbox's item count", True, str(int(folder.Items.Count))))  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        steps.append(Step("The Inbox's item count", False, outlook.describe(e)))
+    refused: dict[str, str] = {}
+    name = f"Read the newest {limit} emails' conversation index, time received and place"
+    started = perf_counter()
+    try:
+        found = outlook.inbox_since(folder, None, limit, refused)
+    except Exception as e:  # noqa: BLE001
+        steps.append(Step(name, False, outlook.describe(e)))
+        return steps
+    took = perf_counter() - started
+    gave = {"conversation index": sum(bool(conversations.key(f.index)) for f in found),
+            "time received": sum(f.received is not None for f in found),
+            "EntryID": sum(bool(f.entry_id) for f in found), "store's ID": sum(bool(f.store_id) for f in found)}
+    steps.append(Step(name, bool(found) and not refused,
+                      f"{len(found)} emails in {took:.2f} s; " + ", ".join(f"{n} gave the {what}" for what, n in gave.items())))
+    for field_name, detail in refused.items():
+        steps.append(Step(f"Outlook refused an Inbox email's {field_name}", False, detail))
+    if mail is None:
+        return steps
+    try:
+        k = conversations.key(outlook.index_of(mail))
+        entry = getattr(mail, "EntryID", "")
+    except Exception as e:  # noqa: BLE001
+        steps.append(Step("The selected email's conversation in the Inbox", False, outlook.describe(e)))
+        return steps
+    if not k:
+        steps.append(Step("The selected email's conversation in the Inbox", False, "the selected email has no conversation key"))
+        return steps
+    same = sum(conversations.key(f.index) == k for f in found)
+    itself = any(f.entry_id and f.entry_id == entry for f in found)
+    steps.append(Step("The selected email's conversation in the Inbox", same > 0,
+                      f"key {k[:8]}…; {same} of the {len(found)} share it; the selected email itself among them: {'yes' if itself else 'no'}"))
     return steps
 
 
