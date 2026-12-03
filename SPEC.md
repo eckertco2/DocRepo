@@ -118,6 +118,7 @@ A missing file gives the defaults. An unreadable file stops DocRepo with an erro
 | `tree-check FILE` | Checks a tree file or an edit file (6.17) and prints its problems and warnings. Exits 1 if it has problems. It changes nothing. |
 | `tree-prompt [--edit ID]` | Prints the prompt for an LLM to write a tree file, or with `--edit`, to change a task's or a template's tree. It changes nothing. |
 | `tree-export ID` | Prints a task's tree, or a template's by its number, as a tree file. It changes nothing. |
+| `turns-check FILE` | Reads a transcript into numbered turns (release 5.233) and prints the format it was read as (`vtt`, `named-time`, `labelled` or `plain`), how many turns and speakers, how many lines were outside any turn (kept, never dropped) and the longest turn's length: counts only, never a word, a name or a time, so its output can come back from the corporate computer. It needs no data root and changes nothing. Exits 1 if the file can't be read. |
 
 `--as-of` takes `YYYY-MM-DD` or `"YYYY-MM-DD HH:MM"` and makes the command work as if it were then. It's for testing.
 

@@ -10,7 +10,7 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from docrepo import __version__, backup, capacity, db, diagnose, hotkey, outlook, prompts, search, tagged, tree_files
+from docrepo import __version__, backup, capacity, db, diagnose, hotkey, outlook, prompts, search, tagged, tree_files, turns
 from docrepo.config import (
     SETTINGS_FILE,
     Settings,
@@ -164,6 +164,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                          "topics and exam) against its documents. With --keep, the pages with no problems are kept in its map folder")
     check.add_argument("name", help="the consultant's name")
     check.add_argument("--keep", action="store_true", help="keep each page that has no problems")
+    turns_check = commands.add_parser("turns-check", help="read a transcript into numbered turns and say which format it was read as, "
+                                                          "with counts only (release 5.233). It needs no data root and changes nothing")
+    turns_check.add_argument("file")
     return parser
 
 
@@ -373,6 +376,24 @@ def cmd_tree_check(args: argparse.Namespace) -> int:
         print(f"Warning: {line}")
     print(f"{len(problems)} problems, {len(warnings)} warnings." if problems or warnings else "No problems.")
     return 1 if problems else 0
+
+
+def cmd_turns_check(args: argparse.Namespace) -> int:
+    """Read a transcript into numbered turns and print the format it was read as, with counts only: no words, names or
+    times, so its output can be brought back from the corporate computer (release 5.233). 1 when it can't be read."""
+    try:
+        text = Path(args.file).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as e:
+        print(f"Can't read {args.file}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    reading = turns.read(text)
+    _utf8_stdout()
+    print(f"Format: {reading.format}")
+    print(f"Turns: {len(reading.turns)}")
+    print(f"Speakers: {reading.speakers}")
+    print(f"Lines outside any turn, kept: {reading.unplaced}")
+    print(f"Longest turn: {reading.longest} characters")
+    return 0
 
 
 def cmd_tree_prompt(args: argparse.Namespace) -> int:
@@ -847,4 +868,5 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "consultant-make": cmd_consultant_make,
     "consultant-status": cmd_consultant_status,
     "consultant-check": cmd_consultant_check,
+    "turns-check": cmd_turns_check,
 }
