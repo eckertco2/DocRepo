@@ -47,8 +47,8 @@ def setup(qapp, sample_root):
     w.resize(1500, 900)
     w.set_view("today")
     yield w, work
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     capture.deleteLater()
     w.deleteLater()
 
@@ -61,7 +61,7 @@ def settle() -> None:
 def opened(browse, task_id: str):
     workspace_ui.open_workspace(browse, task_id)
     settle()
-    return browse.workspace
+    return workspace_ui.opened(browse)
 
 
 def folds(browse, task_id: str) -> dict:

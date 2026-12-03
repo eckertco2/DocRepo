@@ -121,9 +121,9 @@ class NotesPages:
                 pane.old_days_action.setChecked(bool(self._page_folds(pane.task_id).get("old_days")))
             else:
                 pane.notes.show_added = on
-        ws = getattr(self, "workspace", None)
-        if ws is not None and ws.pane.all_mode:
-            ws.render()
+        for ws in self.workspaces():  # release 5.226 (decision 1005): each the browse window holds
+            if ws.pane.all_mode:
+                ws.render()
         if self.task_pane.all_mode and self.task_pane.task_id:
             self.draw_all_notes(self.task_pane.task_id, keep_scroll=True)
         self.say("The notes show what DocRepo added: days, captions, file lines, updates and what each change did." if on
@@ -149,10 +149,10 @@ class NotesPages:
             menu.deleteLater()
 
     def note_panes(self) -> list[TaskPane]:
-        """Every notes page that's open: the task page's, and the workspace's once it's been opened (release 5.152). Until
-        release 5.98 each Task view's Notes page tab had one too."""
-        ws = getattr(self, "workspace", None)
-        return [self.task_pane] + ([ws.pane] if ws is not None else [])
+        """Every notes page that's open: the task page's, and the workspace's once it's been opened (release 5.152; since
+        release 5.226, decision 1005, each of ``workspaces``). Until release 5.98 each Task view's Notes page tab had one
+        too."""
+        return [self.task_pane] + [ws.pane for ws in self.workspaces()]
 
     def save_open_notes(self) -> None:
         for pane in self.note_panes():

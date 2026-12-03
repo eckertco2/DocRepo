@@ -1112,6 +1112,11 @@ A window of its own for one task, built so any of its documents can be found and
   conversation to go by, starts on it, marked "current task".
 The task page laid out for doing the work (the design workspace's `docs/mods/workspace-view-plan.md`, decisions 663 to 670,
 678 to 687 and 698 to 702; `docrepo/workspace.py` without Qt, `docrepo/ui/workspace.py` and `workspace_parts.py`).
+Since release 5.226 (the design workspace's `docs/mods/work-window-plan.md`, decisions 969, 1004 and 1005) it takes the
+app's services from the browse window and what belongs to the window it sits in (its messages and Undo, its changes, its
+small dialogs and menus, the task its keys act on, and leaving it) from that window's host (`docrepo/ui/work_host.py`),
+so far only the browse window's (`BrowseHost`); the browse window reaches it through `BrowseWindow.workspaces()`. Nothing
+it shows or does changed.
 - **Open a task in** (release 5.174, decision 815, which supersedes 667 and 572 and takes in 756): Settings' Look card, `Settings.open_tasks_in`, its **workspace** to start or its **page**. A double-click or Enter on a task in a list or on a tile (the browse tool's lists, the side panel, the Priorities board), Task search's pick, the quick summary's task link, File search's Task and the side panel's Open all call `docrepo/ui/task_open.py`'s `open_task`, which follows it; Shift with the double-click or Enter (or the pick) does the other, and so does the second line of every tile's right-click menu, whose first line is what a double-click does. A link inside a page still goes to the task's page (`go_task`), and a collection, having no workspace of work, opens at its page either way. Where 667's and 756's lines below say Today, read the setting.
 - **Opening it** (663, 667): **Work on it** (W) on a selected task, on every tile's right-click menu (first, and Enter's,
   on Today's rows) and on the task page's bar. A double-click or Enter on a Today row opens it, and since release 5.165

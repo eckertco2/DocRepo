@@ -831,10 +831,22 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         if db.get_state(self.ctx.conn, VIEWS_HIDDEN_KEY) != ("0" if on else "1"):
             self.ctx.keep_state(VIEWS_HIDDEN_KEY, "0" if on else "1")
 
+    # ================= the workspaces (release 5.226, the design workspace's docs/mods/work-window-plan.md, decision 1005) =================
+    def workspaces(self) -> list[workspace_ui.Workspace]:
+        """The workspaces this window holds, for its notes panes, saves and redraws: one, once it's been made, until
+        release 5.227's work windows (``workspace_ui.made``)."""
+        return workspace_ui.made(self)
+
+    def redraw_work(self) -> None:
+        """Every workspace shown drawn again from the model."""
+        for w in self.workspaces():
+            if not w.isHidden():
+                w.render()
+
     # ================= the list pane =================
     def render_list(self) -> None:
         if workspace_ui.is_open(self):  # the workspace takes the list's and the page's room (release 5.152, decision 682)
-            workspace_ui.render(self)
+            self.redraw_work()
             return
         self.detail.setVisible(self.view not in NO_PAGE_VIEWS)
         if self.view == "priorities":

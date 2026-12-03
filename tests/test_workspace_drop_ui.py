@@ -47,8 +47,8 @@ def setup(qapp, sample_root):
     w.resize(1500, 900)
     w.set_view("today")
     yield w, work
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for each in w.workspaces():
+        each.pane.notes.save_now()
     capture._items_timer.stop()
     capture.hide()
     if capture.pin_window is not None:
@@ -68,7 +68,7 @@ def settle() -> None:
 def opened(browse, task_id: str):
     workspace_ui.open_workspace(browse, task_id)
     settle()
-    return browse.workspace
+    return workspace_ui.opened(browse)
 
 
 def send(widget, mime: QMimeData, at: QPoint, drop: bool = True) -> QDropEvent | QDragEnterEvent:

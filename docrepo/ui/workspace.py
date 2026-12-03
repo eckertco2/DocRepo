@@ -19,6 +19,13 @@ and the page's room. It's a way of showing the task page, not a window of its ow
 
 What's shown is ``docrepo.workspace``'s; the widgets are ``docrepo.ui.workspace_parts``. Notes are the task page's own:
 the middle column is a ``TaskPane``, wired as the task page's is (``NotesPages.wire_notes``).
+
+Since release 5.226 (the design workspace's ``docs/mods/work-window-plan.md``, decisions 969, 1004 and 1005) a ``Workspace``
+takes the app's services from the browse window (``self.browse``) and everything that belongs to the window it sits in
+from its host (``self.host``, a ``docrepo.ui.work_host.WorkHost``): its messages and Undo, its changes, its dialogs and
+menus, the task its keys act on, and leaving it. The browse window's host (``BrowseHost``) is the only one yet; the
+layout functions at the end (``ensure``, ``open_workspace``, ``leave``, ``come_back``) still put it in the browse window.
+Tests reach it through ``opened``.
 """
 from __future__ import annotations
 
@@ -51,6 +58,7 @@ from docrepo.ui.workspace_parts import (RESOURCES_WIDTH, CardFacts, ChainCard, C
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
+    from docrepo.ui.work_host import WorkHost
 
 #: The command's name, on menus and the task page's bar.
 WORK_ON_IT = "Work on it"
@@ -66,12 +74,14 @@ def command(href: str, words: str, tip: str = "") -> str:
 
 
 class Workspace(QWidget):
-    """The workspace in the browse window (``browse.workspace``). ``here`` is the task it's the workspace of; ``picked``
-    the task picked in the chain (``here`` until another is); ``meeting`` a meeting whose notes are read in the middle."""
+    """The workspace (``opened``). ``here`` is the task it's the workspace of; ``picked`` the task picked in the chain
+    (``here`` until another is); ``meeting`` a meeting whose notes are read in the middle. ``browse`` gives it the app's
+    services, ``host`` what belongs to the window it sits in (release 5.226, decision 1004)."""
 
-    def __init__(self, browse: BrowseWindow) -> None:
+    def __init__(self, browse: BrowseWindow, host: WorkHost) -> None:
         super().__init__(objectName="workspace")
         self.browse = browse
+        self.host = host
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # its look is the token file's (release 5.185): no style sheet of its own
         self.here = ""
@@ -110,7 +120,7 @@ class Workspace(QWidget):
         self.chain.picked.connect(self.pick)
         self.chain.opened.connect(self._work_on)
         self.chain.menu.connect(self._tile_menu)
-        self.chain.state_clicked.connect(lambda task_id, at: browse.popup_state_menu(task_id, at))
+        self.chain.state_clicked.connect(lambda task_id, at: self.host.state_menu(task_id, at))
         self.chain.link.connect(self.on_link)
         # A chain card's task's card on hover (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decision 942).
         self.chain.hovered.connect(lambda card, on: (browse.task_cards.widget(card, card.task_id) if on
@@ -229,7 +239,7 @@ class Workspace(QWidget):
         css = page_css()
         self.pane = WorkPane(css, 22)
         b = self.browse
-        b.wire_notes(self.pane, b.say, b.open_ref, back=False)
+        b.wire_notes(self.pane, self.host.say, b.open_ref, back=False)  # its notes say things on its window's line (5.226)
         # This page or All notes, All notes' links and the outline's places are the workspace's own (683).
         self.pane.notes_mode.disconnect()
         self.pane.notes_mode.connect(self.set_mode)
@@ -243,7 +253,7 @@ class Workspace(QWidget):
         self.card = StatusCard(css)
         self.card.link.connect(self.on_link)
         self.card.entered.connect(self.quick_entry)
-        self.card.state_clicked.connect(lambda at: b.popup_state_menu(self.acting, at))
+        self.card.state_clicked.connect(lambda at: self.host.state_menu(self.acting, at))
         self.card.later_clicked.connect(self._later)
         self.card.add_clicked.connect(lambda: b.add_to_today(self.acting))
         # Release 5.175 (decision 764): More opens the card into Log progress's form, its line the card's box.
@@ -334,14 +344,14 @@ class Workspace(QWidget):
         b = self.browse
         m = b.model()
         if self.here not in m.tasks or m.task(self.here).discarded:
-            leave(b)
+            self.host.leave()
             b.render_all()
             return
         if self.picked not in m.tasks or m.task(self.picked).discarded:
             self.picked = self.here
         if self.meeting and self.meeting not in m.tasks:
             self.meeting = ""
-        b.sel = ("task", self.acting)
+        self.host.acting(self.acting)  # the window's keys act on it (release 5.152; through the host since 5.226)
         from docrepo.ui import current_ui
 
         current_ui.sync_toggle(self)  # Work on this, or Working on this, for the task acted on (release 5.177)
@@ -624,8 +634,8 @@ class Workspace(QWidget):
         self.picked, self.meeting, self.editing = task_id, "", ""
         self.render()
         if task_id != self.here:
-            self.browse.say(f"{'Reading' if task_id in ws.above(m, self.here) else 'Editing'} {m.task(task_id).title}'s notes here. "
-                            "Alt+Left comes back to this task's.")
+            self.host.say(f"{'Reading' if task_id in ws.above(m, self.here) else 'Editing'} {m.task(task_id).title}'s notes here. "
+                          "Alt+Left comes back to this task's.")
 
     def back(self) -> None:
         """Alt+Left, or Back to this task's notes: this task picked again; or, after a double-click on its own lines in the
@@ -638,7 +648,7 @@ class Workspace(QWidget):
             bar = self.pane.verticalScrollBar()
             bar.setValue(scroll)
             QTimer.singleShot(0, lambda: bar.setValue(scroll))
-            self.browse.say(f"Back to {notes_name(mode)}.")
+            self.host.say(f"Back to {notes_name(mode)}.")
             return
         if self.picked != self.here or self.meeting:
             self.pick(self.here)
@@ -675,7 +685,7 @@ class Workspace(QWidget):
         else:
             self.pane.scroll_to(self.pane.notes_head)
             notes.setFocus()
-        b.say(f"Writing in {b.model().task(self.here).title}'s notes here. Alt+Left goes back to {notes_name(mode)}.")
+        self.host.say(f"Writing in {b.model().task(self.here).title}'s notes here. Alt+Left goes back to {notes_name(mode)}.")
 
     def _line_after(self, start, line: str):
         """The first line of the page being edited, from ``start`` on, whose words are ``line`` and that shows; or None."""
@@ -796,17 +806,17 @@ class Workspace(QWidget):
         b.ctx.today_changed()
         b.refresh()
         said = said_after(b.model(), done, values["state"], b.today())
-        b.say(f"{said} Done for today." if done.done_today and not done.back else said)
+        self.host.say(f"{said} Done for today." if done.done_today and not done.back else said)
 
     def _keep_update(self, task_id: str, line: str) -> None:
         """Enter: an Update capture on the task, its words the current status, with Undo (678)."""
-        b = self.browse
+        b, host = self.browse, self.host
         old = b.model().task(task_id).current_status
         draft = CaptureDraft(content=line, task=task_id, types={"update"}, update={"current_status": line})
         try:
             result = save_capture(b.conn, b.ctx.data_root, b.ctx.fs, b.ctx.settings, draft, b._now())
         except (SaveError, TaskError, WriteRefused, OSError, sqlite3.Error, ValueError) as e:
-            b.say(f"The update wasn't kept: {e}", error=True)
+            host.say(f"The update wasn't kept: {e}", error=True)
             return
         b.ctx.today_changed()
         b.refresh()
@@ -817,34 +827,34 @@ class Workspace(QWidget):
                 if capture:
                     edits.discard_capture(b.conn, b.ctx.data_root, b.ctx.fs, capture, "undone", b._now())
                 return edits.change_task(b.conn, b.ctx.data_root, b.ctx.fs, b.ctx.settings, task_id, b._now(), current_status=old)
-            if b._do(both):
-                b.say("The update is undone: the latest update is as it was, and its capture is in the Discarded view.")
+            if host.do(both):
+                host.say("The update is undone: the latest update is as it was, and its capture is in the Discarded view.")
 
-        b.say_undo(f"Kept as an update on {b.model().task(task_id).title}: its latest update now.", undo)
+        host.say_undo(f"Kept as an update on {b.model().task(task_id).title}: its latest update now.", undo)
 
     def _keep_note(self, task_id: str, line: str) -> None:
         """Shift+Enter: the line on the task's notes under today's day, the status as it was, with Undo (701)."""
-        b = self.browse
+        b, host = self.browse, self.host
         b.save_open_notes()
         today = b.today()
         before = b.model().pages.get(task_id, "")
         after = ws.note_page(before, line, today)
-        out = b._do(lambda: edits.save_page(b.conn, b.ctx.data_root, b.ctx.fs, task_id, after, b._now()))
+        out = host.do(lambda: edits.save_page(b.conn, b.ctx.data_root, b.ctx.fs, task_id, after, b._now()))
         if out is None:
             return
 
         def undo() -> None:
             now = b.model().pages.get(task_id, "")
             back = before if now == after else ws.without_note(now, line, today)
-            if b._do(lambda: edits.save_page(b.conn, b.ctx.data_root, b.ctx.fs, task_id, back, b._now())):
-                b.say("The note is off the page again.")
+            if host.do(lambda: edits.save_page(b.conn, b.ctx.data_root, b.ctx.fs, task_id, back, b._now())):
+                host.say("The note is off the page again.")
 
-        b.say_undo(f"Noted on {b.model().task(task_id).title}'s notes, under {long_date(today, today)}.", undo)
+        host.say_undo(f"Noted on {b.model().task(task_id).title}'s notes, under {long_date(today, today)}.", undo)
 
     def _later(self, at: QPoint) -> None:
         m = self.browse.model()
         item = ws.today_item(m, self.acting)
-        self.browse.later_menu(self.acting, item.id if item is not None else None, at)
+        self.host.later_menu(self.acting, item.id if item is not None else None, at)
 
     def done_for_today(self) -> None:
         """Done for today (666, 687): off Today as done, and the workspace stays; Esc goes back to Today."""
@@ -884,7 +894,7 @@ class Workspace(QWidget):
             return
         day = ws.read_day(text, b.today(), b._workdays())
         if day is None:
-            b.say(f'"{text.strip()}" isn\'t a day: try tomorrow, fri, 24 nov, or +3 for three workdays.', error=True)
+            self.host.say(f'"{text.strip()}" isn\'t a day: try tomorrow, fri, 24 nov, or +3 for three workdays.', error=True)
             return
         self.editing = ""
         if day == row.day:
@@ -894,19 +904,19 @@ class Workspace(QWidget):
 
     def change_day(self, row: ws.DateRow, day) -> None:
         """A day changed in Dates, with Undo: the same call back to the old day."""
-        b = self.browse
+        b, host = self.browse, self.host
         args = (b.conn, b.ctx.data_root, b.ctx.fs, b.ctx.settings)
-        out = b._do(lambda: ws.change_day(*args, row, day, b._now(), b.model()))
+        out = host.do(lambda: ws.change_day(*args, row, day, b._now(), b.model()))
         if out is None:
             return
         moved = replace(row, day=day)
         words = f"{row.kind} of {b.model().task(row.task).title}: {long_date(day, b.today())}."
 
         def undo() -> None:
-            if b._do(lambda: ws.change_day(*args, moved, row.day, b._now(), b.model())):
-                b.say(f"{row.kind} of {b.model().task(row.task).title} is back on {long_date(row.day, b.today())}.")
+            if host.do(lambda: ws.change_day(*args, moved, row.day, b._now(), b.model())):
+                host.say(f"{row.kind} of {b.model().task(row.task).title} is back on {long_date(row.day, b.today())}.")
 
-        b.say_undo(words + (f" {out.moved}" if getattr(out, "moved", "") else ""), undo)
+        host.say_undo(words + (f" {out.moved}" if getattr(out, "moved", "") else ""), undo)
 
     def _date_menu(self, key: str, at: QPoint) -> None:
         b = self.browse
@@ -921,18 +931,19 @@ class Workspace(QWidget):
             menu.addAction("Take it off", lambda: self._take_off(row))
         menu.addSeparator()
         menu.addAction("Quick edit…", lambda: b.quick_edit(row.task, QRect(QCursor.pos(), QSize(1, 1))))
-        menu.addAction(f"Open {task_tile.page_title(b.model().task(row.task).title, 40)}", lambda: b.go_task(row.task))
-        b.run_menu(menu, at)
+        menu.addAction(f"Open {task_tile.page_title(b.model().task(row.task).title, 40)}",
+                       lambda: self.host.show_elsewhere("task", row.task))
+        self.host.run_menu(menu, at)
         menu.deleteLater()
 
     def _key_date_done(self, row: ws.DateRow) -> None:
-        b = self.browse
-        out = b._do(lambda: ws.key_date_done(b.conn, b.ctx.data_root, b.ctx.fs, row, True, b._now()))
+        b, host = self.browse, self.host
+        out = host.do(lambda: ws.key_date_done(b.conn, b.ctx.data_root, b.ctx.fs, row, True, b._now()))
         if out is not None:
-            b.say_undo(out.message, lambda: b._do(lambda: ws.key_date_done(b.conn, b.ctx.data_root, b.ctx.fs, row, False, b._now())))
+            host.say_undo(out.message, lambda: host.do(lambda: ws.key_date_done(b.conn, b.ctx.data_root, b.ctx.fs, row, False, b._now())))
 
     def _take_off(self, row: ws.DateRow) -> None:
-        b = self.browse
+        b, host = self.browse, self.host
         args = (b.conn, b.ctx.data_root, b.ctx.fs, b.ctx.settings)
         held: list = []
 
@@ -941,9 +952,9 @@ class Workspace(QWidget):
             held[:] = rows
             return out
 
-        if b._do(go) is not None:
-            b.say_undo(f"Took the key date {row.words} off {b.model().task(row.task).title}.",
-                       lambda: b._do(lambda: ws.put_back(*args, row.task, held, b._now())))
+        if host.do(go) is not None:
+            host.say_undo(f"Took the key date {row.words} off {b.model().task(row.task).title}.",
+                          lambda: host.do(lambda: ws.put_back(*args, row.task, held, b._now())))
 
     # ---- Add a date (release 5.205, decisions 912 and 913) ----
     def add_date_menu(self) -> QMenu:
@@ -960,7 +971,7 @@ class Workspace(QWidget):
     def _add_date(self) -> None:
         button = self.dates.add_button
         menu = self.add_date_menu()
-        self.browse.run_menu(menu, button.mapToGlobal(button.rect().bottomLeft()))
+        self.host.run_menu(menu, button.mapToGlobal(button.rect().bottomLeft()))
         menu.deleteLater()
 
     def _due_in_quick_edit(self) -> None:
@@ -976,17 +987,17 @@ class Workspace(QWidget):
     def add_key_date(self, plant: bool = False) -> None:
         """Add a date's Key date… or, with ``plant``, Plant event… (912 and 913): its words typed in the small box, read
         as a ``**key date,`` line is, put on the task the workspace acts on, with Undo."""
-        b = self.browse
+        b, host = self.browse, self.host
         task_id = self.acting
         title, ask = ws.PLANT_EVENT_ASK if plant else ws.KEY_DATE_ASK
-        text = b.ask_text(title, ask.format(task=b.model().task(task_id).title), "")
+        text = host.ask_text(title, ask.format(task=b.model().task(task_id).title), "")
         if not text or not text.strip():
             return
         kd = ws.read_key_date(text, b.today(), plant=plant)
         if kd.problem:
             typed = " ".join(text.split())
-            b.say(f'"{typed}" has no day in it: try Vendor visit by fri, or Turnaround from 7 dec to 18 dec.' if not (kd.start or kd.end)
-                  else f'"{typed}": its end is before its start.', error=True)
+            host.say(f'"{typed}" has no day in it: try Vendor visit by fri, or Turnaround from 7 dec to 18 dec.' if not (kd.start or kd.end)
+                     else f'"{typed}": its end is before its start.', error=True)
             return
         row = ws.key_date_row(kd)
         args = (b.conn, b.ctx.data_root, b.ctx.fs, b.ctx.settings)
@@ -997,17 +1008,17 @@ class Workspace(QWidget):
             held[:] = rows
             return out
 
-        if b._do(go) is None:
+        if host.do(go) is None:
             return
         words = ws.added_words(b.model(), task_id, row, b.today())
-        b.say_undo(words, lambda: b._do(lambda: ws.put_back(*args, task_id, held, b._now())))
+        host.say_undo(words, lambda: host.do(lambda: ws.put_back(*args, task_id, held, b._now())))
 
     # ---- the drop box (release 5.205, decisions 910 and 911) ----
     def _dropped(self, kind: str, paths: list, zone: str, names) -> None:
         """A drop on the box: the pinned window, as a Note on the task the bar acts on (a parent picked is read only)."""
         from docrepo.ui import workspace_drop
 
-        workspace_drop.hand_over(self.browse, self.acting, kind, paths, zone, names)
+        workspace_drop.hand_over(self.browse, self.acting, kind, paths, zone, names, say=self.host.say)
 
     # ---- menus ----
     def _new_t_mail(self) -> None:
@@ -1040,7 +1051,7 @@ class Workspace(QWidget):
 
         menu = tile_ui.tile_menu(self.browse, task_id, self)
         if menu is not None:
-            self.browse.run_menu(menu, at)
+            self.host.run_menu(menu, at)
             menu.deleteLater()
 
     def _work_on(self, task_id: str) -> None:
@@ -1050,7 +1061,8 @@ class Workspace(QWidget):
 
     # ---- links ----
     def on_link(self, href: str) -> None:
-        """The workspace's own links first; the rest are the browse window's, as on the task page."""
+        """The workspace's own links first, then those that belong to its window (since release 5.226: a task's or a
+        capture's page, the state menu, Got it); the rest are the browse window's, as on the task page."""
         kind, _, rest = href.partition(":")
         b = self.browse
         if kind == "wsback":
@@ -1060,14 +1072,21 @@ class Workspace(QWidget):
             if rest in m.tasks and (rest in ws.gathered(m, self.here) or rest in ws.under(m, self.picked)):
                 self.pick(rest)
             else:
-                b.go_task(rest)
+                self.host.show_elsewhere("task", rest)
+        elif kind in ("task", "capture"):  # its page, in the browse window (as the browse window's own link does)
+            self.host.show_elsewhere(kind, rest)
+        elif kind == "state":  # the head's state: its menu, at the pointer
+            self.host.state_menu(rest, QCursor.pos())
+        elif kind == "gotit":  # the status card's Got it (release 5.139, decision 581), said on the window's line
+            if rest in b.model().tasks:
+                b.got_it(rest, say=self.host.say)
         elif kind == "wsmeet":  # a meeting's notes read in place (685)
             if rest not in b.model().tasks:
                 return
             self.pane.notes.save_now()
             self.meeting = rest
             self.render()
-            b.say(f"Reading the notes of {b.model().task(rest).title} in place. Alt+Left comes back to this task's notes.")
+            self.host.say(f"Reading the notes of {b.model().task(rest).title} in place. Alt+Left comes back to this task's notes.")
         elif kind == "wsfold":
             self.folded.symmetric_difference_update({rest})
             self.draw_resources()
@@ -1084,13 +1103,9 @@ class Workspace(QWidget):
                 return
             self.came_from = (self.here, self.picked, self.origin, self.from_today)
             title = b.model().task(self.here).title
-            leave(b)
-            if capture:
-                b.go_to_block(task_id, capture)
-            else:
-                b.go_task(task_id)
+            self.host.show_elsewhere("task", task_id, capture or None)  # the workspace goes first, then that page
             self.came_from = (self.here, self.picked, self.origin, self.from_today)
-            b.say(f"Editing {b.model().task(task_id).title}'s notes on its own page. Alt+Left goes back to the workspace of {title}.")
+            self.host.say(f"Editing {b.model().task(task_id).title}'s notes on its own page. Alt+Left goes back to the workspace of {title}.")
         elif kind == "allnotes":
             if rest.startswith("fold:"):  # a band's fold (release 5.157, decision 713)
                 self.state.notes_folded ^= {rest.removeprefix("fold:")}
@@ -1130,7 +1145,7 @@ class Workspace(QWidget):
         """Esc, the back button or Task page: back to the view it came from, with the task picked there (687)."""
         b = self.browse
         here = self.here
-        leave(b)
+        self.host.leave()
         b.view = self.origin
         b.select("task", here, update_list=True)
         b.tree.setFocus()
@@ -1159,10 +1174,28 @@ def is_open(browse: BrowseWindow) -> bool:
     return w is not None and not w.isHidden()
 
 
+def opened(browse: BrowseWindow, task_id: str | None = None) -> Workspace | None:
+    """The workspace open now on ``task_id`` (on any task with None), or None (release 5.226, decision 1005): how the
+    tests reach it, so release 5.227's work windows change only what this returns."""
+    w = getattr(browse, "workspace", None)
+    if w is None or w.isHidden() or (task_id is not None and w.here != task_id):
+        return None
+    return w
+
+
+def made(browse: BrowseWindow) -> list[Workspace]:
+    """The workspaces the browse window holds (``BrowseWindow.workspaces``): in release 5.226 the one, once it's been
+    made, shown or not, as the notes panes have counted it since release 5.152."""
+    w = getattr(browse, "workspace", None)
+    return [w] if w is not None else []
+
+
 def ensure(browse: BrowseWindow) -> Workspace:
     w = getattr(browse, "workspace", None)
     if w is None:
-        w = Workspace(browse)
+        from docrepo.ui.work_host import BrowseHost
+
+        w = Workspace(browse, BrowseHost(browse))  # in the browse window, which hosts it (release 5.226, decision 1004)
         w.hide()
         browse.split.addWidget(w)
         browse.split.setStretchFactor(browse.split.indexOf(w), 1)
@@ -1203,7 +1236,7 @@ def open_workspace(browse: BrowseWindow, task_id: str, from_today: bool | None =
     w.pane.verticalScrollBar().setValue(0)
     _to_front(browse, w)
     w.setFocus(Qt.FocusReason.OtherFocusReason)
-    browse.say(f"{ws.gathered_words(m, task_id)} Esc goes back to {w.origin_name()}.")
+    w.host.say(f"{ws.gathered_words(m, task_id)} Esc goes back to {w.origin_name()}.")
 
 
 def _to_front(browse: BrowseWindow, w: Workspace) -> None:
@@ -1257,7 +1290,8 @@ def leave(browse: BrowseWindow) -> None:
 
 
 def render(browse: BrowseWindow) -> None:
-    browse.workspace.render()
+    """Every workspace shown drawn again (``BrowseWindow.redraw_work``)."""
+    browse.redraw_work()
 
 
 def work_key(browse: BrowseWindow) -> None:
@@ -1308,5 +1342,5 @@ def come_back(browse: BrowseWindow) -> bool:
     w.render()
     _to_front(browse, w)
     w.setFocus(Qt.FocusReason.OtherFocusReason)
-    browse.say(f"Back in the workspace of {browse.model().task(here).title}.")
+    w.host.say(f"Back in the workspace of {browse.model().task(here).title}.")
     return True

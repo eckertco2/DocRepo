@@ -109,9 +109,10 @@ def add_to_now(browse: BrowseWindow, task_id: str, tell: Callable[[str, None], N
     return added
 
 
-def stop(browse: BrowseWindow, task_id: str | None = None) -> None:
+def stop(browse: BrowseWindow, task_id: str | None = None, say: Callable[[str], None] | None = None) -> None:
     """Stop working on it (decisions 827 and 950): ``task_id`` off Now, or with None the current task; when it was first,
-    the next becomes the current task."""
+    the next becomes the current task. ``say``: where it's said (the workspace's window's line, release 5.226); the
+    status line by default."""
     m = browse.model()
     ids = current.listed(browse.conn, m)
     task_id = task_id if task_id is not None else (ids[0] if ids else None)
@@ -123,7 +124,7 @@ def stop(browse: BrowseWindow, task_id: str | None = None) -> None:
     if ids and ids[0] == task_id:
         first = current.get(browse.conn, m)
         words += f" {m.task(first).title} is first now." if first else " Not working on a task now."
-    browse.say(words)
+    (say or browse.say)(words)
     redraw(browse)
 
 
@@ -170,7 +171,9 @@ def bar_toggle(w) -> QPushButton:
 
 
 def sync_toggle(w) -> None:
-    """The toggle as it is now, for the task the workspace acts on. Hidden for a collection, which can't be on Now."""
+    """The toggle as it is now, for the task the workspace acts on. Hidden for a collection, which can't be on Now. Since
+    release 5.226 the workspace (``w``) gives the app's services through ``w.browse`` and its window's line through
+    ``w.host``."""
     b = getattr(w, "current_button", None)
     if b is None:
         return
@@ -195,10 +198,10 @@ def _toggled(w, on: bool) -> None:
     browse, task_id = w.browse, w.acting
     if on:
         current.start(browse.conn, task_id)
-        browse.say("Working on it: it's first on Today under Now.")
+        w.host.say("Working on it: it's first on Today under Now.")
         browse.ctx.today_changed()
     else:
-        stop(browse, task_id)
+        stop(browse, task_id, say=w.host.say)
     sync_toggle(w)
 
 

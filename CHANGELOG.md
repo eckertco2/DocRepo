@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.226 goes with the next Thursday's train, 2026-12-03, the settling train (the design workspace's `docs/mods/work-window-plan.md`, decision 1009), not yet on GitHub.
+
+| Release | Date | What |
+|---|---|---|
+| 5.226 | 2026-12-02 | The work host, with nothing to see (the design workspace's `docs/mods/work-window-plan.md`, decisions 969, 1004 and 1005, taken as recommended): the workspace no longer depends on living inside the browse window. What belongs to the window it sits in (its messages and Undo, its changes, its small dialogs and menus, the task its keys act on, and leaving it) now goes through that window's host, and the browse window's ties to its one workspace go through a list of them, ready for 5.227's work window, a window of its own per task. The workspace opens, draws, says, changes and goes back exactly as before. No schema change, no new setting, no new package, no new term. |
+
 ## Third train of 2026-12-01
 
 Releases 5.217 to 5.219, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Yes, merge and push"), after the second train of 2026-12-01: 5.217 (a Today move beside the current task) fixes a fault found while planning 5.219, and 5.218 (the card on every task tile) and 5.219 (Now holds several, in your order), planned for Thursday's train (decision 955), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group C (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 940 to 955, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-third-test.md`.
