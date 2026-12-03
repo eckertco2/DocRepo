@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from docrepo import msg
-from msg_builder import EMBEDDED_MESSAGE, FakeAttachment, FakeEmail, build
+from msg_builder import EMBEDDED_MESSAGE, FakeAttachment, FakeEmail, FakeRecipient, build
 
 ORIGINAL = FakeEmail(subject="Crane booking", sender="Ann Example", to="Owner Example",
                      body="The crane is booked for Tuesday.", sent=datetime(2026, 10, 6, 14, 0, tzinfo=timezone.utc),
@@ -70,3 +70,67 @@ def test_times_and_headers():
     assert msg.when(10**30) == ""  # past any date
     assert msg.header_ids("") == ("", "", "")
     assert msg.header_ids("Message-ID:\r\n <a.1@example.com>\r\nSubject: x\r\n") == ("<a.1@example.com>", "", "")
+
+
+# ---- addresses (release 5.207, the knowledge base's decision 77) ----
+HEADERS_FROM = "From: Ann Example <ann@example.com>\r\nMessage-ID: <ann.3@example.com>\r\n"
+EX_NAME = "/O=EXAMPLE/OU=SITE/CN=RECIPIENTS/CN=ANN"
+
+
+@pytest.mark.parametrize(("given", "expected"), [
+    (dict(sender_smtp="ann@example.com", representing_smtp="desk@example.com", sender_email="other@example.com", sender_addrtype="SMTP",
+          headers=HEADERS_FROM), ("ann@example.com", "smtp", "sender smtp")),
+    (dict(representing_smtp="desk@example.com", sender_email="other@example.com", sender_addrtype="SMTP"),
+     ("desk@example.com", "smtp", "representing smtp")),
+    (dict(sender_email="other@example.com", sender_addrtype="SMTP", headers=HEADERS_FROM), ("other@example.com", "smtp", "sender address")),
+    # An Exchange address gives way to the headers' SMTP address; it's kept only when nothing gives one.
+    (dict(sender_email=EX_NAME, sender_addrtype="EX", headers=HEADERS_FROM), ("ann@example.com", "smtp", "headers")),
+    (dict(sender_email=EX_NAME, sender_addrtype="EX"), (EX_NAME, "exchange", "sender address")),
+    (dict(sender_email=EX_NAME), (EX_NAME, "exchange", "sender address")),  # no address type: known by its shape
+    (dict(), ("", "", "")),
+])
+def test_each_sender_route_in_its_order(given, expected):
+    email = msg.read(build(FakeEmail(**given)))
+    assert (email.sender_address, email.sender_kind, email.sender_route) == expected
+    assert email.sender_route in ("", *msg.SENDER_ROUTES)
+
+
+def test_a_recipient_table_with_to_cc_and_bcc():
+    email = msg.read(build(FakeEmail(recipients=[
+        FakeRecipient("Sam Example", 1, "sam@example.com"),
+        FakeRecipient("Dana Example", 2, None, EX_NAME, "EX"),
+        FakeRecipient("Priya Example", 3, None, "priya@example.com", "SMTP"),
+        FakeRecipient("Mike Example", None, None),  # no kind, no address
+    ])))
+    assert [(r.name, r.kind, r.address, r.address_kind) for r in email.recipients] == [
+        ("Sam Example", "to", "sam@example.com", "smtp"), ("Dana Example", "cc", EX_NAME, "exchange"),
+        ("Priya Example", "bcc", "priya@example.com", "smtp"), ("Mike Example", "", "", "")]
+
+
+def test_no_recipient_table():
+    assert msg.read(build(FakeEmail())).recipients == []
+
+
+@pytest.mark.parametrize(("flags", "expected"), [(0x21, True), (0x01, False), (None, None)])
+def test_the_from_me_flag(flags, expected):
+    assert msg.read(build(FakeEmail(flags=flags))).from_me is expected
+
+
+def test_a_damaged_recipient_storage_leaves_the_rest(monkeypatch):
+    made = msg._recipient
+
+    def damaged(props):
+        if msg._string(props, msg.DISPLAY_NAME) == "Dana Example":
+            raise OSError("a damaged storage")
+        return made(props)
+
+    monkeypatch.setattr(msg, "_recipient", damaged)
+    email = msg.read(build(FakeEmail(sender_smtp="ann@example.com", recipients=[FakeRecipient("Sam Example"), FakeRecipient("Dana Example", 2),
+                                                                                  FakeRecipient("Priya Example", 2, "priya@example.com")])))
+    assert [r.name for r in email.recipients] == ["Sam Example", "Priya Example"]
+    assert email.subject == "Crane booking" and email.sender_address == "ann@example.com"
+
+
+def test_address_kinds():
+    assert msg.address_kind("ann@example.com") == "smtp" and msg.address_kind(EX_NAME) == "exchange"
+    assert msg.address_kind("", "SMTP") == "smtp" and msg.address_kind("x", "EX") == "exchange" and msg.address_kind("Ann") == ""
