@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Third train of 2026-12-03
 
-Built for a train that may carry concepts: 5.234 adds a command and two glossary terms (decision 467), so it isn't for the settling train of 2026-12-10, the one after the projects of the second train of 2026-12-03. The train of Thursday 2026-12-17, unless the owner says otherwise (the design workspace's `docs/mods/meeting-processing-plan.md`: which train each stage rides is the owner's call); not pushed yet.
+Release 5.234 alone, pushed to GitHub on Thursday 2026-12-03 at the owner's word ("Yes, push it now"), after the second train of 2026-12-03, so `kb meeting` can be tried on the corporate computer; it was built for the train of 2026-12-17. It changes nothing you see in the app: one command, `kb meeting`, the second stage of meeting processing (the design workspace's `docs/mods/meeting-processing-plan.md`). It adds a command and two glossary terms, **pack** and **meeting record**, so it carries concepts (decision 467); the train of 2026-12-10 still settles. The schema stays 32, no package is new, and the version is 5.234. Its corporate test is the design workspace's `handoff/docrepo/release-5-234-test.md`.
 
 | Release | Date | What |
 |---|---|---|
