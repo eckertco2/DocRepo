@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Train of 2026-12-03
 
-Built for the train of Thursday 2026-12-10, which may carry concepts (the design workspace's `docs/mods/meeting-processing-plan.md`, section 11: 5.233 adds a command and a glossary term, so it isn't for the settling train of 2026-12-03, decision 467); not pushed yet.
+Release 5.233 alone, pushed to GitHub on Thursday 2026-12-03 at the owner's word ("merge and push when you can"), once the second train of 2026-12-02 had landed. It changes nothing you see in the app: one command for the corporate computer, `turns-check`, the first stage of meeting processing (the design workspace's `docs/mods/meeting-processing-plan.md`). It adds a command and a glossary term, **turn**, so it carries a concept (decision 467); the settling train went out as the train of 2026-12-02. The schema stays 31, no package is new, and the version is 5.233. Its corporate test is the design workspace's `handoff/docrepo/release-5-233-test.md`.
 
 | Release | Date | What |
 |---|---|---|
