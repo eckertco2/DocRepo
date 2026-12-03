@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Train of 2026-12-02
 
-Releases 5.223 to 5.226 go with the next train (the design workspace's `docs/mods/calendar-agendas-plan.md`, `views-standard-plan.md` and `work-window-plan.md`), not yet on GitHub.
+Releases 5.223 to 5.226, pushed to GitHub on Wednesday 2026-12-02 at the owner's word ("Merge and push"), a day before the Thursday train they were built for, after the third train of 2026-12-01. The train settles (decision 467): 5.223 (the two agenda gaps closed) is a fix, 5.224 (`calendar-try`) a check of reading the Outlook calendar ahead, 5.225 (sections told apart) polish and 5.226 (the work host) consolidation. They are group D of the owner's memos of 2026-12-01 (the design workspace's `docs/mods/calendar-agendas-plan.md`, `views-standard-plan.md` and `work-window-plan.md`, decisions 956 to 1016). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-02-test.md`.
 
 | Release | Date | What |
 |---|---|---|
