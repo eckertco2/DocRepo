@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+Built for the train of Thursday 2026-12-10, which may carry concepts (the design workspace's `docs/mods/project-plan.md`, decision 995: a large stream, with 5.221 and 5.222 after it), not the settling train of 2026-12-03; not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.220 | 2026-12-02 | A project, marked, and one answer to "which project" (the design workspace's `docs/mods/project-plan.md`, decisions 971 to 975, 978, 993 and 994, taken as recommended). A **project** is now a task you mark as the hub for the work under it: **Make it a project** and **Not a project** on a task's right-click menu, a **Project** box in Edit task (beside Plant event, its tooltip the test for one), and `**project,` in any capture (with `**event,`, a plant event that's a project). A routine task, a meeting or a collection can't be one. Upgrading marks every task the weekly review counted as a project, open or closed, so everything reads as it did. A task's project is the nearest project above it, and every view asks the same question: a Today row's grey context, the card ("A and B" under two projects, and "Project" under a project's own title), the workspace's Project notes, the Review's projects (a plant event that's a project comes up too), Agendas, the quick summary and Activity's **Group by project** (each with **Not in a project** last), the heading list's "Elsewhere in" and Task.md's Project row. A task in no project has none. Rows of the project list imported from Excel are projects. Schema 32. |
+
 ## Third train of 2026-12-01
 
 Releases 5.217 to 5.219, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Yes, merge and push"), after the second train of 2026-12-01: 5.217 (a Today move beside the current task) fixes a fault found while planning 5.219, and 5.218 (the card on every task tile) and 5.219 (Now holds several, in your order), planned for Thursday's train (decision 955), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group C (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 940 to 955, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-third-test.md`.

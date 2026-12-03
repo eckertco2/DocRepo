@@ -49,12 +49,15 @@ def labels(menu: QMenu) -> list[str]:
 
 
 def test_a_rows_kind_lines(browse):
+    from docrepo import project_edits
+
+    # Both are projects in the sample (release 5.220, decision 973), so Not a project comes first (decision 971).
     menu = QMenu()
     collections_ui.add_kind_lines(browse, VERIFY, menu)
-    assert labels(menu) == [collection_edits.MAKE, collection_edits.MAKE_ALL]
+    assert labels(menu) == [project_edits.UNMAKE, collection_edits.MAKE, collection_edits.MAKE_ALL]
     menu = QMenu()
     collections_ui.add_kind_lines(browse, HOLIDAY, menu)
-    assert labels(menu) == [collection_edits.MAKE]  # nothing under it
+    assert labels(menu) == [project_edits.UNMAKE, collection_edits.MAKE]  # nothing under it
 
 
 def test_make_it_a_collection_from_a_row_and_back_from_its_menu(browse):

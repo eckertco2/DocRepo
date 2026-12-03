@@ -75,6 +75,9 @@ class Task:
     #: Release 5.167 (decisions 774 and 775): a collection, a container in the task tree that isn't work. Its other fields
     #: stay as they were, unseen, so Make it a task brings them back. A task's kind is worked out (``docrepo.kinds``).
     collection: bool = False
+    #: Release 5.220 (the design workspace's docs/mods/project-plan.md, decisions 971 and 994): a project, a task marked as the
+    #: hub for the work under it. A routine, a meeting or a collection keeps its mark unseen (``kinds.is_project``).
+    project: bool = False
     leads: list[str] = field(default_factory=list)
     assignees: list[str] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)
@@ -411,7 +414,7 @@ TASK_COLUMNS = (
     "reminder", "lead_hours", "assignee_hours", "inherit_labels", "description", "current_status", "created", "created_by", "discarded",
     "discard_reason", "plant_event", "priority", "priority_rank", "day_headings", "duration", "calendar_days", "lead_per_day",
     "assignee_per_day", "lead_per_week", "assignee_per_week", "reminder_repeat", "reminder_until", "reviewed", "review_every",
-    "collection",
+    "collection", "project",
 )
 _TASK_COLUMNS = ", ".join(TASK_COLUMNS)
 
@@ -444,7 +447,7 @@ def load_tasks(conn: sqlite3.Connection, task_ids: Iterable[str] | None = None) 
         tasks[r["id"]] = Task(**{k: r[k] for k in r.keys()})
         t = tasks[r["id"]]
         t.urgent, t.meeting, t.inherit_labels, t.plant_event = bool(t.urgent), bool(t.meeting), bool(t.inherit_labels), bool(t.plant_event)
-        t.calendar_days, t.collection = bool(t.calendar_days), bool(t.collection)
+        t.calendar_days, t.collection, t.project = bool(t.calendar_days), bool(t.collection), bool(t.project)
         t.day_headings = None if t.day_headings is None else bool(t.day_headings)
     for r in conn.execute("SELECT * FROM task_ties"):
         if r["task"] in tasks:
@@ -538,6 +541,9 @@ class Model:
         ]
         self.agenda: list[AgendaItem] = [AgendaItem(**{k: r[k] for k in r.keys()}) for r in q("SELECT * FROM agenda_items ORDER BY id")]
         self._holders: dict[str, list[str]] | None = None  # document -> tasks, worked out when first asked
+        # Release 5.220 (decision 974): the projects, worked out once on first use, and each task's projects as asked.
+        self._project_ids: frozenset[str] | None = None
+        self._projects_of: dict[str, list[str]] = {}
         # Per-task indexes (release 5.90, the review's F5), each built once on first use. A Model is a read-only snapshot
         # of docs.db, so they can't go stale: each page asked its own question of every capture before.
         self._captures_by_task: dict[str, list[Capture]] | None = None
@@ -694,6 +700,61 @@ class Model:
         if not parents:
             return [[task_id]]
         return [chain + [task_id] for p in parents for chain in self.chains_of(p)]
+
+    # ---- projects (release 5.220, the design workspace's docs/mods/project-plan.md, decision 974) ----
+    def project_ids(self) -> frozenset[str]:
+        """Every task that's a project (``kinds.is_project``: marked, not discarded, nor a collection, routine or meeting),
+        worked out once."""
+        if self._project_ids is None:
+            from docrepo.kinds import is_project  # kinds reads the Model
+
+            self._project_ids = frozenset(t.id for t in self.tasks.values() if is_project(t))
+        return self._project_ids
+
+    def is_project(self, task_id: str) -> bool:
+        return task_id in self.project_ids()
+
+    def projects_of(self, task_id: str) -> list[str]:
+        """A task's projects: the nearest project above it on each of its chains, in ``chains_of``'s order, each once. A
+        discarded project, or a mark a routine, a meeting or a collection keeps unseen, is passed over for the one above it.
+        Empty for a task with no project above it, which has no project (no fallback to its top-level task)."""
+        if task_id not in self._projects_of:
+            ids = self.project_ids()
+            out: list[str] = []
+            if task_id in self.tasks:
+                for chain in self.chains_of(task_id):
+                    nearest = next((x for x in reversed(chain[:-1]) if x in ids), None)
+                    if nearest is not None and nearest not in out:
+                        out.append(nearest)
+            self._projects_of[task_id] = out
+        return self._projects_of[task_id]
+
+    def project_of(self, task_id: str) -> str | None:
+        """A task's project: the first of ``projects_of``, or None."""
+        found = self.projects_of(task_id)
+        return found[0] if found else None
+
+    def home_of(self, task_id: str) -> str | None:
+        """Where a task's work is gathered: the task itself when it's a project, else its project, else None."""
+        return task_id if self.is_project(task_id) else self.project_of(task_id)
+
+    def work_of(self, task_id: str) -> list[str]:
+        """A task and every live task under it, not going into a project below it (decision 986): the project below and
+        everything under it are left out, unless another way down reaches a task. In tree order, each once."""
+        ids = self.project_ids()
+        out: list[str] = [task_id]
+        seen: set[str] = {task_id}
+
+        def go(x: str) -> None:
+            for y in self.children_of(x):
+                if y in seen or y in ids:
+                    continue
+                seen.add(y)
+                out.append(y)
+                go(y)
+
+        go(task_id)
+        return [x for x in out if x == task_id or (x in self.tasks and not self.tasks[x].discarded)]
 
     def scope_ids(self, task_id: str, scope: str) -> list[str]:
         """The tasks a scope covers: self, ancestors, descendants or family (ancestors and descendants)."""

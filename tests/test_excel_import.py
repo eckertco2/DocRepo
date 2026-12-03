@@ -101,6 +101,7 @@ def test_importing(sample_root, workbook):
     m = Model(conn)
     new = [t for t in m.tasks.values() if t.created_by == "Excel import" and t.created == "2026-10-18"]
     assert len(new) == 4 and all(not m.parents_of(t.id) for t in new)
+    assert all(m.is_project(t.id) for t in new)  # release 5.220: each row of the project list is a project
     boiler = next(t for t in new if t.title == "Boiler feedwater pump overhaul")
     dana = next(p for p in m.people.values() if p.name == "Dana Kim")
     assert boiler.leads == ["P002"] and boiler.assignees == ["P004", "P003"] and boiler.urgent and boiler.labels == ["Line 1", "Strategic"]

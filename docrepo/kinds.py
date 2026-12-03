@@ -13,6 +13,11 @@ in this order:
 
 So a single task turns into a parent the moment a task is made under it, and back when the last one is moved away.
 ``is_work`` is what every list of work asks where it asked ``is_open`` before (decision 780).
+
+A **project** (release 5.220, the design workspace's docs/mods/project-plan.md, decisions 971 and 994) isn't a kind: it's a
+mark the owner sets on a task, usually a parent task, as the hub for the work under it (``Task.project``, schema 32). A
+routine task, a meeting or a collection can't be one; one made so keeps its mark unseen, and is a project again when it's
+made back into a task. ``is_project`` says which marks count.
 """
 from __future__ import annotations
 
@@ -34,11 +39,27 @@ NAMES = {COLLECTION: "Collection", SINGLE: "Single task", PARENT: "Parent task",
 LOG_FIELD = "Kind"
 LOG_COLLECTION = "Collection"
 LOG_TASK = "Task"
+#: The status log's field for a project's mark (release 5.220, decision 971), "No" to "Yes" and back.
+PROJECT_FIELD = "Project"
+#: The group of what's in no project, in Agendas, the quick summary and Activity (release 5.220, decision 974).
+NOT_IN_A_PROJECT = "Not in a project"
 
 
 def is_collection(t: Task | None) -> bool:
     """Whether a task tree entry is a collection."""
     return bool(t is not None and getattr(t, "collection", False))
+
+
+def can_be_project(t: Task) -> bool:
+    """Whether a task can be marked a project (decision 971): not a routine task, a meeting or a collection (Quick tasks
+    among them). A plant event can. An occurrence of a regular meeting is a meeting, so its own fields say it."""
+    return not t.recurrence and not t.meeting and not is_collection(t)
+
+
+def is_project(t: Task | None) -> bool:
+    """Whether a task is a project (decisions 971 and 994): marked, not discarded, and able to be one. A mark on a routine
+    task, a meeting or a collection is kept, unseen; a discarded project is no one's project; a closed one is still one."""
+    return bool(t is not None and getattr(t, "project", False) and not t.discarded and can_be_project(t))
 
 
 def is_work(t: Task) -> bool:
@@ -87,24 +108,3 @@ def kind_of(m: Model, t: Task) -> str:
 def name_of(m: Model, t: Task) -> str:
     """A task tree entry's kind in words: Collection, Single task, Parent task or Routine task."""
     return NAMES[kind_of(m, t)]
-
-
-def work_parents(m: Model, task_id: str) -> list[str]:
-    """A task's parents as the work sees them (decision 782): a collection has no card or row of its own, so a collection
-    parent stands aside for its own parents, at every level. A task under a top-level collection has none: it's top-level
-    work, as a project is."""
-    out: list[str] = []
-    seen: set[str] = {task_id}
-
-    def go(x: str) -> None:
-        for p in m.parents_of(x):
-            if p in seen or p not in m.tasks:
-                continue
-            seen.add(p)
-            if is_collection(m.task(p)):
-                go(p)
-            else:
-                out.append(p)
-
-    go(task_id)
-    return list(dict.fromkeys(out))

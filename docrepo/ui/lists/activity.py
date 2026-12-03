@@ -88,7 +88,7 @@ class ActivityList:
         group = QComboBox()
         group.setAccessibleName("Group by")
         for key, label in activity.GROUPS:
-            group.addItem(f"Group by {label.lower() if key != 'top' else 'top-level task'}", key)
+            group.addItem(f"Group by {label.lower()}", key)  # by project since release 5.220 (decision 974)
         group.setCurrentIndex(max(0, group.findData(a["group"])))
         group.currentIndexChanged.connect(lambda _: self._set_act("group", group.currentData()))
         self._filter_widget(group, "display")
@@ -153,8 +153,10 @@ class ActivityList:
             parent = top
             if h.task and h.task != g.task:
                 t = m.task(h.task)
-                chain = m.chains_of(t.id)[0]
-                above = " › ".join(m.task(x).title for x in chain[(1 if g.task else 0):-1])
+                # Its path below its group's project (release 5.220), on the chain that goes through it.
+                chains = m.chains_of(t.id)
+                chain = next((c for c in chains if g.task in c), chains[0])
+                above = " › ".join(m.task(x).title for x in chain[(chain.index(g.task) + 1 if g.task in chain else 0):-1])
                 icon, colour = state_icon(t.state)
                 kind = kinds.kind_of(m, t)  # the kind's mark in the "↻ Weekly" chip's place (release 5.168, decision 786)
                 cells = [Line(t.title, icon=icon, icon_colour=colour, icon_tip=t.state, lead=f"{above} ›" if above else "", strong=True,

@@ -29,7 +29,12 @@ def make_task(browse: BrowseWindow, task_id: str) -> None:
 
 
 def run(browse: BrowseWindow, task_id: str, do: str) -> bool:
-    """What a kind line does; False for an entry that isn't one."""
+    """What a kind line does, or the project's line beside them (release 5.220, ``projects_ui``); False for an entry that
+    isn't one."""
+    from docrepo.ui import projects_ui
+
+    if projects_ui.run(browse, task_id, do):
+        return True
     if do == "collection":
         make_collection(browse, task_id)
     elif do == "collection_all":

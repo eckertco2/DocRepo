@@ -222,6 +222,7 @@ A subtask with a saved file, an old version, a document version, a summary, stat
 | ID | T000008 |
 | State | In progress |
 | Kind | Parent task |
+| Project | [Reactor impeller upgrade](../T000001/Task.md) |
 | Parents | [Reactor impeller upgrade](../T000001/Task.md) |
 | Labels | Line 1 (inherited), Strategic Plan (inherited) |
 | Lead | Me (8 h) |
@@ -365,6 +366,7 @@ A task with two parents. It's also on a meeting's agenda.
 | ID | T000015 |
 | State | Not started |
 | Kind | Single task |
+| Project | [Q4 cost reduction](../T000003/Task.md) and [Reactor impeller upgrade](../T000001/Task.md) |
 | Parents | [Q4 cost reduction](../T000003/Task.md), [Installation](../T000008/Task.md) |
 | Labels | Profitability (inherited), Line 1 (inherited), Strategic Plan (inherited) |
 | Lead | None |

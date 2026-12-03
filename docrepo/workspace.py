@@ -8,8 +8,9 @@ of tasks above it, its notes and theirs, and the resources of all of them.
   task under it at any depth, and every task above it. Picking a parent widens it to that parent's other subtasks; this
   task picked leaves them out, as they're other work.
 - **The project's notes** (release 5.202, decisions 897 to 900): the middle opens on the project's All notes, read only,
-  the project the first chain's root, or the highest task under a collection there (``project_of``); the switch over it
-  is Project · All notes · This page (``notes_modes``), kept per task under ``NOTES_KEY``.
+  the project being the task itself when it's one, else the nearest project above it (``project_of``, since release
+  5.220), else the task's own; the switch over it is Project · All notes · This page (``notes_modes``), kept per task
+  under ``NOTES_KEY``.
 - **The outline** (669 and 683): the pages from the project down to this task, then the pages of what's under it, each
   page's days and headings under its name, with Dates at its end. DocRepo runs no model, so the outline and each task's
   status are the summary.
@@ -163,15 +164,10 @@ NOTES_KEY = "workspace_notes:"
 
 
 def project_of(m: Model, task_id: str) -> str:
-    """The task whose notes are the workspace's Project (decision 898): its first chain's root, the first chain as the rows
-    and the chain take it (``Model.chains_of``); where that root is a collection (Quick tasks or any other), the highest
-    task under it in that chain; a task with no parent, or with only collections above it, is its own project."""
-    path = m.chains_of(task_id)[0] if task_id in m.tasks else [task_id]
-    for x in path:
-        t = m.tasks.get(x)
-        if t is not None and not t.discarded and not t.collection:
-            return x
-    return task_id
+    """The task whose notes are the workspace's Project (decision 898; release 5.220, decision 974): the task itself when
+    it's a project, else the nearest project above it (``Model.home_of``); a task in no project is its own, so its own
+    notes are what the middle shows."""
+    return (m.home_of(task_id) if task_id in m.tasks else None) or task_id
 
 
 def notes_modes(m: Model, task_id: str) -> list[str]:

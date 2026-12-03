@@ -203,8 +203,8 @@ class Settings:
     #: panel. On by default; off, each shows the tooltips it had before release 5.200. Written only once it's turned off.
     task_cards: bool = True
     #: The weekly review (release 5.128, the cold-eyes plan's decisions 499 and 502): the day Today offers it, as "Fri", and
-    #: how many weeks apart an open top-level task with no interval of its own comes up for review (1, 2 or 4). ``quiet_days``
-    #: is its Gone quiet too (decision 500).
+    #: how many weeks apart an open project (since release 5.220, a task marked as one) with no interval of its own comes up
+    #: for review (1, 2 or 4). ``quiet_days`` is its Gone quiet too (decision 500).
     review_day: str = "Fri"
     review_weeks: int = 1
     #: The email link filter (release 5.146, the design workspace's docs/mods/email-link-filter-plan.md, decisions 635 to

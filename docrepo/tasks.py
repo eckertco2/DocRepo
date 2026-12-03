@@ -45,7 +45,7 @@ def shown_name(stored: str) -> str:
 
 DATE_FIELDS = ("due", "deadline", "start", "reminder", "repeat_until", "reminder_until")
 TEXT_FIELDS = ("title", "current_status", "deadline_desc", "description")
-FLAG_FIELDS = ("urgent", "meeting", "inherit_labels", "plant_event", "calendar_days", "collection")
+FLAG_FIELDS = ("urgent", "meeting", "inherit_labels", "plant_event", "calendar_days", "collection", "project")
 #: A collection's archiving and restoring in the status log (release 5.167, decision 781): stored as Closed, it has no
 #: state to show, so the log says "Archived", from the state it had to the day, and from the day to None when it's
 #: restored. The state it had is what Restore brings back (``collection_edits.restored_state``).
@@ -557,12 +557,13 @@ def create_task(
     inherit_labels: bool = True, plant_event: bool = False, references: dict[str, str] | None = None, duration: int | None = None,
     calendar_days: bool = False, lead_per_day: float | None = None, assignee_per_day: float | None = None,
     lead_per_week: float | None = None, assignee_per_week: float | None = None, involvement: dict[tuple[str, str], int] | None = None,
-    collection: bool = False,
+    collection: bool = False, project: bool = False,
 ) -> str:
     """Create a task, under ``parents`` if any are given (a top-level task if not). Returns its ID.
 
     ``created_by`` is the capture that created it, or "Excel import" and so on. ``collection`` makes a collection
-    (release 5.167, decision 774), as ``**collection,`` does.
+    (release 5.167, decision 774), as ``**collection,`` does, and ``project`` a project (release 5.220, decision 971), as
+    ``**project,`` does: refused for a routine task, a meeting or a collection.
     """
     values = {
         "title": title, "state": state, "current_status": current_status, "start": start, "due": due,
@@ -570,8 +571,10 @@ def create_task(
         "repeat_until": repeat_until, "urgent": urgent, "meeting": meeting, "lead_hours": lead_hours,
         "assignee_hours": assignee_hours, "inherit_labels": inherit_labels, "plant_event": plant_event, "duration": duration,
         "calendar_days": calendar_days, "lead_per_day": lead_per_day, "assignee_per_day": assignee_per_day,
-        "lead_per_week": lead_per_week, "assignee_per_week": assignee_per_week, "collection": collection,
+        "lead_per_week": lead_per_week, "assignee_per_week": assignee_per_week, "collection": collection, "project": project,
     }
+    if project and (recurrence or meeting or collection):
+        raise TaskError(NOT_A_PROJECT)
     with transaction(conn):
         values = {k: _normalize(conn, k, v) for k, v in values.items()}
         values, _ = worked_out(_blank_task(values["state"]), values, workday_numbers(settings.workdays))
@@ -748,6 +751,32 @@ def set_collection(conn: sqlite3.Connection, settings: Settings, task_id: str, o
         change = Change(kinds.LOG_FIELD, kinds.LOG_TASK if on else kinds.LOG_COLLECTION, kinds.LOG_COLLECTION if on else kinds.LOG_TASK)
         _log(conn, task_id, at, via, [change])
         capacity.rebuild_task(conn, task_id, at.date(), settings)
+    return change
+
+
+#: Why a task can't be made a project (release 5.220, decision 971).
+NOT_A_PROJECT = "A routine task, a meeting or a collection can't be a project."
+
+
+def set_project(conn: sqlite3.Connection, task_id: str, on: bool, *, at: datetime, via: str) -> Change | None:
+    """Mark a task a project, or clear its mark (release 5.220, the design workspace's docs/mods/project-plan.md, decision
+    971): the flag alone, and the status log's "Project", "No" to "Yes" or back. None when it's that already. Marking a
+    routine task, a meeting or a collection is refused (``kinds.can_be_project``); a plant event can be one. Clearing isn't
+    refused for those, so a mark kept unseen (decision 994) can still be taken off; a discarded task is refused either way. Nothing else changes: a project's dates,
+    hours and place in the tree are the task's own."""
+    from docrepo import kinds
+
+    with transaction(conn):
+        t = get_task(conn, task_id)
+        if t.discarded:
+            raise TaskError(f"{t.title} is discarded.")
+        if t.project == on:
+            return None
+        if on and not kinds.can_be_project(t):
+            raise TaskError(NOT_A_PROJECT)
+        conn.execute("UPDATE tasks SET project = ? WHERE id = ?", (int(on), task_id))
+        change = Change(kinds.PROJECT_FIELD, "No" if on else "Yes", "Yes" if on else "No")
+        _log(conn, task_id, at, via, [change])
     return change
 
 

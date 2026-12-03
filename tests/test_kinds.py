@@ -92,11 +92,12 @@ def test_two_parents_one_a_collection(sample_conn):
     x = new(sample_conn, "Lift plan checklist", (c, "T000016"))
     m = Model(sample_conn)
     assert kinds.kind_of(m, m.task("T000016")) == "parent" and kinds.kind_of(m, m.task(c)) == "collection"
-    assert kinds.work_parents(m, x) == ["T000016"]
+    # Release 5.220 (decision 974): a collection is no one's project, so its tasks' project is the one above it, if any.
+    assert m.projects_of(x) == ["T000016"]
     deep = new(sample_conn, "Sling chart", (x,))
     top = new(sample_conn, "Under the collection", (c,))
     m = Model(sample_conn)
-    assert kinds.work_parents(m, top) == [] and kinds.work_parents(m, deep) == [x]
+    assert m.projects_of(top) == [] and m.projects_of(deep) == ["T000016"]
 
 
 def test_kind_of_adds_nothing_to_a_models_read(sample_conn, monkeypatch):
@@ -229,8 +230,12 @@ def test_a_collection_parent_has_no_card_and_its_tasks_keep_theirs(sample_conn):
     m = Model(sample_conn)
     parents_view = priorities.columns(m, TODAY_, priorities.BoardFilter(show="parents"))
     assert a in [x for col in parents_view for x in col.ids] and c not in [x for col in parents_view for x in col.ids]
-    assert a in [t.id for t in review.no_next_step(m, TODAY_)]  # top-level work, under a top-level collection
-    assert review.is_project_like(m, m.task(a))
+    # Release 5.220 (decision 975): the review follows the mark, so a task under a top-level collection comes up once it's
+    # marked a project, and not before.
+    assert a not in [t.id for t in review.no_next_step(m, TODAY_)]
+    tasks.set_project(sample_conn, a, True, at=AT, via="test")
+    m = Model(sample_conn)
+    assert a in [t.id for t in review.no_next_step(m, TODAY_)] and kinds.is_project(m.task(a))
 
 
 def test_a_collection_under_a_task_doesnt_make_it_a_parent_on_the_board(sample_conn):
@@ -287,6 +292,8 @@ def test_a_collections_subtask_row_says_so(sample_conn):
 
 # ---- the review's fixes (2026-11-18, before the merge) ----
 def test_quick_tasks_tasks_stay_out_of_the_review_and_an_ordinary_collections_are_in(tmp_path):
+    """Since release 5.220 the review asks the mark (decision 975): day one marked what 5.167's rule took (the v31 root's
+    upgrade is tested in test_projects.py), and after it a task is a project only when it's marked."""
     root = unzip_root("v29", tmp_path)
     conn = db.connect(SafeFS([root]), root)
     try:
@@ -296,11 +303,13 @@ def test_quick_tasks_tasks_stay_out_of_the_review_and_an_ordinary_collections_ar
         filed_one = new(conn, "Write the lift job aid", (c,))
         m = Model(conn)
         for x in (quick_one, filed_one):
-            assert m.task(x).review_every is None and not m.task(x).due
+            assert m.task(x).review_every is None and not m.task(x).due and not m.is_project(x)
         due = {t.id for t in review.due_for_review(m, TODAY_, 1)}
         none = {t.id for t in review.no_next_step(m, TODAY_)}
-        assert quick_one not in due and quick_one not in none and not review.is_project_like(m, m.task(quick_one))
-        assert filed_one in due and filed_one in none and review.is_project_like(m, m.task(filed_one))
+        assert quick_one not in due and quick_one not in none and filed_one not in due and filed_one not in none
+        tasks.set_project(conn, filed_one, True, at=AT, via="test")
+        m = Model(conn)
+        assert filed_one in {t.id for t in review.due_for_review(m, TODAY_, 1)} and filed_one in {t.id for t in review.no_next_step(m, TODAY_)}
     finally:
         conn.close()
 

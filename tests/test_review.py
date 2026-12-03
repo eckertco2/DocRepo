@@ -79,7 +79,7 @@ def test_the_review_view_is_second_in_the_sidebar():
 # ================= intervals (decisions 498 and 499) =================
 def test_projects_come_up_weekly_and_standing_work_doesnt(conn):
     m = Model(conn)
-    assert review.interval(m, m.task(REACTOR), 1) == 1
+    assert review.interval(m, m.task(REACTOR), 1) == 1  # a project, as day one marks the sample's top-level work
     assert review.interval(m, m.task(REACTOR), 2) == 2  # Settings' interval
     assert review.interval(m, m.task(INSTALLATION), 1) == 0  # a subtask, with none of its own
     assert review.interval(m, m.task(SAFETY), 1) == 0  # routine
@@ -172,7 +172,7 @@ def test_gone_quiet_leaves_out_standing_work_and_whats_closed_or_parked(conn):
 
 
 def test_a_project_marked_reviewed_in_this_review_isnt_asked_about_again(conn):
-    lube = make(conn, "Lube oil analysis contract", datetime(2026, 8, 17, 10, 0), leads=["P001"])
+    lube = make(conn, "Lube oil analysis contract", datetime(2026, 8, 17, 10, 0), leads=["P001"], project=True)
     m = Model(conn)
     assert lube in review.looked_at(m, FRI, 1, "2026-10-09 08:50:00")  # in step 4: never reviewed
     tasks.set_reviewed(conn, {lube: "2026-10-09 09:00:00"})
@@ -183,7 +183,8 @@ def test_a_project_marked_reviewed_in_this_review_isnt_asked_about_again(conn):
 
 
 def test_no_next_step_follows_decision_501(conn):
-    lube = make(conn, "Lube oil analysis contract", leads=["P001"])
+    lube = make(conn, "Lube oil analysis contract", leads=["P001"], project=True)
+    make(conn, "Gasket survey", leads=["P001"])  # top-level but not marked: not a project since release 5.220 (decision 975)
     m = Model(conn)
     assert [t.id for t in review.no_next_step(m, FRI)] == [lube]  # the sample's projects all have one
     for change in ({"due": "2026-11-02"}, {"deadline": "2026-11-02"}, {"reminder": "2026-10-20"}):
@@ -197,6 +198,23 @@ def test_no_next_step_follows_decision_501(conn):
     conn.execute("INSERT INTO agenda_items (subject, target, note, added, added_by) VALUES (?, ?, '', '2026-10-09 08:00', 'Browse tool')",
                  (lube, TODAY_TARGET))
     assert review.no_next_step(Model(conn), FRI) == []
+
+
+def test_the_review_follows_the_mark(conn):
+    """Release 5.220 (decision 975): a project is the task marked as one. An unmarked top-level task has no interval of
+    Settings' and never lacks a next step; a marked subtask comes up; a plant event that's a project comes up as any does."""
+    plain = make(conn, "Gasket survey", leads=["P001"])
+    outage = make(conn, "Spring outage", leads=["P001"], plant_event=True, project=True)
+    tasks.set_project(conn, INSTALLATION, True, at=AT, via="test")
+    tasks.set_project(conn, HOLIDAY, False, at=AT, via="test")
+    m = Model(conn)
+    assert review.interval(m, m.task(plain), 1) == 0 and review.interval(m, m.task(outage), 1) == 1
+    due = [t.id for t in review.due_for_review(m, FRI, 1)]
+    assert INSTALLATION in due and outage in due and HOLIDAY not in due and plain not in due
+    assert [t.id for t in review.no_next_step(m, FRI)] == [outage]  # Installation has open subtasks; Gasket survey isn't one
+    tasks.update_task(conn, SETTINGS, outage, at=AT, via="test", meeting=True)  # a meeting keeps its mark, unseen (994)
+    m = Model(conn)
+    assert m.task(outage).project and review.interval(m, m.task(outage), 1) == 0 and review.no_next_step(m, FRI) == []
 
 
 # ================= step 3's order =================

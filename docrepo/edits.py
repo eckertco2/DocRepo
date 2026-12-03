@@ -964,6 +964,8 @@ def edit_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: S
     ``key_dates`` (release 5.31), a list of ``tasks.KeyDateRow``, makes its key dates those, each change logged.
     ``follow`` (release 5.45, decision 184), from the form's chain marks and ↺, says which fields follow its template now.
     ``leave`` (release 5.50, decision 249) names the tasks tied to it that keep their dates.
+    ``project`` (release 5.220, decision 971) marks it a project or takes the mark off, after its other fields, so a
+    Meeting or Recurrence taken off in the same save lets it be one.
 
     Since release 5.163 (decision 746) it reads docs.db once, after the change, as ``set_states`` does: ``model`` is the
     Model from before when docs.db is still as it was read, and the Model read after is the outcome's ``model``.
@@ -991,6 +993,7 @@ def _edit(conn: sqlite3.Connection, settings: Settings, task_id: str, at: dateti
     priority = values.pop("priority", None)
     follow = values.pop("follow", None)
     leave = values.pop("leave", ())
+    project = values.pop("project", None)
     with transaction(conn):
         t = tasks.get_task(conn, task_id)
         if values.get("start") == start_of(t).isoformat() and not t.start:
@@ -1027,6 +1030,10 @@ def _edit(conn: sqlite3.Connection, settings: Settings, task_id: str, at: dateti
                 logged.append(ranked)
         if key_dates is not None:
             logged += tasks.set_key_dates(conn, task_id, key_dates, at=at, via=BROWSE, settings=settings, leave=leave)
+        if project is not None:
+            marked = tasks.set_project(conn, task_id, bool(project), at=at, via=BROWSE)
+            if marked:
+                logged.append(marked)
     return logged, added
 
 

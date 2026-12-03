@@ -41,7 +41,7 @@ from docrepo.activity import Activity, Line
 from docrepo.dates import long_date, monday_of, short, to_date
 from docrepo.detail import chip, esc, initials, link
 from docrepo.model import PRIORITY_NAMES, TODAY, AgendaItem, Model, Person, Task, is_person
-from docrepo.kinds import is_work
+from docrepo.kinds import NOT_IN_A_PROJECT, is_work
 from docrepo.schedule import DueDate, due_of
 from docrepo.stories import clip
 from docrepo.text import first_sentence
@@ -472,6 +472,26 @@ def is_routine(m: Model, t: Task) -> bool:
     """Routine work (release 5.165, decision 773): a routine task, a regular meeting, or a regular meeting's occurrence,
     as ``kinds.is_routine`` says it since release 5.167 (decision 787)."""
     return kinds.is_routine(m, t)
+
+
+def open_in(groups: list[str], labels: bool = False, bold: bool = False) -> str:
+    """How many are open and where, from each open task's group (``group_of``): "5 open in 3 projects", or by label "5 open
+    in 2 labels". Since release 5.220 (decision 974) the tasks in no project are counted apart: "5 open, 4 in 2 projects",
+    "3 open, none in a project"."""
+    def num(n: int) -> str:
+        return f"<b>{n}</b>" if bold else str(n)
+
+    n = len(groups)
+    if labels:
+        k = len(set(groups))
+        return f"{num(n)} open in {num(k)} label{'s' if k != 1 else ''}"
+    inside = [g for g in groups if g != NOT_IN_A_PROJECT]
+    k = len(set(inside))
+    if len(inside) == n:
+        return f"{num(n)} open in {num(k)} project{'s' if k != 1 else ''}"
+    if not inside:
+        return f"{num(n)} open, none in a project"
+    return f"{num(n)} open, {num(len(inside))} in {num(k)} project{'s' if k != 1 else ''}"
 
 
 def worklike(t: Task) -> bool:
@@ -955,12 +975,10 @@ class Builder:
         closed = sum(1 for x in work if m.task(x).state == "Closed" and (m.task(x).closed or "")[:10] >= month.isoformat())
         oldest = min(ts, key=lambda t: t.created or "9999", default=None)
         oldest_days = (today - to_date(oldest.created[:10])).days if oldest and oldest.created else 0
-        groups = {self.group_of(t, subs) for t in ts}
         crit = sum(t.priority == "critical" for t in ts)
         late = sum(is_late(m, t, today) for t in ts)
         quiet = sum(bool(self.quiet(t)) for t in ts)
-        where = "projects" if not subs else "labels"
-        chips = [Chip(f"<b>{len(ts)}</b> open in <b>{len(groups)}</b> {where if len(groups) != 1 else where[:-1]}")] if ts else [Chip("Nothing open", "calm")]
+        chips = [Chip(open_in([self.group_of(t, subs) for t in ts], bool(subs), bold=True))] if ts else [Chip("Nothing open", "calm")]
         chips += [Chip(f"<b>{crit}</b> Critical")] * bool(crit) + [Chip(f"<b>{late}</b> late", "late")] * bool(late) + [Chip(f"<b>{quiet}</b> quiet")] * bool(quiet)
         facts = [(f"Last {LABEL_WINDOW_DAYS} days", f"opened {opened} · closed {closed}")]
         if oldest:
@@ -1107,11 +1125,13 @@ class Builder:
         return Summary(s, kind, "many", facts, chips, sections)
 
     def group_of(self, t: Task, subs: list[str]) -> str:
-        """Where a label's task sits, for Where they stand: its top-level task, or for a parent label its sublabel."""
+        """Where a label's task sits, for Where they stand: its project (the task itself when it's one, else the nearest
+        project above it; release 5.220, decision 974) or Not in a project, or for a parent label its sublabel."""
         if subs:
             own = [n for n, _inh in self.m.labels_of(t.id) if n in subs]
             return own[0] if own else "Itself"
-        return self.m.task(self.m.chains_of(t.id)[0][0]).title
+        home = self.m.home_of(t.id)
+        return self.m.task(home).title if home else NOT_IN_A_PROJECT
 
     def where_section(self, ts: list[Task], subs: list[str], oldest: Task | None, oldest_days: int, every: list[str]) -> Section:
         """A bar per group, split by priority, the largest first; under it the open count's last eight weeks and the oldest
@@ -1262,8 +1282,9 @@ def copy_text(b: Builder, s: Summary) -> tuple[str, str]:
             groups[g] = groups.get(g, 0) + 1
         crit = sum(t.priority == "critical" for t in ts)
         top = max(groups.items(), key=lambda kv: (kv[1], kv[0]), default=None)
-        sentence = (f"{subject.name}: {len(ts)} open in {len(groups)} {'labels' if subs else 'projects'}"
-                    + (f", {crit} Critical" if crit else "") + "." + (f" Most are in {top[0]} ({top[1]})." if top and len(groups) > 1 else ""))
+        most = "no project" if top and top[0] == NOT_IN_A_PROJECT else top[0] if top else ""
+        sentence = (f"{subject.name}: {open_in([b.group_of(t, subs) for t in ts], bool(subs))}"
+                    + (f", {crit} Critical" if crit else "") + "." + (f" Most are in {most} ({top[1]})." if top and len(groups) > 1 else ""))
         md.append(sentence)
         html.append(f"<p>{esc(sentence)}</p>")
         focus = [t for t in attention(m, [t.id for t in ts], today) if t.priority in ("critical", "high") or t.urgent or is_late(m, t, today)]

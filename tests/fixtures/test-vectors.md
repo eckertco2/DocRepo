@@ -254,6 +254,15 @@ The `**` names in a capture, read by `read` and `itemText` in `docs/browse-tool/
 | **task-single, Order gaskets. | Task "Order gaskets" [home] |
 | **task-group, Rebuild the pump. | Task "Rebuild the pump" [home] |
 | **task-parent, Paint the rails. | Task "Paint the rails" [home] |
+| **project, Fan gearbox replacement. | Project "Fan gearbox replacement" [home] |
+| **project, **collection, Job aids. | Project "Job aids" A collection can't be a project. [home] |
+| **event, **project, Spring outage, 3 to 14 Nov. | Plant event and project "Spring outage" start 2026-11-03 due 2026-11-14 [home] |
+| **project, **event, Spring outage, 3 to 14 Nov. | Plant event and project "Spring outage" start 2026-11-03 due 2026-11-14 [home] |
+| **note, **project, Some words. | Note "Some words." Only a new task can be a project. [home] |
+| **closed, **project, Done. | Update Closed "Done." Only a new task can be a project. [home] |
+| **project, Walk the line. **recurrence, monthly. | Project "Walk the line" A routine task can't be a project. [home] / Recurrence: Monthly. [item 0] |
+| **project, Design review. **meeting, yes. | Project "Design review" A meeting can't be a project. [home] / Meeting: Yes. [item 0] |
+| **project, Design review. **meeting, no. | Project "Design review" [home] / Meeting: No. [item 0] |
 
 ### On an existing task
 

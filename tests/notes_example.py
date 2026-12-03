@@ -52,6 +52,8 @@ def build(conn, data_root, fs) -> Example:
 
     project = save(CaptureDraft(content="Cooling tower 2 rebuild", types={"new_task"}, new_task=NewTaskFields(title="Cooling tower 2 rebuild")),
                    datetime(2026, 11, 2, 8, 0)).created_task
+    # A project (release 5.220, decision 971), marked as day one marks an upgraded root's top-level work: no history line.
+    conn.execute("UPDATE tasks SET project = 1 WHERE id = ?", (project,))
     kickoff = save(CaptureDraft(content=KICKOFF_NOTES, task=project, meeting=True, meeting_name="Cooling tower kickoff"), datetime(2026, 11, 3, 10, 0))
     m = Model(conn)
     made = {m.tasks[m.captures[c].created_task].title: m.captures[c].created_task for c in kickoff.items}

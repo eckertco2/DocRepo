@@ -81,7 +81,11 @@ def test_a_collection_at_the_root_is_passed_over(sample_root):
     m = Model(conn)
     assert m.task(m.parents_of(quick)[0]).collection  # under the built-in Quick tasks
     assert ws.project_of(m, quick) == quick  # a quick task's project is itself, not Quick tasks
-    assert ws.project_of(m, seals) == pump == ws.project_of(m, pump)  # the highest task under the collection
+    # Since release 5.220 (decision 974) the project is the one marked: until the pump is, the seals are in none.
+    assert ws.project_of(m, seals) == seals and ws.project_of(m, pump) == pump
+    tasks.set_project(conn, pump, True, at=AT, via="test")
+    m = Model(conn)
+    assert ws.project_of(m, seals) == pump == ws.project_of(m, pump)  # the project, under the collection
     assert ws.project_of(m, shelf) == shelf
 
 

@@ -19,12 +19,14 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from docrepo.dates import long_date, monday_of, short, to_date
+from docrepo.kinds import NOT_IN_A_PROJECT
 from docrepo.model import TODAY, Capture, Model, StatusEntry, is_person
 from docrepo.schedule import start_of
 from docrepo.stories import Stories, clip, is_none, state_words
 
 WINDOWS = (("week", "This week"), ("last", "Last week"), ("7d", "The last 7 days"), ("range", "From and to…"))
-GROUPS = (("top", "Top-level task"), ("person", "Person"), ("group", "Group"), ("label", "Label"))
+#: How the lines are grouped. "top" is by project since release 5.220 (decision 974), its key kept as it was.
+GROUPS = (("top", "Project"), ("person", "Person"), ("group", "Group"), ("label", "Label"))
 #: What happened, for the What filter: each line's first kind is what it is.
 KINDS = (("task", "New tasks"), ("update", "Updates"), ("note", "Notes"), ("email", "Emails"), ("change", "Changes"), ("doc", "Documents"),
          ("agenda", "Agendas"))
@@ -86,7 +88,7 @@ class Heading:
 class Group:
     name: str
     rank: float
-    task: str | None = None  # the top-level task, grouping by top-level task
+    task: str | None = None  # the project, grouping by project (release 5.220)
     person: str | None = None
     sub: str = ""
     colour: int | None = None  # the top-level task's colour, as the tree numbers them
@@ -232,9 +234,11 @@ class Activity:
         return order
 
     def groups(self, lines: list[Line], how: str = "top", f: Filter = Filter()) -> list[Group]:  # noqa: B008 - frozen, so one shared default is safe
-        """The lines in groups: by top-level task (the tree's colours), or by person, group or label, where a line shows
-        under each of its task's people, groups or labels. Within a group, a heading per task in tree order, each with its
-        lines, oldest first; a top-level task's own lines come straight under its group's header."""
+        """The lines in groups: by project (``Model.home_of``: the task itself when it's a project, else the nearest
+        project above it; release 5.220, decision 974), with Not in a project after them, each coloured by its top-level
+        task as the tree is (decision 993); or by person, group or label, where a line shows under each of its task's
+        people, groups or labels. Within a group, a heading per task in tree order, each with its lines, oldest first; a
+        project's own lines come straight under its group's header."""
         m, order = self.m, self.tree_order()
         tops = [t.id for t in m.top_level() if not t.discarded]
         groups: dict[str, Group] = {}
@@ -248,9 +252,13 @@ class Activity:
         group_names = m.groups()
         for line in (x for x in lines if x.task):
             if how == "top":
-                top = m.chains_of(line.task)[0][0]
-                add(top, lambda top=top: Group(m.task(top).title, order.get(top, 1e6), task=top,
-                                               colour=tops.index(top) if top in tops else None), line)
+                home = m.home_of(line.task)
+                if home is None:
+                    add("n:", lambda: Group(NOT_IN_A_PROJECT, 5e6), line)
+                    continue
+                top = m.chains_of(home)[0][0]
+                add(home, lambda home=home, top=top: Group(m.task(home).title, order.get(home, 1e6), task=home,
+                                                           colour=tops.index(top) if top in tops else None), line)
                 continue
             t = m.task(line.about or line.task)
             if how == "label":

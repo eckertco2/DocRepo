@@ -39,6 +39,7 @@ from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_work
 from docrepo.schedule import due_of, is_open, start_of
 from docrepo.task_links import links_of
+from docrepo.task_tile import listed
 
 CONTENTS_FILE = "Contents.md"
 TASK_FILE = "Task.md"
@@ -179,6 +180,12 @@ class Pages:
         origin = self.m.origins.get(t.id)
         if origin:  # release 5.44: the template it came from
             rows.append(("From template", origin.words()))
+        # Its project (release 5.220, the design workspace's docs/mods/project-plan.md, decision 974): Yes on a project,
+        # else the projects above it, "A and B" under two; no row when there's none.
+        if self.m.is_project(t.id):
+            rows.append(("Project", "Yes"))
+        elif self.m.projects_of(t.id):
+            rows.append(("Project", listed(link(x) for x in self.m.projects_of(t.id))))
         rows += [
             ("Parents", ", ".join(link(p) for p in self.m.parents_of(t.id)) or "None (top-level task)"),
             ("Labels", ", ".join(name + (" (inherited)" if inherited else "") for name, inherited in self.m.labels_of(t.id)) or "None"),

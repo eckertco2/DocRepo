@@ -1,4 +1,5 @@
-"""The one-time import of the project list from Excel: each row becomes a top-level task.
+"""The one-time import of the project list from Excel: each row becomes a top-level task, a project since release 5.220
+(the design workspace's docs/mods/project-plan.md, decision 971), as the upgrade to schema 32 marks the top-level work.
 
 The workbook is opened read-only (openpyxl's read-only mode, with cached values,
 so formulas and macros never run) and is never changed. The browse tool's form
@@ -444,7 +445,8 @@ def run_import(conn: sqlite3.Connection, settings: Settings, data_root: Path, fs
             f = dict(r.fields)
             tasks.create_task(
                 conn, settings, title=r.title, at=at, created_by=CREATED_BY, description=str(f.pop("description", "")),
-                leads=[by_name[n.lower()] for n in r.leads], assignees=[by_name[n.lower()] for n in r.assignees], labels=r.labels, **f,
+                leads=[by_name[n.lower()] for n in r.leads], assignees=[by_name[n.lower()] for n in r.assignees], labels=r.labels,
+                project=True, **f,
             )
         db.set_state(conn, STATE_KEY, json.dumps({"at": stamp(at), "tasks": len(rows), "file": source}))
     try:

@@ -20,7 +20,7 @@ from docrepo import capacity, priorities, urgency
 from docrepo.dates import day_diff, days_text, long_date, monday_of, short, to_date
 from docrepo.lists import LISTS, TaskList, key_dates_due, list_tasks
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, Task, place_key
-from docrepo.kinds import is_work
+from docrepo.kinds import NOT_IN_A_PROJECT, is_work
 from docrepo.schedule import DueDate, due_of
 
 #: The capacity view's number of weeks.
@@ -50,8 +50,9 @@ TODAY_NOTE = ("Your list for today, after today's meetings from your Outlook cal
               "7 days that aren't on it yet, urgent ones first.")
 
 REVIEW_NOTE = ("The weekly review, a step at a time: Unfiled, what's overdue or due soon, what's waiting on others, the projects due for "
-               "review, what's gone quiet and the projects with no next step, each list with its own commands. Next and Back (Alt+Right "
-               "and Alt+Left) move between steps, passing over empty ones; Review leaves off where you were until it's done.")
+               "review, what's gone quiet and the projects with no next step, each list with its own commands. A project is a task "
+               "marked as one: Make it a project on its right-click menu. Next and Back (Alt+Right and Alt+Left) move between steps, "
+               "passing over empty ones; Review leaves off where you were until it's done.")
 
 ACTIVITY_NOTE = ("What happened, under the tasks it happened to: captures, changes, document versions and agenda items. For meeting "
                  "prep, Select, tick tasks or lines, then Add to agenda: a ticked line goes on as its task, with the line as the "
@@ -191,10 +192,11 @@ def path_text(m: Model, task_id: str) -> str:
 
 
 def project_text(m: Model, task_id: str) -> str:
-    """A row's context on Today (the list rows review, decision L3): the task's project, its top-level task, or nothing when
-    it is one. The whole path is in the row's tooltip."""
-    chain = m.chains_of(task_id)[0]
-    return m.task(chain[0]).title if len(chain) > 1 else ""
+    """A row's context on Today (the list rows review, decision L3): the task's project, the nearest project above it
+    (``Model.project_of``, release 5.220, decision 974), or nothing when there's none. The whole path is in the row's
+    tooltip."""
+    project = m.project_of(task_id)
+    return m.task(project).title if project else ""
 
 
 def full_path(m: Model, task_id: str) -> str:
@@ -657,14 +659,17 @@ def current_target(m: Model, wanted: str | None) -> str | None:
 
 
 def agenda_groups(m: Model, target: str) -> list[tuple[str, list[AgendaItem]]]:
-    """A target's open items, grouped under the top-level task their subject belongs to. Notes with no task come last."""
+    """A target's open items, grouped under the project their subject belongs to (``Model.home_of``: a project's own
+    item under its own name; release 5.220), then those in no project, then the notes with no task."""
     groups: dict[str, list[AgendaItem]] = {}
     for a in m.open_items_for(target):
-        name = m.task(m.chains_of(a.subject)[0][0]).title if a.subject else "Other topics"
+        home = m.home_of(a.subject) if a.subject else None
+        name = m.task(home).title if home else NOT_IN_A_PROJECT if a.subject else "Other topics"
         groups.setdefault(name, []).append(a)
-    rest = groups.pop("Other topics", None)
-    if rest:
-        groups["Other topics"] = rest
+    for last in (NOT_IN_A_PROJECT, "Other topics"):
+        rest = groups.pop(last, None)
+        if rest:
+            groups[last] = rest
     return list(groups.items())
 
 

@@ -1068,7 +1068,8 @@ def _save_items(conn: sqlite3.Connection, settings: Settings, reading: items.Rea
                 start=it.start if it.start and (it.start != day or it.plant_event) else None, urgent=it.urgent, leads=[person(x.who()) for x in it.leads],
                 assignees=[person(x.who()) for x in it.assignees], lead_hours=float(it.lead_hours) if it.lead_hours else None,
                 assignee_hours=float(it.assignee_hours) if it.assignee_hours else None, labels=it.labels, plant_event=it.plant_event,
-                collection=getattr(it, "collection", False))  # **collection, (release 5.167, decision 784)
+                collection=getattr(it, "collection", False),  # **collection, (release 5.167, decision 784)
+                project=getattr(it, "project", False))  # **project, (release 5.220, decision 971)
             item_task[it.key] = task_id
             if made_tasks is not None:
                 made_tasks[it.key] = task_id

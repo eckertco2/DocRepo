@@ -617,6 +617,8 @@ QLabel#previewFact { color: $text; font-size: ${caption}pt; }
 QLabel#previewFact[tone="quiet"] { color: $text3; }
 QLabel#previewFact[tone="late"] { color: $critical; }
 QLabel#previewNote { color: $text3; font-size: ${caption}pt; }
+/* release 5.220 (the design workspace's project-plan.md, decision 974): "Project" under a project's own title. */
+QLabel#previewKind { color: $text3; font-size: ${caption}pt; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */

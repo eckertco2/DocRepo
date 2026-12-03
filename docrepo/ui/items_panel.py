@@ -244,7 +244,9 @@ class ItemCard(QFrame):
         lay.setContentsMargins(8, 5, 6, 6)
         lay.setSpacing(3)
         top = QHBoxLayout()
-        name = "Plant event" if it.plant_event else it.label or items.KIND_NAMES[it.kind]
+        # A project's card says so (release 5.220, decision 971), and a plant event that's one says both.
+        name = (("Plant event and project" if it.project else "Plant event") if it.plant_event
+                else "Project" if it.project else it.label or items.KIND_NAMES[it.kind])
         self.tick = QCheckBox(name + (f": {it.state}" if it.state else ""))
         self.tick.setIcon(icon("task" if it.kind == "task" else "calendar" if it.kind == "date"
                                else it.kind if it.kind in ("note", "update", "decision") else "note"))

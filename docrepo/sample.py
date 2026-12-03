@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from docrepo import agenda, captures, people
-from docrepo.db import note_used_id, transaction
+from docrepo.db import mark_day_one_projects, note_used_id, transaction
 from docrepo.model import Model
 from docrepo.safe_fs import SafeFS
 from docrepo.text import capture_title
@@ -48,7 +48,8 @@ def is_empty(conn: sqlite3.Connection) -> bool:
 
 
 def load_sample(conn: sqlite3.Connection, data: dict[str, Any] | None = None) -> None:
-    """Put the sample data into an empty docs.db, keeping its IDs."""
+    """Put the sample data into an empty docs.db, keeping its IDs. Its projects are the ones day one marks in a data root
+    brought up to schema 32 (release 5.220, decision 973): the top-level work, open or closed."""
     data = data or read_sample()
     docs = {d["id"]: d for d in data["documents"]}
     with transaction(conn):
@@ -106,6 +107,7 @@ def load_sample(conn: sqlite3.Connection, data: dict[str, Any] | None = None) ->
         log += [(e["task"], e["at"], e["field"], e["from"], e["to"], e["via"]) for e in data["edits"]]
         conn.executemany("INSERT INTO status_log (task, at, field, from_value, to_value, via) VALUES (?, ?, ?, ?, ?, ?)",
                          [(task, _time(at), field, _none(old), _none(new), via) for task, at, field, old, new, via in log])
+        mark_day_one_projects(conn)
         # The notes pages (release 5.25), built from the captures' text as a first run builds them (decision 107).
         from docrepo import notes_page
         from docrepo.stories import Stories
