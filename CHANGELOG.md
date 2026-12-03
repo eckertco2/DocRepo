@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Second train of 2026-12-03
 
-Built for the train of Thursday 2026-12-10, which may carry concepts (the design workspace's `docs/mods/project-plan.md`, decision 995: a large stream, with 5.221 and 5.222 after it); the settling train went out a day early, as the train of 2026-12-02. Not pushed yet.
+Releases 5.220 to 5.222, pushed to GitHub on Thursday 2026-12-03 at the owner's word ("I want to push whatever is available to push"), after the train of 2026-12-03, a week before the train of 2026-12-10 they were built for. Projects: a task you mark as a project, its own mark of two stacked layers, Choose projects and Projects only in the task tree, a Timeline that starts from the projects, and a project's page that gathers its own work, with Projects inside (the design workspace's `docs/mods/project-plan.md`). A large stream (a field, a schema change, a changed glossary entry, a new mode and a new section), so it carries concepts (decision 467), and the train after it settles. The schema goes to 32, no package is new, and the version stays 5.233. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-03-second-test.md`.
 
 | Release | Date | What |
 |---|---|---|
