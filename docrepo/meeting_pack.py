@@ -1,0 +1,436 @@
+"""A meeting's pack (release 5.234, stage B of meeting processing; the design workspace's
+``docs/mods/meeting-processing-plan.md``, decisions 1017 to 1036, chiefly 1019 to 1023 and 1028). No Qt.
+
+``build`` writes ``System\\Agent\\meetings\\<meeting ID>\\`` in the data root: what the meeting agents read to turn a
+meeting's notes and transcript into a cited meeting record. It reads DocRepo's records only, from a docs.db it may open
+read-only, and writes the pack and the agent's folder's fixed files, nothing else:
+
+- ``README.md``: what's here, the tier, the steps, and which file each agent writes where;
+- ``meeting.md``: the meeting's ID, name, day, home task, attendees (decision 1021), tier and what the run has;
+- ``notes.md``: its notes page as text, each block a capture added led by that capture's ID;
+- ``transcript_numbered.md``: its newest transcript, or the one named, in numbered turns (``docrepo.turns``, release
+  5.233);
+- ``people.md``: People, with their aliases, roles and groups;
+- ``vocabulary.md``: People's aliases and the tag list, as one table.
+
+Every file starts with ``agent_pack.DATA_LINE``. A run rewrites the pack in place; a file it no longer uses is retired
+(rewritten as one line saying why), never deleted. ``extract\\transcript_clean.md`` (written when the owner confirms the
+speaker map, from stage D) is left alone while the transcript is the same, and retired when it changes.
+
+The pack is captured content: the log says IDs and counts only, and ``Pack.lines`` no title, name or words.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from docrepo import agent_pack, items, markup, meeting_agents, notes_page, tagged, transcripts, turns
+from docrepo.config import Settings
+from docrepo.model import Model, Task
+from docrepo.safe_fs import SafeFS
+from docrepo.save import follow_up_home
+
+log = logging.getLogger(__name__)
+
+#: Where meetings' packs go in the agent's folder.
+FOLDER = "meetings"
+#: The record's two tiers (decision 1028): light by default without a transcript, full with one.
+TIERS = ("light", "full")
+TIER_SECTIONS = {
+    "light": "Abstract, Decisions and leanings, Follow-ups, and Conflicts and unresolved details",
+    "full": "Abstract, Timeline (when the meeting recounts events), Findings, Hypotheses, Decisions and leanings, "
+            "Follow-ups, and Conflicts and unresolved details",
+}
+#: What a run has to work from.
+BOTH, NOTES_ONLY, TRANSCRIPT_ONLY = "notes and transcript", "notes only", "transcript only"
+#: The pack's files, in the order the README lists them.
+README, MEETING, NOTES, NUMBERED, PEOPLE, VOCABULARY = (
+    "README.md", "meeting.md", "notes.md", "transcript_numbered.md", "people.md", "vocabulary.md")
+CLEAN = Path("extract") / "transcript_clean.md"
+#: How many of the notes' first lines an Attendees line is looked for in (decision 1021).
+ATTENDEE_LINES = 10
+
+_ATTENDEES = re.compile(r"^\s*(?:[-*+]\s+)?attendees\s*:\s*(.*)$", re.I)
+_STORED_PERSON = re.compile(r"^@?\[([^\]\n]+)\]\((P\d+)\)$")
+_SPLIT = re.compile(r"\s*(?:[,;]|&|\band\b)\s*", re.I)
+_ISO_DAY = re.compile(r"^(\d{4}-\d{2}-\d{2}) ")
+_FINGERPRINT = re.compile(r"^- \*\*Transcript fingerprint:\*\* (\S+)$", re.M)
+
+
+class PackError(ValueError):
+    """A pack that can't be made, with a line saying why."""
+
+
+@dataclass
+class Attendee:
+    """One attendee: their name as written, and their person's ID when People has them."""
+
+    written: str
+    person: str | None = None
+
+
+@dataclass
+class Pack:
+    """What ``build`` did: the pack's folder and counts, for the command to print."""
+
+    folder: Path
+    meeting: str
+    tier: str
+    mode: str
+    transcript: str | None = None
+    format: str | None = None
+    turns: int = 0
+    speakers: int = 0
+    blocks: int = 0
+    attendees: int = 0
+    attendees_known: int = 0
+    attendees_from: str = ""
+    people: int = 0
+    vocabulary: int = 0
+    written: list[str] = field(default_factory=list)
+    retired: list[tuple[str, str]] = field(default_factory=list)
+
+    def lines(self) -> list[str]:
+        """At most ten lines, with no title, name or words of the meeting (decision 1020)."""
+        out = [f"Pack ready: {self.folder}",
+               f"Meeting {self.meeting}: tier {self.tier}, {self.mode}."]
+        if self.transcript:
+            out.append(f"Transcript: {self.transcript}, read as {self.format}: {_n(self.turns, 'turn')}, "
+                       f"{_n(self.speakers, 'speaker')}.")
+        out.append(f"Notes: {_n(self.blocks, 'block')}. Attendees: {self.attendees} ({self.attendees_known} in People), "
+                   f"{self.attendees_from}.")
+        out.append(f"People: {self.people}. Vocabulary: {_n(self.vocabulary, 'row')}.")
+        out.append(f"Files written: {len(self.written)} (the rest were as they were).")
+        if self.retired:
+            out.append("Retired: " + "; ".join(f"{name} ({why})" for name, why in self.retired) + ".")
+        return out[:10]
+
+
+def _n(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+# ---- what the pack reads ----
+def _cell(text: str) -> str:
+    """Text for a table's cell: one line, a ``|`` escaped."""
+    return " ".join(str(text).split()).replace("|", "\\|")
+
+
+def notes_text(page: str) -> tuple[str, int]:
+    """A notes page as text for the pack, and how many blocks a capture added: each such block led by its capture's ID
+    in bold, then the caption's words; headings one level down; file, picture and task lines as their words; change and
+    set lines as their words and what they did; tables as kept; text as its words, with its list markers and ticks.
+    Links aren't kept, so nothing here is an address or a path. A task line names its task as "(task T000021)", never in
+    brackets, so it can't be read as a turn's citation."""
+    out, blocks = [], 0
+    for x in notes_page.lines_of(page):
+        if x.kind == "caption":
+            blocks += 1
+            if out and out[-1].strip():
+                out.append("")
+            out.append(f"**{x.ref}** · {x.text}")
+        elif x.kind == "heading":
+            out.append(f"{'#' * (x.level + 1)} {x.text}")
+        elif x.kind == "file":
+            out.append(f"- {x.text}")
+        elif x.kind in ("picture", "attachment"):
+            out.append(f"{'  ' * (x.level - 1)}- {'Picture: ' if x.kind == 'picture' else ''}{x.text}")
+        elif x.kind == "task":
+            out.append(f"- {x.text} (task {x.ref})")
+        elif x.kind in ("change", "set"):
+            words = notes_page.DOT.join(w for w in (x.text, x.did) if w)
+            out.append(f"{'  ' * (x.level - 1) + '- ' if x.level > 0 else ''}{words}")
+        elif x.kind in ("pointer", "lead"):
+            out.append(f"_{x.text}_")
+        elif x.kind == "row":
+            out.append(x.text)
+        else:  # its words, list markers and ticks kept, marks and escapes taken off
+            out.append(items.unstore(markup.to_plain(x.text)))
+    while out and not out[-1].strip():
+        out.pop()
+    return "\n".join(out), blocks
+
+
+def has_words(page: str) -> bool:
+    """Whether a notes page holds notes: words someone wrote (text, a table, a task or change line, a heading that isn't
+    a day's), not only the captions, day headings and file lines a capture's block starts with, which a meeting with only
+    a transcript has."""
+    for x in notes_page.lines_of(page):
+        if x.kind in ("text", "row", "task", "change", "set") and x.text.strip():
+            return True
+        if x.kind == "heading" and x.text.strip() and notes_page.day_of(x.text) is None:
+            return True
+    return False
+
+
+def _people_by_name(model: Model) -> dict[str, str]:
+    """Every person's name and alias, folded, to their ID; a name two people share matches neither."""
+    seen: dict[str, set[str]] = {}
+    for p in model.people.values():
+        for name in (p.name, *p.aliases):
+            if name.strip():
+                seen.setdefault(name.strip().casefold(), set()).add(p.id)
+    return {name: next(iter(ids)) for name, ids in seen.items() if len(ids) == 1}
+
+
+def attendees_line(page: str) -> str | None:
+    """The markup after "Attendees:" on a line among the notes' first ten lines of words, or None (decision 1021)."""
+    seen = 0
+    for x in notes_page.lines_of(page):
+        if x.kind in ("caption", "pointer", "lead") or not x.text.strip():
+            continue
+        seen += 1
+        if seen > ATTENDEE_LINES:
+            return None
+        if x.kind == "text":
+            m = _ATTENDEES.match(x.text) or _ATTENDEES.match(markup.to_plain(x.text))
+            if m:
+                return m.group(1)
+    return None
+
+
+def attendees(model: Model, t: Task, page: str) -> tuple[list[Attendee], str]:
+    """The meeting's attendees, and where they came from (decision 1021): the notes' Attendees line, names as typed,
+    matched to People by name or alias; without one, the meeting's leads and assignees; without those, none."""
+    line = attendees_line(page)
+    if line is not None:
+        names = _people_by_name(model)
+        found: list[Attendee] = []
+        for piece in _SPLIT.split(line):
+            piece = piece.strip()
+            stored = _STORED_PERSON.match(piece)
+            if stored and stored.group(2) in model.people:
+                found.append(Attendee(stored.group(1), stored.group(2)))
+                continue
+            written = markup.to_plain(piece).strip().lstrip("@").strip(" *_")
+            if written.rstrip("."):
+                found.append(Attendee(written, names.get(written.casefold()) or names.get(written.rstrip(".").casefold())))
+        if found:
+            return found, "from the notes' Attendees line"
+    people = list(dict.fromkeys([*t.leads, *t.assignees]))
+    if people:
+        return ([Attendee(model.people[p].name if p in model.people else p, p if p in model.people else None) for p in people],
+                "the meeting's leads and assignees")
+    return [], "none listed"
+
+
+def meeting_day(model: Model, t: Task) -> str:
+    """The meeting's day: the one its name starts with (release 5.216), else the day its first notes were saved, else
+    its Start, Due or the day it was made."""
+    m = _ISO_DAY.match(t.title)
+    if m:
+        return m.group(1)
+    held = transcripts.holders(model, t.id)
+    if held:
+        return min(c.saved for c in held)[:10]
+    return (t.start or t.due or t.created or "")[:10]
+
+
+# ---- the files ----
+def _head(title: str) -> list[str]:
+    return [agent_pack.DATA_LINE, "", f"# {title}", ""]
+
+
+def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
+    out = _head(f"Meeting pack {meeting_id}")
+    out += [f"DocRepo wrote this folder for one meeting, from its records, on {when:%Y-%m-%d} at {when:%H:%M}. It's "
+            "rewritten in place each time the meeting is prepared again. Nothing here is deleted: a file no longer used is "
+            "rewritten as one line saying why.", "",
+            f"- **Tier:** {tier}. The record's sections: {TIER_SECTIONS[tier]}.",
+            f"- **What this run has:** {mode}.", ""]
+    if mode == NOTES_ONLY:
+        out += ["The meeting has no transcript: there are no turns to number, no speakers to map and nothing to extract. "
+                "The record is written from the notes alone, citing [N].", ""]
+    elif mode == TRANSCRIPT_ONLY:
+        out += ["The meeting has no notes: nothing is reconciled. The record comes from the transcript alone, and every "
+                "follow-up comes to the owner unaccepted.", ""]
+    out += ["## The files", "", "| File | Holds |", "|---|---|",
+            f"| `{MEETING}` | The meeting: its ID, name, day, home task, attendees, the tier and what this run has |",
+            f"| `{NOTES}` | Its notes page as text. Each block a capture added starts with that capture's ID in bold. Cite it as [N] |",
+            f"| `{NUMBERED}` | Its transcript, a turn a block, each led by its ID (T001, T002…), its words exactly as transcribed. "
+            "Cite a turn as [T014] |",
+            f"| `{PEOPLE}` | Everyone in DocRepo's People: ID, name, aliases, role and group |",
+            f"| `{VOCABULARY}` | Names and tags and how else they're written: People's aliases and the tag list |",
+            f"| `{CLEAN.as_posix()}` | The transcript with its speakers named and corrections made, written by DocRepo when the "
+            "owner confirms the speaker map. Not there until then |",
+            "", "## The steps", "",
+            f"1. **meeting-normalize** reads this pack and writes `{meeting_id}-normalize.json` in Copilot's folder: the "
+            "speaker map, corrections and questions.",
+            f"2. The owner confirms them in DocRepo, which writes `{CLEAN.as_posix()}` here.",
+            f"3. **meeting-extract**, in a new chat, reads only `extract/` and writes `{meeting_id}-extract.md` in Copilot's "
+            "folder.",
+            f"4. **meeting-reconcile** reads the notes, the clean transcript and the extraction, and writes "
+            f"`{meeting_id}-record.md` and `{meeting_id}-proposals.json`.",
+            "5. The owner keeps the record and settles the proposals in DocRepo.",
+            f"6. **meeting-email**, when asked, drafts from the kept record and the settled proposals into "
+            f"`{meeting_id}-email.json`.", "",
+            "Steps 1 to 3 are skipped when the meeting has no transcript. In this version of DocRepo only step 1 is ready; "
+            "the other agents' files say so."]
+    return "\n".join(out) + "\n"
+
+
+def _meeting(model: Model, t: Task, home: str, tier: str, mode: str, transcript: str | None, reading: turns.Reading | None,
+             blocks: int, who: list[Attendee], who_from: str, me: str | None, fingerprint: str) -> str:
+    out = _head(f"Meeting {t.id}")
+    out += [f"- **Name:** {_cell(t.title)}",
+            f"- **Day:** {meeting_day(model, t) or 'not known'}",
+            f"- **Home task:** {home}, {_cell(model.task(home).title)}"
+            + (" (the meeting itself)" if home == t.id else "") + ". Follow-ups go under it, or under a task the notes name",
+            f"- **Tier:** {tier}",
+            f"- **What this run has:** {mode}"]
+    if transcript and reading is not None:
+        out.append(f"- **Transcript:** {transcript}, read as {reading.format}: {len(reading.turns)} turns, "
+                   f"{reading.speakers} speaker labels")
+    else:
+        out.append("- **Transcript:** none")
+    out += [f"- **Notes:** {_n(blocks, 'block')}",
+            f"- **The owner:** {me} in People" if me and me in model.people else "- **The owner:** not set in DocRepo",
+            f"- **Transcript fingerprint:** {fingerprint}", "", "## Attendees", ""]
+    if who:
+        out += [f"{who_from[0].upper()}{who_from[1:]}.", "", "| As written | Person |", "|---|---|"]
+        out += [f"| {_cell(a.written)} | {a.person + ' ' + _cell(model.people[a.person].name) if a.person else 'not in People'} |"
+                for a in who]
+    else:
+        out.append("None listed: the notes have no Attendees line, and the meeting has no leads or assignees. Ask the owner.")
+    return "\n".join(out) + "\n"
+
+
+def _notes(meeting_id: str, text: str) -> str:
+    out = _head(f"Notes of {meeting_id}")
+    out.append("The meeting's notes page as text. Each block a capture added starts with that capture's ID in bold. "
+               "Cite the notes as [N].")
+    out += ["", text] if text.strip() else ["", "This meeting has no notes."]
+    return "\n".join(out) + "\n"
+
+
+def _numbered(meeting_id: str, name: str, reading: turns.Reading) -> str:
+    out = _head(f"Transcript of {meeting_id}, in numbered turns")
+    out.append(f"{name}, read as {reading.format}: {len(reading.turns)} turns. Each turn is its ID, the speaker as "
+               "transcribed and the time where the transcript has them, then its words exactly as transcribed. Cite a "
+               "turn by its ID, as [T001].")
+    if reading.unplaced:
+        out.append(f"{reading.unplaced} lines no format placed are kept in the turn before them.")
+    out += ["", turns.numbered(reading.turns)]
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def _people(model: Model, me: str | None) -> tuple[str, int]:
+    out = _head("People")
+    out.append("Everyone in DocRepo's People." + (f" The owner is {me}." if me and me in model.people else ""))
+    out += ["", "| ID | Name | Aliases | Role | Group | Status |", "|---|---|---|---|---|---|"]
+    people = sorted(model.people.values(), key=lambda p: p.id)
+    out += [f"| {p.id} | {_cell(p.name)} | {_cell('; '.join(p.aliases))} | {_cell(p.role or '')} | {_cell(p.group or '')} | "
+            f"{p.status} |" for p in people]
+    return "\n".join(out) + "\n", len(people)
+
+
+def _vocabulary(model: Model, conn: sqlite3.Connection) -> tuple[str, int]:
+    out = _head("Vocabulary")
+    out += ["Names and tags, and how else they're written: People's aliases and the tag list. Use it to recognise what the "
+            "transcript misheard, never to change a unit or a number.", "",
+            "| Term | Kind | Also written | What it is | From |", "|---|---|---|---|---|"]
+    rows = [f"| {_cell(p.name)} | person | {_cell('; '.join(p.aliases))} | {_cell(p.role or '')} | People |"
+            for p in sorted(model.people.values(), key=lambda p: p.id) if p.aliases]
+    rows += [f"| {_cell(lb.label)} | tag | {_cell('; '.join(lb.aliases))} | {_cell(lb.description)} | tag list |"
+             for lb in tagged.read_labels(conn) if lb.status == "glossary"]
+    return "\n".join(out + rows) + "\n", len(rows)
+
+
+def _old_fingerprint(path: Path) -> str | None:
+    try:
+        m = _FINGERPRINT.search(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+    return m.group(1) if m else None
+
+
+# ---- making one ----
+def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: SafeFS, meeting_id: str,
+          tier: str | None = None, transcript: str | None = None, when: datetime | None = None) -> Pack:
+    """Write a meeting's pack, or write it again (decisions 1019 to 1021): read the meeting, its notes page, its newest
+    transcript (or the one named) and People and the tag list, and write the pack's six files and the agent's folder's
+    fixed ones. ``conn`` may be read-only: nothing is written to docs.db. A task with no notes and no transcript is
+    refused with ``PackError``, as is a tier or a transcript that isn't one."""
+    when = when or datetime.now().replace(second=0, microsecond=0)
+    model = Model(conn)
+    t = model.tasks.get(meeting_id)
+    if t is None or t.discarded:
+        raise PackError(f"There's no task {meeting_id}.")
+    page = model.pages.get(meeting_id, "")
+    text, blocks = notes_text(page)
+    has_notes = has_words(page)
+    if not has_notes:  # only a capture's caption and the transcript's file line: no notes to read
+        text, blocks = "", 0
+    found = transcripts.meeting_transcripts(model, meeting_id)
+    if transcript:
+        chosen = next((d for d in found if d.name.casefold() == transcript.strip().casefold()), None)
+        if chosen is None:
+            names = ", ".join(d.name for d in found) or "none"
+            raise PackError(f"{meeting_id} has no transcript named {transcript.strip()}. Its transcripts: {names}.")
+    else:
+        chosen = found[-1] if found else None
+    if not has_notes and chosen is None:
+        raise PackError(f"{meeting_id} has no notes and no transcript: there's nothing to prepare.")
+    tier = (tier or ("full" if chosen else "light")).strip().lower()
+    if tier not in TIERS:
+        raise PackError(f"The tier is light or full, not {tier}.")
+    mode = BOTH if has_notes and chosen else NOTES_ONLY if has_notes else TRANSCRIPT_ONLY
+
+    reading = said = None
+    if chosen is not None:
+        path = transcripts.path_of(data_root, meeting_id, chosen.name)
+        try:
+            said = path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as e:
+            raise PackError(f"{chosen.name} can't be read from {meeting_id}'s Files folder ({e.strerror or e}).") from None
+        reading = turns.read(said)
+    fingerprint = (hashlib.sha256(f"{chosen.name}\n{said}".encode()).hexdigest()[:12]
+                   if chosen is not None and said is not None else "none")
+
+    folder = agent_pack.root_of(data_root) / FOLDER / meeting_id
+    pack = Pack(folder, meeting_id, tier, mode, chosen.name if chosen else None, reading.format if reading else None,
+                len(reading.turns) if reading else 0, reading.speakers if reading else 0, blocks)
+    who, pack.attendees_from = attendees(model, t, page)
+    pack.attendees, pack.attendees_known = len(who), sum(1 for a in who if a.person)
+
+    # The clean transcript is the confirmation of this transcript: kept while it's the same, retired when it changes.
+    before = _old_fingerprint(folder / MEETING)
+    clean = folder / CLEAN
+    if clean.exists() and before is not None and before != fingerprint:
+        why = "this run has no transcript" if fingerprint == "none" else "the transcript changed"
+        if agent_pack.retire(fs, clean, why, when):
+            pack.retired.append((CLEAN.as_posix(), why))
+
+    people_text, pack.people = _people(model, settings.me)
+    vocabulary_text, pack.vocabulary = _vocabulary(model, conn)
+    files: dict[str, str] = {
+        README: _readme(meeting_id, tier, mode, when),
+        MEETING: _meeting(model, t, follow_up_home(model, meeting_id) or meeting_id, tier, mode, chosen.name if chosen else None, reading,
+                          blocks, who, pack.attendees_from, settings.me, fingerprint),
+        NOTES: _notes(meeting_id, text),
+        PEOPLE: people_text,
+        VOCABULARY: vocabulary_text,
+    }
+    if reading is not None and chosen is not None:
+        files[NUMBERED] = _numbered(meeting_id, chosen.name, reading)
+    elif agent_pack.retire(fs, folder / NUMBERED, "this run has no transcript", when):
+        pack.retired.append((NUMBERED, "this run has no transcript"))
+    for name, body in files.items():
+        if name != README and agent_pack.write_pack_file(fs, folder / name, body):
+            pack.written.append(name)
+    # The README says when the pack was made, so it's written only when something else was, or when it's missing.
+    if pack.written or pack.retired or not (folder / README).exists():
+        agent_pack.write_pack_file(fs, folder / README, files[README])
+        pack.written.append(README)
+
+    root = agent_pack.root_of(data_root)
+    shared = agent_pack.shared_templates(settings.copilot_folder) | meeting_agents.templates()
+    pack.written += agent_pack.ensure_templates(fs, root, shared)
+    log.info("meeting pack %s: tier %s, %s, %d turns, %d blocks, %d files written, %d retired",
+             meeting_id, tier, mode, pack.turns, blocks, len(pack.written), len(pack.retired))
+    return pack

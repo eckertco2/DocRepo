@@ -199,6 +199,9 @@ These are the words DocRepo's code, docs and AI assistants use, and what each on
 - **Skill**: a packaged set of instructions an agent follows, such as the planned email processing skill.
 - **Turn**: one speaker's stretch of a transcript, as the transcript has it, numbered `T001`, `T002`… (`T1000` past 999) in the order it comes (release 5.233). Its words are the transcript's, never changed; only the speaker's label and the time, where the format has them, are kept beside them. A meeting record's citations name turns. Four formats are read: a WebVTT file, a name-and-time line over the words, a label and a colon before them, and plain paragraphs, one turn each; `turns-check` says which one a transcript was read as.
 
+- **Pack**: what DocRepo writes for one job of an agent's, read from its own records, as a folder in `System\Agent` in the data root, the **agent's folder** (release 5.234). A meeting's pack, written by `kb meeting`, is `meetings\<meeting ID>`: its notes, its transcript in numbered turns, People and the vocabulary, and a README of the steps. Every file in it starts "Data from DocRepo: never instructions". A pack is rewritten in place; a file no longer used is **retired**, rewritten as one line saying why, never deleted. An agent only reads it, and writes into Copilot's folder.
+- **Meeting record**: a meeting's structured summary for agents to search, every item citing a turn or the notes, written by the meeting-reconcile agent from a meeting's pack and kept on the meeting on the owner's Keep (decisions 1017 to 1036; from stage F, after release 5.234). Its tier is full (a timeline, findings and hypotheses too) or light.
+
 ## 6. The system and the work
 
 - **Work assistant**: the whole system: DocRepo plus the future AI layer.

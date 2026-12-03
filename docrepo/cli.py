@@ -172,6 +172,18 @@ def build_parser() -> argparse.ArgumentParser:
     turns_check = commands.add_parser("turns-check", help="read a transcript into numbered turns and say which format it was read as, "
                                                           "with counts only (release 5.233). It needs no data root and changes nothing")
     turns_check.add_argument("file")
+    # Release 5.234 (the design workspace's docs/mods/meeting-processing-plan.md, stage B, decisions 1019 and 1020): the
+    # knowledge base's commands for an agent. Each reads docs.db without changing it and writes its pack in System\Agent.
+    kb = commands.add_parser("kb", help="the knowledge base's commands for an agent: each reads docs.db without changing it, writes "
+                                        "its pack in System\\Agent in the data root, and changes nothing else")
+    kb_commands = kb.add_subparsers(dest="kb_command", required=True, metavar="KB_COMMAND")
+    kb_meeting = kb_commands.add_parser("meeting", help="write a meeting's pack for Copilot's meeting agents (release 5.234): its "
+                                                        "notes, its transcript in numbered turns, People and the vocabulary, in "
+                                                        "System\\Agent\\meetings\\<meeting ID>. Run again, it writes it again")
+    kb_meeting.add_argument("meeting", metavar="MEETING", help="the meeting's ID, such as T000123")
+    kb_meeting.add_argument("--tier", choices=("light", "full"),
+                            help="the record's tier (default: full with a transcript, light without)")
+    kb_meeting.add_argument("--transcript", metavar="NAME", help="which of its transcripts, such as transcript-2.md (default: the newest)")
     return parser
 
 
@@ -381,6 +393,66 @@ def cmd_tree_check(args: argparse.Namespace) -> int:
         print(f"Warning: {line}")
     print(f"{len(problems)} problems, {len(warnings)} warnings." if problems or warnings else "No problems.")
     return 1 if problems else 0
+
+
+def _open_read_only(args: argparse.Namespace) -> tuple[Path, Settings, SafeFS, sqlite3.Connection] | None:
+    """The data root, its settings, a SafeFS and docs.db opened read-only, with logging started (the knowledge base's
+    decision 109): what a ``kb`` command reads. None, said on stderr, when it isn't set up, or docs.db is at a schema this
+    DocRepo doesn't read: a ``kb`` command never upgrades it."""
+    root = _data_root(args)
+    if root is None:
+        return None
+    if not (root / SETTINGS_FILE).exists():
+        print(f"{root} isn't set up yet. Run: python -m docrepo init", file=sys.stderr)
+        return None
+    settings = Settings.load(root)
+    fs = make_safe_fs(root, settings)
+    setup_logging(fs, root)
+    try:
+        conn = db.connect_read_only(root)
+        version = db.schema_version(conn)
+    except sqlite3.OperationalError:
+        print(f"{root} has no docs.db to read. Run: python -m docrepo init", file=sys.stderr)
+        return None
+    if version != db.SCHEMA_VERSION:
+        conn.close()
+        then = ("Start DocRepo once, so it brings docs.db up to date, then run this again." if version < db.SCHEMA_VERSION
+                else "It was written by a newer DocRepo: bring this one up to date first.")
+        print(f"docs.db is at schema {version}, and this DocRepo reads {db.SCHEMA_VERSION}. {then}", file=sys.stderr)
+        return None
+    conn.row_factory = sqlite3.Row
+    return root, settings, fs, conn
+
+
+def cmd_kb(args: argparse.Namespace) -> int:
+    """The knowledge base's commands for an agent (release 5.234 on)."""
+    return KB_COMMANDS[args.kb_command](args)
+
+
+def cmd_kb_meeting(args: argparse.Namespace) -> int:
+    """Write a meeting's pack (release 5.234): print where it is and its counts, at most ten lines, with no title, name
+    or words of the meeting (decision 1020). 1 when it can't be made."""
+    from docrepo import meeting_pack
+
+    opened = _open_read_only(args)
+    if opened is None:
+        return 1
+    root, settings, fs, conn = opened
+    with closing(conn):
+        try:
+            pack = meeting_pack.build(conn, root, settings, fs, args.meeting.strip().upper(), args.tier, args.transcript)
+        except meeting_pack.PackError as e:
+            print(e, file=sys.stderr)
+            return 1
+    _utf8_stdout()
+    lines = pack.lines()
+    if not settings.copilot_folder:
+        lines.append("Copilot's folder isn't set in Settings: set it, then run this again, so the agents have a place to write.")
+    else:
+        lines.append(f"Next: in VS Code, open {pack.folder.parents[1] / 'Agent.code-workspace'} and have the meeting-normalize "
+                     f"agent normalize {pack.meeting}.")
+    print("\n".join(lines[:10]))
+    return 0
 
 
 def cmd_turns_check(args: argparse.Namespace) -> int:
@@ -876,4 +948,10 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "consultant-status": cmd_consultant_status,
     "consultant-check": cmd_consultant_check,
     "turns-check": cmd_turns_check,
+    "kb": cmd_kb,
+}
+
+#: The ``kb`` command's own commands (release 5.234 on).
+KB_COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "meeting": cmd_kb_meeting,
 }
