@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.207 | 2026-12-02 | The corporate try-outs (the design workspace's `docs/knowledge-base/follow-ups-plan.md`, the knowledge base's decisions 77 to 80, the first of the follow-ups on what you're waiting for). Three things to run on the corporate computer, each printing counts, yes or no, step names and error codes, never an address, a name or a subject. **`email-ids --dry-run`** adds a second block, what the saved emails hold: how many have a `.msg`, how many senders have an SMTP address and by which property, how many have an Exchange address only, recipient tables and their addresses, emails flagged from me, and those with a conversation key, a Message-ID and In-Reply-To or References; reading a `.msg` now reads its sender's and recipients' addresses and the from-me flag, which nothing else uses yet. **`outlook-check --try-inbox`** reads the default Inbox only: its item count, and the time to read its newest 500 emails' conversation index, time received and place (nothing else of them), with how many share the selected email's conversation. **`outlook-check --try-t-mail`** also fills a Reply all to the selected email with three made-up lines and says how they went in, then closes it without saving. Nothing is shown, sent, changed or kept. |
+
 ## Third train of 2026-12-01
 
 Releases 5.217 to 5.219, pushed to GitHub on Tuesday 2026-12-01 at the owner's word ("Yes, merge and push"), after the second train of 2026-12-01: 5.217 (a Today move beside the current task) fixes a fault found while planning 5.219, and 5.218 (the card on every task tile) and 5.219 (Now holds several, in your order), planned for Thursday's train (decision 955), come with it at the owner's word. They are the owner's voice memo of 2026-12-01, group C (the design workspace's `docs/mods/card-and-now-plan.md`, decisions 940 to 955, taken as recommended). The schema stays 31 and no package is new. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-01-third-test.md`.

@@ -720,6 +720,70 @@ def sent_since(folder: object, since: datetime, limit: int) -> list[SentCopy]:
     return out
 
 
+# ---- the Inbox's conversation indexes (release 5.207, the knowledge base's decision 79) ----
+OL_FOLDER_INBOX = 6  # olFolderInbox: the default Inbox
+#: The only things read from an email in the Inbox, besides its kind (``Class``): its conversation index, when it was
+#: received, and its place.
+INBOX_FIELDS = ("ConversationIndex", "ReceivedTime", "EntryID", "StoreID")
+
+
+@dataclass(frozen=True)
+class InboxEmail:
+    """An email in the default Inbox, as the try-out reads it: its whole conversation index (hex, "" for none), when it
+    was received (None when Outlook didn't say), and where Outlook keeps it. Never its subject, sender, recipients or
+    body, and never logged."""
+
+    index: str
+    received: datetime | None
+    entry_id: str
+    store_id: str
+
+
+def inbox(app: object) -> object:
+    """Outlook's default Inbox (the owner's limit of 2026-12-02: never another folder, nor the Inbox's subfolders)."""
+    return app.Session.GetDefaultFolder(OL_FOLDER_INBOX)  # type: ignore[attr-defined]
+
+
+def _inbox_field(item: object, name: str, refused: dict[str, str]) -> object:
+    """One field of an Inbox email; None when Outlook refused it, the first refusal of each field kept in ``refused``."""
+    try:
+        return item.Parent.StoreID if name == "StoreID" else getattr(item, name)  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001 - COM raises its own errors
+        if name not in refused:
+            refused[name] = record_problem(f"reading an Inbox email's {name}", e)
+        return None
+
+
+def inbox_since(folder: object, since: datetime | None, limit: int, refused: dict[str, str] | None = None) -> list[InboxEmail]:
+    """The emails in the Inbox received since ``since`` (or any, with None), newest first, at most ``limit`` items looked
+    at: each one's conversation index, time received and place only (``INBOX_FIELDS``), as ``sent_since`` reads Sent
+    Items. What isn't an email is skipped. A field Outlook refuses is left empty, and its first refusal kept in
+    ``refused`` as a code. Nothing is opened, changed or kept."""
+    from docrepo import conversations
+
+    refused = {} if refused is None else refused
+    items = folder.Items  # type: ignore[attr-defined]
+    items.Sort("[ReceivedTime]", True)
+    out: list[InboxEmail] = []
+    item, seen = items.GetFirst(), 0
+    while item is not None and seen < limit:
+        seen += 1
+        if getattr(item, "Class", None) == OL_MAIL:
+            raw = _inbox_field(item, "ReceivedTime", refused)
+            try:
+                when = datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second) if raw is not None else None  # type: ignore[attr-defined]
+            except (AttributeError, TypeError, ValueError):
+                when = None
+            if since is not None and when is not None and when < since:
+                break
+            index = _inbox_field(item, "ConversationIndex", refused)
+            entry, store = _inbox_field(item, "EntryID", refused), _inbox_field(item, "StoreID", refused)
+            out.append(InboxEmail(conversations.clean_hex(index) if index is not None else "", when,
+                                  entry if isinstance(entry, str) else "", store if isinstance(store, str) else ""))
+        item = items.GetNext()
+    return out
+
+
 def copy_sent(app: object, copy: SentCopy, scratch: Path | None) -> EmailItem:
     """A T-mail's sent copy, whole (``copy_whole``), found again by its place; read field by field when it can't be
     copied. Called only for an email whose index matched a waiting T-mail."""

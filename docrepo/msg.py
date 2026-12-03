@@ -15,6 +15,11 @@ Since release 5.101 (the knowledge base's stage K8), its Outlook identifiers too
 topic and conversation index tracking flag, and the Message-ID, In-Reply-To and References headers. Those three come from
 their own properties, or else from the email's transport headers (``PR_TRANSPORT_MESSAGE_HEADERS``), parsed with the
 standard library's header parser.
+
+Since release 5.207 (the knowledge base's decision 77), addresses: the sender's (its SMTP address by the first of four
+routes that gives one, else an Exchange address), each recipient in the recipient table (a storage a recipient,
+``__recip_version1.0_#00000000``, with its name, To, Cc or Bcc, and address), and whether Outlook flagged the email as
+the owner's own. Nothing uses them yet but ``email-ids --dry-run``'s counts, which never print one.
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ import struct
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from docrepo.save import Attachment, EmailItem
+from docrepo.save import Attachment, EmailItem, Recipient
 
 log = logging.getLogger(__name__)
 
@@ -47,10 +52,26 @@ ENTRY_ID, STORE_ENTRY_ID = 0x0FFF, 0x0FFB
 #: PR_CONVERSATION_INDEX_TRACKING, PR_INTERNET_MESSAGE_ID, PR_IN_REPLY_TO_ID, PR_INTERNET_REFERENCES, and the transport headers.
 CONVERSATION_INDEX, CONVERSATION_TOPIC, CONVERSATION_ID, CONVERSATION_TRACKING = 0x0071, 0x0070, 0x3013, 0x3016
 MESSAGE_ID, IN_REPLY_TO, REFERENCES, TRANSPORT_HEADERS = 0x1035, 0x1042, 0x1039, 0x007D
+#: Addresses (release 5.207, the knowledge base's decision 77, from MS-OXPROPS): PR_SENDER_SMTP_ADDRESS,
+#: PR_SENT_REPRESENTING_SMTP_ADDRESS, PR_SENDER_EMAIL_ADDRESS with PR_SENDER_ADDRTYPE, and PR_MESSAGE_FLAGS with its
+#: MSGFLAG_FROMME bit. A recipient's: PR_RECIPIENT_TYPE (1 To, 2 Cc, 3 Bcc), PR_SMTP_ADDRESS, PR_EMAIL_ADDRESS and
+#: PR_ADDRTYPE, with its name in PR_DISPLAY_NAME (``DISPLAY_NAME``).
+SENDER_SMTP, SENT_REPRESENTING_SMTP, SENDER_EMAIL, SENDER_ADDRTYPE = 0x5D01, 0x5D02, 0x0C1F, 0x0C1E
+MESSAGE_FLAGS, FLAG_FROM_ME = 0x0E07, 0x20
+RECIPIENT_TYPE, SMTP_ADDRESS, EMAIL_ADDRESS, ADDRTYPE = 0x0C15, 0x39FE, 0x3003, 0x3002
 PT_LONG, PT_BOOLEAN, PT_I8, PT_STRING8, PT_UNICODE, PT_SYSTIME, PT_BINARY = 0x0003, 0x000B, 0x0014, 0x001E, 0x001F, 0x0040, 0x0102
 ATTACH_BY_VALUE = 1
-#: The fixed-size properties stream's header: 32 bytes for the email itself, 8 for an attachment.
-TOP_HEADER, ATTACH_HEADER = 32, 8
+#: The fixed-size properties stream's header: 32 bytes for the email itself, 8 for an attachment or a recipient.
+TOP_HEADER, ATTACH_HEADER, RECIPIENT_HEADER = 32, 8, 8
+RECIPIENT = "__recip_version1.0_#"
+RECIPIENT_KINDS = {1: "to", 2: "cc", 3: "bcc"}
+#: The ways a sender's SMTP address is found, in the order they're tried, in words for ``email-ids --dry-run``.
+SENDER_ROUTES = {
+    "sender smtp": "the sender's SMTP address (0x5D01)",
+    "representing smtp": "the sent-representing SMTP address (0x5D02)",
+    "sender address": "the sender's address of type SMTP (0x0C1F)",
+    "headers": "the transport headers' From line (0x007D)",
+}
 
 
 class MsgError(Exception):
@@ -201,6 +222,82 @@ def _attachments(storage) -> list[Attachment]:
     return out
 
 
+def address_kind(address: str, addrtype: str = "") -> str:
+    """An address's kind: "smtp" or "exchange" by its address type, else by its shape (an @, or an Exchange name's
+    leading /), else ""."""
+    kind = addrtype.strip().upper()
+    if kind == "SMTP":
+        return "smtp"
+    if kind == "EX":
+        return "exchange"
+    if not address:
+        return ""
+    if address.startswith("/"):
+        return "exchange"
+    return "smtp" if "@" in address else ""
+
+
+def _header_from(headers: str) -> str:
+    """The address on the From line of an email's transport headers, or ""."""
+    if not headers:
+        return ""
+    from email.parser import HeaderParser
+    from email.utils import parseaddr
+
+    address = parseaddr(str(HeaderParser().parsestr(headers, headersonly=True).get("From") or ""))[1].strip()
+    return address if "@" in address else ""
+
+
+def sender(props: _Props) -> tuple[str, str, str]:
+    """The sender's address, its kind and the route it came by (a key of ``SENDER_ROUTES``), from the .msg's own
+    properties (KB decision 77): an SMTP address first, by each route in its order; an Exchange address only when none of
+    them gives one. ("", "", "") when there's none."""
+    exchange = ""
+    for route, pid in (("sender smtp", SENDER_SMTP), ("representing smtp", SENT_REPRESENTING_SMTP)):
+        found = _string(props, pid)
+        if found:
+            return found, "smtp", route
+    found = _string(props, SENDER_EMAIL)
+    kind = address_kind(found, _string(props, SENDER_ADDRTYPE))
+    if kind == "smtp":
+        return found, "smtp", "sender address"
+    if kind == "exchange":
+        exchange = found
+    found = _header_from(_string(props, TRANSPORT_HEADERS))
+    if found:
+        return found, "smtp", "headers"
+    return (exchange, "exchange", "sender address") if exchange else ("", "", "")
+
+
+def from_me(props: _Props) -> bool | None:
+    """Whether Outlook flagged the email as sent by its mailbox's owner (MSGFLAG_FROMME), or None without the flags."""
+    flags = props.fixed.get(MESSAGE_FLAGS)
+    return None if flags is None else bool(flags & FLAG_FROM_ME)
+
+
+def _recipient(props: _Props) -> Recipient:
+    smtp = _string(props, SMTP_ADDRESS)
+    other = _string(props, EMAIL_ADDRESS)
+    kind = RECIPIENT_KINDS.get((props.fixed.get(RECIPIENT_TYPE) or 0) & 0x0F, "")
+    if smtp:
+        return Recipient(_string(props, DISPLAY_NAME), kind, smtp, "smtp")
+    return Recipient(_string(props, DISPLAY_NAME), kind, other, address_kind(other, _string(props, ADDRTYPE)))
+
+
+def _recipients(storage) -> list[Recipient]:
+    """The email's recipient table: a storage a recipient (``__recip_version1.0_#00000000`` and on), read as an
+    attachment's is. A recipient whose storage can't be read is left out, and the rest kept."""
+    read, _, is_storage = _modes()
+    out = []
+    names = sorted(e[0] for e in storage.EnumElements(0, None, 0) if e[1] == is_storage and e[0].startswith(RECIPIENT))
+    for name in names:
+        try:
+            out.append(_recipient(_props(storage.OpenStorage(name, None, read, None, 0), RECIPIENT_HEADER)))
+        except Exception as e:  # noqa: BLE001 - one unreadable recipient leaves the others
+            log.warning("a .msg recipient couldn't be read: %s", type(e).__name__)
+    return out
+
+
 def read(data: bytes) -> EmailItem:
     """A .msg's bytes as DocRepo's EmailItem, keeping the bytes to save as the capture's .msg file. Raises MsgError."""
     if not is_msg(data):
@@ -211,6 +308,12 @@ def read(data: bytes) -> EmailItem:
         attachments = _attachments(storage)
     except Exception as e:  # noqa: BLE001 - pywin32 raises its own errors for a damaged file
         raise MsgError(f"The .msg file couldn't be read ({type(e).__name__}).") from e
+    try:
+        recipients = _recipients(storage)
+    except Exception as e:  # noqa: BLE001 - a table that can't be listed leaves the email as it was before release 5.207
+        log.warning("a .msg's recipients couldn't be listed: %s", type(e).__name__)
+        recipients = []
+    address, kind, route = sender(props)
     body = _string(props, BODY)
     entry, store = props.streams.get(ENTRY_ID), props.streams.get(STORE_ENTRY_ID)  # rarely in a dragged .msg (release 5.93)
     return EmailItem(
@@ -224,6 +327,11 @@ def read(data: bytes) -> EmailItem:
         msg_bytes=data,
         entry_id=entry.hex().upper() if isinstance(entry, bytes) and entry else "",
         store_id=store.hex().upper() if isinstance(store, bytes) and store else "",
+        sender_address=address,
+        sender_kind=kind,
+        sender_route=route,
+        recipients=recipients,
+        from_me=from_me(props),
         **identifiers(props),
     )
 

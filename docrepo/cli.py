@@ -127,10 +127,15 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--try-category", action="store_true",
                        help="also add the category DocRepo test to the selected email, then put its categories back (release 5.33)")
     check.add_argument("--try-t-mail", action="store_true",
-                       help="also make a new email and a reply, read their conversation index, and close them without saving (release 5.101)")
+                       help="also make a new email and a reply, read their conversation index, and close them without saving (release 5.101); "
+                            "since release 5.207, also a reply filled with three made-up lines, closed without saving")
+    check.add_argument("--try-inbox", action="store_true",
+                       help="also read the default Inbox's newest 500 emails' conversation index, time received and place, and nothing "
+                            "else of them, and say how many share the selected email's conversation (release 5.207)")
     email_ids = commands.add_parser("email-ids", help="read each saved email's Outlook identifiers from its .msg file and record them, so its "
                                                       "conversation follows its capture's task. It never changes a .msg file")
-    email_ids.add_argument("--dry-run", action="store_true", help="count what it would record, and record nothing")
+    email_ids.add_argument("--dry-run", action="store_true", help="count what it would record, and record nothing; since release 5.207, "
+                                                                  "also count what the saved emails hold (numbers only)")
     tree_check = commands.add_parser("tree-check", help="check a tree file or an edit file and print what's wrong with it. It changes nothing")
     tree_check.add_argument("file")
     tree_prompt = commands.add_parser("tree-prompt", help="print the prompt for an LLM to write a tree file, or with --edit, to change an exported tree. It changes nothing")
@@ -484,10 +489,12 @@ def cmd_outlook_check(args: argparse.Namespace) -> int:
     now = datetime.now()
     trying = bool(getattr(args, "try_category", False))
     t_mail = bool(getattr(args, "try_t_mail", False))
+    try_inbox = bool(getattr(args, "try_inbox", False))  # the Inbox try-out (release 5.207)
     scratch = outlook.copy_path(fs, root)  # where Outlook copies the email whole (release 5.33.1)
     reply_to = diagnose.newest_saved_email(root) if t_mail else None  # the try-outs' saved email (release 5.101)
     text = diagnose.build_report(root, now, drags=None, check_outlook=lambda: diagnose.outlook_check(
-        try_category=trying, scratch=scratch, colour=_settings.outlook_category_colour, try_t_mail=t_mail, reply_to=reply_to))
+        try_category=trying, scratch=scratch, colour=_settings.outlook_category_colour, try_t_mail=t_mail, reply_to=reply_to,
+        try_inbox=try_inbox))
     path = diagnose.save_report(fs, root, text, now)
     _utf8_stdout()
     print(text)

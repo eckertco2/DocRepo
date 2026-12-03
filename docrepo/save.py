@@ -69,6 +69,18 @@ class Attachment:
     data: bytes | None = None
 
 
+@dataclass(frozen=True)
+class Recipient:
+    """One of an email's recipients, as its .msg's recipient table holds it (release 5.207, the knowledge base's decision
+    77): the name shown, its kind ("to", "cc", "bcc" or "" when not known), its address, and that address's kind ("smtp",
+    "exchange" or "" for none)."""
+
+    name: str
+    kind: str
+    address: str
+    address_kind: str
+
+
 @dataclass
 class EmailItem:
     """An Outlook email added to a capture. ``save_msg`` writes it as a .msg file (Outlook's SaveAs)."""
@@ -101,6 +113,15 @@ class EmailItem:
     message_id: str = ""
     in_reply_to: str = ""
     refs: str = ""
+    #: Addresses, read from its .msg without Outlook (release 5.207, KB decision 77); nothing uses them yet. The sender's
+    #: address, its kind ("smtp", "exchange" or "" for none) and the property it came by (``msg.SENDER_ROUTES``' keys, ""
+    #: for none), for ``email-ids --dry-run``'s counts; the recipient table; and whether Outlook flagged it as sent by the
+    #: mailbox's owner (None when the flags aren't there).
+    sender_address: str = ""
+    sender_kind: str = ""
+    sender_route: str = ""
+    recipients: list[Recipient] = field(default_factory=list)
+    from_me: bool | None = None
 
     def text(self) -> str:
         """The email as it goes into the content text: its header lines, then its body."""
