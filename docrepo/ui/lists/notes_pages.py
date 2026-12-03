@@ -173,9 +173,11 @@ class NotesPages:
         scroll = pane.verticalScrollBar().value() if keep_scroll and pane.task_id == task_id else 0
         if pane.task_id != task_id:  # a meeting's notes unfolded, and All notes' window and page, are the task's own (5.140)
             self.state.meeting_open, self.state.notes_only, self.state.notes_weeks = "", "", all_notes.WEEKS
-            self.state.notes_folded = set()
+            self.state.notes_folded, self.state.inner_open = set(), set()
         pages = self.pages()
         width = pane.page_width()
+        # A project's History reads In its work when its fold opens (release 5.222, the project plan's decision 987).
+        pane.header.work_log = lambda: pages.work_history(task_id, self.state)
         pane.show_parts(pages.task_parts(task_id, self.state, width), self._page_folds(task_id), width >= WIDE_PAGE)
         self.load_notes(task_id)
         self._show_notes_mode(task_id, pages)
@@ -234,6 +236,12 @@ class NotesPages:
         for day, _blocks in an.days:
             entries.append((len(targets), 1, True, notes_page.day_title(day)))
             targets.append(("day", day.isoformat()))
+        if an.inner and not an.only:  # each inner project's folded entry, after the days (release 5.222, decision 986)
+            entries.append((len(targets), 1, True, "Projects inside"))
+            targets.append(("anchor", "inner"))
+            for x in an.inner:
+                entries.append((len(targets), 2, False, m.task(x).title))
+                targets.append(("anchor", topics.inner_anchor(x)))
         if len(an.pages) > 1 or an.only:
             entries.append((len(targets), 1, True, "Pages"))
             targets.append(("", ""))
@@ -271,6 +279,8 @@ class NotesPages:
         if kind == "allnotes":
             if rest.startswith("fold:"):
                 st.notes_folded ^= {rest.removeprefix("fold:")}
+            elif rest.startswith("inner:"):  # an inner project's notes shown in place, or folded (release 5.222, decision 986)
+                st.inner_open ^= {rest.removeprefix("inner:")}
             elif rest == "earlier":
                 st.notes_weeks = st.notes_weeks + all_notes.WEEKS if st.notes_weeks else 0
             elif rest == "everything":

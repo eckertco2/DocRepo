@@ -350,6 +350,25 @@ class Stories:
             ))
         return out
 
+    def said_count(self, task_id: str) -> int:
+        """How many updates in the owner's words a task has (release 5.222, the design workspace's
+        docs/mods/project-plan.md, decision 987): the updates ``history`` keeps of its story, counted without telling it.
+        One pass over its status log and its Update captures, with ``story``'s test for ``said``: an update that changed
+        the latest update, or one an Update capture on this task made with words of its own."""
+        groups: dict[tuple[str, str], bool] = {}
+        for e in self.log(task_id):
+            key = (e.at, e.via)
+            groups[key] = groups.get(key, False) or e.field == "Current status"
+        vias = {via for _at, via in groups}
+        n = sum(1 for (_at, via), status in groups.items() if status or self._said_by(via, task_id))
+        return n + sum(1 for c in self.update_captures(task_id) if c.id not in vias and self._said_by(c.id, task_id))
+
+    def _said_by(self, via: str | None, task_id: str) -> bool:
+        """Whether an update that didn't change the latest update is in the owner's words: an Update capture on this task
+        that didn't make it, with words (``story``'s ``main``)."""
+        c = self.capture_of(via)
+        return bool(c and c.has("update") and c.task == task_id and c.created_task != task_id and self.gist(c))
+
     # ---- stories ----
     def capture_of(self, via: str | None) -> Capture | None:
         return self.m.captures.get(via) if via else None

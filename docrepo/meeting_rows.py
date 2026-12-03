@@ -64,9 +64,10 @@ def item_task(c: Capture) -> str | None:
     return c.created_task if c.item == "task" else c.task
 
 
-def rows(model: Model, task_id: str) -> list[MeetingRow]:
-    """The task's meetings (decision 607), the newest first."""
-    scope = [x for x in model.scope_ids(task_id, "descendants") if x in model.tasks and not model.tasks[x].discarded]
+def rows(model: Model, task_id: str, stop_at_projects: bool = False) -> list[MeetingRow]:
+    """The task's meetings (decision 607), the newest first. With ``stop_at_projects`` (release 5.222, the design
+    workspace's docs/mods/project-plan.md, decision 986) over its work: a project below it and what's under it left out."""
+    scope = [x for x in model.scope_ids(task_id, "descendants", stop_at_projects) if x in model.tasks and not model.tasks[x].discarded]
     in_scope = set(scope)
     found: dict[str, MeetingRow] = {}
 
@@ -150,10 +151,11 @@ def _same(line: str) -> str:
     return words_[2:] if words_.startswith(("- ", "* ", "• ")) else words_
 
 
-def marked_lines(model: Model, r: MeetingRow, task_id: str, content_of) -> list[tuple[notes_page.Line, bool]]:
+def marked_lines(model: Model, r: MeetingRow, task_id: str, content_of, stop_at_projects: bool = False) -> list[tuple[notes_page.Line, bool]]:
     """The meeting's notes page as lines, each with whether it's about this task or a task under it (decision 607): its
-    task lines for them, a ``#`` line naming one, and the lines of their notes, updates and decisions."""
-    scope = set(model.scope_ids(task_id, "descendants"))
+    task lines for them, a ``#`` line naming one, and the lines of their notes, updates and decisions. With
+    ``stop_at_projects`` (release 5.222, decision 986), as ``rows`` takes it, a project below's aren't."""
+    scope = set(model.scope_ids(task_id, "descendants", stop_at_projects))
     titles = {f"#{model.tasks[x].title}".casefold() for x in scope if x in model.tasks}
     wanted: set[str] = set()
     for x in r.touches:

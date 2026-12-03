@@ -15,8 +15,9 @@ as text.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from docrepo.ui import tokens
@@ -25,15 +26,16 @@ from docrepo.ui.page_view import FitPageView
 
 #: The groups, in the page's order, with their titles. When and who went into the facts grid in release 5.113. Decisions
 #: (release 5.124, the cold-eyes plan's decision 477) come after Subtasks and before Email conversations.
-GROUPS = (("key_dates", "Key dates"), ("agenda", "Agenda"), ("summary", "Summary"), ("subtasks", "Subtasks"), ("follow_ups", "Follow-ups"), ("meetings", "Meetings"),
-          ("decisions", "Decisions"),
+GROUPS = (("key_dates", "Key dates"), ("agenda", "Agenda"), ("summary", "Summary"), ("subtasks", "Subtasks"), ("follow_ups", "Follow-ups"),
+          ("projects_inside", "Projects inside"), ("meetings", "Meetings"), ("decisions", "Decisions"),
           ("emails", "Email conversations"), ("links", "Links"), ("files", "Files"), ("details", "Details"))
 #: Since release 5.142 (decision 611) a meeting's page has Follow-ups in Subtasks' place: what its notes made.
 #: Open until the owner folds them: what's dated and what's next, the meetings it was in (release 5.140, the notes
 #: consolidation plan's decision 607), what's been decided (release 5.124) and the task's emails (release 5.122, the
 #: email section plan's decision 455). The rest open on a click, remembered per task.
 #: A meeting's Summary (release 5.170, decision 796) comes after its agenda, open, as what was said comes before what it made.
-OPEN_BY_DEFAULT = frozenset({"key_dates", "agenda", "summary", "subtasks", "follow_ups", "meetings", "decisions", "emails"})
+#: Projects inside (release 5.222, the project plan's decision 986) comes after Subtasks, open.
+OPEN_BY_DEFAULT = frozenset({"key_dates", "agenda", "summary", "subtasks", "follow_ups", "projects_inside", "meetings", "decisions", "emails"})
 #: How far a section's chevron hangs into the margin, so its title starts on the page's left edge (decision 423).
 HANG = 22
 _TAGS = re.compile(r"<[^>]+>")
@@ -45,6 +47,53 @@ def fit_view(css: str, margins: tuple[int, int, int, int]) -> FitPageView:
     view.set_margins(*margins)
     view.viewport().setAutoFillBackground(False)
     return view
+
+
+class FoldButton(QToolButton):
+    """The History fold's button on a status card. A project's words (release 5.222, the project plan's decision 987),
+    "3 updates · 12 in its work", fall back to their first part, "3 updates", while the card is too narrow for them, so
+    the narrowest pane still holds the card as it did; the tip keeps the whole. Its size asks for the whole words and
+    settles for the first part."""
+
+    def __init__(self) -> None:
+        super().__init__(objectName="statusLog")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)  # a tool button's is fixed
+        self._words = ""
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt's name
+        self._words = text
+        self.setToolTip(f"History: {text}" if text else "")
+        self._fit()
+        self.updateGeometry()
+
+    def _with(self, words: str) -> QSize:
+        """The button's size with ``words`` shown: Qt's own size for the words it shows (not through ``sizeHint``, which
+        Qt's ``minimumSizeHint`` would call back), moved by the difference."""
+        size = QToolButton.sizeHint(self)
+        fm = self.fontMetrics()
+        return QSize(size.width() + fm.horizontalAdvance(words) - fm.horizontalAdvance(self.text()), size.height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt's name
+        return self._with(self._words)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt's name
+        return self._with(self._words.split(" · ")[0])
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self._fit()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Fitted again as it's shown: Qt sends a size given while hidden before the button counts as visible, so a card
+        laid out narrow while hidden, or on a page of a stack switched in, would keep the whole words, cut off."""
+        super().showEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        narrow = self.isVisible() and self.width() < self.sizeHint().width()
+        words = self._words.split(" · ")[0] if narrow else self._words
+        if words != self.text():
+            super().setText(words)
 
 
 def words_of(html: str) -> str:
@@ -215,7 +264,7 @@ class TaskHeader(QWidget):
         self.status_wait = QLabel("", objectName="statusWhen")
         self.status_wait.setFont(tokens.ui_font(tokens.CAPTION))
         self.status_wait.hide()
-        self.status_fold = QToolButton(objectName="statusLog")
+        self.status_fold = FoldButton()
         self.status_fold.setIcon(icon("chevron-right"))
         self.status_fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.status_fold.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the chevron after the words
@@ -232,6 +281,11 @@ class TaskHeader(QWidget):
         self.status_log = fit_view(css, (0, 8, 0, 0))
         self.status_log.hide()
         self.log_open = False
+        #: A project's History's In its work (release 5.222, the project plan's decision 987): read when the fold opens,
+        #: through this, which the browse window sets before each page is drawn (``Pages.work_history``).
+        self.work_log: Callable[[], str] | None = None
+        self._log_html = ""
+        self._work_due = False
         # Got it and Log progress… as buttons under the words (release 5.185): their addresses go through the card's view,
         # which the window already follows, so nothing else is wired.
         self.actions = CardActions()
@@ -273,7 +327,9 @@ class TaskHeader(QWidget):
         self.status_wait.setVisible(bool(wait))
         self.status_body.setHtml(parts["status_body"])
         self.actions.set_actions(parse_actions(parts.get("status_actions", "")))
-        self.status_log.setHtml(parts["status_log"])
+        self._log_html = parts["status_log"]
+        self._work_due = bool(parts.get("status_log_work"))  # In its work, read when the fold opens (decision 987)
+        self.status_log.setHtml(self._log_html)
         self.status_fold.setText(parts["status_log_summary"])
         self.status_fold.setToolTip(f"History: {parts['status_log_summary']}")
         self.card.setProperty("empty", not parts["status_when"])
@@ -290,6 +346,9 @@ class TaskHeader(QWidget):
 
     def set_log_open(self, is_open: bool, emit: bool = False) -> None:
         self.log_open = is_open
+        if is_open and self._work_due and self.work_log is not None:  # a project's In its work, once per drawing (987)
+            self._work_due = False
+            self.status_log.setHtml(self._log_html + self.work_log())
         self.status_log.setVisible(is_open)
         self.status_fold.setIcon(icon("chevron-down" if is_open else "chevron-right"))
         if emit:
