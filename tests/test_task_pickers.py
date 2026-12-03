@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
 from docrepo import items  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
+from docrepo.project_lists import projects_then_tops  # noqa: E402
 from docrepo.schedule import is_open  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
@@ -140,13 +141,19 @@ def test_hash_and_the_picker_mark_a_task_alike(env):
 
 
 # ---- before anything is typed ----
-def test_before_typing_recent_none_then_the_top_level_tasks(env):
+def test_before_typing_recent_none_then_the_projects_and_the_other_top_level_tasks(env):
+    """Since release 5.221 (decision 992) the open projects, at any depth in the tree's order, then the other open top-level
+    tasks, where "Tasks" listed the top-level tasks."""
     ctx, capture, _ = env
     p = opened(capture)
     m = ctx.model()
     recent = [m.task(x).title for x in recent_tasks(m)]
-    tops = [t.title for t in m.top_level() if is_open(t)]
-    assert recent and labels(p) == ["Recent", *recent, "None", "Tasks", *tops]
+    projects, others = projects_then_tops(m)
+    projects = [m.task(x).title for x in projects if is_open(m.task(x))]
+    tops = [m.task(x).title for x in others if is_open(m.task(x))]
+    assert projects == ["Reactor impeller upgrade", "Verification walkthrough readiness", "Holiday coverage schedule"]
+    assert tops == ["Monthly safety report", "Business team meeting"]
+    assert recent and labels(p) == ["Recent", *recent, "None", "Projects", *projects, "Other top-level tasks", *tops]
     assert isinstance(p.rows()[0], Words) and current(p) == recent[0]  # the heading can't be picked
     assert "Q4 cost reduction" not in labels(p)  # parked: hidden from the tree
     none = p.rows()[len(recent) + 1]
@@ -157,7 +164,7 @@ def test_before_typing_recent_none_then_the_top_level_tasks(env):
 def test_right_and_left_walk_the_tree_before_typing(env):
     ctx, capture, _ = env
     p = opened(capture)
-    tops = labels(p).index("Tasks") + 1
+    tops = labels(p).index("Projects") + 1
     while current(p) != "Reactor impeller upgrade":
         key(p, Qt.Key.Key_Down)
     key(p, Qt.Key.Key_Right)
@@ -390,15 +397,16 @@ def test_task_search_searches_everything_when_nothing_matches(search):
 
 def test_task_search_before_typing_has_recent_and_no_none(search):
     p = search.picker
-    assert labels(p)[0] == "Recent" and "None" not in labels(p) and "Tasks" in labels(p)
+    assert labels(p)[0] == "Recent" and "None" not in labels(p) and "Projects" in labels(p) and "Other top-level tasks" in labels(p)
 
 
 # ---- the Timeline's Focus on ----
 def _focus_on(view) -> None:
     """The Focus on picker lists only the tasks Focus on can show, Right walks them, and a pick focuses the Timeline."""
     p = view.focus_picker
-    assert labels(p)[labels(p).index("Tasks") - 1] == "All projects"  # its None
-    assert labels(p)[labels(p).index("Tasks") + 1:] == ["Reactor impeller upgrade", "Verification walkthrough readiness"]  # with open subtasks
+    assert labels(p)[labels(p).index("Projects") - 1] == "All projects"  # its None
+    # The open projects first (release 5.221, decision 976), then the other tasks with open subtasks: none at the top here.
+    assert labels(p)[labels(p).index("Projects") + 1:] == ["Reactor impeller upgrade", "Verification walkthrough readiness", "Holiday coverage schedule"]
     while current(p) != "Reactor impeller upgrade":
         key(p, Qt.Key.Key_Down)
     key(p, Qt.Key.Key_Right)

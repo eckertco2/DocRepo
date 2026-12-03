@@ -640,7 +640,8 @@ class ChainCard(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 5, 8, 5 if not compact else 4)  # a row in the chain's panel (release 5.185)
         lay.setSpacing(1)
-        self.tile = TileWidget(tile, self)
+        # A project's name Semibold, the chain being a tree of tasks (release 5.221, decision 977).
+        self.tile = TileWidget(tile, self, font=tokens.ui_font(semibold=True) if tile.project else None)
         self.tile.state_clicked.connect(self.state_clicked)
         self.tile.opened.connect(self.opened)
         lay.addWidget(self.tile)

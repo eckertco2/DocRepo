@@ -69,15 +69,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import key_dates, load, timeline, whatif
+from docrepo import key_dates, load, task_tile, timeline, whatif
 from docrepo.dates import long_date, monday_of, short, to_date
 from docrepo.detail import esc
 from docrepo.model import KeyDate, Model, Task
+from docrepo.project_lists import tree_order
 from docrepo.schedule import days_in, due_of, is_open, start_of, windows
 from docrepo.timeline import Band, KeyMark, Row, Timeline
 from docrepo.ui import tokens
 from docrepo.ui.capacity_strip import CapacityRows, CapacityTeam, Spot, StripData
-from docrepo.ui.icons import icon, set_fold
+from docrepo.ui.icons import icon, set_fold, tinted
 from docrepo.ui.look import LOOK, Help
 from docrepo.ui.task_picker import TaskPicker, full_path
 from docrepo.ui.tokens import C
@@ -114,12 +115,27 @@ def _mix(colour: str, strength: float, into: str | None = None) -> QColor:
 
 
 def key_colour(row: Row, order: str) -> str | None:
-    """The colour a row's title and its edge take from Order by: the tree's for top-level task, else its key's."""
+    """The colour a row's title and its edge take from Order by: the tree's for top-level task, else its key's. Not in a
+    project has none (release 5.221)."""
+    if row.task == timeline.NOT_IN_PROJECT:
+        return None
     if order == "top":
         return GROUP_COLOURS[row.colour % len(GROUP_COLOURS)]
     if row.key is None:
         return None
     return KEY_COLOURS[row.key] if row.key < len(KEY_COLOURS) else C.disabled
+
+
+#: Not in a project's row (release 5.221, decision 976) drawn as a task with no dates of its own would be: what the chart reads of it.
+NONE_TASK = Task(timeline.NOT_IN_PROJECT, timeline.NOT_IN_PROJECT_TITLE, "Not started", None, False, False, None, None, None, None, None,
+                 None, None, None, None, False, "", "", "", "")
+#: A project's mark before its name on the chart (release 5.221, decision 977), as in the task tree.
+PROJECT_MARK = 14
+
+
+def row_task(model: Model, r: Row) -> Task:
+    """The task a chart row is, or Not in a project's stand-in."""
+    return NONE_TASK if r.task == timeline.NOT_IN_PROJECT else model.task(r.task)
 
 
 def _entry(mark: str, words: str) -> str:
@@ -535,6 +551,7 @@ class TimelineChart(QWidget):
         right = self.scale.right(self)
         base, bold, small = QFont(self.font()), QFont(self.font()), QFont(self.font())
         bold.setBold(True)
+        self._semibold = tokens.ui_font(self.font().pointSizeF() if self.font().pointSizeF() > 0 else tokens.BODY, semibold=True)
         small.setPointSizeF(max(tokens.SMALLEST, self.font().pointSizeF() - 1))
         bottom = len(self.rows) * self.ROW_H
         # Each row's ground, the week lines and the plant events' bands, under everything else.
@@ -740,8 +757,9 @@ class TimelineChart(QWidget):
             p.drawText(QRectF(text_x, rect.top(), rect.right() - text_x - 3, self.ROW_H - 4), Qt.AlignmentFlag.AlignVCenter, text)
 
     def _paint_row(self, p: QPainter, top: int, r: Row, base: QFont, bold: QFont, small: QFont) -> None:
+        semibold = self._semibold
         assert self.model is not None and self.tl is not None
-        t = self.model.task(r.task)
+        t = row_task(self.model, r)
         right = self.scale.right(self)
         faded = self.strong is not None and r.task not in self.strong and not r.plant_event
         lit = self.strong is not None and r.task in self.strong
@@ -784,10 +802,16 @@ class TimelineChart(QWidget):
             p.setPen(QColor(C.event))
             p.drawText(QRectF(x, top, 14, self.ROW_H), Qt.AlignmentFlag.AlignVCenter, FLAG)
             x += 15
+        project = self.model.is_project(r.task)
+        if project:  # the project's mark (release 5.221, decision 977), in the kind marks' colour, as in the task tree
+            scale = p.device().devicePixelRatioF()
+            p.drawPixmap(QPointF(x, top + (self.ROW_H - PROJECT_MARK) / 2), tinted(task_tile.PROJECT_ICON, C.text2, PROJECT_MARK, scale))
+            x += PROJECT_MARK + 5
         badge = f"{r.kids}" if r.kids and not r.open else ""
         late_w = 30 if r.late or off else 0
         badge_w = (p.fontMetrics().horizontalAdvance(badge) + 12) if badge else 0
-        p.setFont(bold if not r.depth or lit else base)
+        # Bold when the spotlight lights it; a project's name Semibold (decision 977), where every top-level row was bold.
+        p.setFont(bold if lit else semibold if project else base)
         # Plain words beside the colour edge, as in the task tree (the review's decision V3).
         colour = QColor(C.disabled) if faded else QColor(C.text2) if r.ctx or off else QColor(C.text)
         p.setPen(colour)
@@ -1055,7 +1079,7 @@ class TimelineChart(QWidget):
         top = int(y // self.ROW_H) * self.ROW_H
         if r.kids and self._fold_rect(r, top).contains(QPointF(x, y)):
             return r, "fold"
-        if r.task in self.off:  # taken off: put back before it moves
+        if r.task in self.off or r.task == timeline.NOT_IN_PROJECT:  # taken off, or Not in a project, which no drag moves  # taken off: put back before it moves
             return r, "row"
         if self.plan and r.grip and self._grip_rect(r, top).adjusted(-2, -4, 2, 4).contains(QPointF(x, y)):
             return r, "grip"
@@ -1209,6 +1233,9 @@ class TimelineChart(QWidget):
         r, what = self._hit(event.position().x(), event.position().y())
         if r is None or what == "fold":
             return
+        if r.task == timeline.NOT_IN_PROJECT:  # no task to edit: it folds or opens (release 5.221)
+            self.fold.emit(r.task, not r.open)
+            return
         self.picked.emit(r.task)
         self.edit_asked.emit(r.task)  # Edit task, as a double-click is everywhere (release 5.91); Q is Quick edit
 
@@ -1224,7 +1251,7 @@ class TimelineChart(QWidget):
     def keyPressEvent(self, event) -> None:  # noqa: N802 - the arrows move and fold, Enter opens
         key = event.key()
         ids = [r.task for r in self.rows]
-        if key == Qt.Key.Key_Q and not event.modifiers() and self.sel in ids:  # Quick edit's key (release 5.91)
+        if key == Qt.Key.Key_Q and not event.modifiers() and self.sel in ids and self.sel != timeline.NOT_IN_PROJECT:  # Quick edit's key (release 5.91)
             near = self.quick_rect(self.sel)
             if near is not None:
                 self.quick_edit.emit(self.sel, near)
@@ -1237,7 +1264,9 @@ class TimelineChart(QWidget):
             return
         i = ids.index(self.sel)
         r = self.rows[i]
-        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and r.task == timeline.NOT_IN_PROJECT:
+            self.fold.emit(r.task, not r.open)
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.opened.emit(r.task)
         elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             self.picked.emit(ids[max(0, min(len(ids) - 1, i + (-1 if key == Qt.Key.Key_Up else 1)))])
@@ -1260,6 +1289,8 @@ class TimelineChart(QWidget):
                 QToolTip.showText(e.globalPos(), f"{run[3]}\n{n} row{'s' if n != 1 else ''} here", self)
             elif r is None:
                 QToolTip.hideText()
+            elif r.task == timeline.NOT_IN_PROJECT:
+                QToolTip.showText(e.globalPos(), f"{timeline.NOT_IN_PROJECT_TITLE}\nThe top-level tasks outside any project, and the tasks in top-level collections: {r.kids}", self)
             else:
                 QToolTip.showText(e.globalPos(), timeline.tooltip(self.model, r.task, self.today, self.order, self.plan), self)
             return True
@@ -1416,7 +1447,7 @@ class TimelineView(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 12, 12, 10)  # release 5.182: the card's own 4 px of padding makes the 16 it was
         lay.addWidget(QLabel("Timeline", objectName="paneTitle"))
-        lay.addWidget(Help("Open tasks over the coming weeks: a row per project, folded to start with, a bar from Start to Due, "
+        lay.addWidget(Help("Open tasks over the coming weeks: a row per project, folded to start with, then Not in a project, a bar from Start to Due, "
                            "a diamond for a deadline and a dot for each occurrence of a routine task. Parked and closed tasks are "
                            "left out. Click a row to see its dates and people; double-click a bar or a name for Edit task, or press Q for Quick edit."
                            " Under it, Capacity has each person's load on the same dates: click a week "
@@ -1823,7 +1854,7 @@ class TimelineView(QWidget):
         self.model = model
         if self.start is None:
             self.start = timeline.default_start(today)
-        if self.sel and self.sel not in model.tasks:
+        if self.sel and self.sel not in model.tasks and self.sel != timeline.NOT_IN_PROJECT:
             self.sel = None
         if self.focus and self.focus not in model.tasks:
             self.focus = None
@@ -1998,16 +2029,25 @@ class TimelineView(QWidget):
         return f"<b>The bars</b><br>{marks}{extra}<br><br><b>A week's load</b><br>{steps}"
 
     def _focus_choices(self) -> list[tuple[str, str]]:
-        """Every open task with open subtasks, in the tree's order, indented by depth."""
+        """The open projects first (release 5.221, decision 976), then every other open task with open subtasks, in the tree's
+        order, indented by depth."""
         m = self.model
         assert m is not None
         out: list[tuple[str, str]] = []
         seen: set[str] = set()
+        projects = m.project_ids()
+        for x in tree_order(m):
+            t = m.task(x)
+            if x in projects and t.state not in ("Closed", "Parked"):
+                seen.add(x)
+                out.append((x, t.title))
 
         def walk(ids: list[str], depth: int) -> None:
             for x in ids:
                 t = m.task(x)
                 kids = [k for k in m.children_of(x) if m.task(k).state not in ("Closed", "Parked") and not m.task(k).discarded]
+                if x in seen and x in projects and kids:  # a project listed first: what's under it still is
+                    walk(kids, depth + 1)
                 if x in seen or t.state in ("Closed", "Parked") or t.discarded or not kids:
                     continue
                 seen.add(x)
@@ -2509,6 +2549,8 @@ class TimelineView(QWidget):
             who_ids = [self.spot.person] if self.spot.person else [p.id for p in people]
             behind = load.cell_tasks(self.cells, who_ids, [w for b in buckets if b.first == self.spot.first for w in b.weeks])
             self.chart.strong = {x for task, _ in behind if task in m.tasks for chain in m.chains_of(task) for x in chain}
+            if any(task in m.tasks and timeline.in_no_project(m, task) for task, _ in behind):  # lit too (release 5.221)
+                self.chart.strong.add(timeline.NOT_IN_PROJECT)
             self.chart.spot = (self.spot.first, self.spot.end)
             self._draw_card(behind, people, next(b for b in buckets if b.first == self.spot.first))
         self.cap_card.setVisible(self.spot is not None)
@@ -2711,6 +2753,8 @@ class TimelineView(QWidget):
         if m is None or task_id not in m.tasks:
             return
         folded = [x for chain in m.chains_of(task_id)[:1] for x in chain[:-1] if x not in self.open_ids]
+        if not self.focus and timeline.in_no_project(m, task_id) and timeline.NOT_IN_PROJECT not in self.open_ids:
+            folded.append(timeline.NOT_IN_PROJECT)  # its row is in Not in a project (release 5.221)
         if folded:
             self.open_ids.update(folded)
             self.folds_changed.emit(sorted(self.open_ids))

@@ -92,12 +92,23 @@ def test_the_list_is_one_row_tall_per_row_up_to_eight(window):
     assert not popup.horizontalScrollBar().isVisible()
 
 
-def test_hash_alone_lists_the_top_level_tasks_in_the_trees_order(window):
-    """Decision 313: so the tree can be walked from the top with Right. Closed ones are left out."""
+def test_hash_alone_lists_the_projects_then_the_other_top_level_tasks(window):
+    """Decision 313: so the tree can be walked from the top with Right. Closed ones are left out. Since release 5.221
+    (decision 992) the open projects first, at any depth in the tree's order, under Projects, then the other top-level
+    tasks under Other top-level tasks."""
+    from docrepo.project_lists import projects_then_tops
+    from docrepo.ui.task_list import OTHER_TOPS, PROJECTS
+
     box, popup = typed(window, "#")
     m = window.ctx.model()
-    want = [t.title for t in m.top_level() if t.state != "Closed" and not t.discarded]
+    projects, tops = projects_then_tops(m)
+
+    def titles(ids: list[str]) -> list[str]:
+        return [m.task(x).title for x in ids if m.task(x).state != "Closed" and not m.task(x).discarded]
+
+    want = [PROJECTS, *titles(projects), OTHER_TOPS, *titles(tops)]
     assert [label for label, _ in rows(popup)] == want
+    assert want[:2] == [PROJECTS, "Reactor impeller upgrade"] and "Monthly safety report" in want[want.index(OTHER_TOPS):]
     assert "Cooling tower fan gearbox" not in want  # closed
 
 

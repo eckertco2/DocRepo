@@ -1,7 +1,12 @@
 """The timeline view (mods log round 1, M0019; round 4, M0067, releases 5.29 and 5.30): open tasks over the coming weeks.
 
-One chart (decision 133): each top-level task is a row that folds, so projects sit on adjacent rows and their overlaps read
-straight down. A row's bar runs from Start to Due (or to the Deadline when there's no Due), a deadline is a diamond, and a
+One chart (decision 133): each project is a row that folds, so projects sit on adjacent rows and their overlaps read
+straight down. Since release 5.221 (the design workspace's docs/mods/project-plan.md, decision 976) the rows start from the
+outermost projects, those with no project above them on their first chain, in the tree's order; a project inside one is a
+row inside its fold, as any subtask. Then one last row, **Not in a project** (``NOT_IN_PROJECT``), folded to start with,
+holds the top-level tasks outside any project, a top-level collection's tasks in its place (decision 782), each as a
+top-level task was, its fold stopping at a project below (which
+has its own row). Before, each top-level task was a row. A row's bar runs from Start to Due (or to the Deadline when there's no Due), a deadline is a diamond, and a
 routine task is a row of dots, one for each occurrence (a short bar when an occurrence spans days). A row with subtasks
 on the chart has a summary bar, their span, with their deadlines; a parent with no dates in view has only that. There are
 no group headers: Order by (top-level task, label, person, group, or a parent label's sublabels) sorts the rows that share
@@ -41,8 +46,13 @@ from docrepo.stories import and_list
 #: What the rows can be ordered and their titles coloured by (decision 133), and "parent:" with a parent label's name.
 ORDERS = (("top", "Top-level task"), ("label", "Label"), ("person", "Person"), ("group", "Group"))
 PARENT = "parent:"
-#: What the bars can be coloured by.
-BARS = (("one", "One colour"), ("project", "Project"), ("hours", "Hours a week"), ("priority", "Priority"))
+#: What the bars can be coloured by. "project" colours them by their top-level task, so it's named so since release 5.221
+#: (decision 993); its key stays, as saved.
+BARS = (("one", "One colour"), ("project", "Top-level task"), ("hours", "Hours a week"), ("priority", "Priority"))
+#: The last row (release 5.221, decision 976): the top-level tasks outside any project, and the tasks in top-level
+#: collections, which have no rows of their own (decision 782). Its ID is no task's.
+NOT_IN_PROJECT = "~not-in-a-project"
+NOT_IN_PROJECT_TITLE = "Not in a project"
 #: Hours a week, light to dark: (below this many, its name).
 HOUR_BINS = ((2.0, "Under 2"), (5.0, "2 to 5"), (10.0, "5 to 10"), (20.0, "10 to 20"), (math.inf, "20 or more"))
 #: The ranges the view offers, in weeks.
@@ -473,6 +483,14 @@ def key_of(m: Model, task_id: str, order: str, keys: list[tuple[str, str]] | Non
     return next((i for i, (k, _) in enumerate(keys) if k in mine), None)
 
 
+def in_no_project(m: Model, task_id: str) -> bool:
+    """Whether ``build`` places a task in Not in a project: no project on its first chain, the task itself included
+    (release 5.221). Not ``Model.home_of``, which looks along every chain: a task under a plain top-level task first and
+    under a project second has a home, yet its row is reached through Not in a project."""
+    projects = m.project_ids()
+    return not any(x in projects for x in m.chains_of(task_id)[0])
+
+
 def build(m: Model, today: date, start: date, weeks: int, order: str = "top", labels: tuple[str, ...] = (),
           people: tuple[str, ...] = (), routine: bool = True, open_ids: Collection[str] = (), plan: bool = False,
           focus: str | None = None, typed_days: int | None = None, list_undated: bool = False) -> Timeline:
@@ -508,58 +526,70 @@ def build(m: Model, today: date, start: date, weeks: int, order: str = "top", la
         return bool(wins or dl or key_marks(m, t.id, start, end))
 
     shown = {t.id for t in m.tasks.values() if base(t) and (dated(t) or (plan and is_undated(t, today, m)))}
-    below: dict[str, list[str]] = {}
+    projects = m.project_ids()
+    below: dict[tuple[str, bool], list[str]] = {}
 
-    def under(task_id: str) -> list[str]:
-        if task_id not in below:
-            below[task_id] = [x for x in m.descendants_of(task_id) if x in shown]
-        return below[task_id]
+    def under(task_id: str, free: bool = False) -> list[str]:
+        """What's on the chart under a task; ``free``, in Not in a project, stopping at a project below (``Model.work_of``),
+        which has a row of its own (release 5.221)."""
+        if (task_id, free) not in below:
+            ids = m.work_of(task_id)[1:] if free else m.descendants_of(task_id)
+            below[task_id, free] = [x for x in ids if x in shown]
+        return below[task_id, free]
 
-    def has(task_id: str) -> bool:
-        return task_id in shown or bool(under(task_id))
+    def has(task_id: str, free: bool = False) -> bool:
+        return task_id in shown or bool(under(task_id, free))
 
-    def first(task_id: str) -> date:
+    def first(task_id: str, free: bool = False) -> date:
         span = own_span(m.task(task_id), today, m) if task_id in shown else None
-        return (span or sub_span(task_id) or (date.max, date.max))[0]
+        return (span or sub_span(task_id, free) or (date.max, date.max))[0]
 
-    def sub_span(task_id: str) -> tuple[date, date] | None:
-        spans = [s for x in under(task_id) if (s := own_span(m.task(x), today, m))]
+    def span_of(ids: Collection[str]) -> tuple[date, date] | None:
+        spans = [s for x in ids if (s := own_span(m.task(x), today, m))]
         return (min(s[0] for s in spans), max(s[1] for s in spans)) if spans else None
 
-    def sub_deadlines(task_id: str) -> tuple[date, ...]:
-        """Its subtasks' deadlines in view: their own, and their key dates' ticked as one (decision 147)."""
-        days = {d for x in under(task_id) if (d := marks(m.task(x), start, end)[1])}
-        days |= {k.last for x in under(task_id) for k in key_marks(m, x, start, end) if k.deadline and start <= k.last < end}
+    def deadlines_of(ids: Collection[str]) -> tuple[date, ...]:
+        """Their deadlines in view: their own, and their key dates' ticked as one (decision 147)."""
+        days = {d for x in ids if (d := marks(m.task(x), start, end)[1])}
+        days |= {k.last for x in ids for k in key_marks(m, x, start, end) if k.deadline and start <= k.last < end}
         return tuple(sorted(days))
 
-    def ordered(ids: list[str]) -> list[str]:
+    def sub_span(task_id: str, free: bool = False) -> tuple[date, date] | None:
+        return span_of(under(task_id, free))
+
+    def sub_deadlines(task_id: str, free: bool = False) -> tuple[date, ...]:
+        """Its subtasks' deadlines in view."""
+        return deadlines_of(under(task_id, free))
+
+    def ordered(ids: list[str], free: bool = False) -> list[str]:
         if order == "top":
             return ids
         place = {x: key_of(m, x, order, keys) for x in ids}
-        return sorted(ids, key=lambda x: (len(keys) if place[x] is None else place[x], first(x), m.task(x).title.lower()))
+        return sorted(ids, key=lambda x: (len(keys) if place[x] is None else place[x], first(x, free), m.task(x).title.lower()))
 
     rows: list[Row] = []
 
-    def through(ids: list[str]) -> list[str]:
+    def through(ids: list[str], free: bool = False) -> list[str]:
         """The rows ``ids`` make: a collection has no row of its own, so its tasks stand in its place (decision 782); a
-        routine task has none while Show routine is off (decision 783)."""
+        routine task has none while Show routine is off (decision 783); in Not in a project (``free``) a project has none,
+        having its own (release 5.221)."""
         out: list[str] = []
         for x in ids:
             t = m.tasks.get(x)
-            if t is None or (not routine and out_with_routine(x)):
+            if t is None or (not routine and out_with_routine(x)) or (free and x in projects):
                 continue
-            out += through(m.children_of(x)) if kinds.is_collection(t) else [x]
+            out += through(m.children_of(x), free) if kinds.is_collection(t) else [x]
         return list(dict.fromkeys(out))
 
-    def walk(ids: list[str], depth: int) -> None:
-        for task_id in ordered([x for x in through(ids) if has(x)]):
+    def walk(ids: list[str], depth: int, free: bool = False) -> None:
+        for task_id in ordered([x for x in through(ids, free) if has(x, free)], free):
             t = m.task(task_id)
-            kids = [x for x in through(m.children_of(task_id)) if has(x)]
+            kids = [x for x in through(m.children_of(task_id), free) if has(x, free)]
             own = task_id in shown and dated(t)
             wins, dl = marks(t, start, end) if own else ((), None)
             due = due_of(t, today)
-            span = sub_span(task_id) if kids else None
-            subs = sub_deadlines(task_id) if kids else ()
+            span = sub_span(task_id, free) if kids else None
+            subs = sub_deadlines(task_id, free) if kids else ()
             rows.append(Row(task_id, depth, own, wins, dl, bool(t.recurrence),
                             own and not t.recurrence and due is not None and due.date < today, t.state == "Not started",
                             colours.get(m.chains_of(task_id)[0][0], 0), len(kids), bool(kids) and task_id in open_ids,
@@ -567,9 +597,23 @@ def build(m: Model, today: date, start: date, weeks: int, order: str = "top", la
                             task_id in shown and not own, key_of(m, task_id, order, keys), t.plant_event,
                             key_marks(m, task_id, start, end) if own else (), unplaced=own and is_unplaced(t)))
             if kids and task_id in open_ids:
-                walk(kids, depth + 1)
+                walk(kids, depth + 1, free)
 
-    walk([focus] if focus and focus in m.tasks else [t.id for t in m.top_level()], 0)
+    if focus and focus in m.tasks:
+        walk([focus], 0)
+    else:  # the outermost projects, then Not in a project (release 5.221, decision 976)
+        from docrepo.project_lists import tree_order
+
+        walk([x for x in tree_order(m) if x in projects and not any(y in projects for y in m.chains_of(x)[0][:-1])], 0)
+        tops = [x for x in through([t.id for t in m.top_level()], True) if has(x, True)]
+        if tops:
+            inside = {y for x in tops for y in (x, *under(x, True)) if y in shown}
+            span = span_of(inside)
+            folded_open = NOT_IN_PROJECT in open_ids
+            rows.append(Row(NOT_IN_PROJECT, 0, False, kids=len(tops), open=folded_open,
+                            span=span if span and span[0] < end and span[1] >= start else None, sub_deadlines=deadlines_of(inside)))
+            if folded_open:
+                walk(tops, 1, True)
     # A collection (release 5.167), the built-in Quick tasks among them, has no dates of its own, so it's left out of them.
     undated = () if plan and not list_undated else tuple(t.id for t in m.tasks.values() if base(t) and is_undated(t, today, m))
     return Timeline(start, weeks, tuple(rows), undated, bands(m, start, end), tuple(name for _, name in keys) if order != "top" else (),

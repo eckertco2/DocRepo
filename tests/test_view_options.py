@@ -103,7 +103,8 @@ FOLDS = {"Collapse a level": "fold", "Expand a level": "fold"}
 #: A control a view adds that isn't here fails its test, so a new filter can't land in the tool row unnoticed.
 TABLE = {
     "tasks": {"Urgent only": "filter", "Show parked": "filter", "Show closed": "filter", "Show routine": "filter", "Labels": "filter",
-              "People": "filter", "Priority": "filter", "Sort": "display", "Group by": "display", "Select": "display", **FOLDS},
+              "People": "filter", "Priority": "filter", "Sort": "display", "Group by": "display", "Select": "display",
+              "Choose projects": "display", "Projects only": "display", **FOLDS},  # the last two since release 5.221 (decisions 988, 990)
     "due": {"Sort": "display", "Group by": "display", "Select": "display", **FOLDS},
     "today": {"Task": "tool", "Note": "tool", "Quick task or note": "tool", "Add": "tool", "Mine only": "filter", **FOLDS},
     "agenda": {"Agenda for": "tool", "Copy as Markdown": "command", "Quick summary": "command", "Discussion or meeting": "command", **FOLDS},
@@ -192,7 +193,7 @@ def test_tab_goes_through_a_panel_and_esc_goes_back_to_its_button(browse):
     for _ in range(len(panel.controls)):
         seen.append(name_of(QApplication.focusWidget() or panel.focusWidget()))
         panel.focusNextChild()
-    assert set(seen) == {"Sort", "Group by", "Select"}
+    assert set(seen) == {"Sort", "Group by", "Select", "Choose projects", "Projects only"}  # the last two since release 5.221
     panel.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
     assert not panel.isVisible()
 

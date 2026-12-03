@@ -386,7 +386,7 @@ def today_row(w: BrowseWindow, grey) -> None:
     asks = [f"{counts['unfiled']} unfiled" if counts["unfiled"] else "", f"{counts['projects']} project{'s' if counts['projects'] != 1 else ''} to review"
             if counts["projects"] else "", f"{counts['quiet']} gone quiet" if counts["quiet"] else ""]
     context = (f"carry on at step {s.step + 1}, {review.STEPS[s.step].name}" if carry else "") or " · ".join(x for x in asks if x)
-    line = Line("Weekly review", icon="review", icon_colour="accent", icon_tip="Review", context=context, strong=True)
+    line = Line("Weekly review", icon="review", icon_colour="accent", icon_tip="Review", context=context)
     item = w.tree.add_row(None, None, [line, ""], grey, selectable=False,
                           tip=f"It's {st.review_day}, your review day: a step at a time through what needs a look.")
     w.tree.set_actions(item, [("Carry on" if carry else "Start", lambda: w.set_view(VIEW),

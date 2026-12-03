@@ -134,7 +134,7 @@ def test_a_collection_is_out_of_the_work(filed):
     assert c not in [d.task.id for d in key_dates.due(m, TODAY_)]
     board = priorities.columns(m, TODAY_, priorities.BoardFilter())
     assert c not in [x for col in board for x in col.ids] and under in [x for col in board for x in col.ids]
-    rows = [r.task for r in timeline.build(m, TODAY_, date(2026, 10, 5), 4, open_ids={c, under}).rows]
+    rows = [r.task for r in timeline.build(m, TODAY_, date(2026, 10, 5), 4, open_ids={c, under, timeline.NOT_IN_PROJECT}).rows]
     assert c not in rows and under in rows
     assert c not in [t.id for t in review.due_for_review(m, TODAY_, 1)] and c not in review.gone_quiet(m, TODAY_, 0)
     assert c not in [t.id for t in review.no_next_step(m, TODAY_)]
@@ -250,7 +250,7 @@ def test_the_timeline_and_the_tree_agree_with_show_routine_off(sample_conn):
     both = new(sample_conn, "Report template", ("T000006", "T000016"), start="2026-10-06", due="2026-10-09")
     occ = new(sample_conn, "Business team meeting 13 Oct", ("T000010",), meeting=True, start="2026-10-13")
     m = Model(sample_conn)
-    every = {"T000006", "T000010", "T000016", only, both, occ}
+    every = {"T000006", "T000010", "T000016", only, both, occ, timeline.NOT_IN_PROJECT}  # Not in a project too (release 5.221)
 
     def tree_ids(routine: bool) -> set[str]:
         out: set[str] = set()

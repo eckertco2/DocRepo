@@ -58,6 +58,19 @@ def can_pick(o: Row | None) -> bool:
     return isinstance(o, items.Option)
 
 
+#: The headings over a list of tasks before anything's typed (release 5.221, the design workspace's docs/mods/project-plan.md,
+#: decision 992): the projects first, wherever a task is picked, then the top-level tasks that aren't projects.
+PROJECTS, OTHER_TOPS = "Projects", "Other top-level tasks"
+
+
+def projects_first(m: Model, options: Sequence[items.Option]) -> list[Row]:
+    """The ``#`` list's rows before anything's typed (``items.options``, projects first already), each part under its heading:
+    **Projects**, then **Other top-level tasks**, a heading only over rows (decision 992)."""
+    projects = [o for o in options if o.ref and o.ref in m.tasks and m.is_project(o.ref)]
+    rest = [o for o in options if o not in projects]
+    return [*([Words(PROJECTS), *projects] if projects else []), *([Words(OTHER_TOPS), *rest] if rest else [])]
+
+
 def task_colour(m: Model, task_id: str | None) -> str:
     """A task's top-level task's colour: the task tree's group colours, in turn, as the timeline gives them (decision 9)."""
     if not task_id or task_id not in m.tasks:

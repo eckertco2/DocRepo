@@ -126,7 +126,7 @@ from docrepo.ui.palette import GLOSSARY_LOOKUP, RECENT_CAPTURES, Command, Comman
 from docrepo.ui.rich_edit import KEYS as FORMAT_KEYS, FormatBar, RichEdit
 from docrepo.ui.style import style_sheet
 from docrepo.ui.task_forms import BAD_DURATION, HoursRow, days_valid, typed_days
-from docrepo.ui.task_list import subtask_options, task_mark
+from docrepo.ui.task_list import projects_first, subtask_options, task_mark
 from docrepo.ui.task_picker import TaskPicker, full_path, path_text
 from docrepo.ui.widgets import (
     Chip,
@@ -1883,6 +1883,8 @@ class CaptureWindow(QWidget):
             m = self.ctx.model()
             options = [replace(o, sub=path_text(m, o.ref) or "Top-level task") if o.ref in m.tasks and (t.sigil == "#" or not o.sub) else o
                        for o in options]
+            if t.sigil == "#" and not t.q.strip():  # "#" alone: under Projects and Other top-level tasks (release 5.221, decision 992)
+                options = projects_first(m, options)
         popup.subtasks = self._subtask_options if tasks else None
         popup.task_info = self._task_mark if tasks else None  # each row's dot or ring (release 5.75)
         self._typing = t

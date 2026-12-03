@@ -146,6 +146,14 @@ def test_day_one_marks_release_5_219s_projects_over_three_years(scale_root: Path
         conn.close()
 
 
+def test_choose_projects_hints_within_budget(scale_root: Path):
+    """Release 5.221 (decisions 988 and 989): Choose projects' hints, read once as the mode opens, over the three years'
+    tasks, within their budget, timed alone (``-k choose_projects_hints``) without the module's whole run."""
+    (x,) = timings.measure(scale_root, Settings.load(scale_root), SAMPLE_AS_OF, keys=("hints",))
+    print(f"hints: {timings.duration(x.seconds)} ({x.note})")
+    assert x.within, f"{x.budget.name} took {timings.duration(x.seconds)}, over its budget of {timings.duration(x.budget.seconds)} ({x.note})"
+
+
 def _budget_params() -> list:
     return [pytest.param(b.key, id=b.key, marks=[pytest.mark.xfail(reason=MISSED[b.key], strict=False)] if b.key in MISSED else [])
             for b in timings.BUDGETS]

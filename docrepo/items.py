@@ -1694,8 +1694,12 @@ def options(t: Typing, names: Names) -> list[Option]:
         return star_options(t.q, names)
     if t.sigil == "#":
         if not q and names.model is not None:  # "#" alone: the top-level tasks, in the tree's order, to walk down from (decision 313)
-            tops = [names.tasks[x.id] for x in names.model.top_level() if x.id in names.tasks]
-            return [Option(x.title, x.title, ref=x.id) for x in tops if x.open]
+            # Since release 5.221 (decision 992) the open projects first, at any depth, then the other top-level tasks.
+            from docrepo.project_lists import projects_then_tops
+
+            projects, tops = projects_then_tops(names.model)
+            shown = [names.tasks[x] for x in (*projects, *tops) if x in names.tasks]
+            return [Option(x.title, x.title, ref=x.id) for x in shown if x.open]
         found = task_matches(t.q, [(x.id, x.title) for x in names.tasks.values() if x.open], lambda i: ancestor_titles(names.model, i))
         return [Option(names.tasks[i].title, names.tasks[i].title, ref=i) for i in found][:8]
     found = _ranked(t.q, [(p, (p.name, *p.aliases), ()) for p in names.active])
