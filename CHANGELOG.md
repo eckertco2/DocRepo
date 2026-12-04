@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Fourth train of 2026-12-03
 
-Release 5.235 alone: three fixes from the owner's voice memo of 2026-12-03 (the design workspace's `docs/mods/fixes-2026-12-03-plan.md`). A fault the owner reports ships at once, as a train of its own (decision 466), so it's pushed alone once it's merged, at the owner's word; not pushed yet. No schema change, no new package, and no new view, window, field, `**` name or glossary term.
+Release 5.235 alone, pushed to GitHub on Thursday 2026-12-03 at the owner's word ("Yes, ship it"): three fixes from the owner's voice memo of 2026-12-03 (the design workspace's `docs/mods/fixes-2026-12-03-plan.md`). A fault the owner reports ships at once, as a train of its own (decision 466). A person's quick summary shows what you're waiting on them for; a task you close leaves Today, under Done today, and comes back if the close is taken back the same day; **Clear finished** on the Today panel's top-line menu; and a single click on a task in the Today panel does nothing, its page shown by Enter or **Details** on its menu. The schema stays 32, no package is new, and nothing new to learn beyond Clear finished and Details, so the train of 2026-12-10 still settles. The version is 5.235. Its corporate test is the design workspace's `handoff/docrepo/release-5-235-test.md`.
 
 | Release | Date | What |
 |---|---|---|
