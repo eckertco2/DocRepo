@@ -3,7 +3,8 @@
 
 ``build`` writes ``System\\Agent\\meetings\\<meeting ID>\\`` in the data root: what the meeting agents read to turn a
 meeting's notes and transcript into a cited meeting record. It reads DocRepo's records only, from a docs.db it may open
-read-only, and writes the pack and the agent's folder's fixed files, nothing else:
+read-only, and writes the pack and the agent's folder's fixed files, and ``Config\\vocabulary.md`` when it's missing
+(``docrepo.vocabulary``, release 5.244), nothing else:
 
 - ``README.md``: what's here, the tier, the steps, and which file each agent writes where;
 - ``meeting.md``: the meeting's ID, name, day, home task, attendees (decision 1021), tier and what the run has;
@@ -11,7 +12,8 @@ read-only, and writes the pack and the agent's folder's fixed files, nothing els
 - ``transcript_numbered.md``: its newest transcript, or the one named, in numbered turns (``docrepo.turns``, release
   5.233);
 - ``people.md``: People, with their aliases, roles and groups;
-- ``vocabulary.md``: People's aliases and the tag list, as one table.
+- ``vocabulary.md``: People's aliases, the tag list and the owner's ``Config\\vocabulary.md`` (release 5.244), as one
+  table: each name, tag and term, how else it's written and what transcripts have heard it as.
 
 Every file starts with ``agent_pack.DATA_LINE``. A run rewrites the pack in place; a file it no longer uses is retired
 (rewritten as one line saying why), never deleted. ``extract\\transcript_clean.md`` (written when the owner confirms the
@@ -29,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from docrepo import agent_pack, items, markup, meeting_agents, notes_page, tagged, transcripts, turns
+from docrepo import agent_pack, items, markup, meeting_agents, notes_page, tagged, transcripts, turns, vocabulary
 from docrepo.config import Settings
 from docrepo.model import Model, Task
 from docrepo.safe_fs import SafeFS
@@ -92,6 +94,11 @@ class Pack:
     attendees_from: str = ""
     people: int = 0
     vocabulary: int = 0
+    #: The vocabulary's rows with words from ``Config\vocabulary.md``, the line numbers of its rows that couldn't be read,
+    #: and whether this run made the file (release 5.244).
+    vocabulary_file: int = 0
+    vocabulary_problems: list[int] = field(default_factory=list)
+    vocabulary_made: bool = False
     written: list[str] = field(default_factory=list)
     retired: list[tuple[str, str]] = field(default_factory=list)
 
@@ -104,7 +111,12 @@ class Pack:
                        f"{_n(self.speakers, 'speaker')}.")
         out.append(f"Notes: {_n(self.blocks, 'block')}. Attendees: {self.attendees} ({self.attendees_known} in People), "
                    f"{self.attendees_from}.")
-        out.append(f"People: {self.people}. Vocabulary: {_n(self.vocabulary, 'row')}.")
+        words = f"Vocabulary: {_n(self.vocabulary, 'row')}, {self.vocabulary_file} from {vocabulary.SHOWN}"
+        if self.vocabulary_made:
+            words += ", made it"
+        if self.vocabulary_problems:
+            words += "; " + _unread(self.vocabulary_problems)
+        out.append(f"People: {self.people}. {words}.")
         out.append(f"Files written: {len(self.written)} (the rest were as they were).")
         if self.retired:
             out.append("Retired: " + "; ".join(f"{name} ({why})" for name, why in self.retired) + ".")
@@ -113,6 +125,16 @@ class Pack:
 
 def _n(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def _unread(lines: list[int]) -> str:
+    """The vocabulary file's rows that couldn't be read, by line number: at most five, then "…"."""
+    shown = [str(n) for n in lines[:5]]
+    if len(lines) > 5:
+        listed = ", ".join(shown) + "…"
+    else:
+        listed = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+    return f"{len(lines)} of its rows can't be read ({'line' if len(lines) == 1 else 'lines'} {listed})"
 
 
 # ---- what the pack reads ----
@@ -255,7 +277,8 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"| `{NUMBERED}` | Its transcript, a turn a block, each led by its ID (T001, T002…), its words exactly as transcribed. "
             "Cite a turn as [T014] |",
             f"| `{PEOPLE}` | Everyone in DocRepo's People: ID, name, aliases, role and group |",
-            f"| `{VOCABULARY}` | Names and tags and how else they're written: People's aliases and the tag list |",
+            f"| `{VOCABULARY}` | Names, tags and terms, how else they're written and what transcripts have heard them as: "
+            "People's aliases, the tag list and the owner's vocabulary file |",
             f"| `{CLEAN.as_posix()}` | The transcript with its speakers named and corrections made, written by DocRepo when the "
             "owner confirms the speaker map. Not there until then |",
             "", "## The steps", "",
@@ -329,16 +352,22 @@ def _people(model: Model, me: str | None) -> tuple[str, int]:
     return "\n".join(out) + "\n", len(people)
 
 
-def _vocabulary(model: Model, conn: sqlite3.Connection) -> tuple[str, int]:
+def _vocabulary(model: Model, conn: sqlite3.Connection, file: vocabulary.Vocabulary) -> tuple[str, int, int]:
+    """The pack's ``vocabulary.md``: People with aliases and the tag list's glossary tags, joined with the owner's
+    vocabulary file (release 5.244). Its text, its rows, and how many of them have words from the file."""
     out = _head("Vocabulary")
-    out += ["Names and tags, and how else they're written: People's aliases and the tag list. Use it to recognise what the "
-            "transcript misheard, never to change a unit or a number.", "",
-            "| Term | Kind | Also written | What it is | From |", "|---|---|---|---|---|"]
-    rows = [f"| {_cell(p.name)} | person | {_cell('; '.join(p.aliases))} | {_cell(p.role or '')} | People |"
+    out += ["Names, tags and terms, how else they're written, and what transcripts have heard them as: People's aliases, "
+            "the tag list and the owner's vocabulary file. Heard as is what a transcript has been known to mishear a term "
+            "as. Use it to recognise what the transcript misheard, never to change a unit or a number.", "",
+            "| Term | Kind | Also written | Heard as | What it is | From |", "|---|---|---|---|---|---|"]
+    rows = [vocabulary.Row(p.name, "person", list(p.aliases), [], p.role or "", ["People"])
             for p in sorted(model.people.values(), key=lambda p: p.id) if p.aliases]
-    rows += [f"| {_cell(lb.label)} | tag | {_cell('; '.join(lb.aliases))} | {_cell(lb.description)} | tag list |"
+    rows += [vocabulary.Row(lb.label, "tag", list(lb.aliases), [], lb.description, ["tag list"])
              for lb in tagged.read_labels(conn) if lb.status == "glossary"]
-    return "\n".join(out + rows) + "\n", len(rows)
+    joined = vocabulary.join(rows, file)
+    out += [f"| {_cell(r.term)} | {_cell(r.kind)} | {_cell('; '.join(r.also_written))} | {_cell('; '.join(r.heard_as))} | "
+            f"{_cell(r.what)} | {'; '.join(r.sources)} |" for r in joined]
+    return "\n".join(out) + "\n", len(joined), sum(1 for r in joined if vocabulary.FROM_FILE in r.sources)
 
 
 def _old_fingerprint(path: Path) -> str | None:
@@ -353,9 +382,10 @@ def _old_fingerprint(path: Path) -> str | None:
 def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: SafeFS, meeting_id: str,
           tier: str | None = None, transcript: str | None = None, when: datetime | None = None) -> Pack:
     """Write a meeting's pack, or write it again (decisions 1019 to 1021): read the meeting, its notes page, its newest
-    transcript (or the one named) and People and the tag list, and write the pack's six files and the agent's folder's
-    fixed ones. ``conn`` may be read-only: nothing is written to docs.db. A task with no notes and no transcript is
-    refused with ``PackError``, as is a tier or a transcript that isn't one."""
+    transcript (or the one named), People, the tag list and the owner's vocabulary file (made first when it's missing,
+    release 5.244), and write the pack's six files and the agent's folder's fixed ones. ``conn`` may be read-only:
+    nothing is written to docs.db. A task with no notes and no transcript is refused with ``PackError``, as is a tier or a
+    transcript that isn't one, and a refused run writes nothing."""
     when = when or datetime.now().replace(second=0, microsecond=0)
     model = Model(conn)
     t = model.tasks.get(meeting_id)
@@ -395,6 +425,8 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     folder = agent_pack.root_of(data_root) / FOLDER / meeting_id
     pack = Pack(folder, meeting_id, tier, mode, chosen.name if chosen else None, reading.format if reading else None,
                 len(reading.turns) if reading else 0, reading.speakers if reading else 0, blocks)
+    # The owner's vocabulary file is made when it's missing (release 5.244), and never changed once there.
+    pack.vocabulary_made = vocabulary.ensure(fs, data_root)
     who, pack.attendees_from = attendees(model, t, page)
     pack.attendees, pack.attendees_known = len(who), sum(1 for a in who if a.person)
 
@@ -407,7 +439,9 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
             pack.retired.append((CLEAN.as_posix(), why))
 
     people_text, pack.people = _people(model, settings.me)
-    vocabulary_text, pack.vocabulary = _vocabulary(model, conn)
+    file = vocabulary.read(data_root)
+    pack.vocabulary_problems = file.problems
+    vocabulary_text, pack.vocabulary, pack.vocabulary_file = _vocabulary(model, conn, file)
     files: dict[str, str] = {
         README: _readme(meeting_id, tier, mode, when),
         MEETING: _meeting(model, t, follow_up_home(model, meeting_id) or meeting_id, tier, mode, chosen.name if chosen else None, reading,
