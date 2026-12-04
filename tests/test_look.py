@@ -106,6 +106,33 @@ def test_help_shows_only_with_show_hints(qapp):
     parent.deleteLater()
 
 
+def test_show_hints_lets_go_of_help_whose_window_qt_deleted(qapp):
+    """Release 5.236: a Help label Qt had deleted with its window, still held by Python, made Show hints raise "Internal
+    C++ object (Help) already deleted"."""
+    import shiboken6
+
+    parent = QWidget()
+    held = Help("Ctrl+Enter saves.", parent)  # still held here, as a window's attribute would hold it
+    shiboken6.delete(parent)
+    assert not shiboken6.isValid(held)
+    set_hints(True)  # raised before
+    set_hints(False)
+    from docrepo.ui import look
+    assert held not in look._gated
+
+
+def test_the_tips_filter_lets_a_stale_wrapper_by(qapp):
+    """Release 5.236: once in the whole Qt run PySide handed the app's event filter a show event for a layout's QWidgetItem
+    (a stale wrapper at a recycled address), and ``isWidgetType`` raised. It's let by now."""
+    from PySide6.QtGui import QShowEvent
+    from PySide6.QtWidgets import QWidgetItem
+
+    from docrepo.ui import look
+
+    item = QWidgetItem(QWidget())
+    assert look._TipsHub().eventFilter(item, QShowEvent()) is False
+
+
 def test_the_date_field_reads_like_the_rest_of_docrepo(qapp):
     """The visual overhaul's O4: "Fri 9 Oct 2026" when you're not in it, YYYY-MM-DD as its value and to type."""
     d = DateField()

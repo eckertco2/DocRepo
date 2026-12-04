@@ -14,6 +14,7 @@ browse tool then shows. The budgets are this computer's (decision 470); the corp
 """
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import platform
@@ -196,7 +197,15 @@ def busiest_project(model) -> tuple[str | None, int]:
 
 
 def _clock(work: Callable[[], object], runs: int) -> tuple[float, object]:
-    """The median time of ``runs`` runs of ``work``, and what the last returned."""
+    """The median time of ``runs`` runs of ``work``, and what the last returned.
+
+    Release 5.236: the garbage is collected first, so the budget timed before doesn't pay its bill on this one's clock;
+    and an operation timed more than once is run once untimed before, so it's timed warm (the files it reads in the
+    computer's cache, its first-call setup done). The daily work and ``rebuild``, timed once, aren't run twice.
+    """
+    if runs > 1:
+        work()
+    gc.collect()
     times, out = [], None
     for _ in range(runs):
         start = time.perf_counter()
@@ -207,8 +216,9 @@ def _clock(work: Callable[[], object], runs: int) -> tuple[float, object]:
 
 def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEFAULT_WORDS, runs: int = 3,
             keys: tuple[str, ...] | None = None) -> list[Timing]:
-    """Time each budget's operation on a data root, ``runs`` times for the quick ones (the median counts) and once for the
-    daily work and ``rebuild``. ``keys`` times only those. The data root and its docs.db are left as they were."""
+    """Time each budget's operation on a data root, ``runs`` times for the quick ones (the median counts, after one run
+    untimed) and once for the daily work and ``rebuild``. ``keys`` times only those. The data root and its docs.db are left
+    as they were."""
     from docrepo import capacity, meeting_rows, notes_page, search, timeline
     from docrepo.captures import read_content
     from docrepo.detail import PageState, Pages
