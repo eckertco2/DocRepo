@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agenda, edits, msg, summary as qs
+from docrepo import agenda, edits, msg, summary as qs, waits
 from docrepo.config import Settings
 from docrepo.model import Model
 from docrepo.save import CaptureDraft, SaveError, answer_text, email_rows, save_answer, save_capture
@@ -445,3 +445,106 @@ def test_a_regular_meetings_occurrences_arent_subjects_and_regular_meetings_come
     assert "T000901" not in agendas and "T000902" in agendas and MEETING in agendas
     regular = [x for x in agendas if m.task(x).recurrence]
     assert regular == [MEETING] and agendas[-len(regular):] == regular  # after the other agendas
+
+
+# ---- what you're waiting on someone for (release 5.235, decision 1037) ----
+WALKTHROUGH, Q4_COST, GEARBOX = "T000002", "T000003", "T000005"  # the owner's alone; Parked and the owner's; closed, Mike's on it
+
+
+def wait_on(conn, task: str, people=(MIKE,), follow_up: date | None = None, at: str = "2026-10-06 09:00:00") -> int:
+    """A wait on ``people`` for ``task``, as Log progress starts one, since Tue 6 Oct."""
+    return waits.start(conn, Model(conn), task, at=at, line="Asked for the marked-up drawings", on=list(people), follow_up=follow_up,
+                       via="test")
+
+
+def test_a_task_waiting_on_someone_not_on_it_is_in_their_waiting_on(sample_conn):
+    assert WALKTHROUGH not in [x for xs in builder(sample_conn).person_lists(MIKE) for x in xs]  # Mike isn't on it
+    wait_on(sample_conn, WALKTHROUGH)
+    on, you, other = builder(sample_conn).person_lists(MIKE)
+    assert WALKTHROUGH in on and WALKTHROUGH not in (*you, *other) and INSTALLATION in on
+    s = summary_of(sample_conn, f"person:{MIKE}")
+    sec = s.section("waiting_on")
+    assert "Verification walkthrough readiness" in sec.body and "Installation" in sec.body and sec.count == "2"
+    assert any(ch.text == "2 waiting on Mike" for ch in s.chips)
+
+
+def test_a_wait_on_the_lead_with_you_assigned_is_waiting_on_them_not_on_you(sample_conn):
+    c = sample_conn
+    c.execute("INSERT INTO task_people (task, person, role) VALUES (?, ?, 'lead'), (?, 'P001', 'assignee')", (RIGGING, MIKE, RIGGING))
+    assert builder(c).person_lists(MIKE)[1] == [RIGGING]  # Mike's waiting on you, until you wait on him
+    wait_on(c, RIGGING)
+    on, you, _other = builder(c).person_lists(MIKE)
+    assert RIGGING in on and RIGGING not in you
+    s = summary_of(c, f"person:{MIKE}")
+    assert s.section("waiting_you") is None and "Rigging plan" in s.section("waiting_on").body
+
+
+def test_a_routine_task_waiting_on_them_stays_under_waiting_on(sample_conn):
+    c = sample_conn
+    c.execute("UPDATE tasks SET recurrence = 'Weekly' WHERE id = ?", (RIGGING,))
+    wait_on(c, RIGGING)
+    s = summary_of(c, f"person:{MIKE}")
+    assert "Rigging plan" in s.section("waiting_on").body
+    assert s.section("routine") is None or "Rigging plan" not in s.section("routine").body
+
+
+def test_a_parked_tasks_open_wait_is_listed(sample_conn):
+    wait_on(sample_conn, Q4_COST)
+    assert Model(sample_conn).task(Q4_COST).state == "Parked"
+    assert Q4_COST in builder(sample_conn).person_lists(MIKE)[0]
+    assert "Q4 cost reduction" in summary_of(sample_conn, f"person:{MIKE}").section("waiting_on").body
+
+
+def test_an_ended_wait_and_a_closed_tasks_wait_arent_listed(sample_conn):
+    c = sample_conn
+    wait_on(c, WALKTHROUGH)
+    m = Model(c)
+    waits.end(c, m, waits.current(m, WALKTHROUGH), "2026-10-07 10:00:00", waits.GOT_IT, "test")
+    wait_on(c, GEARBOX)  # closed: its wait isn't open
+    on, you, other = builder(c).person_lists(MIKE)
+    assert WALKTHROUGH not in (*on, *you, *other) and GEARBOX not in (*on, *you, *other)
+
+
+def test_with_no_owner_set_the_wait_is_listed_and_counted(sample_conn):
+    wait_on(sample_conn, WALKTHROUGH)
+    b = qs.Builder(Model(sample_conn), TODAY, None, sample_conn)
+    on, you, other = b.person_lists(MIKE)
+    assert on == [WALKTHROUGH] and not you and {INSTALLATION, RIGGING} <= set(other)
+    mike = qs.subject_of(b.m, f"person:{MIKE}", None)
+    s = b.build(mike)
+    assert s.section("waiting_on").extra == "you're waiting on them" and s.section("other").title == "Mike's tasks"
+    assert any(ch.text == "1 waiting on Mike" for ch in s.chips) and not any("waiting on you" in ch.text for ch in s.chips)
+    assert b.count_line(mike) == f"{len(other) + 1} open"
+
+
+def test_waiting_ons_words_say_which_kind_it_holds(sample_conn):
+    assert builder(sample_conn).waiting_words([INSTALLATION], MIKE) == "you lead, they're on it"
+    wait_on(sample_conn, WALKTHROUGH)
+    wait_on(sample_conn, Q4_COST)
+    b = builder(sample_conn)
+    assert b.waiting_words([WALKTHROUGH, Q4_COST], MIKE) == "you're waiting on them"
+    assert b.waiting_words([WALKTHROUGH, Q4_COST, INSTALLATION], MIKE) == "2 you're waiting on · 1 you lead, they're on it"
+    assert summary_of(sample_conn, f"person:{MIKE}").section("waiting_on").extra == "2 you're waiting on · 1 you lead, they're on it"
+    assert b.count_line(qs.subject_of(b.m, f"person:{MIKE}", "P001")) == "3 with you"
+
+
+def test_needs_a_word_takes_a_wait_whose_follow_up_day_has_come(sample_conn):
+    wait_on(sample_conn, WALKTHROUGH, follow_up=date(2026, 10, 12))
+    assert "Verification walkthrough" not in summary_of(sample_conn, f"person:{MIKE}").markdown  # not yet: Mon 12 Oct
+    md = summary_of(sample_conn, f"person:{MIKE}", date(2026, 10, 12)).markdown
+    line = next(x for x in md.splitlines() if x.startswith("- Verification walkthrough readiness: "))  # its date, as a row's
+    assert "### Needs a word" in md and line.endswith(", no reply from Mike since Tue")
+
+
+def test_a_person_and_a_label_take_the_task_waiting_on_them_with_that_label(sample_conn):
+    b = builder(sample_conn)
+    assert WALKTHROUGH not in b.chosen_tasks(qs.subject_of(b.m, f"person:{MIKE} + label:Safety", "P001"))
+    wait_on(sample_conn, WALKTHROUGH)  # Safety's
+    wait_on(sample_conn, Q4_COST)  # Profitability's, and Parked
+    b = builder(sample_conn)
+    safety = qs.subject_of(b.m, f"person:{MIKE} + label:Safety", "P001")
+    assert WALKTHROUGH in b.chosen_tasks(safety) and Q4_COST not in b.chosen_tasks(safety)
+    assert "Verification walkthrough readiness" in b.build(safety).section("waiting_on").body
+    money = qs.subject_of(b.m, f"person:{MIKE} + label:Profitability", "P001")
+    assert "Q4 cost reduction" in b.build(money).section("waiting_on").body  # Parked, and still listed
+    assert b.count_line(money) == "1 open"
