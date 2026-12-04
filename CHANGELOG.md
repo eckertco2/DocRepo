@@ -4,7 +4,7 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train after 5.235's
+## Next train
 
 The settling train of Thursday 2026-12-10 (decision 467: fixes, polish and consolidation only, after the projects of the second train of 2026-12-03), unless the owner says otherwise.
 
@@ -12,9 +12,9 @@ The settling train of Thursday 2026-12-10 (decision 467: fixes, polish and conso
 |---|---|---|
 | 5.236 | 2026-12-03 | Fixes for the settling train: four faults found while checking earlier trains, and one the test drafted for the train of 2026-12-02 reported (the design workspace's `docs/backlog.md`, item 19). **A save that failed no longer leaks into the next one:** when docs.db's COMMIT failed, its transaction stayed open, so the next change joined it and saved the failed one's writes with its own; now it's rolled back, and the error raised is still the one that says why. **Turning Show hints on or off no longer fails** with "Internal C++ object (Help) already deleted" once a window that had help text has gone, and the app's key-tips filter lets by a stale object PySide can hand it after a window closes, rather than raising. **In a workspace, Stop working on it from a chain card's menu** turns the bar's toggle back to Work on this at once, as pressing the toggle does, rather than when the workspace is next drawn; any other change to Now does the same for an open workspace. **`timings`** runs each quick operation once untimed before timing it three times, and collects the garbage first, so a cold cache or the budget timed before doesn't land on its time. In the tests only: a key pressed with Shift in one test file no longer leaves Qt thinking Shift is held for the next (two workspace tests failed after some earlier files). No schema change, no new setting, no new package. |
 
-## Next train
+## Fourth train of 2026-12-03
 
-Release 5.235 alone: three fixes from the owner's voice memo of 2026-12-03 (the design workspace's `docs/mods/fixes-2026-12-03-plan.md`). A fault the owner reports ships at once, as a train of its own (decision 466), so it's pushed alone once it's merged, at the owner's word; not pushed yet. No schema change, no new package, and no new view, window, field, `**` name or glossary term.
+Release 5.235 alone, pushed to GitHub on Thursday 2026-12-03 at the owner's word ("Yes, ship it"): three fixes from the owner's voice memo of 2026-12-03 (the design workspace's `docs/mods/fixes-2026-12-03-plan.md`). A fault the owner reports ships at once, as a train of its own (decision 466). A person's quick summary shows what you're waiting on them for; a task you close leaves Today, under Done today, and comes back if the close is taken back the same day; **Clear finished** on the Today panel's top-line menu; and a single click on a task in the Today panel does nothing, its page shown by Enter or **Details** on its menu. The schema stays 32, no package is new, and nothing new to learn beyond Clear finished and Details, so the train of 2026-12-10 still settles. The version is 5.235. Its corporate test is the design workspace's `handoff/docrepo/release-5-235-test.md`.
 
 | Release | Date | What |
 |---|---|---|
