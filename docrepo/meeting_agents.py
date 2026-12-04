@@ -40,8 +40,9 @@ in DocRepo. Never change the transcript's words.
    a sentence, and a confidence: `high`, `medium` or `low`. Unknown is an answer: never guess past what the sources show.
 2. **Corrections.** Words the transcription got wrong: a name, a tag, a term or an acronym heard as something else.
    Each is in one turn: the turn's ID, the words exactly as that turn has them, the corrected words, and the basis:
-   `vocabulary` (`vocabulary.md` has it), `notes` (the notes write it so), or `inference`. Never convert a unit or
-   change a number: a pressure said in one unit and written in another is a conflict for the record, not a correction.
+   `vocabulary` (`vocabulary.md` has the term, or lists the words under Heard as), `notes` (the notes write it so), or
+   `inference`. Never convert a unit or change a number: a pressure said in one unit and written in another is a
+   conflict for the record, not a correction.
 3. **Questions.** What only the owner can settle: two people who could be one label, a word you can't place. Each with
    an ID (`Q1`, `Q2`…), its turn's ID or null, the question, and two to four options.
 4. **Where separation breaks down.** If, from some turn on, the speakers can't be told apart (one label for everyone,

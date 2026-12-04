@@ -144,9 +144,85 @@ def test_people_and_the_vocabulary(env):
     assert "| P002 | Priya Shah | Priya; PS | Reliability engineer | Engineering | active |" in people
     assert "The owner is P001." in people and pack.people == 7
     vocabulary = text(pack, "vocabulary.md")
-    assert "| Tom Becker | person | Tom; Thomas | Planner | People |" in vocabulary
-    assert "| P-204A | tag | P204A | Cooling water pump | tag list |" in vocabulary
+    assert "| Term | Kind | Also written | Heard as | What it is | From |" in vocabulary
+    assert "| Tom Becker | person | Tom; Thomas |  | Planner | People |" in vocabulary
+    assert "| P-204A | tag | P204A |  | Cooling water pump | tag list |" in vocabulary
     assert "| Todd |" not in vocabulary  # no aliases, nothing to recognise
+
+
+# ---- the owner's vocabulary file (release 5.244, decision 1024) ----
+#: A made-up term no sample text has, to find it wherever it goes.
+TERM = "Quillfen"
+#: The owner's file: a term heard two ways, a tag's other spelling, and a row with no term (line 7).
+OWN = ["# Vocabulary", "", "| Term | Kind | Also written | Heard as | First seen |", "|---|---|---|---|---|",
+       f"| {TERM} | acronym | | quill fen; kill fen | |", "| p204a | tag | | pea two oh four | |", "| | term | | brimwort | |", ""]
+
+
+def own_vocabulary(root: Path, lines: list[str] = OWN) -> Path:
+    path = root / "Config" / "vocabulary.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("\r\n".join(lines).encode("utf-8"))
+    return path
+
+
+def test_the_vocabulary_joins_the_owners_file(env):
+    conn, root, _ = env
+    tagged.add_label(conn, "P-204A", AT, "Cooling water pump", aliases=["P204A"])
+    own_vocabulary(root)
+    pack = build(env, meeting(env))
+    vocabulary = text(pack, "vocabulary.md")
+    assert f"| {TERM} | acronym |  | quill fen; kill fen |  | vocabulary file |" in vocabulary
+    assert "| P-204A | tag | P204A | pea two oh four | Cooling water pump | tag list; vocabulary file |" in vocabulary
+    assert "| Tom Becker | person | Tom; Thomas |  | Planner | People |" in vocabulary
+    assert "Heard as is what a transcript has been known to mishear a term as" in vocabulary
+    assert (pack.vocabulary_file, pack.vocabulary_problems, pack.vocabulary_made) == (2, [7], False)
+    assert (f"People: 7. Vocabulary: {pack.vocabulary} rows, 2 from Config\\vocabulary.md; 1 of its rows can't be read "
+            "(line 7).") in pack.lines()
+
+
+def test_a_pack_is_made_with_rows_it_cant_read_and_names_at_most_five(env):
+    own_vocabulary(env[1], OWN[:4] + ["| | term | | brimwort | |"] * 7)
+    pack = build(env, meeting(env))
+    assert pack.vocabulary_problems == [5, 6, 7, 8, 9, 10, 11] and pack.vocabulary_file == 0
+    assert any(line.endswith("; 7 of its rows can't be read (lines 5, 6, 7, 8, 9…).") for line in pack.lines())
+    assert "| Tom Becker | person |" in text(pack, "vocabulary.md")
+
+
+def test_kb_meeting_makes_the_vocabulary_file_and_then_leaves_it(env, capsys):
+    from docrepo import vocabulary
+
+    conn, root, fs = env
+    init_data_root(root)
+    SETTINGS.save(fs, root)
+    m = meeting(env)
+    path = root / "Config" / "vocabulary.md"
+    assert not path.exists()
+    assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
+    out = capsys.readouterr().out
+    assert "0 from Config\\vocabulary.md, made it." in out and len(out.strip().split("\n")) <= 10
+    assert path.read_text(encoding="utf-8") == vocabulary.SEED
+    data, when = path.read_bytes(), path.stat().st_mtime_ns
+    assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
+    assert "made it" not in capsys.readouterr().out
+    assert path.read_bytes() == data and path.stat().st_mtime_ns == when
+
+
+def test_a_refused_pack_makes_no_vocabulary_file(env):
+    with pytest.raises(PackError):
+        build(env, "T009999")
+    assert not (env[1] / "Config" / "vocabulary.md").exists()
+
+
+def test_nothing_of_the_vocabulary_file_goes_in_the_log_or_the_lines(env, caplog):
+    own_vocabulary(env[1])
+    m = meeting(env)
+    with caplog.at_level(logging.DEBUG):
+        pack = build(env, m)
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "vocabulary: 2 rows read, 1 can't be read" in logged
+    for word in (TERM, "quill fen", "pea two oh four", "brimwort"):
+        assert word.casefold() not in logged.casefold(), word
+        assert not any(word.casefold() in line.casefold() for line in pack.lines()), word
 
 
 # ---- attendees (decision 1021) ----

@@ -175,11 +175,14 @@ def build_parser() -> argparse.ArgumentParser:
     # Release 5.234 (the design workspace's docs/mods/meeting-processing-plan.md, stage B, decisions 1019 and 1020): the
     # knowledge base's commands for an agent. Each reads docs.db without changing it and writes its pack in System\Agent.
     kb = commands.add_parser("kb", help="the knowledge base's commands for an agent: each reads docs.db without changing it, writes "
-                                        "its pack in System\\Agent in the data root, and changes nothing else")
+                                        "its pack in System\\Agent in the data root, and changes nothing else (kb meeting makes "
+                                        "Config\\vocabulary.md when it's missing)")
     kb_commands = kb.add_subparsers(dest="kb_command", required=True, metavar="KB_COMMAND")
     kb_meeting = kb_commands.add_parser("meeting", help="write a meeting's pack for Copilot's meeting agents (release 5.234): its "
                                                         "notes, its transcript in numbered turns, People and the vocabulary, in "
-                                                        "System\\Agent\\meetings\\<meeting ID>. Run again, it writes it again")
+                                                        "System\\Agent\\meetings\\<meeting ID>. Run again, it writes it again. "
+                                                        "It makes Config\\vocabulary.md, the owner's table of terms, when it's "
+                                                        "missing (release 5.244), and never changes it")
     kb_meeting.add_argument("meeting", metavar="MEETING", help="the meeting's ID, such as T000123")
     kb_meeting.add_argument("--tier", choices=("light", "full"),
                             help="the record's tier (default: full with a transcript, light without)")
