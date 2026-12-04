@@ -13,11 +13,11 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
 
-from docrepo import capacity, repeats, ties
+from docrepo import agenda, capacity, repeats, ties
 from docrepo.config import Settings
 from docrepo.dates import check_date, stamp, to_date, workday_numbers
 from docrepo.db import RECURRENCES, STATES, check_names, next_id, transaction
-from docrepo.model import TASK_COLUMNS, Task, Tie, load_tasks
+from docrepo.model import TASK_COLUMNS, TODAY, Task, Tie, load_tasks
 from docrepo.pages import num
 from docrepo.schedule import days_in, due_after, length_of, placed, week_of
 
@@ -624,6 +624,12 @@ def update_task(conn: sqlite3.Connection, settings: Settings, task_id: str, *, a
 
     A date changed by hand keeps its tie with a new gap, unless ``following`` says the tie moved it (decision 247). What's tied to
     a task moves with its dates, as ``follow`` says, but those in ``leave``. The result says what moved, as ``Logged.followed``.
+
+    Since release 5.235 (the design workspace's ``docs/mods/fixes-2026-12-03-plan.md``, decision 1038) Today follows the state,
+    whichever route changed it (the state menu, Edit task, an Update, Quick edit, a bulk change, Log progress): a task closed
+    leaves Today under Done today, its open item closed as Done by "Today", as Today's own Done closes one; reopened on the day
+    it closed, the item that closing took off comes back in its place, so Undo and Reopen put it back. A collection's is left
+    alone (``_today_follows``).
     """
     unknown = sorted(set(changes) - set(FIELD_NAMES) - {REFERENCES, INVOLVEMENT, TIES})
     if unknown:
@@ -680,6 +686,8 @@ def update_task(conn: sqlite3.Connection, settings: Settings, task_id: str, *, a
         if "state" in columns:
             columns["closed"] = at.date().isoformat() if columns["state"] == "Closed" else None
         _apply_columns(conn, task_id, columns)
+        if "state" in columns and not task.collection:  # a collection's item is left out, not closed (decision 780)
+            _today_follows(conn, task, columns["state"], at)
         if any(k in columns for k in ("title", "description", "current_status", "deadline_desc")):
             from docrepo import tagged
 
@@ -709,6 +717,35 @@ def update_task(conn: sqlite3.Connection, settings: Settings, task_id: str, *, a
         if not following and not task.discarded and ("start" in columns or "due" in columns):
             logged += follow(conn, settings, ties.own_followers(conn, task_id), at, via, leave)
     return logged
+
+
+#: Who closes a task's Today item when the task closes (release 5.235, decision 1038): Today's own word, as its Done says it,
+#: so the item's history reads as it did.
+TODAY_BY = "Today"
+
+
+def _today_items(conn: sqlite3.Connection, task_id: str, where: str = "closed IS NULL", *values: Any) -> list[int]:
+    return [int(r["id"]) for r in conn.execute(f"SELECT id FROM agenda_items WHERE target = ? AND subject = ? AND {where} ORDER BY id DESC",  # noqa: S608 - ``where`` is DocRepo's own; values are parameters
+                                               (TODAY, task_id, *values))]
+
+
+def _today_follows(conn: sqlite3.Connection, task: Task, state: str, at: datetime) -> None:
+    """Today follows a task's state, in ``update_task``'s transaction (release 5.235, decision 1038). Closed: each open Today
+    item of the task closes as Done, by "Today", so it shows under Done today and goes at the day's end. Reopened (any other
+    state) on the day it closed, with no open Today item: the item that closing took off (closed as Done at the moment of the
+    task's last "State → Closed" line) opens again in its place, as Undo after Done puts one back. A Today item done
+    before the task was closed, or a day before, stays done."""
+    if state == "Closed":
+        for item in _today_items(conn, task.id):
+            agenda.close_item(conn, item, how="Done", closed=stamp(at), closed_by=TODAY_BY)
+        return
+    if task.state != "Closed" or task.closed != at.date().isoformat() or _today_items(conn, task.id):
+        return
+    when = conn.execute("SELECT max(at) FROM status_log WHERE task = ? AND field = ? AND to_value = 'Closed'",
+                        (task.id, FIELD_NAMES["state"])).fetchone()[0]
+    taken = _today_items(conn, task.id, "how = 'Done' AND closed = ?", when) if when else []
+    if taken:
+        agenda.reopen_item(conn, taken[0])
 
 
 def _end_own_ties(conn: sqlite3.Connection, task_id: str, source: str, at: datetime, via: str) -> None:

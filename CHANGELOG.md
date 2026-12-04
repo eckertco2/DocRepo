@@ -4,13 +4,21 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Next train after 5.235's
 
 The settling train of Thursday 2026-12-10 (decision 467: fixes, polish and consolidation only, after the projects of the second train of 2026-12-03), unless the owner says otherwise.
 
 | Release | Date | What |
 |---|---|---|
 | 5.236 | 2026-12-03 | Fixes for the settling train: four faults found while checking earlier trains, and one the test drafted for the train of 2026-12-02 reported (the design workspace's `docs/backlog.md`, item 19). **A save that failed no longer leaks into the next one:** when docs.db's COMMIT failed, its transaction stayed open, so the next change joined it and saved the failed one's writes with its own; now it's rolled back, and the error raised is still the one that says why. **Turning Show hints on or off no longer fails** with "Internal C++ object (Help) already deleted" once a window that had help text has gone, and the app's key-tips filter lets by a stale object PySide can hand it after a window closes, rather than raising. **In a workspace, Stop working on it from a chain card's menu** turns the bar's toggle back to Work on this at once, as pressing the toggle does, rather than when the workspace is next drawn; any other change to Now does the same for an open workspace. **`timings`** runs each quick operation once untimed before timing it three times, and collects the garbage first, so a cold cache or the budget timed before doesn't land on its time. In the tests only: a key pressed with Shift in one test file no longer leaves Qt thinking Shift is held for the next (two workspace tests failed after some earlier files). No schema change, no new setting, no new package. |
+
+## Next train
+
+Release 5.235 alone: three fixes from the owner's voice memo of 2026-12-03 (the design workspace's `docs/mods/fixes-2026-12-03-plan.md`). A fault the owner reports ships at once, as a train of its own (decision 466), so it's pushed alone once it's merged, at the owner's word; not pushed yet. No schema change, no new package, and no new view, window, field, `**` name or glossary term.
+
+| Release | Date | What |
+|---|---|---|
+| 5.235 | 2026-12-03 | Three fixes (the design workspace's `docs/mods/fixes-2026-12-03-plan.md`, decisions 1037 to 1040, taken at the owner's "Yes, plan and build A"). **Waits in a person's quick summary** (1037): a task you're waiting on someone for (Log progress, the capture window's Waiting on a reply, Ask for an update) is under **Waiting on** them in their summary, whoever leads it or is assigned to it, Parked too, with an owner set or not; the section's line says "you're waiting on them", "you lead, they're on it" or both counts, and the "waiting on" chip, the count line, What's changed and several subjects together count it too; Copy's Needs a word takes a wait whose follow-up day has come. **A closed task leaves Today** (1038): closing a task any way (its circle, the state menu, Edit task, an Update, Quick edit, a bulk change) takes its Today item off, under Done today, and taking the close back the same day (the state's Undo, setting it back) puts it back in its place; the day's first run takes off what was left on Today for closed and discarded tasks before this release. **Clear finished** (1039), on the Today side panel's top-line menu: closed tasks off Today, and today's done ones out of sight in the panel and the Today view until tomorrow; it says what went ("Cleared: 2 done, 1 closed."). **No click on a Today task** (1040): a single click on a task's row in the side panel (in a band, under Now, or in Due in the next 7 days) does nothing; Enter, or **Details** on its right-click menu, shows its page in the panel, and a double-click opens it as before, with no page left behind it. A note's row keeps its click |
 
 ## Third train of 2026-12-03
 

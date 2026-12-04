@@ -163,16 +163,17 @@ class TodayList:
                               own=self._today_closers(a.id, t.id if t else None))  # Done and Remove, the menu's (decision 883)
         if head is not None:
             head.setExpanded(True)
+        # Done today leaves out what Clear finished cleared today (release 5.235, decision 1039), as the side panel does.
+        done = m.done_on(today, edits.cleared_at(self.conn, today))
         if not m.today_items():
             if not has_tasks(self):
                 say(self, Empty(FIRST, "Today is where the day’s work goes. Make a task, then put it on Today with D, "
                                        "or type a quick task above.", "New task", lambda: self.open_capture(mode="new_task")))
-            elif m.done_on(today):
+            elif done:
                 say(self, Empty(LEFT, "Everything on Today is done."))
             else:
                 say(self, Empty(LEFT, "Nothing on Today. Select a task and press D, or type a quick task above."))
         self._today_due_rows(m, today, grey)
-        done = m.done_on(today)
         if done:
             head = self.tree.add_row(None, None, ["<b>Done today</b>"], grey, selectable=False, span=True)
             for a in done:
@@ -446,6 +447,19 @@ class TodayList:
         out = self._do(lambda: edits.back_on_today(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model()), self.sel)
         if out and tell is not None:
             tell(out.message, None)
+
+    def clear_finished(self, tell: Callable[[str, Callable[[], None] | None], None] | None = None) -> None:
+        """Clear finished (release 5.235, the design workspace's ``docs/mods/fixes-2026-12-03-plan.md``, decision 1039), from
+        the Today side panel's top-line menu: closed tasks' items left on Today go (``edits.tidy_today``), and today's done
+        ones go out of sight until tomorrow, here and in the panel. What went is said where ``tell`` says, and in the
+        status line."""
+        out = self._do(lambda: edits.clear_finished(self.conn, self.ctx.data_root, self.ctx.fs, self._now(), self.model(),
+                                                    self.ctx.keep_state), self.sel)
+        if not out:
+            return
+        if tell is not None:
+            tell(out.message, None)
+        self.say(out.message)
 
     def drop_on_task(self, task_id: str, kind: str = "", paths: list[str] | None = None, found=None) -> None:
         """A drop on a task in the Today view or the Today side panel (decisions 407 and 419): the capture window, opened as

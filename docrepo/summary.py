@@ -6,7 +6,9 @@ facts, then its sections in order, each left out when it has nothing:
 
 - **a person:** Agenda; Waiting on <first name>; <first name>'s waiting on you; <first name>'s other work, folded (decision
   525); Email conversations; What's changed since you last talked; Routine, folded (release 5.165, decision 773: their
-  routine tasks and regular meetings, out of the chips, unless on their agenda or waiting on them);
+  routine tasks and regular meetings, out of the chips, unless on their agenda or waiting on them). Since release 5.235
+  (decision 1037) Waiting on <first name> also holds what you're waiting on them for: each task with an open wait on them
+  (``waits.open_waits``), whoever leads it or is on it, in any state the wait is open in, and with no owner set too;
 - **an agenda** (a meeting, or any task with open items on its agenda): Agenda; Discussed lately, folded; Email
   conversations; What's changed since it was last discussed;
 - **a label** (a parent label takes its sublabels in): Where they stand (decision 532); Needs attention; Other open tasks,
@@ -36,7 +38,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from urllib.parse import quote, unquote
 
-from docrepo import capacity, email_conversations, kinds, tagged, task_tile
+from docrepo import capacity, email_conversations, kinds, tagged, task_tile, waits
 from docrepo.activity import Activity, Line
 from docrepo.dates import long_date, monday_of, short, to_date
 from docrepo.detail import chip, esc, initials, link
@@ -527,6 +529,7 @@ class Builder:
         self._activity: Activity | None = None
         self._labels: dict[str, set[str]] | None = None
         self._tags: dict[str, list[str]] = {}
+        self._waited: dict[str, set[str]] | None = None  # each person's tasks with an open wait on them (decision 1037)
 
     # ---- shared pieces ----
     def first(self, person_id: str) -> str:
@@ -795,13 +798,46 @@ class Builder:
         out.markdown, out.html = copy_text(self, out)
         return out
 
+    def waited_on(self, pid: str) -> set[str]:
+        """The tasks with an open wait on ``pid`` (release 5.235, decision 1037): in any state the wait is open in, Parked
+        too, as release 5.155 keeps a wait open on a Parked task; a collection is left out, and ``waits.open_waits`` already
+        leaves out a closed or discarded task. Worked out once per Builder."""
+        if self._waited is None:
+            self._waited = {}
+            for w in waits.open_waits(self.m).values():
+                t = self.m.tasks.get(w.task)
+                if t is None or t.collection:
+                    continue
+                for p in w.on:
+                    self._waited.setdefault(p, set()).add(w.task)
+        return self._waited.get(pid, set())
+
+    def waiting_words(self, ids: Iterable[str], pid: str) -> str:
+        """Waiting on <first name>'s few grey words (decision 1037): which kind it holds, "you're waiting on them" (only
+        waits), "you lead, they're on it" (only the role, as before) or both counted, "2 you're waiting on · 3 you lead,
+        they're on it"."""
+        ids = list(ids)
+        waited = sum(x in self.waited_on(pid) for x in ids)
+        role = len(ids) - waited
+        if waited and role:
+            return f"{waited} you're waiting on · {role} you lead, they're on it"
+        return "you're waiting on them" if waited else "you lead, they're on it"
+
     def person_lists(self, pid: str) -> tuple[list[str], list[str], list[str]]:
         """A person's open tasks by who acts (decision 525): waiting on them (you lead and they're assigned, or you share a
         role), waiting on you (they lead and you're assigned), and their other work (without you). With no owner set, all
-        of it is their other work."""
+        of it is their other work.
+
+        Since release 5.235 (decision 1037) a task with an open wait on them (``waited_on``) is waiting on them, whoever
+        leads it or is on it, with an owner set or not, and in any state the wait is open in (a Parked one too); it's in
+        that list only. Every reader follows: the summary, its chips and count line, Copy and Several together."""
         waiting_on, waiting_you, other = [], [], []
         me = self.me
+        waited = self.waited_on(pid)
         for t in self.m.tasks.values():
+            if t.id in waited:
+                waiting_on.append(t.id)
+                continue
             if not worklike(t) or pid not in (*t.leads, *t.assignees):
                 continue
             if not me or me not in (*t.leads, *t.assignees):
@@ -840,11 +876,15 @@ class Builder:
         n = len(agenda.agenda or ())
         chips = [Chip(f"<b>{n}</b> to raise", "raise") if n else Chip(f"Nothing to raise with {esc(first)}", "calm")]
         chips += [Chip(f"<b>{late}</b> late", "late")] * bool(late) + [Chip(f"<b>{soon}</b> due in {SOON_DAYS} days", "soon")] * bool(soon)
-        if self.me:  # counts, grey; a list with nothing in it says nothing (decision 522)
-            chips += [Chip(f"<b>{len(waiting_on)}</b> waiting on {esc(first)}")] * bool(waiting_on) + [Chip(f"<b>{len(waiting_you)}</b> waiting on you")] * bool(waiting_you)
+        # Counts, grey; a list with nothing in it says nothing (decision 522). Waiting on them shows with an owner set, or
+        # when any of it is a wait (release 5.235, decision 1037); waiting on you has something only with an owner set.
+        if waiting_on and (self.me or self.waited_on(p.id) & set(waiting_on)):
+            chips.append(Chip(f"<b>{len(waiting_on)}</b> waiting on {esc(first)}"))
+        if waiting_you:
+            chips.append(Chip(f"<b>{len(waiting_you)}</b> waiting on you"))
         sections = [agenda]
         if waiting_on:
-            sections.append(Section("waiting_on", f"Waiting on {first}", str(len(waiting_on)), "you lead, they're on it",
+            sections.append(Section("waiting_on", f"Waiting on {first}", str(len(waiting_on)), self.waiting_words(waiting_on, p.id),
                                     body=self.task_list("waiting_on", waiting_on, more)))
         if waiting_you:
             sections.append(Section("waiting_you", f"{first}'s waiting on you", str(len(waiting_you)), "they lead, you're on it",
@@ -858,6 +898,7 @@ class Builder:
         since = last_day if last_day and (today - last_day).days <= 60 else today - timedelta(days=FIRST_WINDOW_DAYS)
         why = f"since {long_date(since, today)}, when you last talked" if since == last_day else f"in the last {FIRST_WINDOW_DAYS} days"
         involved = {t.id for t in m.tasks.values() if p.id in (*t.leads, *t.assignees) and not t.discarded and not t.meeting}
+        involved |= self.waited_on(p.id)  # and what you're waiting on them for (decision 1037)
         changed = self.changed_section(involved, since, why, activity_href(s, since), {p.id})
         if changed:
             sections.append(changed)
@@ -1006,7 +1047,8 @@ class Builder:
 
     def chosen_tasks(self, s: Subject) -> list[str] | None:
         """The live tasks (not meetings) a combination's people, labels and tags choose, open or not (decision 556): with
-        either of several of one kind, and every kind chosen. None when it has none of them, only agendas."""
+        either of several of one kind, and every kind chosen. None when it has none of them, only agendas. A person chooses
+        the tasks they lead or are on and, since release 5.235 (decision 1037), those with an open wait on them."""
         people = {p.ref for p in s.each() if p.kind == PERSON}
         labels = [p.ref for p in s.each() if p.kind == LABEL]
         tags = [p.ref for p in s.each() if p.kind == TAG]
@@ -1014,16 +1056,27 @@ class Builder:
             return None
         with_label = set().union(*(self.label_task_ids(x) for x in labels)) if labels else None
         with_tag = set().union(*(self.tag_task_ids(x) for x in tags)) if tags else None
+        waited = self.waited_by(s)
         out = []
         for t in self.m.tasks.values():
             if t.discarded or t.meeting:
                 continue
-            if people and not people & {*t.leads, *t.assignees}:
+            if people and not people & {*t.leads, *t.assignees} and t.id not in waited:
                 continue
             if (with_label is not None and t.id not in with_label) or (with_tag is not None and t.id not in with_tag):
                 continue
             out.append(t.id)
         return out
+
+    def waited_by(self, s: Subject) -> set[str]:
+        """The tasks with an open wait on any person a combination chooses (decision 1037)."""
+        return set().union(*(self.waited_on(p.ref) for p in s.each() if p.kind == PERSON))
+
+    def open_chosen(self, s: Subject, every: Iterable[str] | None) -> list[str]:
+        """The chosen tasks a combination counts and lists as open: those the lists show (``worklike``), and since release
+        5.235 (decision 1037) one with an open wait on a chosen person even when it isn't, a Parked one."""
+        waited = self.waited_by(s)
+        return [x for x in every or () if worklike(self.m.task(x)) or x in waited]
 
     def many(self, s: Subject, more: set[str]) -> Summary:
         """Several together (decisions 555 to 560): each chosen person's and agenda's agenda; the chosen tasks, by who acts
@@ -1042,7 +1095,7 @@ class Builder:
         rows = [a for sec in sections for a in sec.agenda or ()]
         on_agendas = {a.task for a in rows if a.task}
         every = self.chosen_tasks(s)
-        open_ids = [x for x in every or () if worklike(m.task(x))]
+        open_ids = self.open_chosen(s, every)  # a Parked task waited on a chosen person too (decision 1037)
         listed = [x for x in open_ids if x not in on_agendas]
         names = [p.ref for p in people]
         facts: list[tuple[str, str]] = []
@@ -1053,7 +1106,8 @@ class Builder:
             keep = set(listed)
             on, you, other = [x for x in on if x in keep], [x for x in you if x in keep], [x for x in other if x in keep]
             if on:
-                lists.append(Section("waiting_on", f"Waiting on {first}", str(len(on)), "you lead, they're on it", body=self.task_list("waiting_on", on, more)))
+                lists.append(Section("waiting_on", f"Waiting on {first}", str(len(on)), self.waiting_words(on, people[0].ref),
+                                     body=self.task_list("waiting_on", on, more)))
             if you:
                 lists.append(Section("waiting_you", f"{first}'s waiting on you", str(len(you)), "they lead, you're on it",
                                      body=self.task_list("waiting_you", you, more)))
@@ -1178,12 +1232,14 @@ class Builder:
 
     # ---- the box ----
     def count_line(self, s: Subject) -> str:
-        """What the box's row says beside a subject (decision 519): "3 to raise · 8 with you", "5 to raise", "14 open · 3 Critical"."""
+        """What the box's row says beside a subject (decision 519): "3 to raise · 8 with you", "5 to raise", "14 open · 3 Critical".
+        A person's "with you" counts what's waiting on them, waits included (decision 1037); with no owner set, "n open"
+        counts their tasks and what you're waiting on them for together."""
         m = self.m
         if s.kind == MANY:
             every = self.chosen_tasks(s)
             raise_n = sum(len(m.open_items_for(p.ref)) for p in s.each() if p.kind in (PERSON, AGENDA))
-            parts = [f"{raise_n} to raise"] * bool(raise_n) + ([f"{sum(worklike(m.task(x)) for x in every)} open"] if every is not None else [])
+            parts = [f"{raise_n} to raise"] * bool(raise_n) + ([f"{len(self.open_chosen(s, every))} open"] if every is not None else [])
             return " · ".join(parts) or "Nothing to raise"
         if s.kind in (LABEL, TAG):
             ts = [m.task(x) for x in (self.label_task_ids(s.ref) if s.kind == LABEL else self.tag_task_ids(s.ref)) if worklike(m.task(x))]
@@ -1194,7 +1250,8 @@ class Builder:
             return f"{raise_n} to raise" if raise_n else "Nothing to raise"
         waiting_on, waiting_you, other = self.person_lists(s.ref)
         with_you = len(waiting_on) + len(waiting_you)
-        parts = [f"{raise_n} to raise"] * bool(raise_n) + ([f"{with_you} with you" if with_you else "none with you"] if self.me else [f"{len(other)} open"])
+        parts = [f"{raise_n} to raise"] * bool(raise_n) + ([f"{with_you} with you" if with_you else "none with you"] if self.me
+                                                           else [f"{len(other) + len(waiting_on)} open"])
         return " · ".join(parts)
 
 
@@ -1230,7 +1287,7 @@ def copy_text(b: Builder, s: Summary) -> tuple[str, str]:
             html.append(f"<ul>{''.join(items)}</ul>" if items else "<p>Nothing to raise.</p>")
         every = b.chosen_tasks(subject)
         if every is not None:
-            hot = [t for t in attention(m, [x for x in every if worklike(m.task(x))], today)
+            hot = [t for t in attention(m, b.open_chosen(subject, every), today)
                    if is_late(m, t, today) or is_soon(m, t, today) or t.urgent or t.priority in ("critical", "high")]
             md.extend([f"### {subject.name}: needs a word", ""] if hot else [f"{subject.name}: nothing open needs a word."])
             items = []
@@ -1261,14 +1318,18 @@ def copy_text(b: Builder, s: Summary) -> tuple[str, str]:
         if subject.kind == PERSON:
             waiting_on, waiting_you, _other = b.person_lists(subject.ref)
             on_agenda = {a.task for a in rows if a.task}
+            # A task you're waiting on them for, once its follow-up day has come, needs a word too (decision 1037).
+            open_w = waits.open_waits(m)
+            late_waits = {x: open_w[x] for x in b.waited_on(subject.ref) if x in open_w and open_w[x].late(today)}
             hot = [t for t in attention(m, [x for x in (*waiting_on, *waiting_you) if x not in on_agenda], today)
-                   if is_late(m, t, today) or is_soon(m, t, today) or t.urgent or t.priority == "critical"]
+                   if is_late(m, t, today) or is_soon(m, t, today) or t.urgent or t.priority == "critical" or t.id in late_waits]
             if hot:
                 md.extend(["", "### Needs a word", ""])
                 items = []
                 for t in hot:
                     when, _cls, _tip = b.when(t)
-                    line = f"{t.title}: {when}" + (", urgent" if t.urgent else "")
+                    line = f"{t.title}: {when}" + (", urgent" if t.urgent else "") + \
+                        (f", {waits.words(m, late_waits[t.id], today)}" if t.id in late_waits else "")
                     md.append(f"- {line}")
                     items.append(f"<li>{esc(line)}</li>")
                 html.append(f"<p><b>Needs a word</b></p><ul>{''.join(items)}</ul>")

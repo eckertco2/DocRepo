@@ -335,11 +335,12 @@ def test_a_tick_can_log_it_as_done_for_today_and_still_open(app, panel):
 
 
 def test_a_closed_task_ticked_closes_as_before_with_undo(app, panel):
-    from docrepo import tasks
-
+    """A task closed with its Today item left open, as closing left it before release 5.235 (decision 1038 closes the item
+    with the task now): its tick still closes the item, with Undo."""
     put_on_today(app)
     item = next(r for r in panel.rows if r.task_id == "T000008").item_id
-    tasks.update_task(app.ctx.conn, app.ctx.settings, "T000008", at=NOW, via="test", state="Closed")
+    app.ctx.conn.execute("UPDATE tasks SET state = 'Closed', closed = '2026-10-08' WHERE id = 'T000008'")
+    app.ctx.conn.commit()
     panel.done(item)
     assert not any(a.id == item for a in Model(app.ctx.conn).today_items()) and app.window.isVisible()
     panel.note_undo.click()
@@ -1215,3 +1216,139 @@ def test_dones_words_say_what_it_does_now(app, panel, monkeypatch):
     assert shown[-1]["Done for today"] == today_panel.DONE_TIP and "Log progress" in today_panel.DONE_TIP
     keys = dict(keymap.PANEL_KEYS)
     assert "Log progress" in keys["Space"] and "Update" not in keys["Space"] and keys["W"].startswith("Work on it")
+
+
+# ---- release 5.235 (docs/mods/fixes-2026-12-03-plan.md): a closed task off Today (1038), Clear finished (1039), no click (1040) ----
+def _closed_left_on_today(app, task="T000012") -> int:
+    """A task closed with its Today item left open, as every close left it before release 5.235: made with SQL."""
+    put_on_today(app, task)
+    app.ctx.conn.execute("UPDATE tasks SET state = 'Closed', closed = '2026-10-07' WHERE id = ?", (task,))
+    app.ctx.conn.commit()
+    app.browse.refresh(render=False)
+    return next(a.id for a in Model(app.ctx.conn).today_items() if a.subject == task)
+
+
+def _folds(panel) -> list[str]:
+    return [w.text() for w in panel.extras if w.objectName() == "tpFold"]
+
+
+def _done_today_in_browse(app) -> list[str]:
+    app.show_browse("today")
+    tree = app.browse.tree
+    heads = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    done = next((h for h in heads if "Done today" in (h.data(0, Qt.ItemDataRole.UserRole + 1) or "")), None)
+    return [] if done is None else [done.child(i).text(0) for i in range(done.childCount())]
+
+
+def test_closing_a_task_by_its_circle_takes_it_off_with_undo(app, panel):
+    """Decision 1038: a task closed from its state menu leaves Today, as Done; Undo puts it back where it was."""
+    put_on_today(app, "T000002")
+    put_on_today(app)
+    put_on_today(app, "T000012")
+    panel.refresh()
+    order = [r.item_id for r in panel.rows]
+    item = next(r for r in panel.rows if r.task_id == "T000008").item_id
+    app.browse.set_state("T000008", "Closed", False, panel.refresh, panel.tell_state)
+    assert item not in [r.item_id for r in panel.rows] and next(a for a in Model(app.ctx.conn).agenda if a.id == item).how == "Done"
+    panel.note_undo.click()
+    assert [r.item_id for r in panel.rows] == order and Model(app.ctx.conn).task("T000008").state != "Closed"
+
+
+def test_the_top_lines_menu_has_clear_finished(app, panel, monkeypatch):
+    menu = panel.top_menu()
+    clear = next(a for a in menu.actions() if a.text() == "Clear finished")
+    assert clear.toolTip() == today_panel.CLEAR_TIP and menu.toolTipsVisible()
+    menu.deleteLater()
+
+
+def test_clear_finished_clears_done_today_and_the_closed_tasks_rows(app, panel):
+    """Decision 1039: the Done today fold goes, a closed task's row left open before goes, the browse window's Today view
+    shows the same, and a Done made after it shows."""
+    put_on_today(app)
+    put_on_today(app, "T000002")
+    done = next(a.id for a in Model(app.ctx.conn).today_items() if a.subject == "T000008")
+    edits.close_today_item(app.ctx.conn, app.ctx.data_root, app.ctx.fs, done, "Done", NOW)
+    closed = _closed_left_on_today(app)
+    db.set_state(app.ctx.conn, today_panel.DONE_OPEN_KEY, "1")
+    panel.hover.open_wide()
+    panel.refresh()
+    assert "Done today · 1" in _folds(panel) and closed in [r.item_id for r in panel.rows]
+    assert len(_done_today_in_browse(app)) == 1
+    panel.clear_finished()
+    assert not any(f.startswith("Done today") for f in _folds(panel)) and closed not in [r.item_id for r in panel.rows]
+    assert panel.note_label.text() == "Cleared: 1 done, 1 closed."
+    assert _done_today_in_browse(app) == []
+    later = next(a.id for a in Model(app.ctx.conn).today_items() if a.subject == "T000002")
+    edits.close_today_item(app.ctx.conn, app.ctx.data_root, app.ctx.fs, later, "Done", NOW.replace(hour=15))
+    app.ctx.now = lambda: NOW.replace(hour=15)
+    app.browse.refresh(render=False)
+    panel.refresh()
+    assert "Done today · 1" in _folds(panel) and len(_done_today_in_browse(app)) == 1
+
+
+def test_the_days_first_run_tidies_today(app, panel):
+    """Decision 1038: what was left on Today for a closed task goes in the day's first run (``App.daily``), once."""
+    closed = _closed_left_on_today(app)
+    db.set_state(app.ctx.conn, "daily", "")
+    app.daily()
+    assert closed not in [a.id for a in Model(app.ctx.conn).today_items()]
+
+
+def test_a_click_on_a_task_row_does_nothing(app, panel):
+    """Decision 1040: a single click on a task's row, in a band, does nothing; a note's row still opens its detail."""
+    from PySide6.QtTest import QTest
+
+    put_on_today(app)
+    note_on_today(app)
+    panel.refresh()
+    _wide(panel)
+    row = next(r for r in panel.rows if r.task_id == "T000008")
+    QTest.mouseClick(row.tile, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, row.tile.rect().center())
+    assert panel.detail_id() is None and panel.stack.currentIndex() == 0
+    note = next(r for r in panel.rows if r.task_id is None)
+    QTest.mouseClick(note, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, note.rect().center())
+    assert panel.detail_id() is not None and panel.detail_id()[1] == note.item_id and panel.stack.currentIndex() == 1
+
+
+def test_a_click_on_nows_row_does_nothing(app, panel):
+    from PySide6.QtTest import QTest
+
+    _now_on(app, panel)
+    row = panel.now_row
+    QTest.mouseClick(row, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(row.width() // 2, row.height() // 2))
+    assert panel.detail_id() is None and panel.stack.currentIndex() == 0
+
+
+def test_a_double_click_opens_the_task_with_no_detail_behind_it(app, panel, monkeypatch):
+    from docrepo.ui import task_open
+
+    opened = []
+    monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False, from_today=None: opened.append((task_id, from_today)))
+    put_on_today(app)
+    panel.refresh()
+    _double_click(next(r for r in panel.rows if r.task_id == "T000008"))
+    assert opened == [("T000008", True)] and panel.detail_id() is None
+
+
+def test_details_on_the_menu_and_enter_open_the_detail(app, panel, monkeypatch):
+    put_on_today(app)
+    panel.refresh()
+    row = next(r for r in panel.rows if r.task_id == "T000008")
+    shown = []
+
+    def run(menu, at):
+        lines = {a.text(): a for a in menu.actions() if a.text()}
+        shown.append([t.split("\t")[0] for t in lines])
+        assert lines["Details\tEnter"].toolTip() == today_panel.DETAILS_TIP
+        lines["Details\tEnter"].trigger()
+
+    monkeypatch.setattr(panel, "run_menu", run)
+    panel.row_menu(row, QPoint(0, 0))
+    lines = shown[-1]
+    assert lines.index("Details") == lines.index("Remove from Today") + 1  # after Remove from Today, before any move
+    assert panel.detail_id() == ("task", row.item_id, "T000008") and panel.stack.currentIndex() == 1
+    panel.close_detail()
+    panel.take_keyboard()
+    panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id == "T000008"))
+    key(panel, Qt.Key.Key_Return)
+    assert panel.detail_id() == ("task", row.item_id, "T000008")
