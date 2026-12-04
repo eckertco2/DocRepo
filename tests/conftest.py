@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -154,6 +155,27 @@ def close_log_file():
     for handler in [h for h in root.handlers if h.get_name() == "docrepo-file"]:
         root.removeHandler(handler)
         handler.close()
+
+
+@pytest.fixture(autouse=True)
+def no_keys_held():
+    """After each test that used Qt, no modifier key held (release 5.236). ``QTest.keyClick`` with Shift leaves Qt's
+    offscreen keyboard state saying Shift is held, and ``task_open.shift_held`` reads it, so a later file's double-click
+    opened its task the other way. One bare key release, with no modifier, clears it. The fast run never imports Qt, so
+    there's nothing to do there."""
+    yield
+    if "PySide6.QtWidgets" not in sys.modules:
+        return
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    if QApplication.instance() is None or QGuiApplication.queryKeyboardModifiers() == Qt.KeyboardModifier.NoModifier:
+        return
+    target = QWidget()
+    QTest.keyRelease(target, Qt.Key.Key_Shift, Qt.KeyboardModifier.NoModifier)
+    target.deleteLater()
 
 
 @pytest.fixture

@@ -199,6 +199,22 @@ def test_the_workspace_bars_toggle_both_ways(browse):
     assert now(browse) is None and toggle.text() == current_ui.WORK_ON_THIS
 
 
+def test_stop_from_a_chain_cards_menu_shows_on_the_bars_toggle(browse):
+    """Release 5.236: the toggle went on reading Working on this until the workspace was drawn again."""
+    task_open.open_task(browse, RIGGING)
+    w = workspace_ui.opened(browse)
+    toggle = w.current_button
+    toggle.click()
+    assert toggle.isChecked()
+    menu = tile_ui.tile_menu(browse, RIGGING, w)  # the chain card's menu, as its right-click makes it
+    stop = menu.actions()[0]
+    assert stop.text().split("\t")[0] == current_ui.STOP
+    stop.trigger()
+    assert now(browse) is None
+    assert toggle.text() == current_ui.WORK_ON_THIS and not toggle.isChecked()
+    menu.deleteLater()
+
+
 def test_w_makes_the_selected_task_current(browse):
     browse.set_view("tasks")
     browse.go_task(HOLIDAY)

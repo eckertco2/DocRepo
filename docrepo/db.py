@@ -926,7 +926,10 @@ def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """Run the block as one transaction: committed if it finishes, rolled back if it raises.
 
-    Nested use joins the outer transaction.
+    Nested use joins the outer transaction. A COMMIT that fails (a deferred constraint, a full disk, a database still
+    busy after the wait) leaves SQLite's transaction open, so it's rolled back too, and the error raised: otherwise the
+    next block would find a transaction open, join it, and commit the failed block's writes with its own (release
+    5.236).
     """
     if conn.in_transaction:
         yield conn
@@ -934,10 +937,19 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        _rollback(conn)
         raise
-    conn.execute("COMMIT")
+
+
+def _rollback(conn: sqlite3.Connection) -> None:
+    """Roll back an open transaction, keeping the error that caused it: SQLite may have rolled it back itself already,
+    and a ROLLBACK that fails mustn't hide why."""
+    if not conn.in_transaction:
+        return
+    with contextlib.suppress(sqlite3.Error):
+        conn.execute("ROLLBACK")
 
 
 def format_id(prefix: str, number: int) -> str:

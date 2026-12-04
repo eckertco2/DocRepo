@@ -206,12 +206,15 @@ def _toggled(w, on: bool) -> None:
 
 
 def redraw(browse: BrowseWindow) -> None:
-    """Today as it is now, in the side panel, and in the browse window when it shows Today."""
+    """Today as it is now, in the side panel, and in the browse window when it shows Today; and each workspace's toggle,
+    so taking a task off Now from a menu (a chain card's, the side panel's) shows on its bar at once (release 5.236)."""
     from docrepo.ui import workspace as workspace_ui
 
     browse.ctx.today_changed()
     if browse.view == TODAY and not workspace_ui.is_open(browse):
         browse.render_list()
+    for w in browse.workspaces():
+        sync_toggle(w)
 
 
 def back_to_it(browse: BrowseWindow) -> bool:

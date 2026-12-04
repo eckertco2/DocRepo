@@ -111,6 +111,25 @@ def test_timing_changes_nothing_and_times_every_budget(sample_root):
     assert _files(root) == before
 
 
+def test_an_operation_timed_more_than_once_is_run_once_untimed_first():
+    """Release 5.236: the first budget timed after a long run missed, and was within it straight after."""
+    calls: list[int] = []
+    _t, out = timings._clock(lambda: calls.append(len(calls)) or len(calls), 3)
+    assert len(calls) == 4 and out == 4  # one untimed, then three timed: the median of those
+    calls.clear()
+    timings._clock(lambda: calls.append(0), 1)
+    assert len(calls) == 1  # the daily work and rebuild aren't run twice
+
+
+def test_timing_warm_still_changes_nothing(sample_root):
+    conn, root, _fs = sample_root
+    conn.close()
+    before = _files(root)
+    found = timings.measure(root, Settings(me="P001"), SAMPLE_AS_OF, runs=2, keys=("save", "bin", "board", "state"))
+    assert [x.key for x in found] == ["save", "bin", "board", "state"]
+    assert _files(root) == before
+
+
 def test_the_output_has_counts_and_times_and_no_content(sample_root):
     """Decision 472: never a title, a name or a word of content."""
     conn, root, _fs = sample_root

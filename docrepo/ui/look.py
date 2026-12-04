@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QMenu, QWidget
+from shiboken6 import isValid
 
 from docrepo.ui import tokens
 
@@ -40,10 +41,17 @@ def configure(hints: bool) -> None:
 
 
 def set_hints(on: bool) -> None:
-    """Show hints, at once, in every window."""
+    """Show hints, at once, in every window.
+
+    A gated widget whose window Qt has deleted can still be held by Python a while, so it's still in the set: it's let
+    go, not touched (release 5.236).
+    """
     LOOK.hints = on
     for w in list(_gated):
-        w.apply_gate()
+        if isValid(w):
+            w.apply_gate()
+        else:
+            _gated.discard(w)
 
 
 class _Gate:
@@ -247,7 +255,9 @@ class _TipsHub(QObject):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         kind = event.type()
         if kind == QEvent.Type.Show:
-            if watched.isWidgetType() and watched.isWindow():
+            # isinstance, not isWidgetType: PySide can hand over a stale wrapper of another type (a layout's QWidgetItem)
+            # when a new window takes the address of something gone, and the filter mustn't raise (release 5.236).
+            if isinstance(watched, QWidget) and watched.isWindow():
                 dress_window(watched)
                 from docrepo.ui import motion
 

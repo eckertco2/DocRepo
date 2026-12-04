@@ -112,6 +112,41 @@ def test_a_failed_transaction_changes_nothing():
     assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 0
 
 
+def _deferred_check(conn: sqlite3.Connection) -> None:
+    """Two made-up tables whose foreign key is checked only at COMMIT, so a COMMIT can be made to fail."""
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("CREATE TABLE t_parent (id INTEGER PRIMARY KEY)")
+    conn.execute("CREATE TABLE t_child (id INTEGER PRIMARY KEY, parent INTEGER"
+                 " REFERENCES t_parent(id) DEFERRABLE INITIALLY DEFERRED)")
+
+
+def test_a_failed_commit_is_rolled_back_and_the_next_block_starts_clean():
+    # Release 5.236: a COMMIT that failed left the transaction open, so the next block joined it and committed the
+    # failed block's writes with its own.
+    conn = db.connect_memory()
+    _deferred_check(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        with db.transaction(conn):
+            conn.execute("INSERT INTO people (id, name) VALUES ('P001', 'Me')")
+            conn.execute("INSERT INTO t_child (id, parent) VALUES (1, 99)")  # no parent 99: refused at COMMIT
+    assert not conn.in_transaction
+    with db.transaction(conn):
+        conn.execute("INSERT INTO people (id, name) VALUES ('P002', 'Ann Example')")
+    assert [r[0] for r in conn.execute("SELECT id FROM people")] == ["P002"]
+    assert conn.execute("SELECT count(*) FROM t_child").fetchone()[0] == 0
+
+
+def test_a_failed_rollback_keeps_the_error_that_caused_it():
+    conn = db.connect_memory()
+    with pytest.raises(RuntimeError, match="stop"):
+        with db.transaction(conn):
+            conn.execute("INSERT INTO people (id, name) VALUES ('P001', 'Me')")
+            conn.execute("ROLLBACK")  # SQLite can roll back on its own; the helper's ROLLBACK then has nothing to do
+            raise RuntimeError("stop")
+    assert not conn.in_transaction
+    assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 0
+
+
 def test_ids_count_up_and_skip_used_ones():
     conn = db.connect_memory()
     assert db.next_id(conn, "T") == "T000001"
