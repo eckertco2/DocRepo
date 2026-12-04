@@ -991,9 +991,11 @@ class Model:
         p = (t.priority or "") if t is not None else ""
         return p if p in TODAY_BANDS else ""
 
-    def done_on(self, day: date) -> list[AgendaItem]:
-        """Today's items marked Done on ``day``, the latest first."""
-        done = [a for a in self.agenda if a.target == TODAY and a.how == "Done" and (a.closed or "")[:10] == day.isoformat()]
+    def done_on(self, day: date, after: str | None = None) -> list[AgendaItem]:
+        """Today's items marked Done on ``day``, the latest first. ``after``, a stored time (release 5.235, decision 1039:
+        Clear finished's moment, ``edits.cleared_at``), leaves out those closed at or before it."""
+        done = [a for a in self.agenda if a.target == TODAY and a.how == "Done" and (a.closed or "")[:10] == day.isoformat()
+                and (after is None or (a.closed or "") > after)]
         return sorted(done, key=lambda a: a.closed or "", reverse=True)
 
     def meeting_when(self, target: str, today: date) -> str:

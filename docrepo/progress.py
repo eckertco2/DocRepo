@@ -212,6 +212,9 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         reminder = waits.reminder_for(m, task_id, day) if people else day.isoformat()
         if reminder != t.reminder:
             update["reminder"] = reminder
+    # Since release 5.235 (decision 1038) the Update's own Closed takes the task off Today as it saves, so whether it was on
+    # Today is noted first: Closed then still says it closed its Today item (``Logged.done_today``, the workspace's words).
+    had_today = any(a.subject == task_id for a in m.today_items())
     if kept:
         capture = kept
     else:
@@ -240,6 +243,8 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                 item = next((a for a in now.today_items() if a.subject == task_id), None)
                 if item is not None:
                     edits.close_today_item(conn, data_root, fs, item.id, "Done", at, now)
+                    closed_today = True
+                elif state == CLOSED and had_today:  # the Update's Closed closed it already (decision 1038)
                     closed_today = True
     except Exception as e:  # noqa: BLE001 - whatever it was, the Update is kept and the rest isn't: said, and tried again
         log.warning("Log progress on %s: capture %s kept, the rest rolled back (%s)", task_id, capture, type(e).__name__)

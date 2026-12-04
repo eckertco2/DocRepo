@@ -1,6 +1,6 @@
 """The Today side panel (release 5.43; ``docs/ui-design/wheel-design.md``, section 7, decisions 217 to 223).
 
-The Today view, pinned as a floating strip: a readable list at rest, more on hover, and a task's page on a click. **One list,
+The Today view, pinned as a floating strip: a readable list at rest, more on hover, and a task's page on Enter or Details. **One list,
 not two:** its rows come from what the Today view reads (``views.today_groups``, ``lists.reminders_due``, ``views.today_due_entries``,
 ``Model.done_on``), and Done, Remove, Edit and the box call the browse tool's own methods, so an item done here is done there.
 
@@ -30,6 +30,11 @@ Release 5.200 (the same plan, decisions 885 to 889): while it's widened, the poi
 Due in the next 7 days shows the task's preview beside the panel (``ui/task_preview.py``), in place of the row's tooltip;
 a Due row's click, double-click and right-click are a Today row's, its detail with Add to Today; and the panel shows the
 tooltips it keeps while it isn't the active window.
+
+Release 5.235 (``docs/mods/fixes-2026-12-03-plan.md``, decisions 1039 and 1040): a single click on a task's row, in a band,
+under Now or in Due in the next 7 days, does nothing; the task's detail is Enter on the keyboard's row, or **Details** on its
+right-click menu, and a double-click still opens it as Settings' Open a task in says. A note's row keeps its click. The top
+line's menu has **Clear finished**: closed tasks off Today, and today's done ones out of sight until tomorrow.
 """
 from __future__ import annotations
 
@@ -120,6 +125,10 @@ ROW_MIME = "application/x-docrepo-today-item"
 WORK_ON_TIP = "It becomes the task you're working on, first on Today under Now, and its workspace opens (W)"
 #: Done's tooltip on the panel's menus (release 5.199, decision 884): what it has done since release 5.166 (decision 755).
 DONE_TIP = "Log progress on it, on Closed: Enter takes it off Today"
+#: Clear finished's tooltip on the top line's menu (release 5.235, decision 1039).
+CLEAR_TIP = "Takes closed tasks off Today, and puts today's done ones out of sight until tomorrow"
+#: Details on a task's right-click menu (release 5.235, decision 1040): the panel's detail, which a click no longer opens.
+DETAILS_TIP = "This task's page here in the panel"
 
 QSS = """
 QWidget#todayPanel {{ background: {content}; border: 1px solid {stroke_strong}; }}
@@ -370,10 +379,13 @@ class _Row(_EdgeFrame):
     5.165, decision 772, in place of decision 440's second line): its project, "reminder" and how long it's been carried
     are in its tooltip, and a task's Later and Work on it (release 5.199, decision 880, in place of Later, Done and
     Remove) are drawn over its right-hand end while the pointer is on it, or it's the current row, outside the layout, so
-    nothing moves; a note has none (decision 881). A click opens the panel's detail; a task's double-click opens its
-    workspace (release 5.165, decision 756), and its right-click is the tile's menu (573), with Done and Remove. Since
-    release 5.200 (decision 887) a task's row has no tooltip of its own: resting on it, widened, shows its preview, the
-    project in it, and ``note`` (the row's own words, "On Today since Mon"; ``sub`` when it's not given) under it."""
+    nothing moves; a note has none (decision 881). A note's click opens the panel's detail, where its Edit and Make it a
+    task are; since release 5.235 (the design workspace's ``docs/mods/fixes-2026-12-03-plan.md``, decision 1040) a task's
+    click does nothing, in a band or under Now, and its detail is Enter's and the right-click menu's **Details**. A task's
+    double-click opens its workspace (release 5.165, decision 756), with no detail behind it, and its right-click is the
+    tile's menu (573), with Done, Later…, Remove and Details. Since release 5.200 (decision 887) a task's row has no tooltip
+    of its own: resting on it, widened, shows its preview, the project in it, and ``note`` (the row's own words, "On Today
+    since Mon"; ``sub`` when it's not given) under it."""
 
     def __init__(self, panel: TodayPanel, item_id: int, task_id: str | None, title: str, sub: str, due: DueCell | None,
                  state: str = "", edge: str = "", tile: task_tile.Tile | None = None, note: str | None = None) -> None:
@@ -507,9 +519,10 @@ class _Row(_EdgeFrame):
                 return
         super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - a note's click opens its detail; a task's does nothing (decision 1040)
         self._press = None
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+        if (self.task_id is None and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())):
             self.panel.open_detail(self.item_id)
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
@@ -520,14 +533,11 @@ class _Row(_EdgeFrame):
 class _DueRow(_EdgeFrame):
     """A row of Due in the next 7 days (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``,
     decision 888, amending 440 to 443 for these rows): its clicks are a Today row's, for its task (a key date's row, its
-    task's). A click opens the panel's detail, with Add to Today in place of Done and Remove; a double-click opens it as
-    Settings' Open a task in says (its workspace, to start); a right-click is the tile's menu, with Add to Today and
-    Later… on top. Its Add and Later links stay, and it stays a drop target (decision 407)."""
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        if (event.button() == Qt.MouseButton.LeftButton and self.task_id and self.panel is not None
-                and self.rect().contains(event.position().toPoint())):
-            self.panel.open_detail(None, self.task_id)
+    task's). Since release 5.235 (``docs/mods/fixes-2026-12-03-plan.md``, decision 1040) a click does nothing, as on a
+    task's Today row; its right-click menu's **Details** opens the panel's detail, with Add to Today in place of Done and
+    Remove. A double-click opens it as Settings' Open a task in says (its workspace, to start); a right-click is the tile's
+    menu, with Add to Today, Later… and Details on top. Its Add and Later links stay, and it stays a drop target (decision
+    407)."""
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
         event.accept()
@@ -1164,7 +1174,8 @@ class TodayPanel(QWidget):
 
     def _add_due_section(self, m: Model, today: date) -> None:
         """Due in the next 7 days, folded. Since release 5.200 (decisions 887 and 888) each row previews its task on hover,
-        a key date's its task's, and its click, double-click and right-click are a Today row's (``_DueRow``)."""
+        a key date's its task's, and its click, double-click and right-click are a Today row's (``_DueRow``): since release
+        5.235 (decision 1040) a click does nothing, and the right-click menu's Details opens the detail."""
         mine = db.get_state(self.ctx.conn, TODAY_MINE_KEY) == "1"
         entries = today_due_entries(m, today, self.ctx.settings.me, mine)
         if not self._fold(DUE_OPEN_KEY, f"Due in the next 7 days · {len(entries)}"):
@@ -1186,9 +1197,10 @@ class TodayPanel(QWidget):
                 label.setToolTip("")
 
     def _add_done_section(self, m: Model, today: date) -> None:
-        """Done today, each row with Back on Today (release 5.115, decision 420)."""
-        done = m.done_on(today)
-        if not self._fold(DONE_OPEN_KEY, f"Done today · {len(done)}"):
+        """Done today, each row with Back on Today (release 5.115, decision 420). Since release 5.235 (decision 1039) what
+        was done before Clear finished, that day, is left out; with nothing left, the fold isn't drawn."""
+        done = m.done_on(today, edits.cleared_at(self.ctx.conn, today))
+        if not done or not self._fold(DONE_OPEN_KEY, f"Done today · {len(done)}"):
             return
         for a in done:
             t = m.tasks.get(a.subject) if a.subject else None
@@ -1233,9 +1245,13 @@ class TodayPanel(QWidget):
                                    ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today"), *moves):
                 menu.addAction(label, do).setToolTip(tip)
         else:
+            # Details (release 5.235, decision 1040): the panel's detail, which a click no longer opens; Enter on the
+            # keyboard's row does the same, so it says so, but not on Now's rows, which aren't among the keyboard's.
+            details = "Details" if getattr(row, "on_now", False) else "Details\tEnter"
             own = [("Done for today\tSpace", lambda: self.done(item_id), DONE_TIP),  # release 5.199, decision 884
                    ("Later…", lambda: self.later(task_id, item_id), "Off Today until a later day, when its reminder puts it back"),
-                   ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today; the task stays as it is"), *moves]
+                   ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today; the task stays as it is"),
+                   (details, lambda: self.open_detail(item_id), DETAILS_TIP), *moves]
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                      state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
         if menu is None:
@@ -1252,13 +1268,15 @@ class TodayPanel(QWidget):
     def due_menu(self, row: _EdgeFrame, at: QPoint) -> None:
         """A Due row's right-click (release 5.200, decision 888): the tile's menu for its task, as a Today row's is, with Add
         to Today and Later… on top, as its links are (Add to Today only while it's off Today: a key date's task may be on
-        it). The panel stays open while it is."""
+        it), and since release 5.235 (decision 1040) **Details**, the panel's detail, which a click no longer opens. The
+        panel stays open while it is."""
         task_id = row.task_id
         if not task_id:
             return
         on_today = any(a.subject == task_id for a in self._model().today_items())
         own = [] if on_today else [("Add to Today", lambda: self.browse.add_to_today(task_id), "Put it on Today")]
         own.append(("Later…", lambda: self.later(task_id, None), "Off this list until a later day, when its reminder puts it on Today"))
+        own.append(("Details", lambda: self.open_detail(None, task_id), DETAILS_TIP))  # no Enter: a Due row isn't the keyboard's
         menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                  state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
         if menu is None:
@@ -1765,9 +1783,10 @@ class TodayPanel(QWidget):
         return self._detail[1] if self._detail else None
 
     def open_detail(self, item_id: int | None, task_id: str | None = None) -> None:
-        """A click: the panel widens to show the task's page, to read. A note shows its text. Since release 5.200 (decision
+        """The detail: the panel widens to show the task's page, to read. A note shows its text. Since release 5.200 (decision
         888) a task with no Today item (``item_id`` None, from Due in the next 7 days) opens the same way, with Add to Today
-        in place of Done and Remove; one that's on Today after all opens as its Today row does."""
+        in place of Done and Remove; one that's on Today after all opens as its Today row does. Since release 5.235 (decision
+        1040) a task's is Enter's and its right-click menu's Details; only a note's row opens it on a click."""
         m = self._model()
         if item_id is None:
             if task_id not in m.tasks or m.tasks[task_id].discarded:
@@ -2328,9 +2347,21 @@ class TodayPanel(QWidget):
         dock.setToolTip("Maximised windows stop at the panel, as at the taskbar. It still widens over them under the pointer.")
         self._dock_action = dock
         menu.addAction("Hide", lambda: self.action("close"))
+        menu.setToolTipsVisible(True)
+        clear = menu.addAction("Clear finished", self.clear_finished)  # release 5.235, decision 1039
+        clear.setToolTip(CLEAR_TIP)
         menu.addSeparator()
         menu.addAction("Open wheels config", self.wheels.open_config)
         return menu
+
+    def clear_finished(self) -> None:
+        """Clear finished, on the top line's menu (release 5.235, the design workspace's ``docs/mods/fixes-2026-12-03-plan.md``,
+        decision 1039): the browse tool's own (``TodayList.clear_finished``): closed tasks off Today, and today's done ones
+        out of sight until tomorrow, in Done today here and in the Today view. What went is said under the list
+        ("Cleared: 2 done, 1 closed." or "Nothing to clear.")."""
+        self.browse.clear_finished(tell=self.tell_state)
+        self.refresh()
+        self._update_state()
 
     def move_to_next_screen(self) -> None:
         screens = QGuiApplication.screens()

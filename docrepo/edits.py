@@ -21,9 +21,9 @@ from docrepo import (activity, agenda, bulk, captures, current, notes_page, page
                      waits, whatif)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp, to_date, workday_numbers
-from docrepo.db import transaction
+from docrepo.db import get_state, set_state, transaction
 from docrepo.lists import reminders_due
-from docrepo.model import TODAY, TODAY_BAND_NAMES, TODAY_BANDS, Model, is_person, place_key
+from docrepo.model import TODAY, TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, is_person, place_key
 from docrepo.pages import write_pages, write_task_page
 from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_work
@@ -781,6 +781,86 @@ def close_today_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item
     out = Outcome(f"{what}: {'done' if how == 'Done' else 'taken off Today'}." + (" Its history says so." if a.subject else ""))
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject] if a.subject else [], before))
     log.info("Today item %d closed as %s", item_id, how)
+    return out
+
+
+# ---- a closed task off Today, and Clear finished (release 5.235, decisions 1038 and 1039) ----
+#: Clear finished's moment (decision 1039), a stored time kept in ``app_state``: that day, Done today leaves out what was
+#: closed by then.
+TODAY_CLEARED = "today_cleared"
+
+
+def to_tidy(m: Model) -> tuple[list[AgendaItem], list[AgendaItem]]:
+    """Today's open items on a closed task (left open before release 5.235, when closing a task didn't take it off Today),
+    and those on a discarded task. A collection's is left out, not closed, as decision 780 has it."""
+    closed: list[AgendaItem] = []
+    gone: list[AgendaItem] = []
+    for a in m.open_items_for(TODAY):
+        t = m.tasks.get(a.subject) if a.subject else None
+        if t is None or t.collection:
+            continue
+        if t.discarded:
+            gone.append(a)
+        elif t.state == "Closed":
+            closed.append(a)
+    return closed, gone
+
+
+def tidy_words(closed: int, gone: int) -> str:
+    """What the tidy did, in a line: "Off Today: 2 closed tasks, 1 discarded." or "Nothing to tidy on Today."."""
+    parts = [f"{closed} closed task{'s' if closed != 1 else ''}"] * bool(closed) + [f"{gone} discarded"] * bool(gone)
+    return f"Off Today: {', '.join(parts)}." if parts else "Nothing to tidy on Today."
+
+
+def tidy_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, model: Model | None = None) -> Outcome:
+    """The tidy (release 5.235, the design workspace's ``docs/mods/fixes-2026-12-03-plan.md``, decision 1038): each open Today
+    item whose task is closed closes as Done, and one whose task is discarded as Removed, each by "Today", in one
+    transaction, and the pages they reach are written. Closing a task takes it off Today since this release
+    (``tasks.update_task``); this takes off what was left before, once: ``App.daily`` runs it at start and at each new
+    day, and Clear finished (decision 1039) runs it too. Its log says only how many."""
+    before = model_now(conn, model)
+    closed, gone = to_tidy(before)
+    out = Outcome(tidy_words(len(closed), len(gone)))
+    log.info("Today tidied: %d closed, %d discarded", len(closed), len(gone))
+    if not closed and not gone:
+        hand_back(out, before)
+        return out
+    with transaction(conn):
+        for a in closed:
+            agenda.close_item(conn, a.id, how="Done", closed=stamp(at), closed_by=tasks.TODAY_BY)
+        for a in gone:
+            agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=tasks.TODAY_BY)
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject for a in (*closed, *gone) if a.subject], before))
+    return out
+
+
+def cleared_at(conn: sqlite3.Connection, day: date) -> str | None:
+    """Clear finished's moment when it was used on ``day`` (decision 1039), for ``Model.done_on``'s ``after``; None on any
+    other day, so each day's Done today starts whole."""
+    value = get_state(conn, TODAY_CLEARED)
+    return value if value and value[:10] == day.isoformat() else None
+
+
+def cleared_words(done: int, closed: int, gone: int = 0) -> str:
+    """Clear finished's line (decision 1039): "Cleared: 2 done, 1 closed." or "Nothing to clear."."""
+    parts = [f"{done} done"] * bool(done) + [f"{closed} closed"] * bool(closed) + [f"{gone} discarded"] * bool(gone)
+    return f"Cleared: {', '.join(parts)}." if parts else "Nothing to clear."
+
+
+def clear_finished(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, model: Model | None = None,
+                   keep_state: Callable[[str, str], None] | None = None) -> Outcome:
+    """Clear finished, on the Today side panel's top-line menu (release 5.235, decision 1039): the tidy (``tidy_today``),
+    and the moment kept as ``TODAY_CLEARED``, so Done today shows only what's done after it, until the day ends. Its words
+    say what went: the Done today rows shown until now, and the closed tasks' items the tidy took off. ``keep_state`` is
+    the app's (``AppContext.keep_state``, which keeps the shared Model as it is); ``db.set_state`` without one."""
+    before = model_now(conn, model)
+    day = at.date()
+    done = len(before.done_on(day, cleared_at(conn, day)))
+    closed, gone = to_tidy(before)
+    (keep_state or (lambda key, value: set_state(conn, key, value)))(TODAY_CLEARED, stamp(at))
+    out = tidy_today(conn, data_root, fs, at, before)
+    out.message = cleared_words(done, len(closed), len(gone))
+    log.info("Clear finished: %d done, %d closed, %d discarded", done, len(closed), len(gone))
     return out
 
 

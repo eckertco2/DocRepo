@@ -303,10 +303,23 @@ def _click(row, double: bool = False) -> None:
         QTest.mouseClick(label, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, label.rect().center())
 
 
-def test_a_click_on_a_due_row_opens_its_detail_with_add_to_today(app, panel):
+def _details(panel, row, monkeypatch) -> None:
+    """The row's right-click menu, and its Details (release 5.235, decision 1040)."""
+    def run(menu, at):
+        next(a for a in menu.actions() if a.text().split("\t")[0] == "Details").trigger()
+
+    monkeypatch.setattr(panel, "run_menu", run)
+    QApplication.sendEvent(row, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(4, 4), row.mapToGlobal(QPoint(4, 4))))
+
+
+def test_a_click_on_a_due_row_does_nothing_and_details_opens_it_with_add_to_today(app, panel, monkeypatch):
+    """Since release 5.235 (decision 1040) a click on a Due row does nothing; its right-click menu's Details opens the detail,
+    with Add to Today, as the click did."""
     row = a_due_task_row(panel)
     task = row.task_id
     _click(row)
+    assert panel.detail_id() is None and panel.stack.currentIndex() == 0
+    _details(panel, row, monkeypatch)
     assert panel.detail_id() == ("task", None, task) and panel.stack.currentIndex() == 1
     shown = {k for k, b in panel.detail_buttons.items() if b.isVisibleTo(panel)}
     assert shown == {"back", "add", "edit", "browse"}
@@ -344,7 +357,7 @@ def test_a_right_click_on_a_due_row_is_the_tiles_menu(app, panel, monkeypatch):
     QApplication.sendEvent(row, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(4, 4), row.mapToGlobal(QPoint(4, 4))))
     lines = shown[0]
     assert {"Add to Today", "Later…", "Work on it"} <= set(lines) and "Done for today" not in lines
-    assert lines.index("Work on it") < lines.index("Add to Today") < lines.index("Later…")  # its own after the tile's first, as a Today row's
+    assert lines.index("Work on it") < lines.index("Add to Today") < lines.index("Later…") < lines.index("Details")  # its own after the tile's first
 
 
 def test_a_key_dates_row_does_the_same_for_its_task(app, panel, monkeypatch):
@@ -362,6 +375,8 @@ def test_a_key_dates_row_does_the_same_for_its_task(app, panel, monkeypatch):
     assert panel.preview.card.title.text() == Model(app.ctx.conn).task("T000012").title
     assert panel.preview.card.note.text().startswith("Crane on site, ")
     _click(row)
+    assert panel.detail_id() is None  # a click does nothing since release 5.235 (decision 1040)
+    _details(panel, row, monkeypatch)
     assert panel.detail_id()[2] == "T000012"
 
 

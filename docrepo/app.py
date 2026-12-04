@@ -381,10 +381,13 @@ class CaptureApp(QObject):
 
     # ---- the daily work ----
     def daily(self) -> bool:
-        """At the first start each day: rebuild the capacity calendar and the generated pages. True if it ran."""
+        """At the first start each day: rebuild the capacity calendar and the generated pages. True if it ran. Since release
+        5.235 (decision 1038) it tidies Today first (``edits.tidy_today``): an item left open on a closed or discarded task
+        goes, so those left before closing a task took it off Today go once."""
         now = self.ctx.now()
         if db.get_state(self.ctx.conn, "daily") == now.date().isoformat():
             return False
+        self.ctx.keep(edits.tidy_today(self.ctx.conn, self.ctx.data_root, self.ctx.fs, now, self.ctx.model()).model)
         rows = capacity.rebuild_all(self.ctx.conn, now.date(), self.ctx.settings)
         pages = write_pages(Model(self.ctx.conn), self.ctx.data_root, self.ctx.fs, now.date(), now)
         if search.needs_rebuild(self.ctx.conn):
