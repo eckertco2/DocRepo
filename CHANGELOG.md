@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Train of 2026-12-04
 
-The settling train of Thursday 2026-12-10 (decision 467: fixes, polish and consolidation only, after the projects of the second train of 2026-12-03), unless the owner says otherwise.
+Release 5.236 alone, pushed to GitHub on Friday 2026-12-04 at the owner's word ("If it's ready to push, then push it"): six fixes, built for the settling train of 2026-12-10 (the design workspace's `docs/mods/train-2026-12-10-plan.md` and `docs/backlog.md`, item 19). Since 2026-12-03 a release goes out as soon as it's tested, committed and merged (the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041), ending the weekly trains, so it didn't wait for that Thursday. A save that failed no longer leaves its writes for the next to commit; Show hints and the key-tips filter no longer trip over a window Qt has deleted; the workspace's toggle follows Stop working on it from anywhere; and `timings` times its budgets warm. The schema stays 32, no package is new, and there's nothing new to learn. The version is 5.236. Its corporate test is the design workspace's `handoff/docrepo/release-5-236-test.md`.
 
 | Release | Date | What |
 |---|---|---|
