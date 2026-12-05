@@ -114,8 +114,10 @@ def test_only_in_discarded_gives_the_old_answer_for_every_document(root):
 
 def test_which_documents_only_discarded_captures_brought(made_up):
     m = Model(made_up)
-    assert sorted(d for d in m.documents if m.only_in_discarded(d)) == ["D000003", "D000101", "D000107", "D000109"]
-    assert not any(Model(made_up).only_in_discarded(d) for d in ("D000102", "D000103", "D000104", "D000105", "D000106", "D000110", "D000111"))
+    # Release 5.242 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1075): D000111, saved from the
+    # discarded C000104 on its own task, no longer keeps its document in view: a discarded capture's saved file leaves too.
+    assert sorted(d for d in m.documents if m.only_in_discarded(d)) == ["D000003", "D000101", "D000107", "D000109", "D000111"]
+    assert not any(Model(made_up).only_in_discarded(d) for d in ("D000102", "D000103", "D000104", "D000105", "D000106", "D000110"))
 
 
 def test_worked_out_once_per_model_and_a_new_model_sees_a_change(made_up):
@@ -125,7 +127,7 @@ def test_worked_out_once_per_model_and_a_new_model_sees_a_change(made_up):
     assert m.only_in_discarded("D000101")  # a Model is docs.db as it was read
     again = Model(made_up)
     assert not again.only_in_discarded("D000101") and not again.only_in_discarded("D000107")  # C000103 still holds D000107, discarded
-    assert [d for d in again.documents if again.only_in_discarded(d)] == ["D000003", "D000109"]
+    assert [d for d in again.documents if again.only_in_discarded(d)] == ["D000003", "D000109", "D000111"]  # D000111: release 5.242
     assert all(again.only_in_discarded(d) == Before.only_in_discarded(again, d) for d in again.documents)
 
 
@@ -152,7 +154,9 @@ def test_view_counts_as_before(root, me, days):
 
 def test_the_made_up_counts(made_up):
     counts = views.view_counts(Model(made_up), TODAY, "P001")
-    assert counts["docs"] == 4 + 11 - 4  # the sample's four and the eleven made up, but the four only discarded captures brought
+    # The sample's four and the eleven made up, but the four only discarded captures brought, and D000111, saved only by a
+    # discarded capture (release 5.242, decision 1075).
+    assert counts["docs"] == 4 + 11 - 5
     assert counts["discarded"] == 1 + 5  # T000016, and C000021, C000005, C000101, C000103 and C000104
     assert counts["today"] == 1  # C000106's item; C000107's is closed
     assert counts["unfiled"] == 3
