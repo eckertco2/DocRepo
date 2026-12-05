@@ -664,13 +664,35 @@ class NotesEdit(RichEdit):
         if self.tile_of is None:
             return
         quiet, self._quiet = self._quiet, True
+        retitled = False  # release 5.246
         try:
             for b in list(self.blocks()):
                 if self.kind(b) == "task":
+                    retitled = self._retitle(b) or retitled  # release 5.246
                     self._tile_words(b)
         finally:
             self._quiet = quiet
+        if retitled:  # release 5.246: Ctrl+Z would put the old title back as typed words, so renaming the task back
+            self.document().clearUndoRedoStacks()
         self.viewport().update()
+
+    # release 5.246 (a made tile's task renamed from Tasks, or anywhere else)
+    def _retitle(self, block) -> bool:
+        """A made tile whose task was renamed elsewhere (Tasks' name cell, say): drawn with its new title, as the page draws
+        it when it opens, unless the caret is in it or its words were typed otherwise. Its line stays as the page kept it
+        (``tile_edit.line_of``), so nothing is saved. Whether it changed."""
+        task = tile_edit.task_of(block)
+        t = self.tile(task) if task else None
+        if t is None or tile_edit.renamed(block) or tile_edit.shown_of(block) in (None, t.title):
+            return False
+        if self._in_tile is not None and self._in_tile.block() == block:
+            return False
+        c = QTextCursor(block)
+        c.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        c.insertText(t.title, QTextCharFormat())
+        QTextCursor(block).setBlockFormat(tile_edit.tile_format(block.blockFormat(), task, tile_edit.depth_of(block),
+                                                                tile_edit.stored_of(block), t.title, tile_edit.room_of(block)))
+        return True
 
     def tile_parts(self, b) -> list[tuple[QRect, str, str, str]]:
         """Where a task line's tile parts are, in the viewport (decision 652): its circle, then its days and its marks, each
@@ -1371,6 +1393,19 @@ class NotesEdit(RichEdit):
             self._quiet = quiet
         doc.clearUndoRedoStacks()  # Ctrl+Z would make a made tile a tile to make again, and so a second task
         self.viewport().update()
+
+    # release 5.246 (Tasks, the page's tiles as rows): its one way in to the making above
+    def make_tile_now(self, block) -> str:
+        """A tile to make's task made now, for Tasks (release 5.246: Make it now, or its Who, Due or Today typed in its row):
+        the tile touched, then the page saved as when the caret leaves it, so every tile the save makes is made
+        (``_make_pending``, with ``make_tiles``' message and Undo). Its task, or "" when it isn't made: no ``make_tiles``,
+        no name, a tile above it not made yet, or the making refused (its message says why)."""
+        if self.make_tiles is None or self._making or not tile_edit.to_make(block) or not tile_edit.name_of(block):
+            return ""
+        number = block.blockNumber()
+        block.setUserState(tile_edit.TOUCHED)
+        self.save_now(leaving=True)
+        return tile_edit.task_of(self.document().findBlockByNumber(number))
 
     def remove_tile(self, block) -> None:
         """Backspace on a made tile's empty name (decision 1087): the line off the page; its task stays (``tile_removed``)."""

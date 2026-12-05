@@ -66,16 +66,19 @@ def test_items_are_read_as_you_type(window):
     window.draft_dirty = False
     window.read_items()
     assert not window.draft_dirty and not window._items_timer.isActive()  # the colours aren't a change to the text
-    assert [c.tick.text() for c in window.item_cards.cards] == ["Task", "Decision"]
+    tasks, decision = window.item_cards.cards  # the tasks are rows of one card, the Tasks list (release 5.246)
+    assert tasks is window.item_cards.tasks and [r.name for r in window.item_cards.task_rows] == ["Check the guards"]
+    assert decision.tick.text() == "Decision"
     assert window.item_cards.count.text() == "Save makes 1 task and 1 decision"
     assert "From its items it makes 1 task and 1 decision." in window.does.text()
     assert window.highlighter.kinds == {1: "task", 2: "decision"}
-    # A card's changes go with the draft, and stay.
-    window.item_cards.cards[0].title.textEdited.emit("Check the guards and rails")
-    window.item_cards.cards[1].tick.setChecked(False)
+    # A row's and a card's changes go with the draft, and stay.
+    tasks.table.edited.emit("0", "name", "Check the guards and rails")
+    decision.tick.setChecked(False)
     draft = window.draft()
     assert draft.item_overrides == {"0": {"title": "Check the guards and rails"}, "1": {"off": True}}
-    assert [c.title.text() for c in window.item_cards.cards] == ["Check the guards and rails", "Rails go red"]
+    assert [r.name for r in window.item_cards.task_rows] == ["Check the guards and rails"]
+    assert window.item_cards.cards[1].title.text() == "Rails go red"
     before = set(Model(window.ctx.conn).captures)
     window.save()
     m = Model(window.ctx.conn)

@@ -68,8 +68,9 @@ def test_its_card_is_agenda_today_and_save_puts_the_task_on_today(window):
     window.set_task("T000008")
     window.content.setPlainText("Crane plan.\n- @Mike book the crane **today")
     window.read_items()
-    task, card = window.item_cards.cards
-    assert task.tick.text() == "Task" and card.tick.text() == "Agenda" and card.title.text() == "Today" and card.tick.isChecked()
+    tasks, card = window.item_cards.cards  # the task a row of the Tasks list (release 5.246), its Today ticked
+    assert tasks is window.item_cards.tasks and window.item_cards.task_rows[0].today
+    assert card.tick.text() == "Agenda" and card.title.text() == "Today" and card.tick.isChecked()
     facts = " ".join(x.text() for x in card.findChildren(QLabel))
     assert "puts “Book the crane” on it" in facts
     window.save()

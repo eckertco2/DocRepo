@@ -168,9 +168,9 @@ def test_a_capture_with_the_operator_makes_a_project(window, sample_root):
     window.set_task(REACTOR)
     window.content.setPlainText("Scope agreed.\n**project, Fan gearbox replacement\n**project, **collection, Job aids")
     window.read_items()
-    cards = window.item_cards.cards
-    assert [c.tick.text() for c in cards] == ["Project", "Project"]
-    assert cards[0].tick.isChecked() and not cards[1].tick.isChecked() and not cards[1].tick.isEnabled()
+    rows = window.item_cards.task_rows  # tasks are rows of the Tasks list (release 5.246), a project's with its mark
+    assert [r.project for r in rows] == [True, True] and all(r.facts.startswith("Project") for r in rows)
+    assert not rows[0].off and rows[1].off and rows[1].problem  # a collection can't be a project: Save skips it
     r = save_capture(conn, root, fs, SETTINGS, window.draft(), NOW)
     m = Model(conn)
     made = [m.task(m.captures[c].created_task) for c in r.items if m.captures[c].created_task]

@@ -866,6 +866,7 @@ class CaptureWindow(QWidget):
         self.item_cards.changed.connect(self._item_changed)
         self.item_cards.open_capture.connect(lambda cid: self.ctx.open_capture_page(cid))  # release 5.93
         self.item_cards.go.connect(self._go_line)
+        self.item_cards.rewrite_in(self.content)  # release 5.246: Who and Today on a task's row rewrite its line
         sl.addWidget(self.item_cards)
         sl.addWidget(items_note)
         sl.addStretch()
