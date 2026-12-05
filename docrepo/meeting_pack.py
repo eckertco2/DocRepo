@@ -16,8 +16,10 @@ read-only, and writes the pack and the agent's folder's fixed files, and ``Confi
   table: each name, tag and term, how else it's written and what transcripts have heard it as.
 
 Every file starts with ``agent_pack.DATA_LINE``. A run rewrites the pack in place; a file it no longer uses is retired
-(rewritten as one line saying why), never deleted. ``extract\\transcript_clean.md`` (written when the owner confirms the
-speaker map, from stage D) is left alone while the transcript is the same, and retired when it changes.
+(rewritten as one line saying why), never deleted. ``extract\\transcript_clean.md`` is written from the owner's
+confirmation of this transcript's normalize file (``Imports\\<meeting ID>-confirmed.json``, ``docrepo.meeting_clean``,
+release 5.247), so the same confirmation makes the same file; without one it's left alone while the transcript is the
+same, and retired when it changes.
 
 The pack is captured content: the log says IDs and counts only, and ``Pack.lines`` no title, name or words.
 """
@@ -31,9 +33,21 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from docrepo import agent_pack, items, markup, meeting_agents, notes_page, tagged, transcripts, turns, vocabulary
+from docrepo import (
+    agent_pack,
+    items,
+    markup,
+    meeting_agents,
+    meeting_check,
+    meeting_clean,
+    notes_page,
+    tagged,
+    transcripts,
+    turns,
+    vocabulary,
+)
 from docrepo.config import Settings
-from docrepo.model import Model, Task
+from docrepo.model import Document, Model, Task
 from docrepo.safe_fs import SafeFS
 from docrepo.save import follow_up_home
 
@@ -101,6 +115,15 @@ class Pack:
     vocabulary_made: bool = False
     written: list[str] = field(default_factory=list)
     retired: list[tuple[str, str]] = field(default_factory=list)
+    #: The clean transcript (release 5.247): "made" (written this run from the owner's confirmation), "kept" (as it was),
+    #: "other transcript" (the confirmation kept is for another transcript), or "" (none). With a confirmation used, when
+    #: it was made and how many of its corrections were made and skipped.
+    clean: str = ""
+    confirmed_at: str = ""
+    corrections_made: int = 0
+    corrections_skipped: int = 0
+    #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept.
+    normalize_waiting: bool = False
 
     def lines(self) -> list[str]:
         """At most ten lines, with no title, name or words of the meeting (decision 1020)."""
@@ -120,6 +143,12 @@ class Pack:
         out.append(f"Files written: {len(self.written)} (the rest were as they were).")
         if self.retired:
             out.append("Retired: " + "; ".join(f"{name} ({why})" for name, why in self.retired) + ".")
+        if self.clean in ("made", "kept") and self.confirmed_at:
+            skipped = (f"; {_n(self.corrections_skipped, 'correction')} no longer found, skipped"
+                       if self.corrections_skipped else "")
+            out.append(f"Clean transcript: from your confirmation of {self.confirmed_at}{skipped}.")
+        elif self.clean == "other transcript":
+            out.append("Your confirmation is for an earlier transcript: confirm again.")
         return out[:10]
 
 
@@ -284,7 +313,8 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             "", "## The steps", "",
             f"1. **meeting-normalize** reads this pack and writes `{meeting_id}-normalize.json` in Copilot's folder: the "
             "speaker map, corrections and questions.",
-            f"2. The owner confirms them in DocRepo, which writes `{CLEAN.as_posix()}` here.",
+            f"2. The owner checks and confirms them in DocRepo (`kb meeting {meeting_id} --check`, then the Confirm window; "
+            f"until it comes, `--confirm-as-proposed`), which writes `{CLEAN.as_posix()}` here.",
             f"3. **meeting-extract**, in a new chat, reads only `extract/` and writes `{meeting_id}-extract.md` in Copilot's "
             "folder.",
             f"4. **meeting-reconcile** reads the notes, the clean transcript and the extraction, and writes "
@@ -352,22 +382,67 @@ def _people(model: Model, me: str | None) -> tuple[str, int]:
     return "\n".join(out) + "\n", len(people)
 
 
+def vocabulary_rows(model: Model, conn: sqlite3.Connection, file: vocabulary.Vocabulary) -> list[vocabulary.Row]:
+    """The pack's vocabulary as rows: People with aliases and the tag list's glossary tags, joined with the owner's
+    vocabulary file (release 5.244). The normalize file's check matches a correction against the same rows (release
+    5.247)."""
+    rows = [vocabulary.Row(p.name, "person", list(p.aliases), [], p.role or "", ["People"])
+            for p in sorted(model.people.values(), key=lambda p: p.id) if p.aliases]
+    rows += [vocabulary.Row(lb.label, "tag", list(lb.aliases), [], lb.description, ["tag list"])
+             for lb in tagged.read_labels(conn) if lb.status == "glossary"]
+    return vocabulary.join(rows, file)
+
+
 def _vocabulary(model: Model, conn: sqlite3.Connection, file: vocabulary.Vocabulary) -> tuple[str, int, int]:
-    """The pack's ``vocabulary.md``: People with aliases and the tag list's glossary tags, joined with the owner's
-    vocabulary file (release 5.244). Its text, its rows, and how many of them have words from the file."""
+    """The pack's ``vocabulary.md``: its text, its rows, and how many of them have words from the owner's file."""
     out = _head("Vocabulary")
     out += ["Names, tags and terms, how else they're written, and what transcripts have heard them as: People's aliases, "
             "the tag list and the owner's vocabulary file. Heard as is what a transcript has been known to mishear a term "
             "as. Use it to recognise what the transcript misheard, never to change a unit or a number.", "",
             "| Term | Kind | Also written | Heard as | What it is | From |", "|---|---|---|---|---|---|"]
-    rows = [vocabulary.Row(p.name, "person", list(p.aliases), [], p.role or "", ["People"])
-            for p in sorted(model.people.values(), key=lambda p: p.id) if p.aliases]
-    rows += [vocabulary.Row(lb.label, "tag", list(lb.aliases), [], lb.description, ["tag list"])
-             for lb in tagged.read_labels(conn) if lb.status == "glossary"]
-    joined = vocabulary.join(rows, file)
+    joined = vocabulary_rows(model, conn, file)
     out += [f"| {_cell(r.term)} | {_cell(r.kind)} | {_cell('; '.join(r.also_written))} | {_cell('; '.join(r.heard_as))} | "
             f"{_cell(r.what)} | {'; '.join(r.sources)} |" for r in joined]
     return "\n".join(out) + "\n", len(joined), sum(1 for r in joined if vocabulary.FROM_FILE in r.sources)
+
+
+@dataclass(frozen=True)
+class Said:
+    """A meeting's transcript as the pack reads it (release 5.247, shared by the pack and the normalize file's check, so
+    the check reads exactly what the pack numbered): its file's name, its text, its turns and its fingerprint."""
+
+    name: str
+    text: str
+    reading: turns.Reading
+    fingerprint: str
+
+
+def fingerprint_of(name: str, text: str) -> str:
+    """A transcript's fingerprint: the first 12 hex characters of the SHA-256 of its name and text."""
+    return hashlib.sha256(f"{name}\n{text}".encode()).hexdigest()[:12]
+
+
+def choose_transcript(model: Model, meeting_id: str, name: str | None = None) -> Document | None:
+    """The meeting's transcript a run reads: the one named (case aside), else its newest; None when it has none. A name
+    it hasn't got raises ``PackError``, listing the ones it has."""
+    found = transcripts.meeting_transcripts(model, meeting_id)
+    if name and name.strip():
+        chosen = next((d for d in found if d.name.casefold() == name.strip().casefold()), None)
+        if chosen is None:
+            names = ", ".join(d.name for d in found) or "none"
+            raise PackError(f"{meeting_id} has no transcript named {name.strip()}. Its transcripts: {names}.")
+        return chosen
+    return found[-1] if found else None
+
+
+def read_transcript(data_root: Path, meeting_id: str, doc: Document) -> Said:
+    """A transcript's file read and numbered in turns. One that can't be read raises ``PackError``."""
+    path = transcripts.path_of(data_root, meeting_id, doc.name)
+    try:
+        said = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as e:
+        raise PackError(f"{doc.name} can't be read from {meeting_id}'s Files folder ({e.strerror or e}).") from None
+    return Said(doc.name, said, turns.read(said), fingerprint_of(doc.name, said))
 
 
 def _old_fingerprint(path: Path) -> str | None:
@@ -378,13 +453,43 @@ def _old_fingerprint(path: Path) -> str | None:
     return m.group(1) if m else None
 
 
+def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None, when: datetime) -> None:
+    """The clean transcript (decision 1032, release 5.247): written from the owner's confirmation when it's of this
+    transcript, through ``write_pack_file``, so the same confirmation leaves the file, and its time, as they were.
+    Otherwise it's left alone while the transcript is the one the last run read, and retired when that changes; a
+    confirmation of another transcript isn't used, and stays in ``Imports`` as it is."""
+    folder, meeting_id = pack.folder, pack.meeting
+    path = folder / CLEAN
+    kept = meeting_clean.read_confirmed(data_root, meeting_id)
+    if said is not None and kept is not None and kept.fingerprint == said.fingerprint:
+        cleaned = meeting_clean.clean(meeting_id, said.name, said.reading.turns, kept)
+        pack.clean = "made" if agent_pack.write_pack_file(fs, path, cleaned.text) else "kept"
+        if pack.clean == "made":
+            pack.written.append(CLEAN.as_posix())
+        pack.confirmed_at, pack.corrections_made, pack.corrections_skipped = kept.confirmed_at, cleaned.made, cleaned.skipped
+        log.info("meeting pack %s: clean transcript %s, %d corrections made, %d skipped", meeting_id, pack.clean,
+                 cleaned.made, cleaned.skipped)
+        return
+    fingerprint = said.fingerprint if said else "none"
+    before = _old_fingerprint(folder / MEETING)
+    if path.exists() and before is not None and before != fingerprint:
+        why = "this run has no transcript" if said is None else "the transcript changed"
+        if agent_pack.retire(fs, path, why, when):
+            pack.retired.append((CLEAN.as_posix(), why))
+    if said is not None and kept is not None:
+        pack.clean = "other transcript"
+    elif path.exists() and not agent_pack.is_retired(path):
+        pack.clean = "kept"
+
+
 # ---- making one ----
 def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: SafeFS, meeting_id: str,
           tier: str | None = None, transcript: str | None = None, when: datetime | None = None) -> Pack:
     """Write a meeting's pack, or write it again (decisions 1019 to 1021): read the meeting, its notes page, its newest
     transcript (or the one named), People, the tag list and the owner's vocabulary file (made first when it's missing,
-    release 5.244), and write the pack's six files and the agent's folder's fixed ones. ``conn`` may be read-only:
-    nothing is written to docs.db. A task with no notes and no transcript is refused with ``PackError``, as is a tier or a
+    release 5.244), and write the pack's six files and the agent's folder's fixed ones, and the clean transcript from the
+    owner's confirmation of this transcript when one is kept (release 5.247). ``conn`` may be read-only: nothing is
+    written to docs.db. A task with no notes and no transcript is refused with ``PackError``, as is a tier or a
     transcript that isn't one, and a refused run writes nothing."""
     when = when or datetime.now().replace(second=0, microsecond=0)
     model = Model(conn)
@@ -396,14 +501,7 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     has_notes = has_words(page)
     if not has_notes:  # only a capture's caption and the transcript's file line: no notes to read
         text, blocks = "", 0
-    found = transcripts.meeting_transcripts(model, meeting_id)
-    if transcript:
-        chosen = next((d for d in found if d.name.casefold() == transcript.strip().casefold()), None)
-        if chosen is None:
-            names = ", ".join(d.name for d in found) or "none"
-            raise PackError(f"{meeting_id} has no transcript named {transcript.strip()}. Its transcripts: {names}.")
-    else:
-        chosen = found[-1] if found else None
+    chosen = choose_transcript(model, meeting_id, transcript)
     if not has_notes and chosen is None:
         raise PackError(f"{meeting_id} has no notes and no transcript: there's nothing to prepare.")
     tier = (tier or ("full" if chosen else "light")).strip().lower()
@@ -411,16 +509,9 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
         raise PackError(f"The tier is light or full, not {tier}.")
     mode = BOTH if has_notes and chosen else NOTES_ONLY if has_notes else TRANSCRIPT_ONLY
 
-    reading = said = None
-    if chosen is not None:
-        path = transcripts.path_of(data_root, meeting_id, chosen.name)
-        try:
-            said = path.read_text(encoding="utf-8-sig", errors="replace")
-        except OSError as e:
-            raise PackError(f"{chosen.name} can't be read from {meeting_id}'s Files folder ({e.strerror or e}).") from None
-        reading = turns.read(said)
-    fingerprint = (hashlib.sha256(f"{chosen.name}\n{said}".encode()).hexdigest()[:12]
-                   if chosen is not None and said is not None else "none")
+    said = read_transcript(data_root, meeting_id, chosen) if chosen is not None else None
+    reading = said.reading if said else None
+    fingerprint = said.fingerprint if said else "none"
 
     folder = agent_pack.root_of(data_root) / FOLDER / meeting_id
     pack = Pack(folder, meeting_id, tier, mode, chosen.name if chosen else None, reading.format if reading else None,
@@ -429,14 +520,10 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     pack.vocabulary_made = vocabulary.ensure(fs, data_root)
     who, pack.attendees_from = attendees(model, t, page)
     pack.attendees, pack.attendees_known = len(who), sum(1 for a in who if a.person)
-
-    # The clean transcript is the confirmation of this transcript: kept while it's the same, retired when it changes.
-    before = _old_fingerprint(folder / MEETING)
-    clean = folder / CLEAN
-    if clean.exists() and before is not None and before != fingerprint:
-        why = "this run has no transcript" if fingerprint == "none" else "the transcript changed"
-        if agent_pack.retire(fs, clean, why, when):
-            pack.retired.append((CLEAN.as_posix(), why))
+    _clean_transcript(pack, fs, data_root, said, when)
+    if said is not None and settings.copilot_folder:
+        waiting = meeting_check.normalize_path(settings.copilot_folder, meeting_id).is_file()
+        pack.normalize_waiting = waiting and not pack.confirmed_at  # no confirmation of this transcript is kept
 
     people_text, pack.people = _people(model, settings.me)
     file = vocabulary.read(data_root)
