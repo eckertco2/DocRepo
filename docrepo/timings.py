@@ -3,8 +3,9 @@
 work (``sample_scale``). Not to be confused with ``timing.py``, a template's ties.
 
 It reads and changes nothing. What only reads (the model, the view counts, search, a task page, a task's preview on hover
-since release 5.200, the task tree and the Timeline) is timed on docs.db opened read-only. What writes (saving a capture, a drop on a Today bin and a move on the
-Priorities board since release 5.159, a state change since release 5.163, the daily work and ``rebuild``) is timed on
+since release 5.200, a notes page's tiles since release 5.245, the task tree and the Timeline) is timed on docs.db opened read-only. What writes (saving a capture, a drop on a Today bin and a move on the
+Priorities board since release 5.159, a state change since release 5.163, a page's save that makes its tiles' tasks since
+release 5.245, the daily work and ``rebuild``) is timed on
 a copy of docs.db in memory, with a stand-in for SafeFS that counts the files it would write and writes none, so a page is
 still read from the data root to see whether it changed. What it prints, and keeps in ``System\\diagnostics``, is counts and
 times only (decision 472): never a title, a name or a word of content.
@@ -37,6 +38,10 @@ log = logging.getLogger(__name__)
 REPORT_DIR = Path("System") / "diagnostics"
 #: The words Search everything is timed with: plant words that most engineers' text holds.
 DEFAULT_WORDS = "pump seal drawing"
+#: How many made tiles a notes page is timed with (release 5.245, the design workspace's docs/mods/notes-tasks-plan.md,
+#: decision 1100), and how many tiles to make its save makes.
+PAGE_TILES = 50
+SAVE_TILES = 5
 #: The note saved on the busiest task, in the copy in memory only. Made up.
 NOTE = "Timings check: a made-up note on the pump seal, saved to a copy of docs.db in memory and never kept."
 #: The file Save's check of versions looks for (release 5.206), by a made-up name and hash. Made up.
@@ -60,6 +65,12 @@ BUDGETS = (
     # release 5.215 (decision 932), over every glossary at once, with a made-up instrument list of 5,000 rows beside it.
     Budget("lookup", "The glossary lookup, a key typed, over two glossaries of 25,000 rows", 0.05),
     Budget("page", "A task page with 300 notes", 0.3),
+    # Release 5.245 (the design workspace's docs/mods/notes-tasks-plan.md, decision 1100): the busiest task's notes page with
+    # 50 made tiles more, its lines read and each tile's task drawn (``task_tile.tile``), as the notes editor asks, given
+    # the browse tool's Model; and a save of that page that makes five tiles' tasks (``edits.make_tiles``, then
+    # ``edits.save_page`` with their task lines), each handed the Model the step before handed back.
+    Budget("tiles", "A notes page with 50 tiles", 0.3),
+    Budget("tilesave", "A page's save that makes 5 tasks from its tiles", 1.0),
     # Release 5.200 (the design workspace's docs/mods/today-work-preview-plan.md, decision 885): a task's preview on hover,
     # its facts (``preview.facts``) on the task with the most captures, given the browse tool's Model as it is.
     Budget("preview", "A task's preview on hover, on the busiest task", 0.02),
@@ -254,6 +265,18 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
                 return len(html) + len(notes_page.lines_of(m.pages.get(busiest, "")))
             t, _ = _clock(page, runs)
             out.append(Timing("page", t, runs, f"its task has {notes:,} captures"))
+        if "tiles" in wanted and busiest:
+            from docrepo import task_tile
+            from docrepo.schedule import is_open
+
+            shown = [t.id for t in m.tasks.values() if is_open(t) and not t.discarded][:PAGE_TILES]
+            body = "\n".join([m.pages.get(busiest, ""), *(notes_page.task_line(m.task(x).title, x) for x in shown)])
+
+            def tiles() -> int:
+                lines = notes_page.lines_of(body)
+                return len([task_tile.tile(m, x.ref, today) for x in lines if x.kind == "task" and x.ref in m.tasks])
+            t, drawn = _clock(tiles, runs)
+            out.append(Timing("tiles", t, runs, f"{drawn:,} tiles on a page of {len(notes_page.lines_of(body)):,} lines"))
         if "preview" in wanted and busiest:
             from docrepo import preview
 
@@ -304,7 +327,7 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
             t, chart = _clock(lambda: timeline.build(m, today, timeline.default_start(today), 52), runs)
             out.append(Timing("timeline", t, runs, f"{len(chart.rows):,} rows"))
 
-        if wanted & {"save", "bin", "board", "state", "daily", "rebuild"}:
+        if wanted & {"save", "tilesave", "bin", "board", "state", "daily", "rebuild"}:
             mem = copy_in_memory(conn)
             fs = CountingFS([data_root])
             try:
@@ -317,6 +340,8 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
                     out += _priority_moves(mem, data_root, fs, now, runs, wanted)
                 if "state" in wanted:
                     out += _state_change(mem, data_root, fs, settings, now, runs)
+                if "tilesave" in wanted:
+                    out += _tile_save(mem, data_root, fs, settings, now, runs)
                 if "daily" in wanted:
                     def daily() -> int:
                         capacity.rebuild_all(mem, today, settings)
@@ -485,6 +510,32 @@ def _state_change(mem: sqlite3.Connection, data_root: Path, fs: CountingFS, sett
     t, _ = _clock(change, runs)
     note = f"its task has {caps[task.id]:,} captures; {len(pages_touched(m, [task.id])):,} task pages and Contents.md"
     return [Timing("state", t, runs, note)]
+
+
+def _tile_save(mem: sqlite3.Connection, data_root: Path, fs: CountingFS, settings: Settings, now: datetime, runs: int) -> list[Timing]:
+    """A notes page's save that makes its tiles' tasks (release 5.245, decision 1100), on the copy in memory: five tiles to
+    make on the page of the task with the most captures made under it (``edits.make_tiles``), then the page saved with
+    their task lines (``edits.save_page``), each handed the Model the step before handed back, as the browse tool does; the
+    next run five more. The tiles' names are made up, numbered."""
+    from docrepo import edits, notes_page
+    from docrepo.model import Model
+
+    m = Model(mem)
+    task, notes = busiest_task(m)
+    if not task:
+        return []
+    held, n = [m], [0]
+
+    def make_and_save() -> object:
+        n[0] += 1
+        names = [f"Timings tile {n[0]}.{i}" for i in range(1, SAVE_TILES + 1)]
+        made = edits.make_tiles(mem, data_root, fs, settings, task, [(x, None) for x in names], now, held[0])
+        body = "\n".join([held[0].pages.get(task, ""), *(notes_page.task_line(x, t) for x, t in zip(names, made.undo, strict=True))])
+        saved = edits.save_page(mem, data_root, fs, task, body, now, made.model)
+        held[0] = saved.model or Model(mem)
+        return saved
+    t, _ = _clock(make_and_save, runs)
+    return [Timing("tilesave", t, runs, f"its task has {notes:,} captures")]
 
 
 def counts(data_root: Path) -> list[tuple[str, str]]:

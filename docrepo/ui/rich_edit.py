@@ -24,6 +24,11 @@ window's), each heading has an arrow beside it that folds the lines under it, do
 above; Alt+Shift+- and Alt+Shift++ fold and unfold the section the caret is in, a folded heading says how many lines it
 holds, and the arrow keys pass over a folded section. Folds are only for the draft: everything folded is still saved.
 The notes page (``notes_edit``) has its own folding, with captions and tables.
+
+Tiles (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, release A), in a box that ``takes_tiles``
+(the capture window's and the notes page): Ctrl+T makes the line a tile to make, a task drawn on its line with a dashed
+circle; Enter, Tab and Shift+Tab type a list of them (``tile_edit``). Kept as item lines, ``- **task, Book the crane``,
+which Save makes as items always were.
 """
 from __future__ import annotations
 
@@ -37,7 +42,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QTextEdit, QToolButton, QWidge
 
 from docrepo import markup
 from docrepo.ui.icons import icon
-from docrepo.ui import tokens
+from docrepo.ui import tile_edit, tokens
 
 #: The new look's icons on the format bar (decision 4): the highlight, the lists and the checklist.
 ICONS = {"mark": "highlight", "ul": "bullets", "ol": "numbers", "check": "checklist"}
@@ -108,7 +113,10 @@ def png_bytes(image) -> bytes:
 
 def block_markup(block, headings: bool = True) -> tuple[str, bool]:
     """One block (a line) as markup, and whether it's formatted: a list item, a heading or any mark. With ``headings``
-    off (pasted HTML), a heading's line is read as text, with its marks."""
+    off (pasted HTML), a heading's line is read as text, with its marks. A tile (release 5.245) is its item line."""
+    if tile_edit.is_tile(block):
+        line = tile_edit.line_of(block)
+        return line, bool(line)
     level = block.blockFormat().headingLevel()
     if level and headings and block.textList() is None:  # a heading's words, without marks (release 5.28)
         words = " ".join(block.text().replace("￼", "").replace("\xa0", " ").split())
@@ -221,6 +229,8 @@ class RichEdit(QTextEdit):
     #: The stock headings (release 5.169, the stock headings plan's decision 790), from Settings: under one with nothing
     #: written yet, what belongs there is painted muted on the empty line below (``stock_hint``). None: not in this box.
     stock_headings: Callable[[], Sequence] | None = None
+    #: Whether Ctrl+T makes tiles here (release 5.245, decisions 1083 to 1085): the capture window's box and the notes page.
+    takes_tiles = False
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -245,6 +255,8 @@ class RichEdit(QTextEdit):
             "Ctrl+Shift+X": self.toggle_strike, "Ctrl+Shift+H": self.toggle_highlight, "Ctrl+Shift+L": bullets, "Ctrl+Shift+O": numbers}
         if self.takes_headings:  # OneNote's heading keys, as on the notes page (release 5.28)
             self._keys.update({f"Ctrl+Alt+{n}": (lambda n=n: self.set_heading(n)) for n in range(4)})
+        if self.takes_tiles:  # a tile you type (release 5.245, decision 1084); Ctrl+T was free in both boxes
+            self._keys["Ctrl+T"] = self.ctrl_t
         self._hover = -1
         self._quiet_fold = False
         if self.folds_here:
@@ -468,6 +480,8 @@ class RichEdit(QTextEdit):
         if formatted:
             self.setHtml(markup.to_html(text))
             self.style_headings()
+            if self.takes_tiles:  # a draft's tiles to make, from their item lines (release 5.245)
+                self.tiles_from_lists()
         else:
             self.setPlainText(text)
         cursor = self.textCursor()
@@ -532,8 +546,11 @@ class RichEdit(QTextEdit):
         self.set_highlight(None if self.current_highlight() else "yellow")
 
     def toggle_list(self, numbered: bool) -> None:
-        """Make the line, or the selected lines, a bulleted or numbered list; again takes them out of it."""
+        """Make the line, or the selected lines, a bulleted or numbered list; again takes them out of it. A tile stays a tile
+        (release 5.245): it nests with Tab."""
         cursor = self.textCursor()
+        if tile_edit.is_tile(cursor.block()):
+            return
         style = QTextListFormat.Style.ListDecimal if numbered else QTextListFormat.Style.ListDisc
         lst = cursor.currentList()
         if lst is not None and (lst.format().style() in NUMBERED) == numbered:
@@ -595,10 +612,42 @@ class RichEdit(QTextEdit):
         cursor.endEditBlock()
         return True
 
+    # ---- tiles (release 5.245, decisions 1083 to 1085) ----
+    def ctrl_t(self) -> None:
+        """Ctrl+T: the line, or each selected line, a tile to make; again on one, its words again (``tile_edit.ctrl_t``)."""
+        if tile_edit.ctrl_t(self, self._can_tile):
+            b = self.textCursor().block()
+            if tile_edit.is_tile(b):
+                self.style_tile(b)
+                self.setCurrentCharFormat(QTextCharFormat())
+            self.viewport().update()
+
+    def _can_tile(self, block) -> bool:
+        """Whether a line can be made a tile: not a heading or a table's cell."""
+        return not block.blockFormat().headingLevel() and QTextCursor(block).currentTable() is None
+
+    def style_tile(self, block) -> None:
+        """A tile's look beyond its block's format: the notes page's spacing and a made tile's words (``NotesEdit``)."""
+
+    def tiles_from_lists(self) -> int:
+        """The box's kept tiles to make, read back from their item lines as tiles (``tile_edit.from_lists``)."""
+        n = tile_edit.from_lists(self)
+        if n:
+            for b in self.blocks():
+                if tile_edit.is_tile(b):
+                    self.style_tile(b)
+        return n
+
+    def _paint_tiles(self, p: QPainter, b) -> None:
+        """A tile to make's dashed circle (decision 1090); the notes page paints its made tiles itself."""
+        if tile_edit.to_make(b):
+            tile_edit.paint_to_make(self, p, b)
+
     # ---- checklists (release 5.26, decisions 86 and 91) ----
     def _checkable(self, block) -> bool:
-        """Whether a line can be a checklist line (the notes page leaves out headings, captions and file lines)."""
-        return True
+        """Whether a line can be a checklist line (the notes page leaves out headings, captions and file lines; a tile is a
+        task already, release 5.245)."""
+        return not tile_edit.is_tile(block)
 
     @staticmethod
     def is_check(block) -> bool:
@@ -757,7 +806,7 @@ class RichEdit(QTextEdit):
         doc = self.document()
         targets, b = [], doc.findBlock(start)
         while b.isValid() and b.position() <= end:
-            if b.textList() is None:
+            if b.textList() is None and not tile_edit.is_tile(b):  # nor a tile (release 5.245)
                 targets.append(b)
             b = b.next()
         if not targets:
@@ -1055,6 +1104,10 @@ class RichEdit(QTextEdit):
             on_box = self.checkbox_at(event.position().toPoint()) is not None
             if on_box or self.viewport().cursor().shape() == Qt.CursorShape.PointingHandCursor:
                 self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if on_box else Qt.CursorShape.IBeamCursor)
+            if self.takes_tiles:  # a tile to make's dashed circle says what it is (release 5.245)
+                on_tile = tile_edit.to_make_at(self, event.position().toPoint()) is not None
+                if on_tile or self.viewport().toolTip() == tile_edit.TO_MAKE_TIP:
+                    self.viewport().setToolTip(tile_edit.TO_MAKE_TIP if on_tile else "")
         super().mouseMoveEvent(event)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
@@ -1077,11 +1130,14 @@ class RichEdit(QTextEdit):
             if b.isVisible():
                 if layout.blockBoundingRect(b).top() - self.verticalScrollBar().value() > area.bottom():
                     break
-                if self.is_check(b):
+                if self.is_check(b) or (self.takes_tiles and tile_edit.is_tile(b)):
                     if p is None:
                         p = QPainter(self.viewport())
                         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-                    self._paint_box(p, b)
+                    if self.is_check(b):
+                        self._paint_box(p, b)
+                    else:
+                        self._paint_tiles(p, b)
             b = b.next()
         if p is not None:
             p.end()
@@ -1135,6 +1191,9 @@ class RichEdit(QTextEdit):
 
     @staticmethod
     def _level(block) -> int:
+        """A line's list level: a tile's is its depth plus one, as it's kept (release 5.245)."""
+        if tile_edit.is_tile(block):
+            return tile_edit.depth_of(block) + 1
         lst = block.textList()
         return lst.format().indent() if lst is not None else 0
 
@@ -1203,6 +1262,8 @@ class RichEdit(QTextEdit):
             for i, n in enumerate(order):
                 doc.findBlockByNumber(i).setUserState(FOLDED if n in folded else -1)
             self.refold()
+        if self.takes_tiles:  # its tiles, from their item lines again (release 5.245)
+            self.tiles_from_lists()
         block = doc.findBlockByNumber(min(doc.blockCount() - 1, new_first + offset))
         here = QTextCursor(block)
         here.setPosition(block.position() + min(column, block.length() - 1))
@@ -1226,6 +1287,12 @@ class RichEdit(QTextEdit):
                 self._quiet_fold = False
             self._skip_hidden(1 if key in (Qt.Key.Key_Down, Qt.Key.Key_Right) else -1,
                               bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+            return
+        if self.takes_tiles and tile_edit.is_tile(block):
+            # A tile's Enter, Tab and Backspace (decision 1085); the rest is typing its name, with no list or checklist
+            # started by "- " or "[] " in it.
+            if not tile_edit.key(self, event):
+                QTextEdit.keyPressEvent(self, event)
             return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and block.blockFormat().headingLevel() and cursor.atBlockEnd() \
                 and not cursor.hasSelection():

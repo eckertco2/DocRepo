@@ -66,13 +66,15 @@ class Toast(QFrame):
         self.hide()
 
     # ---- what it says ----
-    def say(self, text: str, error: bool = False, undo: bool = False, ms: int | None = None) -> None:
+    def say(self, text: str, error: bool = False, undo: bool = False, ms: int | None = None, action: str = "Undo") -> None:
         """Show ``text``: with Undo when ``undo``, until dismissed when ``error``, else for ``ms`` or by its length. An
-        empty ``text`` dismisses it."""
+        empty ``text`` dismisses it. ``action`` is the button's word: Undo, unless the message offers one other thing to do
+        (a made tile taken off a page offers Discard it, release 5.245)."""
         if not text:
             self.dismiss()
             return
         self.label.setText(text)
+        self.undo.setText(action)
         self._set_error(error)
         self.undo.setVisible(undo)
         self.close_button.setVisible(error)

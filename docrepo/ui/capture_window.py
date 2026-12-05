@@ -309,6 +309,9 @@ class ContentEdit(RichEdit):
     #: Headings that fold, while the note is taken (release 5.28, mods log round 4).
     takes_headings = True
     folds_here = True
+    #: Ctrl+T makes the line a tile to make, its task made at Save as an item (release 5.245, the design workspace's
+    #: ``docs/mods/notes-tasks-plan.md``, decisions 1083 to 1086).
+    takes_tiles = True
 
     #: Called with read_drop's answer when a drag comes in (release 5.33): an email or a file with no path on disk puts
     #: up the window's DropOverlay, for DocRepo's own drop target; files from File Explorer, its two zones (release 5.145).

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 
-from docrepo import (activity, agenda, bulk, captures, current, notes_page, page_lines, people, priorities, quick, repeats, search, tasks, urgency, views,
+from docrepo import (activity, agenda, bulk, captures, current, markup, notes_page, page_lines, people, priorities, quick, repeats, search, tasks, urgency, views,
                      waits, whatif)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp, to_date, workday_numbers
@@ -154,20 +154,153 @@ def add_note(conn: sqlite3.Connection, task_id: str, typed: str, formatted: bool
     return under
 
 
-def save_page(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: str, body: str, at: datetime) -> Outcome:
+def save_page(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: str, body: str, at: datetime,
+              model: Model | None = None) -> Outcome:
     """The owner's edit of a task's notes page, saved as they type (decision 103): docs.db, the day's version, the
-    search index and the task's Task.md. Nothing goes into the status log (decision 90)."""
-    if task_id not in Model(conn).tasks:
+    search index and the task's Task.md. Nothing goes into the status log (decision 90).
+
+    Since release 5.245 (the design workspace's ``docs/mods/notes-tasks-plan.md``, T8) docs.db is read once at most:
+    ``model``, the browse tool's, when it's docs.db as it is (``model_now``), and after the save the same Model with the
+    page brought up to date (``model_after``), handed back for the browse tool to keep. It read every table four times,
+    about 4 s on the three-year root's busiest page."""
+    before = model_now(conn, model)
+    if task_id not in before.tasks:
         raise EditError(f"There's no task {task_id}.")
     out = Outcome("")
     if not notes_page.put(conn, task_id, body, at, by_owner=True):
         return out
-    search.index_pages(conn, [task_id])
-    sync_descriptions(conn, data_root, task_id, body)
+    after = model_after(before, conn, pages={task_id: body}, at=at)
+    search.index_pages(conn, [task_id], after)
+    if sync_descriptions(conn, data_root, task_id, body, after):
+        after = Model(conn)  # a document's description changed: read again, as that's rare
     try:
-        write_task_page(Model(conn), data_root, fs, task_id, at.date(), at)
+        write_task_page(after, data_root, fs, task_id, at.date(), at)
     except OSError as e:
         out.problems.append(f"Task.md wasn't updated ({type(e).__name__}).")
+    hand_back(out, model_after(after, conn))  # the index's writes since: its tagged labels and its state as it is now
+    return out
+
+
+def model_after(before: Model, conn: sqlite3.Connection, *, pages: dict[str, str] | None = None, new_tasks: Sequence[str] = (),
+                at: datetime | None = None) -> Model:
+    """``before`` brought up to date for a change that only wrote these (release 5.245, the notes plan's T8: "the model is
+    brought up to date for the new tasks only, not rebuilt"): notes ``pages`` saved by the owner at ``at``, and
+    ``new_tasks`` just made, with their parents. A copy: ``before`` stays as it was. Its tagged labels are read again from
+    docs.db (two small queries; their mentions when asked, as ever), and it's docs.db's state as it is now (``read_at``),
+    so the browse tool can keep it. Every other table is as ``before`` read it, which is right only when nothing else
+    changed."""
+    from copy import copy
+
+    from docrepo import tagged
+    from docrepo.model import load_tasks
+
+    after = copy(before)
+    if pages:
+        after.pages = {**before.pages, **pages}
+        if at is not None:
+            day, when = at.date().isoformat(), stamp(at)
+            kept = [e for e in before.page_edits if not (e[0] in pages and e[1] == day)]
+            after.page_edits = sorted([*kept, *((t, day, when) for t in pages)], key=lambda e: (e[1], e[0]))
+    if new_tasks:
+        made = list(dict.fromkeys(new_tasks))
+        after.tasks = {**before.tasks, **load_tasks(conn, made)}
+        marks = ",".join("?" * len(made))
+        links = [(r["child"], r["parent"]) for r in conn.execute(
+            f"SELECT child, parent FROM task_parents WHERE child IN ({marks}) ORDER BY id", made)]  # noqa: S608 - only placeholders
+        after.links = [*before.links, *links]
+        parents, children = dict(before._parents), dict(before._children)
+        for child, parent in links:
+            parents[child] = [*parents.get(child, []), parent]
+            children[parent] = [*children.get(parent, []), child]
+        after._parents, after._children = parents, children
+        after._project_ids, after._projects_of = None, {}
+    after.tagged = tagged.load(conn)
+    after.read_at = None if conn.in_transaction else read_now(conn)
+    return after
+
+
+# ---- tiles you type (release 5.245, the design workspace's docs/mods/notes-tasks-plan.md, release A) ----
+#: Where a task a page's tile made came from, as its record's Created says.
+TILE_VIA = "Notes page"
+
+
+def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, page_task: str,
+               tiles: Sequence[tuple[str, str | int | None]], at: datetime, model: Model | None = None) -> Outcome:
+    """The tasks of a page's tiles to make (decision 1086), made at the page's save once the caret has left them: each a
+    (name, parent), its parent a made tile's task, the number of a tile before it in ``tiles`` (a tile under a tile is its
+    subtask, decision 1085), or None for the page's own task, or, on a meeting's page, its home task (decision 610: the
+    meeting keeps the tile, its follow-ups go under the home). A parent that's gone or discarded is the home too.
+
+    Made in one transaction, then the pages they reach written; the Model isn't read again but brought up to date for the
+    new tasks (``model_after``, T8). The outcome's ``undo`` is the new tasks, in the order made, for ``unmake_tiles``."""
+    from docrepo.pages import pages_touched
+    from docrepo.save import meeting_home
+
+    before = model_now(conn, model)
+    page = before.tasks.get(page_task)
+    if page is None or page.discarded:
+        raise EditError(f"There's no task {page_task} to make tasks under.")
+    home = meeting_home(conn, page_task)
+    made: list[str] = []
+    with transaction(conn):
+        for name, parent in tiles:
+            title = " ".join(name.split())
+            if not title:
+                raise EditError("A tile with no name makes no task.")
+            if isinstance(parent, int) and 0 <= parent < len(made):
+                under = made[parent]
+            elif isinstance(parent, str) and parent in before.tasks and not before.tasks[parent].discarded:
+                under = parent
+            else:
+                under = home
+            made.append(tasks.create_task(conn, settings, title=title, at=at, created_by=TILE_VIA, parents=[under]))
+    after = model_after(before, conn, new_tasks=made)
+    first = after.tasks[made[0]].title if made else ""
+    out = Outcome(f"{first} is now a task" if len(made) == 1 else f"{len(made)} tasks made", undo=made)
+    try:
+        write_pages(after, data_root, fs, at.date(), at, pages_touched(after, made))
+    except OSError as e:
+        out.problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
+    hand_back(out, after)
+    log.info("tiles made on %s's page: %s", page_task, ", ".join(made))
+    return out
+
+
+def unmake_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, page_task: str, task_ids: Sequence[str],
+                 at: datetime, model: Model | None = None) -> Outcome:
+    """The toast's Undo after tiles were made (decision 1086): the new tasks discarded (kept in the Discarded view, nothing
+    deleted), the last made first, and their task lines on the page put back as plain words, list items at the tile's
+    depth, so the next save doesn't make them again. A task that has gained a subtask or an agenda item since is left as
+    it is, and said so."""
+    before = model_now(conn, model)
+    gone, kept = [], []
+    with transaction(conn):
+        for task_id in reversed(list(dict.fromkeys(task_ids))):
+            t = before.tasks.get(task_id)
+            if t is None or t.discarded:
+                continue
+            if any(k not in gone and not before.task(k).discarded for k in before.children_of(task_id)) or before.open_items_for(task_id):
+                kept.append(t.title)
+                continue
+            tasks.set_discarded(conn, settings, task_id, DISCARD_REASON, at=at, via=BROWSE)
+            gone.append(task_id)
+        body = notes_page.get(conn, page_task)
+        lines = body.split("\n") if body else []
+        for i, line in enumerate(lines):
+            x = notes_page.read_line(line)
+            if x.kind == "task" and x.ref in gone:
+                lines[i] = "  " * notes_page.tile_depth(x.level) + "- " + markup.escape_inline(x.text)
+        new = "\n".join(lines)
+        changed = new != body and notes_page.put(conn, page_task, new, at, by_owner=True)
+    if changed:
+        search.index_pages(conn, [page_task])
+    n = len(gone)
+    words = ("Undone: no task was made." if not n else
+             f"Undone: {before.task(gone[0]).title} is discarded, its line plain words again." if n == 1 else
+             f"Undone: the {n} tasks are discarded, their lines plain words again.")
+    out = Outcome(words + (f" Kept, as each has something of its own now: {', '.join(kept)}." if kept else ""))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [page_task, *gone], before))
+    log.info("tiles unmade on %s's page: %s", page_task, ", ".join(gone))
     return out
 
 
@@ -304,10 +437,13 @@ def default_page_description(task_title: str, name: str) -> str:
     return f"{task_title} – {kind} – {name}"
 
 
-def sync_descriptions(conn: sqlite3.Connection, data_root: Path, task_id: str, body: str) -> list[str]:
+def sync_descriptions(conn: sqlite3.Connection, data_root: Path, task_id: str, body: str, model: Model | None = None) -> list[str]:
     """A picture's or attachment's description is the list item under it on the page (decision 125): saving the page
-    keeps it as the document's file description; left empty, the made-up one. Returns the documents changed."""
-    model = Model(conn)
+    keeps it as the document's file description; left empty, the made-up one. Returns the documents changed. ``model``:
+    docs.db as it is, when the caller has it (release 5.245)."""
+    if not notes_page.descriptions(body):
+        return []
+    model = model or Model(conn)
     title = model.task(task_id).title
     changed = []
     with transaction(conn):

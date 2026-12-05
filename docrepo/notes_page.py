@@ -68,6 +68,17 @@ _UNESCAPE = re.compile(r"\\([\]\\])")
 #: A line that's only stored # tasks (release 5.32): ``#[Installation](T000008)``, with a colon or a full stop at most.
 _OWN_HEADING = re.compile(r"(?:#\[[^\]\n]+\]\(T\d+\)[\s:.]*)+")
 _TASK_REF = re.compile(r"\]\((T\d+)\)")
+#: A task line under a tile (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, decision 1085): a
+#: task line as a list item, ``  - [Ring Tom Becker](task:T000232)``, a tile's subtask drawn under it. A task line at the
+#: page's left, ``[Book the crane](task:T000231)``, is ``LINK``'s, as before.
+TASK_ITEM = re.compile(r"^((?:  )*)- \[((?:[^\]\\]|\\.)*)\]\(task:(T\d+)\)$")
+#: The operator a tile to make is written with (release 5.245, decision 1083).
+TILE_OP = "**task, "
+#: A tile to make on a page (release 5.245, decision 1083): an item line, ``- **task, Book the crane``, as the page's
+#: markup keeps it, its two stars escaped (``- \*\*task, Book the crane``). Its list level is the tile's depth, plus one.
+#: Only as ``tile_line`` writes it, so a page reads back as it was kept: ``**t,``, no space after the comma, or spaces
+#: before or after the name, stay words.
+TILE = re.compile(r"^((?:  )*)- \\\*\\\*task, (\S(?:.*\S)?)$")
 
 
 @dataclass(frozen=True)
@@ -98,6 +109,9 @@ def read_line(line: str) -> Line:
     m = ITEM.match(line)
     if m:
         return Line("picture" if m.group(2) else "attachment", _UNESCAPE.sub(r"\1", m.group(3)), len(m.group(1)) // 2 + 1, m.group(4))
+    m = TASK_ITEM.match(line)
+    if m:  # a task line as a list item (release 5.245): a tile's subtask, at its list level
+        return Line("task", _UNESCAPE.sub(r"\1", m.group(2)), len(m.group(1)) // 2 + 1, m.group(3))
     if line.startswith("|"):
         return Line("row", line)
     if line.startswith(("\\#", "\\[", "\\|")):
@@ -121,9 +135,34 @@ def caption_line(text: str, capture_id: str) -> str:
     return f"[{_link_text(text)}](capture:{capture_id})"
 
 
-def task_line(text: str, task_id: str) -> str:
-    """A task made from the notes, as one line on the page they came from (release 5.83, the task pane review's R4b)."""
-    return f"[{_link_text(text)}](task:{task_id})"
+def task_line(text: str, task_id: str, level: int = 0) -> str:
+    """A task made from the notes, as one line on the page they came from (release 5.83, the task pane review's R4b). At a
+    list ``level`` of 2 or more (release 5.245), a list item at that level: a tile's subtask, drawn under it."""
+    head = "  " * (level - 1) + "- " if level > 1 else ""
+    return f"{head}[{_link_text(text)}](task:{task_id})"
+
+
+def tile_line(words: str, depth: int = 0) -> str:
+    """A tile to make, as a page keeps it (release 5.245, decision 1083): an item line at list level ``depth`` + 1,
+    ``- \\*\\*task, Book the crane``. ``words`` is its name as markup; a tile with no name is an empty line."""
+    return "  " * max(0, depth) + "- " + markup.escape_inline(TILE_OP) + words if words.strip() else ""
+
+
+def tile_of(line: str) -> tuple[int, str] | None:
+    """A page line that's a tile to make: its depth (0 at the left) and its name as markup; else None."""
+    m = TILE.match(line)
+    return (len(m.group(1)) // 2, m.group(2)) if m else None
+
+
+def tile_depth(level: int) -> int:
+    """A task line's tile depth from its list level: 0 at the page's left or at level 1, one more for each level after."""
+    return max(0, level - 1)
+
+
+def tile_level(depth: int) -> int:
+    """A made tile's task line's list level from its depth: 0, at the page's left, for a tile at the left (as task lines
+    always were), else its depth plus one."""
+    return depth + 1 if depth > 0 else 0
 
 
 def task_line_text(model: Model, task_id: str, today: date) -> str:
@@ -148,9 +187,12 @@ def task_lines(lines: list[str], made: list[tuple[str, list[str]]], model: Model
         n = len(item)
         if not n:
             continue
+        # A tile's subtask stays under it (release 5.245, decision 1085): a task line at the item's list level from 2.
+        lead = markup.LIST_LINE.match(item[0])
+        level = len(lead.group(1)) // 2 + 1 if lead else 0
         for i in range(len(out) - n + 1):
             if out[i:i + n] == item:
-                out[i:i + n] = [task_line(task_line_text(model, task_id, today), task_id)]
+                out[i:i + n] = [task_line(task_line_text(model, task_id, today), task_id, level)]
                 break
     return out
 
@@ -244,7 +286,7 @@ def item_line(kind: str, text: str, document_id: str, level: int = 1) -> str:
 def text_line(line: str) -> str:
     """A line of markup as a page keeps it: one that would read as a heading, a link, a picture or a table's row starts
     with a backslash."""
-    return ("\\" + line if HEADING.match(line) or LINK.match(line) or ITEM.match(line) or CHANGE.match(line)
+    return ("\\" + line if HEADING.match(line) or LINK.match(line) or ITEM.match(line) or CHANGE.match(line) or TASK_ITEM.match(line)
             or line.startswith(("\\#", "\\[", "|", "\\|")) else line)
 
 
@@ -281,6 +323,8 @@ def write(lines: list[Line]) -> str:
             out.append(heading_line(x.text, x.level))
         elif x.kind == "caption":
             out.append(caption_line(x.text, x.ref))
+        elif x.kind == "task":
+            out.append(task_line(x.text, x.ref, x.level))
         elif x.kind == "file":
             out.append(file_line(x.text, x.ref))
         elif x.kind in ("pointer", "lead"):
@@ -806,7 +850,8 @@ def task_md(page: str, capture_link: Callable[[str], str | None], document_link:
         elif x.kind == "task":
             target = task_link(x.ref)
             text = markup.escape_inline(x.text).replace("[", "\\[").replace("]", "\\]")
-            out.append(f"- [{text}]({target})" if target else f"- {text}")
+            head = "  " * tile_depth(x.level)  # a tile's subtask under it (release 5.245)
+            out.append(f"{head}- [{text}]({target})" if target else f"{head}- {text}")
         elif x.kind in ("pointer", "lead"):  # release 5.143: a link to the page the lines went to, or came from
             pair = pair_of(x.ref)
             target = task_link(pair[0]) if pair else None
