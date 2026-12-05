@@ -1570,9 +1570,12 @@ class TaskEditDialog(FormDialog):
         self._sync_dates()
         self._sync_project()
 
-    #: Project's tooltip (decision 972): what a project is, and the test for marking one.
-    PROJECT_TIP = ("A project is the hub for the work under it: the notes, files, emails and updates of the tasks under it are "
-                   "gathered on it, and every view names it as their project. Mark one when all three are yes: Will it finish? "
+    #: Project's tooltip (decision 972; since release 5.240, decision 1061, the bucket and not a step): what a project is,
+    #: and the test for marking one.
+    PROJECT_TIP = ("A project is the bucket for the work under it, not a step: the doing (a trial's run, an outage's work) is a task "
+                   "under it, and the project closes when the work under it is done, not when its main event ends. The notes, files, "
+                   "emails and updates of the tasks under it are gathered on it, and every view names it as their project. Mark one "
+                   "when all three are yes: Will it finish? "
                    "Does information pile up about it as a whole? Would someone ask how it's going? It usually lasts more than a "
                    "few weeks, involves people besides you, has its own change record, and is what you'd hand over as one piece. "
                    "An area that never ends, a routine, a meeting or a single step isn't one.")
@@ -1660,11 +1663,22 @@ class TaskEditDialog(FormDialog):
         return self.key_dates.problem()
 
     def _accept(self) -> None:
+        """Save: what's wrong first; then, closing a project with open work under it (release 5.240, decision 1062), the
+        question, whose Keep it open leaves the form as it was, saying so in its error line with the cursor on State."""
         problem = self.problem()
         if problem:
             self.error.setText(problem)
             self.error.show()
             return
+        if not getattr(self, "collection", False) and self.state.currentText() == "Closed" and not self._was_closed:
+            from docrepo import project_edits
+            from docrepo.ui import projects_ui
+
+            if not projects_ui.may_close(self, self.m, self.task_id, project=self.project.isEnabled() and self.project.isChecked()):
+                self.error.setText(project_edits.KEPT_OPEN)
+                self.error.show()
+                self.state.setFocus()
+                return
         self.accept()
 
     def values(self) -> dict[str, Any]:

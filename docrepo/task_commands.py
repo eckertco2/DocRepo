@@ -118,10 +118,24 @@ def project_entry(m: Model, task_id: str) -> Entry | None:
     return Entry(pe.MAKE, "project", tip=pe.MAKE_TIP)
 
 
+def split_entry(m: Model, task_id: str) -> Entry | None:
+    """A row's Split off the doing… (release 5.240, the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision
+    1063): for a task that can be a project, a project already or not (one that took on its doing after it was marked); none
+    on a routine task, a meeting, a collection or a discarded task."""
+    from docrepo import project_edits as pe
+    from docrepo import split
+
+    t = m.tasks.get(task_id)
+    if not split.can_split(t) or t is None or t.collection:
+        return None
+    return Entry(pe.SPLIT, "split", tip=pe.SPLIT_TIP)
+
+
 def kind_entries(m: Model, task_id: str) -> list[Entry]:
     """A row's lines for its kind (release 5.167, decision 779): a task's Make it a collection, with everything under it
     too when there's something under it; a collection's Make it a task (not Quick tasks', which stays one). Since release
-    5.220 (decision 971) the project's line comes first: Make it a project, or Not a project (``project_entry``)."""
+    5.220 (decision 971) the project's line comes first: Make it a project, or Not a project (``project_entry``); since
+    release 5.240 (decision 1063) Split off the doing… after it (``split_entry``)."""
     from docrepo import collection_edits as ce
 
     t = m.tasks.get(task_id)
@@ -133,7 +147,9 @@ def kind_entries(m: Model, task_id: str) -> list[Entry]:
         if quick.is_parent(t):
             return [*first, Entry(ce.MAKE_TASK, enabled=False, tip="Quick tasks is built in, and stays a collection.")]
         return [Entry(ce.MAKE_TASK, "make_task", tip="Work again: its state, dates, people and the rest come back as they were")]
-    out = [*first, Entry(ce.MAKE, "collection", tip="A place for notes, files and tasks that isn't work: off Today, the board, the Timeline and the review")]
+    split = split_entry(m, task_id)
+    out = [*first, *([split] if split is not None else []),
+           Entry(ce.MAKE, "collection", tip="A place for notes, files and tasks that isn't work: off Today, the board, the Timeline and the review")]
     n = len(ce.below(m, task_id))
     if n:
         out.append(Entry(ce.MAKE_ALL, "collection_all", tip=f"It and the {n} under it, at every level"))
