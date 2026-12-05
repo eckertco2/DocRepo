@@ -30,6 +30,24 @@ stops sending an Outbox item that something has opened. Its sent copy is still k
 sent, as a draft seen sent is. When Outlook refuses the send, the mark comes off (``not_sent``) and the draft is watched
 as before, for the owner to send.
 
+**Log progress's sent email, captured and categorised** (release 5.237, the design workspace's
+``docs/mods/group-b-2026-12-03-plan.md``, decisions 1042 to 1047, the owner's report: "sent but not captured, and it
+gets no Outlook categorization"). A reply's index is read from its draft while it's being written, and Outlook may send
+it with another; and a reply kept with no index, or one whose send nobody heard, could never be found. So:
+- every email Log progress keeps is kept with its draft's place and subject (``keep_draft``), whatever its index, and
+  one with no place (its save to Drafts failed) with its subject alone; ``sending`` marks each as sent by DocRepo;
+- the watch listens before Log progress sends (``Watcher.listen``: Outlook joined and both events heard, nothing read),
+  and at the send a DocRepo-sent draft takes the index Outlook gives the email then, when it's of the same
+  conversation (``conversations.learn_index(same_conversation=True)``); the draft is kept, with DocRepo's send time,
+  until its copy is captured;
+- the backstop: a DocRepo-sent T-mail's copy is the one email in Sent Items in its conversation (any reply's depth; any
+  index at all with no conversation yet), with its subject, sent from 5 minutes before DocRepo's send to 30 minutes after
+  (``match_drafts``); its index then becomes the T-mail's;
+- 30 minutes after the send, a T-mail still waiting gets one notice, saying why when DocRepo knows (two emails would do,
+  or its copy couldn't be saved: kept as ``t_mail_problem:<id>``); told once (``t_mail_told:<id>``);
+- the sent copy of an email Log progress sent gets its task's category with Settings' "Log progress marks the email it
+  sends" on (on by default), whatever "Mark filed emails in Outlook" says, and a category that wasn't set is said.
+
 This module holds what doesn't need Outlook, so it's tested here: which T-mails wait, the match, and the save.
 ``docrepo.outlook`` reads Sent Items and copies the email; ``docrepo.app`` runs the watch and the sweep.
 """
@@ -48,6 +66,7 @@ from docrepo import conversations
 from docrepo.db import set_state, transaction
 from docrepo.layer0 import LinkRules
 from docrepo.model import Model
+from docrepo.outlook import OutlookError
 from docrepo.save import CaptureDraft, EmailItem, SaveResult, email_rows, save_capture
 
 if TYPE_CHECKING:
@@ -69,6 +88,19 @@ NEW_INDEX_HEX = 44
 DRAFT_KEY = "t_mail_draft:"
 #: ``Draft.how`` for a draft Log progress sent itself (release 5.164, decision 751).
 BY_DOCREPO = "docrepo"
+#: The T-mail kind Log progress keeps its email as (``progress.KIND`` reads it here, as ``progress`` imports this module;
+#: release 5.237, decision 1046).
+PROGRESS_KIND = "progress"
+#: A DocRepo-sent T-mail told as not captured yet, and when (release 5.237, decision 1045), dropped with its draft.
+TOLD_KEY = "t_mail_told:"
+#: Why a T-mail's copy wasn't captured, or its category set (release 5.237, decisions 1045 and 1046): words only, never
+#: an email's content.
+PROBLEM_KEY = "t_mail_problem:"
+#: The notice's title, 30 minutes after a DocRepo send whose copy isn't found (decision 1045).
+LATE_TITLE = "Log progress: email not captured yet"
+#: What the report keeps of a category that wasn't set: the words the notice gave may name the task or the email, and
+#: the report is copied out of DocRepo; a step Outlook refused is in its Outlook problems.
+CATEGORY_NOT_SET = "its category wasn't set (an Outlook problem below says why, when Outlook refused it)"
 
 
 # ---- a new T-mail's draft (release 5.141) ----
@@ -85,9 +117,11 @@ class Draft:
     how: str = ""
 
 
-def keep_draft(conn: sqlite3.Connection, t_mail: int, entry_id: str, store_id: str) -> None:
-    """Keep a new T-mail's draft place, so it's known when it's sent."""
-    _save(conn, t_mail, Draft(entry_id, store_id))
+def keep_draft(conn: sqlite3.Connection, t_mail: int, entry_id: str, store_id: str, subject: str = "") -> None:
+    """Keep a new T-mail's draft place, so it's known when it's sent. Since release 5.237 (decision 1042) Log progress
+    keeps every email's, with its subject, whatever its index: with no place too, when its save to Drafts failed, so it's
+    still known by its subject and the time DocRepo sent it."""
+    _save(conn, t_mail, Draft(entry_id, store_id, subject))
 
 
 def _save(conn: sqlite3.Connection, t_mail: int, d: Draft) -> None:
@@ -96,9 +130,47 @@ def _save(conn: sqlite3.Connection, t_mail: int, d: Draft) -> None:
 
 
 def drop_draft(conn: sqlite3.Connection, t_mail: int) -> None:
-    """Forget a new T-mail's draft: it has its index now, or it no longer waits."""
+    """Forget a new T-mail's draft: it has its index now, or it no longer waits, or (release 5.237) its copy is captured;
+    and whether it was told as not captured yet, with it."""
     with transaction(conn):
-        conn.execute("DELETE FROM app_state WHERE key = ?", (f"{DRAFT_KEY}{t_mail}",))
+        conn.execute("DELETE FROM app_state WHERE key IN (?, ?)", (f"{DRAFT_KEY}{t_mail}", f"{TOLD_KEY}{t_mail}"))
+
+
+def keep_problem(conn: sqlite3.Connection, t_mail: int, words: str) -> None:
+    """Why a T-mail's copy wasn't captured, or its category set (release 5.237, decisions 1045 and 1046): the problem's
+    words only, for the notice and the report."""
+    set_state(conn, f"{PROBLEM_KEY}{t_mail}", words)
+
+
+def forget_problem(conn: sqlite3.Connection, t_mail: int) -> None:
+    with transaction(conn):
+        conn.execute("DELETE FROM app_state WHERE key = ?", (f"{PROBLEM_KEY}{t_mail}",))
+
+
+def _keyed(conn: sqlite3.Connection, prefix: str) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for row in conn.execute("SELECT key, value FROM app_state WHERE substr(key, 1, ?) = ?", (len(prefix), prefix)):
+        try:
+            out[int(row["key"][len(prefix):])] = str(row["value"] or "")
+        except ValueError:
+            continue
+    return out
+
+
+def problems(conn: sqlite3.Connection) -> dict[int, str]:
+    """Every T-mail's kept problem (release 5.237), by T-mail ID."""
+    return _keyed(conn, PROBLEM_KEY)
+
+
+def told_when(conn: sqlite3.Connection) -> dict[int, str]:
+    """The T-mails told as not captured yet (release 5.237, decision 1045), and when, by T-mail ID."""
+    return _keyed(conn, TOLD_KEY)
+
+
+def _problem_words(error: BaseException) -> str:
+    """A capture's failure in words safe to keep and show: Outlook's own message (``outlook.describe``'s, with no address
+    in it), or only the error's kind."""
+    return str(error) if isinstance(error, OutlookError) else type(error).__name__
 
 
 def sent_by_docrepo(conn: sqlite3.Connection, t_mail: int, subject: str, at: datetime) -> None:
@@ -193,26 +265,56 @@ def _same_subject(a: str, b: str) -> bool:
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
+def _gone_at(d: Draft) -> datetime | None:
+    """When a draft's send was seen, or DocRepo sent it; None while it's a draft."""
+    try:
+        return datetime.fromisoformat(d.gone) if d.gone else None
+    except ValueError:
+        return None
+
+
+def _fits(copy, ours: bool, keyed: str) -> bool:
+    """Whether a sent email's index could be a kept draft's copy: for 5.141's new T-mails a new conversation's only; for
+    a draft Log progress sent (release 5.237, decision 1044) one in the T-mail's conversation, at any depth, or with no
+    conversation kept, any index at all."""
+    if not ours:
+        return new_conversation(copy.index)
+    return not keyed or conversations.key(copy.index) == keyed
+
+
+def _window_open(d: Draft, now: datetime) -> bool:
+    """Whether a DocRepo-sent draft's copy could still arrive in Sent Items within the time ``match_drafts`` takes it,
+    with 5 minutes to spare for the two clocks."""
+    gone = _gone_at(d)
+    return d.how == BY_DOCREPO and gone is not None and now <= gone + SENT_WITHIN + timedelta(minutes=5)
+
+
 def match_drafts(waits: list[TMail], kept: Mapping[int, Draft], copies: list) -> tuple[list[tuple[TMail, object]], list[int]]:
     """New T-mails known by their draft (release 5.141), paired with their sent copies: for each whose send was seen
     and whose subject is known, the one email among ``copies`` with a new conversation's index, that subject, sent
     from when its send was seen (from when it was opened, when only its draft leaving Drafts was seen) to 30 minutes
     after. Returns the pairs, and the T-mails left alone
-    because two emails would do, or because another T-mail could claim the same email."""
+    because two emails would do, or because another T-mail could claim the same email.
+
+    A draft Log progress sent itself (release 5.237, decision 1044) is looked for even when its T-mail has a conversation:
+    its copy is the email in that conversation (a reply at any depth: the index it was kept with may not be the one Outlook
+    sent it with), or, with no conversation yet, an email with any index or none. The subject and the time are as for
+    the others."""
     claims: dict[int, list] = {}
     for t in waits:
         d = kept.get(t.id)
         opened = _opened_at(t)
-        if d is None or conversations.key(t.conversation_index) or not d.gone or not d.subject.strip() or opened is None:
+        ours = d is not None and d.how == BY_DOCREPO
+        keyed = conversations.key(t.conversation_index)
+        if d is None or (keyed and not ours) or not d.gone or not d.subject.strip() or opened is None:
             continue
-        try:
-            gone = datetime.fromisoformat(d.gone)
-        except ValueError:
+        gone = _gone_at(d)
+        if gone is None:
             continue
         # Seen by the send, or sent by DocRepo, it was sent then (Outlook's clock and DocRepo's may differ a little); seen by the draft leaving
         # Drafts, it was sent some time after it was opened.
         since = gone - timedelta(minutes=5) if d.how in ("send", BY_DOCREPO) else opened - timedelta(minutes=5)
-        claims[t.id] = [c for c in copies if new_conversation(c.index) and _same_subject(c.subject, d.subject) and c.sent is not None
+        claims[t.id] = [c for c in copies if _fits(c, ours, keyed) and _same_subject(c.subject, d.subject) and c.sent is not None
                         and since <= c.sent <= gone + SENT_WITHIN]
     by_entry: dict[str, int] = {}
     for found in claims.values():
@@ -245,6 +347,8 @@ class Captured:
     task: str
     subject: str
     result: SaveResult
+    #: Why its category wasn't set, in Outlook's words, when it was to be (release 5.237, decision 1046); "" otherwise.
+    category_problem: str = ""
 
 
 def save_sent(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, t: TMail, email: EmailItem,
@@ -264,26 +368,69 @@ def save_sent(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: S
     return Captured(t.id, result.capture_id, t.task, email.subject, result)
 
 
+def _short(subject: str) -> str:
+    subject = (subject or "(no subject)").strip() or "(no subject)"
+    return subject[:57] + "…" if len(subject) > 60 else subject
+
+
+def _sentence(words: str) -> str:
+    """A problem's words to follow a colon: its first letter small unless it starts with a name, its full stop its own."""
+    words = words.strip().rstrip(".")
+    first = words.split(" ", 1)[0]
+    if words[:1].isupper() and first not in ("Outlook", "Outlook's", "DocRepo", "DocRepo's", "Windows") and not first.isupper():
+        words = words[:1].lower() + words[1:]
+    return words + "."
+
+
 def notice(model: Model, c: Captured) -> str:
-    """The notification's words (decision 44): "Captured your T-mail “Seal delivery” on Pump trial (C000412)"."""
+    """The notification's words (decision 44): "Captured your T-mail “Seal delivery” on Pump trial (C000412)". Since
+    release 5.237 (decision 1046) a category that wasn't set says so, with Outlook's first problem."""
     title = model.tasks[c.task].title if c.task in model.tasks else c.task
-    subject = (c.subject or "(no subject)").strip()
-    if len(subject) > 60:
-        subject = subject[:57] + "…"
-    return f"Captured your T-mail “{subject}” on {title} ({c.capture}). Click to open it; Discard is on its page."
+    words = f"Captured your T-mail “{_short(c.subject)}” on {title} ({c.capture}). Click to open it; Discard is on its page."
+    if c.category_problem:
+        words += f" Its category wasn't set: {_sentence(c.category_problem)}"
+    return words
+
+
+def _ago(gap: timedelta) -> str:
+    minutes = max(0, round(gap.total_seconds() / 60))
+    if minutes < 60:
+        return f"{minutes} minute{'s' if minutes != 1 else ''}"
+    hours = round(minutes / 60)
+    if hours < 48:
+        return f"{hours} hour{'s' if hours != 1 else ''}"
+    return f"{round(hours / 24)} days"
+
+
+def late_notice(model: Model, t: TMail, d: Draft, now: datetime, unsure: bool = False, problem: str = "") -> str:
+    """The notice 30 minutes after a DocRepo send whose copy isn't found (release 5.237, decision 1045): the email by its
+    subject, its task by its name, and why when DocRepo knows (its copy found but not saved, or two emails that would
+    do), else where to look."""
+    title = model.tasks[t.task].title if t.task in model.tasks else t.task
+    gone = _gone_at(d) or now
+    if problem:
+        why = f"Its copy was found but couldn't be saved: {_sentence(problem)}"
+    elif unsure:
+        why = "Two sent emails could be it, so DocRepo left both alone."
+    else:
+        why = "Settings → Troubleshooting report says why."
+    return (f"“{_short(d.subject)}” was sent {_ago(now - gone)} ago, and DocRepo hasn't found its copy in Sent Items, so it "
+            f"isn't on {title} yet. It keeps looking for {conversations.WAIT_DAYS} days. {why}")
 
 
 class Watcher:
     """The watch on Sent Items and the sweep, for the app (decision 43). It joins Outlook only while a T-mail waits, and
     only when Outlook's window is open, so it never starts Outlook. ``schedule`` runs work after an Outlook event has
-    returned (the app's ``QTimer.singleShot``); ``told`` gets each capture made, for the notification. ``out`` is the
-    Outlook module, a fake in the tests."""
+    returned (the app's ``QTimer.singleShot``); ``told`` gets each capture made, for the notification; ``told_late``
+    (release 5.237, decision 1045) gets a title and words for each DocRepo-sent email not captured 30 minutes on. ``out``
+    is the Outlook module, a fake in the tests."""
 
-    def __init__(self, conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, now, told, schedule, out=None) -> None:
+    def __init__(self, conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, now, told, schedule, out=None,
+                 told_late=None) -> None:
         if out is None:
             from docrepo import outlook as out
         self.conn, self.data_root, self.fs, self.settings = conn, data_root, fs, settings
-        self.now, self.told, self.schedule, self.out = now, told, schedule, out
+        self.now, self.told, self.schedule, self.out, self.told_late = now, told, schedule, out, told_late
         self.app: object | None = None  # the Outlook joined
         self.watch: object | None = None  # the ItemAdd watch, kept so its events keep coming
         self.send_watch: object | None = None  # the ItemSend watch (release 5.141), kept the same way
@@ -307,12 +454,14 @@ class Watcher:
             log.info("T-mail watch: stopped (%s)", why)
         self.app, self.watch, self.send_watch, self.last_problem = None, None, None, why
 
-    def ensure(self) -> bool:
-        """Join Outlook and watch Sent Items, when a T-mail waits and Outlook is open; sweep on joining (decision 43).
-        True while watching."""
+    def listen(self) -> bool:
+        """Join Outlook and hear both its events, Sent Items' ``ItemAdd`` and ``ItemSend``, when Outlook is open, and
+        nothing more: no draft is read and no sweep runs, so nothing of DocRepo's touches Drafts or Sent Items (decision
+        751). Log progress calls it just before it sends (release 5.237, decision 1043), so its own send is heard, whether
+        or not a T-mail was waiting. True while listening."""
         if self.watch is not None:
             return True
-        if not self.waits() or not self.out.outlook_window_open():
+        if not self.out.outlook_window_open():
             return False
         try:
             self.app, _how = self.out.connect()
@@ -326,6 +475,15 @@ class Watcher:
         except Exception as e:  # noqa: BLE001 - Outlook, pywin32 or COM: drafts are still looked at every minute
             self.send_watch = None
             self.out.record_problem("watching Outlook's sends for T-mails (ItemSend)", e)
+        return True
+
+    def ensure(self) -> bool:
+        """Join Outlook and watch Sent Items, when a T-mail waits and Outlook is open; sweep on joining (decision 43).
+        True while watching."""
+        if self.watch is not None:
+            return True
+        if not self.waits() or not self.listen():
+            return False
         self.watch_drafts()
         self.sweep()
         return self.watch is not None
@@ -342,18 +500,22 @@ class Watcher:
 
     def look(self) -> None:
         """Look at the emails the event handed on. One that matches no T-mail by its index, while a new T-mail known
-        by its draft has been sent, brings the sweep, which sees every candidate before it takes one (release 5.141)."""
+        by its draft has been sent, brings the sweep, which sees every candidate before it takes one (release 5.141).
+        Since release 5.237 (decision 1044) any email that matches none brings it while a draft Log progress sent waits
+        for its copy, a reply too."""
         copies, self.pending = self.pending, []
         if not copies:
             return
         waits = self.waits()
         kept = drafts(self.conn)
+        now = self.now()
+        ours = any(_window_open(kept[w.id], now) for w in waits if w.id in kept)
         sweep = False
         for copy in copies:
             t = match(waits, copy.index)
             if t is not None:
                 self._capture(t, copy)
-            elif new_conversation(copy.index) and any(kept[w.id].gone for w in waits if w.id in kept):
+            elif ours or (new_conversation(copy.index) and any(kept[w.id].gone for w in waits if w.id in kept)):
                 sweep = True
         if sweep:
             self.sweep()
@@ -365,7 +527,8 @@ class Watcher:
         self.schedule(self.look_sends)
 
     def look_sends(self) -> None:
-        """A new T-mail's draft being sent: its final subject and the time, and its index if it has one by now."""
+        """A new T-mail's draft being sent: its final subject and the time, and its index if it has one by now. Since
+        release 5.237 (decision 1043) a draft Log progress sent takes the index Outlook sends it with, in its conversation."""
         seen, self.sends = self.sends, []
         if not seen:
             return
@@ -376,6 +539,13 @@ class Watcher:
                     self._sent(t_mail, d, s.subject or d.subject, s.index, "send")
 
     def _sent(self, t_mail: int, d: Draft, subject: str, index: str, how: str) -> None:
+        if d.how == BY_DOCREPO:  # Log progress's own send, heard (release 5.237, decision 1043)
+            learned = conversations.learn_index(self.conn, t_mail, index, same_conversation=True)
+            if subject and subject != d.subject:
+                _save(self.conn, t_mail, replace(d, subject=subject))
+            # The draft is kept, with DocRepo's send time, until its copy is captured: the backstop and the notice need it.
+            log.info("T-mail %s: Log progress's send heard%s", t_mail, ", with the index it was sent with" if learned else "")
+            return
         if conversations.learn_index(self.conn, t_mail, index):
             drop_draft(self.conn, t_mail)  # an ordinary T-mail now, matched by its index
             return
@@ -384,16 +554,19 @@ class Watcher:
 
     def watch_drafts(self) -> None:
         """Every minute: each new T-mail's draft still in Drafts is looked at again, for its subject, an index Outlook
-        may have given it, and whether it's gone. Drafts of T-mails no longer waiting are forgotten."""
+        may have given it, and whether it's gone. Drafts of T-mails no longer waiting are forgotten. Since release 5.237
+        (decision 1042) Log progress keeps every email's draft: one kept with no place (its save to Drafts failed) can't be
+        looked at, and one whose T-mail has a conversation isn't, as its index finds it (a look could open it in the Outbox
+        as the owner sends it, which stops the send)."""
         kept = drafts(self.conn)
         if not kept:
             return
-        waits = {t.id for t in self.waits()}
+        waits = {t.id: t for t in self.waits()}
         for t_mail, d in kept.items():
             if t_mail not in waits:
                 drop_draft(self.conn, t_mail)
                 continue
-            if d.gone or self.app is None:
+            if d.gone or self.app is None or not d.entry_id or conversations.key(waits[t_mail].conversation_index):
                 continue
             try:
                 state = self.out.draft_state(self.app, d.entry_id, d.store_id)
@@ -428,24 +601,55 @@ class Watcher:
                 self.last_found += 1
         pairs, self.unsure = match_drafts(self.waits(), drafts(self.conn), copies)
         for t, copy in pairs:
-            if conversations.learn_index(self.conn, t.id, copy.index) and self._capture(t, copy):
-                drop_draft(self.conn, t.id)
+            # Its index becomes the T-mail's: one of its own conversation for a draft Log progress sent (release 5.237,
+            # decision 1044). The capture doesn't wait on it: the index may be the one kept already.
+            conversations.learn_index(self.conn, t.id, copy.index, same_conversation=bool(conversations.key(t.conversation_index)))
+            if self._capture(t, copy):
                 self.last_found += 1
         log.info("T-mail sweep: %d waiting, %d sent email(s) looked at, %d captured", len(waits), len(copies), self.last_found)
         return self.last_found
 
     def tick(self) -> None:
-        """Every minute from the app: join Outlook when a T-mail waits, and sweep every 5 minutes while one does. The model
-        is built only when ``t_mails`` has one that could be waiting."""
+        """Every minute from the app: join Outlook when a T-mail waits, and sweep every 5 minutes while one does; then
+        (release 5.237) say which emails Log progress sent aren't captured 30 minutes on. The model is built only when
+        ``t_mails`` has one that could be waiting."""
         if not any_waiting(self.conn, self.now()) or not self.waits():
             return
         joined = self.watch is not None
-        if not self.ensure():
-            return
-        if joined:  # joining just now looked at the drafts already (release 5.141)
-            self.watch_drafts()
-        if self.last_sweep is None or self.now() - self.last_sweep >= timedelta(minutes=SWEEP_MINUTES):
-            self.sweep()
+        if self.ensure():
+            if joined:  # joining just now looked at the drafts already (release 5.141)
+                self.watch_drafts()
+            if self.last_sweep is None or self.now() - self.last_sweep >= timedelta(minutes=SWEEP_MINUTES):
+                self.sweep()
+        self.tell_late()
+
+    def tell_late(self) -> int:
+        """Each email Log progress sent whose copy isn't captured 30 minutes after the send (``SENT_WITHIN``, the time the
+        backstop gives it) gets one notice, through ``told_late`` (release 5.237, decision 1045): why, when DocRepo
+        knows. Told once per T-mail, kept as ``t_mail_told:<id>`` and dropped with its draft. Returns how many were told."""
+        if self.told_late is None:
+            return 0
+        now = self.now()
+        kept = drafts(self.conn)
+        late = {t_mail: d for t_mail, d in kept.items()
+                if d.how == BY_DOCREPO and (gone := _gone_at(d)) is not None and now >= gone + SENT_WITHIN}
+        before = told_when(self.conn)
+        if not any(t_mail not in before for t_mail in late):
+            return 0
+        model = Model(self.conn)
+        waits = {t.id: t for t in waiting(model, now, kept)}
+        kept_problems = problems(self.conn)
+        count = 0
+        for t_mail, d in late.items():
+            t = waits.get(t_mail)
+            if t is None or t_mail in before:
+                continue
+            words = late_notice(model, t, d, now, t_mail in self.unsure, kept_problems.get(t_mail, ""))
+            set_state(self.conn, f"{TOLD_KEY}{t_mail}", _stamp(now))  # kept first, so it's never told twice
+            log.info("T-mail %s: told as not captured %s after Log progress sent it", t_mail, _ago(now - (_gone_at(d) or now)))
+            self.told_late(LATE_TITLE, words)
+            count += 1
+        return count
 
     # ---- the capture ----
     def _capture(self, t: TMail, copy) -> bool:
@@ -455,51 +659,91 @@ class Watcher:
             email = self.out.copy_sent(self.app, copy, self.out.copy_path(self.fs, self.data_root))
         except Exception as e:  # noqa: BLE001 - OutlookError, or COM: the next sweep tries again
             self.last_problem = str(e)
+            keep_problem(self.conn, t.id, _problem_words(e))  # for the notice and the report (release 5.237, decision 1045)
             log.warning("T-mail %s: its sent copy couldn't be read: %s", t.id, e)
             return False
         try:
             captured = save_sent(self.conn, self.data_root, self.fs, self.settings, t, email, self.now())
         except Exception as e:  # noqa: BLE001 - a save that fails is said, and tried again on the next sweep
             self.last_problem = f"saving T-mail {t.id}: {type(e).__name__}"
+            keep_problem(self.conn, t.id, self.last_problem)
             log.exception("T-mail %s: its capture couldn't be saved", t.id)
             return False
         if captured is None:
             return False
-        if self.settings.outlook_categories and captured.result.filed_emails:  # "Mark filed emails in Outlook" (release 5.33)
+        drop_draft(self.conn, t.id)  # captured: its draft, and its notice, are done with
+        forget_problem(self.conn, t.id)
+        # "Mark filed emails in Outlook" (release 5.33), or, for the email Log progress sent, its own switch, on by default
+        # (release 5.237, decision 1046): the category goes on the sent copy, so nobody on the email sees it.
+        marks = self.settings.outlook_categories or (t.kind == PROGRESS_KIND and self.settings.progress_category)
+        if marks and captured.result.filed_emails:
+            trouble = ""
             try:
-                self.out.mark_filed(captured.result.filed_emails, Model(self.conn), self.settings.outlook_category_colour)
+                _marked, troubles = self.out.mark_filed(captured.result.filed_emails, Model(self.conn), self.settings.outlook_category_colour)
+                trouble = troubles[0] if troubles else ""
             except Exception as e:  # noqa: BLE001 - the capture is saved; only the category is missing
-                self.out.record_problem("marking the sent T-mail with its task's category", e)
+                detail = self.out.record_problem("marking the sent T-mail with its task's category", e)
+                trouble = f"Outlook didn't mark it ({detail})."
+            if trouble:
+                captured = replace(captured, category_problem=trouble)
+                keep_problem(self.conn, t.id, CATEGORY_NOT_SET)
+                log.warning("T-mail %s: captured as %s, its category not set", t.id, captured.capture)
         self.told(captured)
         return True
 
     def report(self) -> list[str]:
-        """The troubleshooting report's lines: the waiting T-mails, the watch, and the last sweep."""
-        lines = ages(Model(self.conn), self.now(), drafts(self.conn), self.unsure) or ["No T-mail is waiting to be sent."]
+        """The troubleshooting report's lines: the waiting T-mails, the watch, and the last sweep; since release 5.237, the
+        T-mails captured with a problem kept (a category not set)."""
+        model, now, kept_problems = Model(self.conn), self.now(), problems(self.conn)
+        lines = ages(model, now, drafts(self.conn), self.unsure, kept_problems) or ["No T-mail is waiting to be sent."]
+        lines += captured_problems(model, now, kept_problems)
         lines.append("Watching Sent Items: " + ("yes" if self.watching() else "no" + (f" ({self.last_problem})" if self.last_problem else "")))
         lines.append("Watching Outlook's sends, for a new T-mail known by its draft: " + ("yes" if self.send_watch is not None else "no"))
         lines.append("Last sweep: " + (f"{self.last_sweep:%Y-%m-%d %H:%M}, {self.last_found} captured" if self.last_sweep else "none yet"))
         return lines
 
 
-def ages(model: Model, now: datetime, kept: Mapping[int, Draft] | None = None, unsure: list[int] | None = None) -> list[str]:
+def _age(now: datetime, at: datetime | None) -> str:
+    hours = (now - at).total_seconds() / 3600 if at else 0
+    return f"{hours:.0f} hour{'s' if round(hours) != 1 else ''}" if hours < 48 else f"{hours / 24:.0f} days"
+
+
+def ages(model: Model, now: datetime, kept: Mapping[int, Draft] | None = None, unsure: list[int] | None = None,
+         kept_problems: Mapping[int, str] | None = None) -> list[str]:
     """The waiting T-mails for the troubleshooting report, as IDs and ages, and how each will be known: by its index, or
-    (release 5.141) by its draft, still one or sent (seen by the send, or by the draft leaving Drafts). Never content."""
-    kept = kept or {}
+    (release 5.141) by its draft, still one or sent (seen by the send, or by the draft leaving Drafts). Since release
+    5.237 (decision 1045) an email Log progress sent says so, with when, and the layout of the index it's known by, and
+    every T-mail its kept problem. Never content: no subject, no index's value."""
+    kept, kept_problems = kept or {}, kept_problems or {}
     out = []
     for t in waiting(model, now, kept):
-        at = _opened_at(t)
-        hours = (now - at).total_seconds() / 3600 if at else 0
-        age = f"{hours:.0f} hour{'s' if round(hours) != 1 else ''}" if hours < 48 else f"{hours / 24:.0f} days"
         d = kept.get(t.id)
-        if conversations.key(t.conversation_index) or d is None:
-            known = f"its index {conversations.layout(t.conversation_index)}"
+        index = f"its index {conversations.layout(t.conversation_index)}"
+        if d is not None and d.how == BY_DOCREPO:
+            known = (f"{index if conversations.clean_hex(t.conversation_index) else 'no index yet'}, sent by Log progress at "
+                     f"{d.gone[11:16]}" + ("" if d.entry_id else "; its draft had no place in Outlook"))
+        elif conversations.key(t.conversation_index) or d is None:
+            known = index
         elif not d.gone:
             known = "known by its draft, still in Drafts"
         else:
-            seen = {"send": "seen by the send", BY_DOCREPO: "sent by Log progress"}.get(d.how, "seen by its draft leaving Drafts")
+            seen = "seen by the send" if d.how == "send" else "seen by its draft leaving Drafts"
             known = f"known by its draft, sent at {d.gone[11:16]} ({seen})"
-            if t.id in (unsure or []):
-                known += "; two sent emails would do, so it's left alone"
-        out.append(f"T-mail {t.id} ({t.kind}, on {t.task}), opened {age} ago, {known}")
+        if t.id in (unsure or []):
+            known += "; two sent emails would do, so it's left alone"
+        if kept_problems.get(t.id):
+            known += f"; its copy was found but couldn't be saved: {_sentence(kept_problems[t.id])}"
+        out.append(f"T-mail {t.id} ({t.kind}, on {t.task}), opened {_age(now, _opened_at(t))} ago, {known}")
+    return out
+
+
+def captured_problems(model: Model, now: datetime, kept_problems: Mapping[int, str]) -> list[str]:
+    """The T-mails opened in the last 14 days, captured, with a problem kept (release 5.237, decision 1046: a category
+    that wasn't set), for the troubleshooting report. Never content."""
+    since = now - timedelta(days=conversations.WAIT_DAYS)
+    out = []
+    for t in model.t_mails:
+        at = _opened_at(t)
+        if t.capture and t.id in kept_problems and at is not None and at >= since:
+            out.append(f"T-mail {t.id} ({t.kind}, on {t.task}), opened {_age(now, at)} ago, captured as {t.capture}; {kept_problems[t.id]}")
     return out

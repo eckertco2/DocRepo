@@ -96,3 +96,18 @@ def test_the_draft_sent_by_docrepo_is_let_go_and_kept_again_if_outlook_refuses(e
     progress.not_sent(conn, done)
     assert sent_watch.drafts(conn)[done.t_mail].how == ""
     progress.sending(conn, progress.Logged(RIGGING, "", None, None, "In progress", None, None), "x", AT)  # no T-mail: nothing
+
+
+def test_a_replys_draft_kept_since_5_237_rolls_back_with_the_rest(env, monkeypatch):
+    """Release 5.237 (decision 1042): a reply's draft is kept too, with its subject; still all or nothing (decision 754)."""
+    conn = env[0]
+    from docrepo import conversations
+
+    reply = progress.Email("RE: Crane quote", conversations.new_index(AT) + "8000000001", "D1", "S1")
+    monkeypatch.setattr(waits, "start", busy)
+    with pytest.raises(progress.NotAllKept):
+        log(env, email=reply)
+    assert sent_watch.drafts(conn) == {}
+    monkeypatch.undo()
+    done = log(env, email=reply)
+    assert sent_watch.drafts(conn)[done.t_mail] == sent_watch.Draft("D1", "S1", "RE: Crane quote")

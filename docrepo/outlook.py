@@ -1029,9 +1029,20 @@ def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Ca
     held it in the Outbox for hours, and the owner's own rule holds mail anyway. A reply in the reading pane, which
     Outlook won't let a program send there, is popped out into its own window and sent from it (``pop_out``, release
     5.198, decision 878). Raises OutlookError when Outlook refuses or the reply won't pop out; the caller then brings the
-    draft to the front for the owner to send. ``wait`` and ``say`` are the pop-out's (its pause, and each step in words,
-    for ``try_out``)."""
-    item = pop_out(draft, wait, say) if draft.inline else draft.item
+    draft to the front for the owner to send. Since release 5.237 (the design workspace's
+    ``docs/mods/group-b-2026-12-03-plan.md``, decision 1047) any failure on the way is an OutlookError, kept for the
+    troubleshooting report, so the draft always comes back. ``wait`` and ``say`` are the pop-out's (its pause, and each
+    step in words, for ``try_out``)."""
+    if draft.inline:
+        try:
+            item = pop_out(draft, wait, say)
+        except OutlookError:
+            raise
+        except Exception as e:  # noqa: BLE001 - COM, or pywin32: whatever it was, the draft comes back to the owner
+            detail = record_problem("popping the reply out of the reading pane", e)
+            raise OutlookError(f"Outlook didn't pop the reply out of the reading pane ({detail}).", "popping the reply out", detail) from e
+    else:
+        item = draft.item
     try:
         item.Send()  # type: ignore[attr-defined]
     except Exception as e:  # noqa: BLE001
@@ -1082,9 +1093,16 @@ def pop_out(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Calla
     Microsoft lists ``Send`` among what can't be used on the item ``ActiveInlineResponse`` gives, but not ``Save`` or
     ``Display``. It's saved (so a fresh copy has its latest words), shown (``Display``, which pops it out), waited for until
     the reading pane holds no reply (at most two seconds, ``wait`` between looks), then found again by its place
-    (``GetItemFromID``), else as the new window's email with the same EntryID. Raises OutlookError when a step fails."""
+    (``GetItemFromID``), else as the new window's email with the same EntryID. Raises OutlookError when a step fails; since
+    release 5.237 (decision 1047) joining Outlook and reading its Session are inside the steps' ``try`` too."""
     tell = say or (lambda words: None)
-    app, _how = connect()
+    try:
+        app, _how = connect()
+    except OutlookError:
+        raise
+    except Exception as e:  # noqa: BLE001 - COM, or pywin32
+        detail = record_problem("joining Outlook to pop the reply out", e)
+        raise OutlookError(f"DocRepo couldn't reach Outlook ({detail}).", "popping the reply out", detail) from e
     try:
         draft.item.Save()  # type: ignore[attr-defined]
         tell("saved")
@@ -1112,8 +1130,8 @@ def pop_out(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Calla
     draft.window = _window_for(app, entry_id)
     fresh = None
     if entry_id:
-        session = app.Session  # type: ignore[attr-defined]
         try:
+            session = app.Session  # type: ignore[attr-defined]
             fresh = session.GetItemFromID(entry_id, store_id) if store_id else session.GetItemFromID(entry_id)
             tell("found again by its place (GetItemFromID)")
         except Exception as e:  # noqa: BLE001 - its new window is next

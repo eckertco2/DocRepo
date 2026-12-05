@@ -34,6 +34,14 @@ Since release 5.166 (the same plan, decisions 757, 759 and 761):
   kept on the Update capture, so the task's page and its conversation show it with the line.
 - **The next step** (761): ``log_next`` makes the task that comes next, under the logged task's parents, with no Update
   (nothing has been done on it), on Today or back on its day, with its wait.
+
+Since release 5.237 (the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decisions 1042 to 1047; the owner's
+report that the email was sent but not captured, and got no category) every email Log progress keeps is kept with its
+draft's place and subject, whatever its conversation index, and with its subject alone when its save to Drafts failed:
+a reply's index is read from its draft while it's being written, and Outlook may send it with another. So ``sending``
+marks each as sent by DocRepo, and its sent copy is found by its whole index, by the index Outlook sent it with, or by
+its conversation, its subject and the time (``docrepo.sent_watch``). Its copy gets the task's category by Settings' "Log
+progress marks the email it sends" (``progress_category``, on by default).
 """
 from __future__ import annotations
 
@@ -57,8 +65,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-#: The T-mail kind an email logged here is kept as (``t_mails.kind``, schema 26).
-KIND = "progress"
+#: The T-mail kind an email logged here is kept as (``t_mails.kind``, schema 26); ``sent_watch`` holds it, since it marks
+#: this kind's sent copy by a switch of its own (release 5.237, decision 1046) and can't import this module.
+KIND = sent_watch.PROGRESS_KIND
 #: The command's name and the window's title.
 LABEL = "Log progress"
 #: Follow up (decision 588), from ``docrepo.waits``.
@@ -229,8 +238,8 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         with transaction(conn):  # the rest, all or nothing (decision 754)
             if email is not None:
                 t_mail = conversations.record_t_mail(conn, task_id, KIND, stamp, email.index, untagged=True)
-                if t_mail is not None and not conversations.key(email.index) and email.entry_id:
-                    sent_watch.keep_draft(conn, t_mail, email.entry_id, email.store_id)  # a new email: known by its draft (5.141)
+                if t_mail is not None:  # every email, whatever its index, with no place too (release 5.237, decision 1042)
+                    sent_watch.keep_draft(conn, t_mail, email.entry_id, email.store_id, email.subject)
             if people:
                 wait = waits.start(conn, m, task_id, at=stamp, line=line, on=people, follow_up=day, via=capture or LABEL, t_mail=t_mail,
                                    capture=capture or None)
@@ -323,7 +332,8 @@ def _missing(people: list[str], email: Email | None, today: bool) -> str:
 
 def sending(conn: sqlite3.Connection, done: Logged, subject: str, at: datetime) -> None:
     """Just before Log progress sends the draft (decision 751): a kept draft is marked as sent by DocRepo, so nothing of
-    DocRepo's fetches it again on its way out."""
+    DocRepo's fetches it again on its way out. Since release 5.237 (decision 1042) every email's draft is kept, so every
+    one is marked."""
     if done.t_mail is not None:
         sent_watch.sent_by_docrepo(conn, done.t_mail, subject, at)
 

@@ -626,6 +626,7 @@ class LogProgress(QWidget):
             sent = False
             if sends:
                 self._mark(progress.sending, done, subject, self.ctx.now())  # nothing of DocRepo's reads it on its way out (751)
+                self.ctx.t_mail_sending()  # listening first, so its own send is heard (release 5.237, decision 1043)
                 try:
                     outlook.send_draft(draft)
                     sent = True

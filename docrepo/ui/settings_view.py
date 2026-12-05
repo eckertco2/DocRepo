@@ -787,6 +787,9 @@ class SettingsView(QWidget):
         self.colour.setFixedWidth(240)
         self.progress_sends = QCheckBox("Log progress sends the email")
         self.progress_sends.setToolTip("Enter in Log progress sends the email you're writing, in its own window or the reading pane")
+        # Release 5.237 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1046): its own switch.
+        self.progress_category = QCheckBox("Log progress marks the email it sends with the task's name")
+        self.progress_category.setToolTip("Its copy in Sent Items gets the task's name as a category, once DocRepo has captured it")
         # The email link filter (release 5.146, decisions 635 to 637 and 639): two lists of sites and Other links.
         self.links_keep = SiteList("Always keep", (), "Such as example.sharepoint.com\nor intranet.example.com")
         self.links_drop = SiteList("Never keep", layer0.DEFAULT_DROP, "Such as zoom.us")
@@ -805,6 +808,9 @@ class SettingsView(QWidget):
                              "and the follow-up. A reply in the reading pane pops out into its own window for a moment first, since "
                              "Outlook won't let a program send it there. If Outlook won't send it, it comes back to the front for you "
                              "to send, as every email does with this off.", self.progress_sends),
+            ("Log progress's category", "With this on, the copy in Sent Items of an email Log progress sent gets its task's name as a "
+                                        "category, in the colour above, whatever Categories says. It goes on the copy only after it's "
+                                        "sent, so nobody on the email sees it.", self.progress_category),
             ("Always keep", "When an email's links are pulled out, a link from one of these sites always gets its row, ticked. One "
                             "a line: a domain, which covers its subdomains, or a domain and the start of a path. Add your "
                             "SharePoint's and intranet's.", self.links_keep),
@@ -1013,6 +1019,7 @@ class SettingsView(QWidget):
         self.cards_on.setChecked(s.task_cards)  # release 5.218
         self.meeting_links.load()
         self.progress_sends.setChecked(s.progress_sends)
+        self.progress_category.setChecked(s.progress_category)  # release 5.237
         self.show_link_lists()
         self.other_links.setCurrentIndex(max(0, self.other_links.findData(s.other_links)))
         self.startup_status.setText(f"<b>Start when you sign in:</b> {startup.status()}")
@@ -1038,7 +1045,7 @@ class SettingsView(QWidget):
             "open_tasks_in": self.open_tasks_in.currentData(), "theme": self.theme.currentData(),
             "outlook_category_colour": self.colour.currentData(), "today_meetings": self.meetings_on.isChecked(),
             "task_cards": self.cards_on.isChecked(),
-            "progress_sends": self.progress_sends.isChecked(),
+            "progress_sends": self.progress_sends.isChecked(), "progress_category": self.progress_category.isChecked(),
             "links_keep": self.links_keep.lines(), "links_drop": self.links_drop.lines(), "other_links": self.other_links.currentData(),
         }
 
