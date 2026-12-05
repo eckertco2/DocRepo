@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
 
-## Next train
+## Third train of 2026-12-04
 
-Release 5.247, stage D of meeting processing (the design workspace's `docs/mods/meeting-processing-plan.md`): the normalize file checked, and the clean transcript made from your confirmation. Not pushed yet: since 2026-12-03 a release goes out as soon as it's tested, committed and merged (the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041). It changes nothing you see in the app, and adds one glossary term, **speaker map**. The schema stays 32, no package is new, and the version is 5.247. Its corporate test is the design workspace's `handoff/docrepo/release-5-247-test.md`.
+Release 5.247 alone, pushed to GitHub on Friday 2026-12-04 at the owner's word ("Commit merge and push"): stage D of meeting processing (the design workspace's `docs/mods/meeting-processing-plan.md`), the normalize file checked, and the clean transcript made from your confirmation. A release goes out as soon as it's tested, committed and merged (the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041). It changes nothing you see in the app, and adds one glossary term, **speaker map**. The schema stays 32, no package is new, and the version is 5.247. Its corporate test is the design workspace's `handoff/docrepo/release-5-247-test.md`.
 
 | Release | Date | What |
 |---|---|---|
