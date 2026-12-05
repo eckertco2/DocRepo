@@ -3,7 +3,9 @@
 - ``OperatorHighlighter`` colours the content text's operators and tints each line by the item it makes. Its colours
   are shown, never saved: they're not part of the text's formatting.
 - ``ItemCards``: a card for each item, beside the content text. Untick one to skip it, or change its title or due
-  date: the change stays, even when its line is edited later.
+  date: the change stays, even when its line is edited later. Since release 5.246 (the notes tasks plan's decision 1093)
+  the tasks are its first card, a list a row each (``page_tasks.PageTasks``, as the task page's Tasks): their name and
+  Due typed in place, the Due in words (1089, which retires the task card's date field), and the circle to skip one.
 - ``AgendaPanel``: the meeting's open agenda items, each ticked once it's discussed, and Start from the agenda.
 - ``RefPopup``: the list @ and # open while typing, narrowing as you type: the task list (``task_list``), which every
   task picker shares since release 5.103, at the text cursor.
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 
 from PySide6.QtCore import QPoint, QRect, Qt, Signal
@@ -31,24 +34,25 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from docrepo import items
+from docrepo import items, page_tasks as pt
 from docrepo.dates import long_date, short
 from docrepo.markup import esc
 from docrepo.model import AgendaItem, Model
-from docrepo.ui import tokens
+from docrepo.ui import tile_edit, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.icons import icon
 from docrepo.ui.look import Help
 from docrepo.ui.task_list import MAX_W, MIN_W, ROWS, TaskList
 # The names the @ and # list had here before release 5.103 moved them to the task list, for the capture window and the tests.
 from docrepo.ui.task_list import HEAD_ROLE as _HEAD, OPTION_ROLE as _OPTION, task_colour  # noqa: F401 - the old names, kept
-from docrepo.ui.widgets import DateField, ElidedCheck, ElidedLabel
+from docrepo.ui.widgets import ElidedCheck, ElidedLabel
 
 #: Each line's tint, by the part it plays: the item it makes, the new task's own line, or a heading.
 TINTS = tokens.LiveMap({"task": "item_task", "note": "item_note", "update": "item_update", "decision": "item_decision", "date": "item_date",
@@ -123,11 +127,12 @@ class OperatorHighlighter(QSyntaxHighlighter):
         if not r or n >= len(r.lines):
             return (None, (), found)
         line = r.lines[n]
-        # A list item made with the list buttons has no "- " in its text; one typed as text has.
-        base = 0 if block.textList() is not None else line.off
+        # A list item made with the list buttons has no "- " in its text; one typed as text has. A tile to make (release
+        # 5.245) holds its name alone, read with the "**task, " before it, whose colour isn't drawn.
+        base = -len(pt.TILE_OP) if tile_edit.is_tile(block) else 0 if block.textList() is not None else line.off
         return (TINTS.get(self.kinds.get(n, "")),
                 tuple((base + x.start, x.end - x.start, "type" if x.kind in ("type", "param") else "task" if x.kind == "task"
-                       else "none" if x.none else "new" if x.is_new else "person") for x in line.toks),
+                       else "none" if x.none else "new" if x.is_new else "person") for x in line.toks if base + x.start >= 0),
                 found)
 
     def highlightBlock(self, text: str) -> None:  # noqa: N802 - Qt's name
@@ -280,16 +285,7 @@ class ItemCard(QFrame):
         facts.setWordWrap(True)
         facts.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         lay.addWidget(facts)
-        self.due: DateField | None = None
-        if it.kind == "task":
-            row = QHBoxLayout()
-            row.addWidget(QLabel("Due", objectName="hint"))
-            self.due = DateField()
-            self.due.set_value(it.due)
-            self.due.setEnabled(it.on)
-            self.due.edited.connect(lambda: self.changed.emit(self.key, "due", self.due.value() or ""))
-            row.addWidget(self.due, 1)
-            lay.addLayout(row)
+        # A task's Due field went in release 5.246 (decision 1089): tasks are rows of the Tasks list, their Due typed in words.
 
     @staticmethod
     def shows(it: items.Item, where: str, stripe: str | None = None) -> tuple:
@@ -319,7 +315,7 @@ class _UnreadCard(QFrame):
 
 
 class ItemCards(QFrame):
-    """A card for each item, beside the content text."""
+    """A card for each item, beside the content text: the tasks first, as the Tasks list's rows (release 5.246)."""
 
     changed = Signal(str, str, object)
     go = Signal(int)
@@ -343,8 +339,26 @@ class ItemCards(QFrame):
         self.hint = Help()  # what the operators do, and how the cards work: with Show hints (decision 7)
         self.hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         lay.addWidget(self.hint)
-        self.cards: list[ItemCard] = []
+        self.cards: list[QWidget] = []  # what cards_box shows, in its order: the tasks' list while there's a task, then each card
         self._rows: list[tuple] = []  # what each card shows (``ItemCard.shows``)
+        # The tasks (release 5.246, decision 1093): a row each, in the narrow side's columns. Their name and Due change in place,
+        # as a card's did; Who and Today are their line's, written there by ``rewrite_line`` (the line's number, its item's
+        # words as read and the changes to them; whether it wrote them), which the capture window sets (``rewrite_in``).
+        from docrepo.ui.page_tasks import PageTasks
+
+        self.tasks = PageTasks(self._today, lambda: self._names, narrow=True)
+        self.tasks.setObjectName("itemTasks")
+        self.tasks.hide()
+        self.task_rows: list[pt.Row] = []
+        self._names: items.Names | None = None
+        self._reading: items.Reading | None = None
+        self.rewrite_line: Callable[[int, str, list[pt.Edit]], bool] | None = None
+        t = self.tasks.table
+        t.can_rewrite = False
+        t.edited.connect(self._task_edited)
+        t.state_asked.connect(self._task_menu)
+        t.menu_asked.connect(self._task_menu)
+        self.tasks.copied.connect(lambda n: self.count.setText(f"Copied {n} task{'s' if n != 1 else ''} as a table"))
         self._own_box: QFrame | None = None
         self._own_said: str | None = None
         # Release 5.92: a card for each ** line that read as nothing, and one for each new person an @ makes, ticked.
@@ -368,8 +382,14 @@ class ItemCards(QFrame):
     def show_items(self, r: items.Reading | None, own: items.SelfFields | None, where_text: Callable[[items.Item], str], names: items.Names,
                    stripe: Callable[[items.Item], str] | None = None) -> None:
         """Show a reading's items. A card takes some milliseconds to make and this runs whenever typing pauses, so one is made
-        only for what no card shows yet. The rest stay, even when a line added above moves them (release 5.52)."""
+        only for what no card shows yet. The rest stay, even when a line added above moves them (release 5.52). The tasks
+        are the Tasks list's rows (release 5.246), given again each time: a row is no widget of its own."""
         its = r.items if r else []
+        self._names, self._reading = names, r
+        self.task_rows = self._task_rows(r, where_text)
+        self.tasks.table.can_rewrite = self.rewrite_line is not None
+        self.tasks.set_rows(self.task_rows)
+        its_cards = [it for it in its if it.kind != "task"]
         said = None
         if own and own.any:
             parts = [f"Assignees: {', '.join(x.name for x in own.assignees)}" * bool(own.assignees),
@@ -380,9 +400,10 @@ class ItemCards(QFrame):
             self._show_own(said)
         spare: dict[tuple, list[ItemCard]] = {}
         for row, card in zip(self._rows, self.cards):
-            spare.setdefault(row, []).append(card)
-        cards, rows = [], []
-        for it in its:
+            if card is not self.tasks:  # the tasks' list is one widget, kept: its rows are given again above
+                spare.setdefault(row, []).append(card)
+        cards, rows = ([self.tasks], [("tasks",)]) if self.task_rows else ([], [])
+        for it in its_cards:
             where, edge = where_text(it), stripe(it) if stripe else None
             row = ItemCard.shows(it, where, edge)
             if spare.get(row):
@@ -397,6 +418,11 @@ class ItemCards(QFrame):
         for left in spare.values():
             for card in left:
                 _take_out(self.cards_box, card)
+        if self.task_rows:
+            self.tasks.show()
+        elif self.tasks in self.cards:  # no task now: the list goes out of sight, kept for the next one
+            self.cards_box.removeWidget(self.tasks)
+            self.tasks.hide()
         first = 0 if self._own_box is None else 1
         for i, card in enumerate(cards):
             held = self.cards_box.itemAt(first + i)
@@ -409,8 +435,9 @@ class ItemCards(QFrame):
         counts = [f"{n} {name.lower()}{'s' if n > 1 else ''}" for k, name in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in on))]
         self.count.setText("Save makes " + _and(counts) if counts else "Nothing to make" if its else "")
         self.hint.setText(
-            "Each line with an operator is a card. Untick one to skip it, or change its title or due date here: your change stays "
-            "even when you edit the line." if its or said is not None else
+            "Each line with an operator is a card, and each task a row of Tasks. Untick a card, or click a task's circle, to skip it; "
+            "change a task's name or Due in its row (the Due in words: fri, 15 dec): your change stays even when you edit the line."
+            if its or said is not None else
             "In any capture, <b>@Tom</b> makes a task for Tom, <b>@L.Tom</b> makes him its lead, <b>@__</b> a task for no one yet, "
             "<b>#Rigging plan</b> files a note to that task, and <b>**closed,</b>, <b>**u,</b>, <b>**n,</b>, <b>**t,</b>, <b>**decision,</b> "
             "or <b>**event,</b> say what a line is. <b>**due, 5 Nov.</b> or <b>**key date, trial run 1 to 5 Dec, plant activity.</b> fills in "
@@ -420,6 +447,86 @@ class ItemCards(QFrame):
             self.setProperty("empty", empty)
             self.style().unpolish(self)
             self.style().polish(self)
+
+    # ---- the tasks' rows (release 5.246) ----
+    def _today(self) -> date:
+        """The day the Due's words are read from: the capture window's own clock, where it has one."""
+        ctx = getattr(self.window(), "ctx", None)
+        now = getattr(ctx, "now", None)
+        return now().date() if callable(now) else date.today()
+
+    def _task_rows(self, r: items.Reading | None, where_text: Callable[[items.Item], str]) -> list[pt.Row]:
+        """A row for each task item, in the text's order, a task listed under another task item a step in."""
+        if r is None:
+            return []
+        tasks = [it for it in r.items if it.kind == "task"]
+        by_key = {it.key: it for it in tasks}
+        out = []
+        for it in tasks:
+            level, up = 0, it.parent_item
+            while up in by_key and level < 6:
+                level, up = level + 1, by_key[up].parent_item
+            kind = (("Plant event and project" if it.project else "Plant event") if it.plant_event else "Project" if it.project else "")
+            said = (kind, f"made {it.state}" if it.state else "", _facts(it, where_text(it)), "changed here" if it.changed else "")
+            facts = " · ".join(x for x in said if x)  # the card's words, in the name's tooltip
+            out.append(pt.item_row(it, r, order=len(out), level=level, facts=facts))
+        return out
+
+    def _task_row(self, key: str) -> pt.Row | None:
+        return next((x for x in self.task_rows if x.key == key), None)
+
+    def _task_edited(self, key: str, what: str, value) -> None:
+        """A row's change: the name and Due as a card's title and Due were (kept, even when the line is edited later), a
+        ``**due,`` sentence on its line unticked so the Due typed here is the one Save uses; Who and Today on its line."""
+        row = self._task_row(key)
+        if row is None:
+            return
+        if what == "name":
+            self._row_now(replace(row, name=value))
+            self.changed.emit(key, "title", value)
+        elif what == "due":
+            self._row_now(replace(row, due=value, due_key=""))
+            self.changed.emit(key, "due", value)
+            if row.due_key:
+                self.changed.emit(row.due_key, "off", True)
+        elif what in ("who", "today") and self.rewrite_line is not None and self._reading is not None and self._names is not None:
+            line = self._reading.lines[row.line] if 0 <= row.line < len(self._reading.lines) else None
+            if line is None:
+                return
+            changes = (pt.who_edits(line.text, self._names, [n for _pid, n in value]) if what == "who"
+                       else pt.today_edits(line.text, self._names, bool(value)))
+            if changes and not self.rewrite_line(row.line, line.text, changes):
+                self.count.setText("Its line changed meanwhile: change it there")
+
+    def rewrite_in(self, edit) -> None:
+        """Who and Today on a task's row rewrite its line in ``edit``, the capture window's content text (release 5.246)."""
+        from docrepo.ui.page_tasks import rewrite_item
+
+        self.rewrite_line = lambda n, text, changes: rewrite_item(edit, n, text, changes)
+
+    def _row_now(self, row: pt.Row) -> None:
+        """A row as its change makes it, at once: the capture window reads the text again only for some changes."""
+        self.task_rows = [row if x.key == row.key else x for x in self.task_rows]
+        self.tasks.set_rows(self.task_rows)
+
+    def _task_menu(self, key: str, at: QPoint) -> None:
+        """A task's circle: Save makes it, or skips it; and its line in the text."""
+        row = self._task_row(key)
+        if row is None:
+            return
+        menu = QMenu(self)
+        make = menu.addAction("Save makes it")
+        make.setCheckable(True)
+        make.setChecked(not row.off)
+        make.setEnabled(not row.problem)
+        make.toggled.connect(lambda on: self.changed.emit(key, "off", not on))
+        menu.addAction(f"Show its line (line {row.line + 1})", lambda: self.go.emit(row.line))
+        self.run_menu(menu, at)
+        menu.deleteLater()
+
+    def run_menu(self, menu: QMenu, at: QPoint) -> None:
+        """Show a menu and wait for it. Tests replace it."""
+        menu.exec(at)
 
     def show_captured_before(self, notes: list[tuple[str, str]]) -> None:
         """For each email a capture already holds: its sentence, and Open it, which shows that capture's page."""

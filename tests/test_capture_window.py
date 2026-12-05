@@ -725,8 +725,8 @@ def test_an_event_line_makes_a_plant_event(window, ctx):
     window.set_task("T000010")
     window.content.setPlainText("Planning review.\n**event, Spring outage, 3 to 14 Nov")
     window.read_items()
-    card = window.item_cards.cards[0]
-    assert card.tick.text() == "Plant event" and card.title.text() == "Spring outage"
+    row = window.item_cards.task_rows[0]  # a task: a row of the Tasks list (release 5.246), its kind in its tooltip
+    assert window.item_cards.cards == [window.item_cards.tasks] and row.name == "Spring outage" and row.facts.startswith("Plant event")
     window.save()
     m = Model(ctx.conn)
     event = next(t for t in m.tasks.values() if t.title == "Spring outage")

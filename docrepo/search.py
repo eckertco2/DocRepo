@@ -393,11 +393,12 @@ def page_body(model: Model, task_id: str) -> str:
     return "\n".join((task_id, model.task(task_id).title, notes_page.words(model.pages.get(task_id, ""))))
 
 
-def index_pages(conn: sqlite3.Connection, task_ids: list[str]) -> None:
-    """Bring the index up to date for these tasks' notes pages (release 5.25)."""
+def index_pages(conn: sqlite3.Connection, task_ids: list[str], model: Model | None = None) -> None:
+    """Bring the index up to date for these tasks' notes pages (release 5.25). ``model``: one that holds the pages as
+    docs.db now has them (release 5.245, a page's save), so docs.db isn't read again."""
     if not task_ids:
         return
-    model = Model(conn)
+    model = model or Model(conn)
     from docrepo import tagged
 
     with transaction(conn), tagged.batch(conn):  # their tagged labels together (release 5.80)

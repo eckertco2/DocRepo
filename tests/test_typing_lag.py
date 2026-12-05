@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
@@ -165,6 +165,8 @@ def test_save_straight_after_typing_reads_what_s_waiting(window, ctx):
 
 
 # ---- the cards ----
+# Since release 5.246 the tasks are the rows of one card, the Tasks list (``item_cards.tasks``), given again at each read;
+# the other items keep a card each, made again only when what it shows changes. Notes (**n,) show that here.
 def test_a_read_that_changes_nothing_keeps_the_cards(window):
     fill(window, "@Tom check the guards\nA plain line\n**decision, rails go red.")
     cards = list(window.item_cards.cards)
@@ -178,7 +180,7 @@ def test_a_read_that_changes_nothing_keeps_the_cards(window):
 
 
 def test_typing_on_an_item_s_line_makes_only_its_card_again(window):
-    fill(window, "@Tom check the guards\n@Mike paint the rails\n**decision, rails go red.")
+    fill(window, "**n, check the guards\n**n, paint the rails\n**decision, rails go red.")
     first, second, third = window.item_cards.cards
     to_line_end(window, 1)
     window.content.insertPlainText(" and the steps")
@@ -192,28 +194,28 @@ def test_typing_on_an_item_s_line_makes_only_its_card_again(window):
 def test_cards_come_and_go_at_the_end(window):
     window.set_task(TASK)
     fill(window, "@Tom check the guards")
-    first = window.item_cards.cards[0]
-    assert window.item_cards.count.text() == "Save makes 1 task"
+    tasks = window.item_cards.tasks
+    assert window.item_cards.cards == [tasks] and window.item_cards.count.text() == "Save makes 1 task"
     to_line_end(window, 0)
     window.content.insertPlainText("\n**decision, rails go red.")
     window.read_items()
-    assert window.item_cards.cards[0] is first and [c.tick.text() for c in window.item_cards.cards] == ["Task", "Decision"]
+    assert window.item_cards.cards[0] is tasks and window.item_cards.cards[1].tick.text() == "Decision"
     assert window.item_cards.count.text() == "Save makes 1 task and 1 decision"
     assert boxed(window) == window.item_cards.cards
     fill(window, "@Tom check the guards")
-    assert window.item_cards.cards == [first] and boxed(window) == [first]
+    assert window.item_cards.cards == [tasks] and boxed(window) == [tasks]
     assert window.item_cards.count.text() == "Save makes 1 task"
     fill(window, "No items now")
-    assert window.item_cards.cards == [] and boxed(window) == []
+    assert window.item_cards.cards == [] and boxed(window) == [] and tasks.isHidden()
     assert window.item_cards.count.text() == "" and window.item_cards.property("empty") is True
 
 
 def test_a_new_item_above_keeps_the_cards_below_it(window):
-    fill(window, "@Tom check the guards\n@Mike paint the rails")
+    fill(window, "**n, check the guards\n**n, paint the rails")
     first, second = window.item_cards.cards
     cursor = window.content.textCursor()
     cursor.setPosition(0)
-    cursor.insertText("@Tom first of all\n")
+    cursor.insertText("**n, first of all\n")
     window.read_items()
     QApplication.processEvents()
     now = window.item_cards.cards
@@ -222,7 +224,7 @@ def test_a_new_item_above_keeps_the_cards_below_it(window):
 
 
 def test_a_card_that_moves_follows_its_line(window):
-    fill(window, "@Tom check the guards\n@Mike paint the rails")
+    fill(window, "**n, check the guards\n**n, paint the rails")
     first, second = window.item_cards.cards
     cursor = window.content.textCursor()
     cursor.setPosition(0)
@@ -237,7 +239,7 @@ def test_a_card_that_moves_follows_its_line(window):
 
 
 def test_a_line_taken_away_above_keeps_the_cards_below_it(window):
-    fill(window, "A plain line\n@Tom check the guards\n@Mike paint the rails")
+    fill(window, "A plain line\n**n, check the guards\n**n, paint the rails")
     first, second = window.item_cards.cards
     cursor = window.content.textCursor()
     cursor.setPosition(0)
@@ -248,14 +250,14 @@ def test_a_line_taken_away_above_keeps_the_cards_below_it(window):
 
 
 def test_a_card_taken_out_of_the_middle_leaves_the_rest(window):
-    fill(window, "@Tom check the guards\n@Mike paint the rails\n@Tom sweep the deck")
+    fill(window, "**n, check the guards\n**n, paint the rails\n**n, sweep the deck")
     first, _, third = window.item_cards.cards
-    fill(window, "@Tom check the guards\n@Tom sweep the deck")
+    fill(window, "**n, check the guards\n**n, sweep the deck")
     assert window.item_cards.cards == [first, third] == boxed(window) and third.line_button.text() == "line 2"
 
 
 def test_lines_that_swap_places_swap_their_cards(window):
-    fill(window, "@Tom check the guards\n@Mike paint the rails")
+    fill(window, "**n, check the guards\n**n, paint the rails")
     first, second = window.item_cards.cards
     cursor = window.content.textCursor()
     cursor.setPosition(0)
@@ -267,22 +269,22 @@ def test_lines_that_swap_places_swap_their_cards(window):
 
 
 def test_items_alike_each_keep_a_card(window):
-    fill(window, "@Tom check the guards\n@Tom check the guards")
+    fill(window, "**n, check the guards\n**n, check the guards")
     first, second = window.item_cards.cards
     assert first is not second
-    fill(window, "@Tom check the guards")
+    fill(window, "**n, check the guards")
     assert window.item_cards.cards == [first] == boxed(window)
-    fill(window, "@Tom check the guards\n@Tom check the guards\n@Tom check the guards")
+    fill(window, "**n, check the guards\n**n, check the guards\n**n, check the guards")
     assert window.item_cards.cards[0] is first and len(set(map(id, window.item_cards.cards))) == 3
 
 
 def test_a_moved_card_s_change_goes_by_its_new_place(window):
     window.set_task(TASK)
-    fill(window, "@Tom check the guards\n@Mike paint the rails")
+    fill(window, "**n, check the guards\n**n, paint the rails")
     second = window.item_cards.cards[1]
     cursor = window.content.textCursor()
     cursor.setPosition(0)
-    cursor.insertText("@Tom first of all\n")
+    cursor.insertText("**n, first of all\n")
     window.read_items()
     assert window.item_cards.cards[2] is second and second.key == window.reading.items[2].key
     second.tick.setChecked(False)
@@ -291,21 +293,35 @@ def test_a_moved_card_s_change_goes_by_its_new_place(window):
 
 
 def test_what_a_card_shows_is_all_in_what_it_s_kept_by(window):
-    # Each thing a card draws, changed on its own line, must make that card again and leave its neighbour. "By today" is a
-    # Due; "today" alone isn't (release 5.82).
+    # Each thing a card draws, changed on its own line, must make that card again and leave its neighbour.
     window.set_task(TASK)
-    base = "@Tom check the guards\n@Mike paint the rails"
-    for changed in ("@Tom check the guards by today", "@Tom check the guards deadline Friday", "@Priya check the guards",
-                    "@L.Tom check the guards", "@Tom check the rails"):
+    base = "**n, check the guards\n**n, paint the rails"
+    for changed in ("**n, check the rails", "**u, check the guards", "**decision, check the guards.", "**n, check the guards #Rigging plan"):
         fill(window, base)
         first, second = window.item_cards.cards
-        fill(window, changed + "\n@Mike paint the rails")
+        fill(window, changed + "\n**n, paint the rails")
         assert window.item_cards.cards[0] is not first, changed
         assert window.item_cards.cards[1] is second, changed
 
 
+def test_the_tasks_are_one_card_whose_rows_say_each_change(window):
+    # Each thing a task's row says, changed on its line, shows in its row; the card stays, and so does its neighbour.
+    # "By today" is a Due; "today" alone isn't (release 5.82).
+    window.set_task(TASK)
+    fill(window, "@Tom check the guards\n**n, paint the rails")
+    tasks, note = window.item_cards.cards
+    was = window.item_cards.task_rows[0]
+    assert tasks is window.item_cards.tasks and was.name == "Check the guards"
+    for changed in ("@Tom check the guards by today", "@Tom check the guards deadline Friday", "@Priya check the guards",
+                    "@L.Tom check the guards", "@Tom check the rails"):
+        fill(window, changed + "\n**n, paint the rails")
+        assert window.item_cards.cards == [tasks, note] == boxed(window), changed
+        assert window.item_cards.task_rows[0] != was and tasks.table.shown == window.item_cards.task_rows, changed
+
+
 def test_a_card_s_changes_stay_and_its_tick_makes_it_again(window):
-    fill(window, "@Tom check the guards\n@Mike paint the rails")
+    window.set_task(TASK)  # a note goes on a task's page
+    fill(window, "**n, check the guards\n**n, paint the rails")
     first, second = window.item_cards.cards
     first.title.textEdited.emit("Check the guards and rails")
     window.read_items()
@@ -314,11 +330,31 @@ def test_a_card_s_changes_stay_and_its_tick_makes_it_again(window):
     window.item_cards.cards[0].tick.setChecked(False)
     QApplication.processEvents()
     assert not window.item_cards.cards[0].tick.isChecked() and window.item_cards.cards[1] is second
-    assert window.item_cards.count.text() == "Save makes 1 task"
+    assert window.item_cards.count.text() == "Save makes 1 note"
+
+
+def test_a_row_s_changes_stay_and_its_circle_skips_it(window):
+    fill(window, "@Tom check the guards\n@Mike paint the rails")
+    cards = window.item_cards
+    cards.tasks.table.edited.emit("0", "name", "Check the guards and rails")
+    window.read_items()
+    assert [r.name for r in cards.task_rows] == ["Check the guards and rails", "Paint the rails"]
+    menus = []
+
+    def untick(menu, _at) -> None:
+        menus.append([a.text() for a in menu.actions() if a.text()])
+        next(a for a in menu.actions() if a.text() == "Save makes it").trigger()
+
+    cards.run_menu = untick
+    cards.tasks.table.state_asked.emit("0", QPoint())
+    QApplication.processEvents()
+    assert menus == [["Save makes it", "Show its line (line 1)"]]
+    assert [r.off for r in cards.task_rows] == [True, False] and cards.task_rows[0].name == "Check the guards and rails"
+    assert cards.count.text() == "Save makes 1 task"
 
 
 def test_a_card_being_edited_isn_t_made_again_under_you(window):
-    fill(window, "@Tom check the guards")
+    fill(window, "**n, check the guards")
     card = window.item_cards.cards[0]
     window.item_cards.editing = lambda: True
     to_line_end(window, 0)
@@ -338,6 +374,7 @@ def test_the_new_task_s_own_card(window):
     assert box.property("kind") == "self" and "Assignees: Tom" in box.findChildren(QLabel)[1].text()
     assert window.item_cards.cards_box.count() == 2
     card = window.item_cards.cards[0]
+    assert card is window.item_cards.tasks  # the item's task: a row of the Tasks list (release 5.246)
     to_line_end(window, 0)  # words that don't change what it says leave it as it is
     window.content.insertPlainText(" and the steps")
     window.read_items()
@@ -347,7 +384,7 @@ def test_the_new_task_s_own_card(window):
     assert now is not box and "Assignees: Mike" in now.findChildren(QLabel)[1].text() and window.item_cards.cards[0] is card
     fill(window, "Paint the rails\n@Mike check them")  # the first line says nothing now: the card goes, the item's stays
     assert all(w.property("kind") != "self" for w in boxed(window)) and boxed(window) == window.item_cards.cards
-    assert [c.title.text() for c in window.item_cards.cards] == ["Check them"]
+    assert [r.name for r in window.item_cards.task_rows] == ["Check them"]
 
 
 # ---- the colours ----

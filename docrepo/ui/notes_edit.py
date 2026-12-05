@@ -38,10 +38,19 @@ the facts above and the history below (``task_pane``).
   added it (``added_of``), is hidden too; a run of file and attachment lines is hidden behind a paperclip in the gutter,
   beside the nearest line of its block that shows (``clips``), whose tooltip names the files and whose click is a menu of
   them; a change line shows its words alone. The page's lines are kept as they were: what it saves is what it read.
+- **Tiles you type** (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, release A: decisions 1083 to
+  1087): Ctrl+T makes a line a tile to make, its circle dashed, and Enter, Tab and Shift+Tab type a list of them
+  (``tile_edit``). The page keeps one as an item line, ``- **task, Book the crane``. Its task is made at the page's save
+  once the caret has left it (``make_tiles``, set by the browse window), under the page's task, or a meeting's home
+  task, or the tile it's under; the line is then its task line. A task line, made here or anywhere, is a made tile, edited
+  in place: a click puts the caret in its name, a new name renames the task as the caret leaves the line
+  (``tile_renamed``), Backspace on its empty name takes the line off the page and leaves the task (``tile_removed``),
+  and Ctrl+click opens it. Its circle is the state menu and its right-click the tile's menu, as before; resting the
+  pointer on its name is its task card (``tile_hover``). A task line whose task is gone is its words, a link, as before.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from itertools import chain
 
@@ -50,7 +59,7 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QTextBlockFormat, QTextCharFormat,
                            QTextCursor, QTextDocument, QTextFormat, QTextImageFormat, QTextLength, QTextListFormat, QTextTable,
                            QTextTableFormat)
@@ -60,9 +69,10 @@ from docrepo import markup, notes_page, quiet_notes
 from docrepo.detail import files_text, run_files
 from docrepo.links import ADDRESS, read_address
 from docrepo.notes_page import Line
+from docrepo import task_tile
 from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import tokens
+from docrepo.ui import tile_edit, tokens
 from docrepo.ui.icons import icon, tinted
 from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, NUMBERED, RichEdit, block_markup
 
@@ -136,7 +146,14 @@ class NotesEdit(RichEdit):
     #: goes), and a right-click on it (the task, where the tile's menu goes).
     tile_state = Signal(str, QPoint)
     tile_menu = Signal(str, QPoint)
+    #: A made tile renamed (release 5.245, decision 1087): its task and its new name, as the caret leaves its line.
+    tile_renamed = Signal(str, str)
+    #: A made tile's line taken off the page by Backspace on its empty name: its task and its title. The task stays.
+    tile_removed = Signal(str, str)
+    #: The pointer came onto a made tile's name (its task), or off every tile (""): its task card (release 5.218's).
+    tile_hover = Signal(str)
     takes_pictures = True
+    takes_tiles = True  # Ctrl+T (release 5.245)
     takes_headings = True  # the format bar's Heading menu (release 5.28); the page folds its headings itself
     #: A document's file, for its picture: set by the browse window.
     picture_path = None
@@ -148,6 +165,10 @@ class NotesEdit(RichEdit):
     added_of = None
     #: The data root's documents by ID, for a paperclip's names and descriptions: set by the browse window (release 5.201).
     documents_of = None
+    #: Makes the tasks of the page's tiles to make (release 5.245, decision 1086): given each one's (name, parent), its
+    #: parent a task, the number of one before it, or None for the page's home, the tasks made, in order; None when they
+    #: weren't. Set by the browse window; None, and tiles wait as item lines.
+    make_tiles: Callable[[list[tuple[str, str | int | None]]], list[str] | None] | None = None
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -181,10 +202,15 @@ class NotesEdit(RichEdit):
         self._clip_first = None  # the first copied line's format and list, which Qt's fragment loses
         self._clip_token = 0
         self._blocks = 0
+        self._in_tile: QTextCursor | None = None  # the tile the caret is in, followed as the page changes (release 5.245)
+        self._making = False
+        self._hover_tile = ""
+        self._pages = 0  # how many pages were put in, so a making knows the page it read is still there
         doc = self.document()
         doc.documentLayout().documentSizeChanged.connect(lambda _: self._fit())
         doc.contentsChange.connect(self._contents_change)
         self.cursorPositionChanged.connect(self._cursor_moved)
+        self.cursorPositionChanged.connect(self._track_tile)
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(SAVE_AFTER_MS)
@@ -212,6 +238,9 @@ class NotesEdit(RichEdit):
     @staticmethod
     def ref_of(block) -> tuple[str, str] | None:
         """A caption's or file line's ("capture" or "document", ID): a line that starts with its link."""
+        task = tile_edit.task_of(block)
+        if task:  # a made tile (release 5.245): its task, though no link
+            return ("task", task)
         it = block.begin()
         if it.atEnd():
             return None
@@ -222,7 +251,9 @@ class NotesEdit(RichEdit):
     def kind(self, block) -> str:
         """"heading", "caption", "file", "task" (a line that's one link to a task, release 5.83), "pointer" and "lead" (where
         lines went, and where they came from, release 5.143), "change" and "set" (release 5.150), "picture", "attachment",
-        "cell" (in a table) or "text"."""
+        "cell" (in a table) or "text"; and since release 5.245 "tile", a tile to make (a made tile is a "task")."""
+        if tile_edit.is_tile(block):
+            return "task" if tile_edit.task_of(block) else "tile"
         if block.blockFormat().headingLevel():
             return "heading"
         if QTextCursor(block).currentTable() is not None:
@@ -505,6 +536,9 @@ class NotesEdit(RichEdit):
 
     def style_block(self, block) -> None:
         """Give ``block`` its kind's spacing and look, keeping its words and their bold, italic and the like."""
+        if tile_edit.is_tile(block):
+            self.style_tile(block)
+            return
         kind, bf = self.kind(block), block.blockFormat()
         day = kind == "heading" and notes_page.day_of(block.text()) is not None
         new = self._block_format(kind, bf.headingLevel(), day)
@@ -578,16 +612,44 @@ class NotesEdit(RichEdit):
                 c.setPosition(block.position() + b, QTextCursor.MoveMode.KeepAnchor)
                 c.mergeCharFormat(f)
 
+    def style_tile(self, block) -> None:
+        """A tile's spacing, as a line of text has it (release 5.245), its tile's own properties kept; a made tile's words."""
+        new, bf = self._block_format("text"), block.blockFormat()
+        for prop in (QTextFormat.Property.BlockTopMargin, QTextFormat.Property.BlockBottomMargin,
+                     QTextFormat.Property.LineHeight, QTextFormat.Property.LineHeightType):
+            if new.hasProperty(prop):
+                bf.setProperty(prop, new.property(prop))
+            else:
+                bf.clearProperty(prop)
+        if block == self.document().begin():
+            bf.setTopMargin(2)
+        QTextCursor(block).setBlockFormat(bf)
+        if tile_edit.task_of(block):
+            self._tile_words(block)
+
+    @staticmethod
+    def _extras(t) -> list[tuple[str, str]]:
+        """What a tile draws after its title (``ui.task_tile``'s): Urgent's flag, and the two-parents mark."""
+        return [(n, tip) for n, tip, on in (("urgent", "Urgent", t.urgent), ("parents", t.parents, bool(t.parents))) if on]
+
     def _tile_words(self, block) -> None:
         """A task line drawn as its tile (decision 652): its title in the text's colour, struck when it's closed, with room
-        before it for the state circle and after it for the marks and days, which ``paintEvent`` draws."""
+        before it for the state circle and after it for the marks and days, which ``paintEvent`` draws. A made tile
+        (release 5.245) has its room in its block's left margin, with its kind's mark's too, and room at the right for
+        Urgent's flag after its words."""
         ref = self.ref_of(block)
         t = self.tile(ref[1]) if ref else None
         if t is None:
             return
         bf = block.blockFormat()
-        bf.setTextIndent(TILE_INDENT)
-        bf.setRightMargin(self._tile_room(t))
+        if tile_edit.is_tile(block):
+            room = tile_edit.ROOM + (tile_ui.KIND + tile_ui.KIND_GAP if task_tile.kind_mark(t) else 0)
+            bf = tile_edit.tile_format(bf, t.task_id, tile_edit.depth_of(block), tile_edit.stored_of(block),
+                                       tile_edit.shown_of(block), room)
+            bf.setRightMargin(self._tile_room(t) + sum(tile_ui.FLAG + 6 for _ in self._extras(t)))
+        else:
+            bf.setTextIndent(TILE_INDENT)
+            bf.setRightMargin(self._tile_room(t))
         c = QTextCursor(block)
         c.setBlockFormat(bf)
         f = QTextCharFormat()
@@ -602,13 +664,35 @@ class NotesEdit(RichEdit):
         if self.tile_of is None:
             return
         quiet, self._quiet = self._quiet, True
+        retitled = False  # release 5.246
         try:
             for b in list(self.blocks()):
                 if self.kind(b) == "task":
+                    retitled = self._retitle(b) or retitled  # release 5.246
                     self._tile_words(b)
         finally:
             self._quiet = quiet
+        if retitled:  # release 5.246: Ctrl+Z would put the old title back as typed words, so renaming the task back
+            self.document().clearUndoRedoStacks()
         self.viewport().update()
+
+    # release 5.246 (a made tile's task renamed from Tasks, or anywhere else)
+    def _retitle(self, block) -> bool:
+        """A made tile whose task was renamed elsewhere (Tasks' name cell, say): drawn with its new title, as the page draws
+        it when it opens, unless the caret is in it or its words were typed otherwise. Its line stays as the page kept it
+        (``tile_edit.line_of``), so nothing is saved. Whether it changed."""
+        task = tile_edit.task_of(block)
+        t = self.tile(task) if task else None
+        if t is None or tile_edit.renamed(block) or tile_edit.shown_of(block) in (None, t.title):
+            return False
+        if self._in_tile is not None and self._in_tile.block() == block:
+            return False
+        c = QTextCursor(block)
+        c.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        c.insertText(t.title, QTextCharFormat())
+        QTextCursor(block).setBlockFormat(tile_edit.tile_format(block.blockFormat(), task, tile_edit.depth_of(block),
+                                                                tile_edit.stored_of(block), t.title, tile_edit.room_of(block)))
+        return True
 
     def tile_parts(self, b) -> list[tuple[QRect, str, str, str]]:
         """Where a task line's tile parts are, in the viewport (decision 652): its circle, then its days and its marks, each
@@ -619,9 +703,20 @@ class NotesEdit(RichEdit):
             return []
         r = self._row(b)
         mid = r.center().y() + 1
-        x = r.left() - TILE_INDENT + 3
+        x = round(tile_edit.circle_rect(self, b).left()) if tile_edit.is_tile(b) else r.left() - TILE_INDENT + 3
         out = [(QRect(x - 2, mid - tile_ui.STATE // 2 - 2, tile_ui.STATE + 4, tile_ui.STATE + 4), "circle", t.task_id,
                 f"{t.state}. Click to change the state.")]
+        mark = task_tile.kind_mark(t) if tile_edit.is_tile(b) else None
+        if mark is not None:  # a made tile's kind (release 5.245), between its circle and its name, as a tile has it
+            out.append((QRect(x + tile_ui.STATE + 4, mid - tile_ui.KIND // 2, tile_ui.KIND, tile_ui.KIND), "kind", t.task_id, mark[1]))
+        if tile_edit.is_tile(b) and self._extras(t):  # Urgent's flag after its words' last line
+            end = QTextCursor(b)
+            end.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            er = self.cursorRect(end)
+            fx = er.right() + 6
+            for name, tip in self._extras(t):
+                out.append((QRect(fx, er.center().y() + 1 - tile_ui.FLAG // 2, tile_ui.FLAG, tile_ui.FLAG), name, t.task_id, tip))
+                fx += tile_ui.FLAG + 6
         right = self.viewport().width() - int(self.document().documentMargin()) - 2
         if t.days is not None:
             out.append((QRect(right - tile_ui.DAYS_W, r.top(), tile_ui.DAYS_W, r.height()), "days", t.task_id, t.days.tip))
@@ -642,7 +737,12 @@ class NotesEdit(RichEdit):
         circle = parts[0][0]
         name, colour = tile_ui.STATE_ICONS.get(t.state, tile_ui.STATE_ICONS["Not started"])
         p.drawPixmap(QPoint(circle.left() + 2, circle.top() + 2), tinted(name, tokens.colour(colour), tile_ui.STATE, scale))
+        mark = task_tile.kind_mark(t)
         for box, what, _task, _tip in parts[1:]:
+            if what == "kind" and mark is not None:
+                p.drawPixmap(box.topLeft(), tinted(mark[0], tokens.colour("text2"), tile_ui.KIND, scale))
+            elif what in ("urgent", "parents"):
+                p.drawPixmap(box.topLeft(), tinted(what, tokens.colour("critical" if what == "urgent" else "text2"), tile_ui.FLAG, scale))
             if what == "days" and t.days is not None:
                 # As a tile draws them since release 5.183 (decision 857): with their unit, semibold only when soon or late.
                 p.setFont(tokens.ui_font(tokens.CAPTION, semibold=bool(t.days.kind)))
@@ -684,6 +784,27 @@ class NotesEdit(RichEdit):
     # ---- the page in and out ----
     def _put(self, c: QTextCursor, line: Line, new_block: bool) -> None:
         """Write one page line at ``c``: into a new block after c's, or into c's own (empty) block."""
+        tile = notes_page.tile_of(line.text) if line.kind == "text" else None
+        if tile is not None:  # a tile to make (release 5.245, decision 1083), read as the page opens: not touched yet
+            bf = tile_edit.tile_format(self._block_format("text"), tile_edit.TO_MAKE, tile[0])
+            if new_block:
+                c.insertBlock(bf, QTextCharFormat())
+            else:
+                c.setBlockFormat(bf)
+                c.setBlockCharFormat(QTextCharFormat())
+            self._put_words(c, tile[1])
+            return
+        if line.kind == "task" and (made := self.tile(line.ref)) is not None:
+            # A made tile (release 5.245, decision 1087): its task's title, whole, to edit in place; the line as it's kept.
+            bf = tile_edit.tile_format(self._block_format("text"), line.ref, notes_page.tile_depth(line.level),
+                                       notes_page.write([line]), made.title)
+            if new_block:
+                c.insertBlock(bf, QTextCharFormat())
+            else:
+                c.setBlockFormat(bf)
+                c.setBlockCharFormat(QTextCharFormat())
+            c.insertText(made.title, QTextCharFormat())
+            return
         if line.kind == "text":
             m = markup.LIST_LINE.match(line.text)
             bf, cf = self._block_format("text"), QTextCharFormat()
@@ -703,21 +824,7 @@ class NotesEdit(RichEdit):
                     bf2 = c.blockFormat()
                     bf2.setMarker(MARKER.Checked if done else MARKER.Unchecked)
                     c.setBlockFormat(bf2)
-            for text, marks, colour in markup._segments(rest):
-                f = QTextCharFormat()
-                if done:
-                    f.setForeground(QColor(tokens.colour("ticked")))
-                if "b" in marks:
-                    f.setFontWeight(QFont.Weight.Bold)
-                if "i" in marks:
-                    f.setFontItalic(True)
-                if "s" in marks:
-                    f.setFontStrikeOut(True)
-                if "u" in marks:
-                    f.setFontUnderline(True)
-                if "mark" in marks:
-                    f.setBackground(QBrush(QColor(markup.HIGHLIGHTS.get(colour or "yellow", markup.HIGHLIGHTS["yellow"]))))
-                c.insertText(text, f)
+            self._put_words(c, rest, bool(done))
             return
         if line.kind in ("picture", "attachment"):
             bf, cf = self._block_format("text"), self._char_format("file", 0, f"document:{line.ref}")
@@ -756,8 +863,8 @@ class NotesEdit(RichEdit):
         day = line.kind == "heading" and notes_page.day_of(line.text) is not None
         bf, cf = self._block_format(line.kind, line.level, day), self._char_format(line.kind, line.level, href, day)
         shown = POINTER_MARK + line.text if line.kind == "pointer" else line.text
-        if line.kind == "task":  # drawn as its tile (decision 652): its title, cut as a page's tiles are; kept as it was
-            cf.setProperty(PAGE_LINE, notes_page.task_line(line.text, line.ref))
+        if line.kind == "task":  # a task that's gone (release 5.245): its words, a link, kept as it was
+            cf.setProperty(PAGE_LINE, notes_page.write([line]))
             t = self.tile(line.ref)
             if t is not None:
                 shown = page_title(t.title)
@@ -772,6 +879,25 @@ class NotesEdit(RichEdit):
             c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
         if line.kind != "heading":
             c.setCharFormat(QTextCharFormat())  # what's typed after a link isn't part of it
+
+    @staticmethod
+    def _put_words(c: QTextCursor, words: str, done: bool = False) -> None:
+        """A line's words, from their markup, at ``c``: bold, italic, struck, underlined and highlighted; grey when ticked."""
+        for text, marks, colour in markup._segments(words):
+            f = QTextCharFormat()
+            if done:
+                f.setForeground(QColor(tokens.colour("ticked")))
+            if "b" in marks:
+                f.setFontWeight(QFont.Weight.Bold)
+            if "i" in marks:
+                f.setFontItalic(True)
+            if "s" in marks:
+                f.setFontStrikeOut(True)
+            if "u" in marks:
+                f.setFontUnderline(True)
+            if "mark" in marks:
+                f.setBackground(QBrush(QColor(markup.HIGHLIGHTS.get(colour or "yellow", markup.HIGHLIGHTS["yellow"]))))
+            c.insertText(text, f)
 
     @staticmethod
     def _join_list(c: QTextCursor, level: int, numbered: bool) -> None:
@@ -1066,6 +1192,7 @@ class NotesEdit(RichEdit):
         """Show a page, as docs.db holds it, with the headings in ``folds`` folded. Undo starts afresh."""
         self._save_timer.stop()
         self._fresh = set()
+        self._in_tile, self._pages = None, self._pages + 1
         doc = self.document()
         self._quiet = True
         doc.setUndoRedoEnabled(False)
@@ -1118,6 +1245,8 @@ class NotesEdit(RichEdit):
 
     def _line_out(self, b, kind: str) -> str:
         """A block that isn't a table's, as the page keeps its line."""
+        if tile_edit.is_tile(b):  # a tile (release 5.245): an item line to make, or its task line
+            return tile_edit.line_of(b)
         if kind in ("picture", "attachment"):
             level = b.textList().format().indent() if b.textList() is not None else 1
             ref = self.ref_of(b) or ("document", self._image_ref(b))
@@ -1164,22 +1293,147 @@ class NotesEdit(RichEdit):
     def dirty(self) -> bool:
         return self._save_timer.isActive()
 
-    def save_now(self) -> None:
-        """Save what's typed, if anything changed: ``changed`` carries it to docs.db."""
+    def save_now(self, leaving: bool = False) -> None:
+        """Save what's typed, if anything changed: ``changed`` carries it to docs.db. First the tiles to make that the caret
+        has left are made (release 5.245, decision 1086); ``leaving``: the page is losing the caret, so the one it's in too."""
         self._save_timer.stop()
+        if self.make_tiles is not None and not self._making:
+            self._make_pending(None if leaving or not self.hasFocus() else self.textCursor().block())
         body = self.page()
         if body != self.saved_body:
             self.saved_body = body
             self.changed.emit(body)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        self.save_now()  # before the capture window, say, adds to the page
+        self.leave_tile()  # a renamed tile's task renamed: the caret has left it
+        self.save_now(leaving=True)  # before the capture window, say, adds to the page
         self.focus_changed.emit(False)
         super().focusOutEvent(event)
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt's name
         self.focus_changed.emit(True)
         super().focusInEvent(event)
+        self._track_tile()
+
+    # ---- tiles you type (release 5.245, decisions 1083 to 1087) ----
+    def _can_tile(self, block) -> bool:
+        """Ctrl+T makes a tile of a line of text or a list item: not a heading, a caption, a file, a picture or a table's cell."""
+        return self.kind(block) == "text"
+
+    def _track_tile(self) -> None:
+        """The caret moved: the tile it left, if any, is left (``_left_tile``); a tile to make it's now in is touched, so the
+        page makes it once the caret leaves it (``tile_edit.TOUCHED``)."""
+        if self._quiet:
+            return
+        b = self.textCursor().block()
+        prev = self._in_tile.block() if self._in_tile is not None else None
+        if prev is not None and prev.isValid() and prev != b:
+            self._in_tile = None
+            self._left_tile(prev)
+            b = self.textCursor().block()  # a renamed tile's save may have drawn the page again
+        if tile_edit.is_tile(b) and self.hasFocus():
+            if self._in_tile is None or self._in_tile.block() != b:
+                self._in_tile = QTextCursor(b)
+            if tile_edit.to_make(b):
+                b.setUserState(tile_edit.TOUCHED)
+        elif not tile_edit.is_tile(b):
+            self._in_tile = None
+
+    def leave_tile(self) -> None:
+        """The caret's tile is left now (the page loses the caret, or its lines are moved): renamed, its task is."""
+        prev = self._in_tile.block() if self._in_tile is not None else None
+        self._in_tile = None
+        if prev is not None and prev.isValid():
+            self._left_tile(prev)
+
+    def _left_tile(self, block) -> None:
+        """The caret left ``block``. A made tile typed with a new name renames its task (decision 1087, amending 352): its
+        line has the new name from now on. A tile to make with a name is made at the next save, a moment from now."""
+        if not tile_edit.is_tile(block):
+            return
+        name = tile_edit.renamed(block)
+        if name:
+            task = tile_edit.task_of(block)
+            quiet, self._quiet = self._quiet, True
+            try:
+                QTextCursor(block).setBlockFormat(tile_edit.tile_format(block.blockFormat(), task, tile_edit.depth_of(block), None, name,
+                                                                        tile_edit.room_of(block)))
+            finally:
+                self._quiet = quiet
+            self._save_timer.start()
+            self.tile_renamed.emit(task, name)
+        elif tile_edit.to_make(block) and tile_edit.name_of(block) and tile_edit.touched(block) and self.make_tiles is not None:
+            self._save_timer.start()
+
+    def _make_pending(self, caret) -> None:
+        """Make the tasks of the tiles to make that the caret has left (decision 1086), through ``make_tiles``; each then the
+        made tile of its task. Undo before a making is gone: the message's Undo takes the tasks back (``make_tiles``)."""
+        pend = tile_edit.pending(self, caret)
+        if not pend:
+            return
+        doc, page = self.document(), self._pages
+        marks = [QTextCursor(x.block) for x in pend]
+        self._making = True
+        try:
+            made = self.make_tiles([(x.name, x.parent) for x in pend])
+        finally:
+            self._making = False
+        if page != self._pages:  # the page was put in again meanwhile: its lines are as docs.db has them
+            return
+        blocks = [m.block() for m in marks]
+        quiet, self._quiet = self._quiet, True
+        try:
+            if not made:
+                tile_edit.untouch(blocks)  # they wait, as item lines, until they're typed in again
+                return
+            tile_edit.mark_made(blocks, list(made))
+            for b in blocks:
+                self.style_tile(b)
+        finally:
+            self._quiet = quiet
+        doc.clearUndoRedoStacks()  # Ctrl+Z would make a made tile a tile to make again, and so a second task
+        self.viewport().update()
+
+    # release 5.246 (Tasks, the page's tiles as rows): its one way in to the making above
+    def make_tile_now(self, block) -> str:
+        """A tile to make's task made now, for Tasks (release 5.246: Make it now, or its Who, Due or Today typed in its row):
+        the tile touched, then the page saved as when the caret leaves it, so every tile the save makes is made
+        (``_make_pending``, with ``make_tiles``' message and Undo). Its task, or "" when it isn't made: no ``make_tiles``,
+        no name, a tile above it not made yet, or the making refused (its message says why)."""
+        if self.make_tiles is None or self._making or not tile_edit.to_make(block) or not tile_edit.name_of(block):
+            return ""
+        number = block.blockNumber()
+        block.setUserState(tile_edit.TOUCHED)
+        self.save_now(leaving=True)
+        return tile_edit.task_of(self.document().findBlockByNumber(number))
+
+    def remove_tile(self, block) -> None:
+        """Backspace on a made tile's empty name (decision 1087): the line off the page; its task stays (``tile_removed``)."""
+        task, title = tile_edit.task_of(block), tile_edit.shown_of(block) or ""
+        self._in_tile = None
+        self._remove_line(block)
+        if task:
+            self.tile_removed.emit(task, title)
+
+    def tile_rect(self) -> QRect | None:
+        """The made tile the pointer rests on, its line across the page, on the screen; None once it's gone."""
+        b = next((x for x in self.blocks() if tile_edit.task_of(x) == self._hover_tile), None) if self._hover_tile else None
+        if b is None or not b.isVisible() or not self.isVisible():
+            return None
+        r = self.document().documentLayout().blockBoundingRect(b).toRect().translated(0, -self.verticalScrollBar().value())
+        return QRect(self.viewport().mapToGlobal(QPoint(0, r.top())), QSize(self.viewport().width(), r.height()))
+
+    def _tile_under(self, pos: QPoint) -> str:
+        """The made tile whose name is under ``pos``: its task, or ""."""
+        b = self.cursorForPosition(pos).block()
+        task = tile_edit.task_of(b) if b.isValid() and b.isVisible() else ""
+        if not task:
+            return ""
+        r = self.document().documentLayout().blockBoundingRect(b).translated(0, -self.verticalScrollBar().value())
+        start = tile_edit.circle_rect(self, b).left()
+        end = QTextCursor(b)
+        end.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+        return task if r.top() <= pos.y() <= r.bottom() and start <= pos.x() <= self.cursorRect(end).right() + 4 else ""
 
     def _contents_change(self, _pos: int, removed: int, added: int) -> None:
         if self._quiet:
@@ -1579,7 +1833,7 @@ class NotesEdit(RichEdit):
         has the line's new look at once, on an empty line too (release 5.197, decision 874)."""
         c = self.textCursor()
         b = c.block()
-        if self.kind(b) in LINKED or b.textList() is not None:
+        if self.kind(b) in (*LINKED, "tile") or b.textList() is not None:
             return
         c.beginEditBlock()
         bf = b.blockFormat()
@@ -1626,6 +1880,7 @@ class NotesEdit(RichEdit):
     def move_lines(self, step: int) -> None:
         """Alt+Shift+Up and Alt+Shift+Down, as in OneNote: move the line (or the selected lines) with the list items
         under it, or a folded heading with its section, past the line or unit next to it. One Ctrl+Z puts it back."""
+        self.leave_tile()  # a tile renamed in it is renamed first, as the page is written from its lines (release 5.245)
         doc, cursor = self.document(), self.textCursor()
         start, end = sorted((cursor.selectionStart(), cursor.selectionEnd()))
         first, last_block = doc.findBlock(start).blockNumber(), doc.findBlock(end)
@@ -1672,6 +1927,7 @@ class NotesEdit(RichEdit):
             self.message.emit("Lines don't move on a page with a table yet. Cut and paste them instead.")
             return
         folded = {n for n in range(count) if doc.findBlockByNumber(n).userState() == FOLDED}
+        touched = {n for n in range(count) if doc.findBlockByNumber(n).userState() == tile_edit.TOUCHED}
         unit, moved = list(range(first, last + 1)), list(range(other[0], other[1] + 1))
         order = (list(range(other[0])) + unit + moved + list(range(last + 1, count)) if step < 0
                  else list(range(first)) + moved + unit + list(range(other[1] + 1, count)))
@@ -1688,7 +1944,7 @@ class NotesEdit(RichEdit):
             self.style_block(b)
         edit.endEditBlock()
         for i, n in enumerate(order):
-            doc.findBlockByNumber(i).setUserState(FOLDED if n in folded else -1)
+            doc.findBlockByNumber(i).setUserState(FOLDED if n in folded else tile_edit.TOUCHED if n in touched else -1)
         self.refold()
         block = doc.findBlockByNumber(min(doc.blockCount() - 1, new_first + offset))
         here = QTextCursor(block)
@@ -1775,6 +2031,16 @@ class NotesEdit(RichEdit):
         if combo is not None:
             super().keyPressEvent(event)
             return
+        if kind in ("tile", "task") and tile_edit.is_tile(b):
+            # A tile's own keys and its name typed (release 5.245, decisions 1085 and 1087): RichEdit's, through ``tile_edit``.
+            if self.quiet and not c.hasSelection() and self._joins_hidden(key, c, b):
+                return
+            if key == Qt.Key.Key_Delete and not c.hasSelection() and c.atBlockEnd() and b.next().isValid() \
+                    and self.kind(b.next()) not in ("text", "cell", "tile"):
+                self.message.emit("Delete here would join the heading or caption below to this line, so it does nothing.")
+                return
+            super().keyPressEvent(event)
+            return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and kind in ("picture", "attachment"):
             self._to_description(b)
             return
@@ -1800,7 +2066,7 @@ class NotesEdit(RichEdit):
             self._remove_line(b.previous())  # Backspace at a block's start takes its tucked caption off: the text is untied
             return
         if key == Qt.Key.Key_Backspace and not c.hasSelection() and c.positionInBlock() == 0 and b.previous().isValid() \
-                and self.kind(b.previous()) not in ("text", "cell") and b.textList() is None and kind != "cell":
+                and self.kind(b.previous()) not in ("text", "cell", "tile") and b.textList() is None and kind != "cell":
             if not b.text():
                 c.select(QTextCursor.SelectionType.BlockUnderCursor)
                 c.removeSelectedText()
@@ -2103,6 +2369,9 @@ class NotesEdit(RichEdit):
             if hit is not None and hit[0] == "circle":  # a tile's circle opens the state menu (decision 652)
                 self.tile_state.emit(hit[1], self.viewport().mapToGlobal(pos))
                 return
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier and (task := self._tile_under(pos)):
+                self.open_ref.emit(task)  # Ctrl+click on a made tile opens its task (decision 1087, amending 652)
+                return
             scheme, _, ref = self.anchorAt(pos).partition(":")
             if scheme in ("change", "set") and ref and not event.modifiers():  # release 5.150: the task it changed
                 if ref != self.page_task:
@@ -2176,19 +2445,29 @@ class NotesEdit(RichEdit):
         tile = self.tile_hit(pos)
         picture = self.picture_at(pos) is not None  # a picture's click puts the cursor there; Ctrl+click opens it (decision 770)
         ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        under = self._tile_under(pos)  # a made tile's name: its card, and Ctrl+click opens it (release 5.245)
+        if under != self._hover_tile:
+            self._hover_tile = under
+            self.tile_hover.emit(under)
+        to_make = tile_edit.to_make_at(self, pos) is not None
         hand = ((row is not None and pos.x() < LEFT) or mark is not None or clip is not None
                 or (scheme in ("capture", "document", "task", "moved", "from") and (not picture or ctrl))
                 or (scheme in ("change", "set") and target != self.page_task) or (tile is not None and tile[0] == "circle")
-                or self.checkbox_at(pos) is not None or (address is not None and event.modifiers() & Qt.KeyboardModifier.ControlModifier))
+                or self.checkbox_at(pos) is not None or (address is not None and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+                or (bool(under) and ctrl))
         self.viewport().setToolTip(f"{mark.text()}. Click to open the capture." if mark is not None
                                    else files_text((n, x) for _d, n, x in self.clip_files(clip)) if clip is not None
                                    else tile[2] if tile is not None
+                                   else tile_edit.TO_MAKE_TIP if to_make
                                    else f"Ctrl+click opens it in your browser: {address}" if address else "")
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if hand else Qt.CursorShape.IBeamCursor)
         QTextEdit.mouseMoveEvent(self, event)  # the cursor's shape is set here, for the arrows and links too
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - Qt's name
         self._hover = -1
+        if self._hover_tile:
+            self._hover_tile = ""
+            self.tile_hover.emit("")
         self.viewport().update()
         super().leaveEvent(event)
 

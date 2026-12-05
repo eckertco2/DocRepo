@@ -84,6 +84,7 @@ from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, RowTree
 from docrepo.ui import conversation_page, people_import, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings
 from docrepo.ui import workspace as workspace_ui
 from docrepo.ui import task_tile as tile_ui
+from docrepo.ui import page_tasks as page_tasks_ui
 from docrepo.ui.widgets import SAVE_KEYS, FlowLayout, Option, ViewStack, label_options, people_options
 from docrepo.views import (
     LIST_IDS,
@@ -453,6 +454,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.task_pane.header.fold_changed.connect(self._save_page_fold)
         self.task_pane.history.toggled.connect(self._save_page_fold)
         self.wire_notes(self.task_pane, self.say, self.open_ref)
+        page_tasks_ui.wire(self, self.task_pane)  # Tasks beside This page and All notes (release 5.246, decision 1093)
         self.detail_stack.addWidget(self.task_pane)
         dl.addWidget(self.detail_stack, 1)
         self.detail = detail

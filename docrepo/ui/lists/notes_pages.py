@@ -12,6 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QVBoxLayout,
@@ -22,8 +23,10 @@ from docrepo.dates import long_date, to_date
 from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import SaveError
+from docrepo.tasks import TaskError
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.notes_edit import OLD_DAYS
+from docrepo.ui.state_menu import UNDO_MS
 from docrepo.ui.task_pane import TaskPane
 
 
@@ -75,6 +78,13 @@ class NotesPages:
         notes.tile_of = self._tile_of
         notes.tile_state.connect(lambda task_id, at: self.popup_state_menu(task_id, at, after=lambda: pane.notes.refresh_tiles()))
         notes.tile_menu.connect(lambda task_id, at: self._tile_menu(task_id, at, pane))
+        # Tiles you type (release 5.245, the design workspace's notes-tasks-plan.md, decisions 1083 to 1087): the page's
+        # tiles to make made at its save, with Undo; a made tile renamed in place, or taken off the page with Discard it on
+        # the message; and its card when the pointer rests on its name.
+        notes.make_tiles = lambda tiles: self._make_tiles(tiles, pane)
+        notes.tile_renamed.connect(lambda task_id, name: self._rename_tile(task_id, name, pane))
+        notes.tile_removed.connect(lambda task_id, title: self._tile_removed(task_id, title))
+        notes.tile_hover.connect(lambda task_id: self._tile_hover(task_id, pane))
         # Move to task and Bring the lines back (release 5.143, the notes consolidation plan's decision 613).
         notes.move_requested.connect(lambda: self.move_to_task(pane))
         notes.bring_back.connect(lambda key: self.bring_lines_back(pane, key))
@@ -357,6 +367,96 @@ class NotesPages:
         finally:
             menu.deleteLater()
 
+    # ---- tiles you type (release 5.245, decisions 1083 to 1087) ----
+    def _page_change(self, change: Callable[[], edits.Outcome], pane: TaskPane) -> edits.Outcome | None:
+        """A change made from a notes page as it's typed: as ``_do`` makes one, but the page itself isn't drawn again while
+        it has the caret, so it neither jumps nor shifts under the typing; once it hasn't, it's drawn where it was scrolled
+        to. The lists and the views' counts are drawn again. None when it wasn't allowed, saying why."""
+        try:
+            out = change()
+        except (TaskError, edits.EditError, WriteRefused, OSError, sqlite3.Error, ValueError) as e:
+            self.say(str(e), error=True)
+            return None
+        self.ctx.keep(out.model)
+        self.refresh(render=False)
+        if not self.isVisible():
+            self.dirty = True
+            return out
+        self.render_nav()
+        self.render_list()
+        if pane is self.task_pane and not pane.notes.hasFocus():
+            self.render_detail(keep_scroll=True)
+        return out
+
+    def _make_tiles(self, tiles: list, pane: TaskPane) -> list[str] | None:
+        """The page's tiles to make, made (decision 1086): under the page's task, or a meeting's home task, or the tile
+        they're under; the message says so, with Undo. The tasks made, or None when they weren't (the message says why)."""
+        task_id = pane.task_id
+        if not task_id or task_id not in self.model().tasks:
+            return None
+        out = self._page_change(lambda: edits.make_tiles(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id,
+                                                         tiles, self._now(), model=self.model()), pane)
+        if out is None or not out.undo:
+            return None
+        made = list(out.undo)
+        if out.problems:
+            self.say(f"{out.message}. Problems: {' '.join(out.problems)}", error=True)
+        else:
+            self.say_undo(out.message, lambda: self._unmake_tiles(task_id, made, pane))
+        return made
+
+    def _unmake_tiles(self, task_id: str, made: list[str], pane: TaskPane) -> None:
+        """Undo after tiles were made: the tasks discarded, their lines plain words again, the page drawn from docs.db."""
+        pane.notes.save_now()
+        out = self._page_change(lambda: edits.unmake_tiles(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id,
+                                                           made, self._now(), model=self.model()), pane)
+        if out is None:
+            return
+        if pane.task_id == task_id:
+            self.load_notes(task_id, pane)
+        self._page_changed(task_id, pane)
+        self.say(out.message)
+
+    def _rename_tile(self, task_id: str, name: str, pane: TaskPane) -> None:
+        """A made tile typed with a new name, the caret gone from it (decision 1087, amending 352): its task renamed, the
+        page saved first with the line's new name."""
+        t = self.model().tasks.get(task_id)
+        title = " ".join(name.split())
+        if t is None or t.discarded or title == t.title:
+            return
+        old = t.title
+        pane.notes.save_now()
+        if self._page_change(lambda: edits.change_task(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id,
+                                                       self._now(), model=self.model(), title=title), pane) is not None:
+            self.say(f"Renamed {old} to {self.model().task(task_id).title}.")
+
+    def _tile_removed(self, task_id: str, title: str) -> None:
+        """A made tile's line taken off the page (decision 1087): the task stays, and the message offers Discard it, the
+        discard every task has, which asks first."""
+        t = self.model().tasks.get(task_id)
+        if t is None or t.discarded:
+            return
+        text = f"{title or t.title} is still a task"
+        self.say(text)
+        self.toast.say(text, undo=True, ms=UNDO_MS, action="Discard it")
+        self._undo = lambda: self.discard_task(task_id)
+
+    def _tile_hover(self, task_id: str, pane: TaskPane) -> None:
+        """The pointer on a made tile's name: its task's card (release 5.218's, decision 942), beside its line; off it,
+        the card goes."""
+        cards = getattr(self, "task_cards", None)
+        notes = pane.notes
+        if cards is None:
+            return
+        if not task_id:
+            if cards.source is notes:
+                cards.hide()
+            return
+        if not (cards.on() and notes.window().isActiveWindow() and QApplication.activePopupWidget() is None):
+            return
+        cards.source = notes
+        cards.preview.show_for(notes.tile_rect, task_id, None, "")
+
     def load_notes(self, task_id: str, pane: TaskPane | None = None) -> None:
         """Put the task's notes page in the editor. The same task's page stays as it is unless docs.db holds another
         version (a capture added to it, say): then it's shown again, or, with unsaved typing, merged into it."""
@@ -403,10 +503,11 @@ class NotesPages:
         if not task_id or task_id not in self.model().tasks:
             return
         try:
-            out = edits.save_page(self.conn, self.ctx.data_root, self.ctx.fs, task_id, body, self._now())
+            out = edits.save_page(self.conn, self.ctx.data_root, self.ctx.fs, task_id, body, self._now(), model=self.model())
         except (edits.EditError, sqlite3.Error, OSError) as e:
             pane.say(f"The notes weren't saved: {e}", error=True)
             return
+        self.ctx.keep(out.model)  # the Model as the save left it, not read again (release 5.245, T8)
         pane.saved.setText(f"Saved {self._now():%H:%M}")
         if out.problems:
             pane.say(" ".join(out.problems), error=True)

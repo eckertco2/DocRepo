@@ -82,6 +82,13 @@ EDITOR_KEYS = (
     ("Ctrl+Alt+1, 2, 3", "Makes the line a heading at that level, which folds what's under it; Ctrl+Alt+0 makes it text again"),
     ("Ctrl+Space", "In a heading: the headings already used at its level on the task and its project, then the stock headings; Tab or Down then Enter takes one"),
     ("Alt+Shift+-, Alt+Shift++", "Folds or opens the heading the caret is under; or click the arrow beside it"),
+    ("Ctrl+T", "Makes the line a tile, a task to make (its circle dashed): an empty line, a line's words, or each selected line; "
+               "again on a tile to make, words again. In the capture window it's made at Save; on a notes page once the caret "
+               "has left it (release 5.245)"),
+    ("Enter, Tab, Shift+Tab (on a tile)", "Enter at a tile's end makes the next tile; Enter on an empty tile makes it a plain line. "
+                                          "Tab and Shift+Tab nest it under the tile above, as its subtask, or bring it out"),
+    ("Backspace (on a made tile)", "On its empty name, takes the line off the page; the task stays, with Discard it on the message"),
+    ("Ctrl+click (on a made tile)", "Opens its task; a click puts the caret in its name, and renaming it renames the task"),
 )
 
 

@@ -293,21 +293,36 @@ class TaskPane(QScrollArea):
         self.mode_group = QButtonGroup(self.mode_strip)
         self.mode_group.setExclusive(True)
         self.mode_buttons: dict[str, QPushButton] = {}
+        # Tasks (release 5.246, the notes tasks plan's decision 1093): every tile on the page as a row, edited in place. It
+        # shows once something wires it (``page_tasks.wire``, for the task page) and the page has a tile.
         for key, name, tip in (("page", "This page", "This task's notes page, where you read and write its notes"),
                                ("all", "All notes", "This page and the pages of every task and meeting under it, as one page by day, "
-                                                    "each meeting as it was said: read only")):
+                                                    "each meeting as it was said: read only"),
+                               ("tasks", "Tasks", "Every tile on this page as a row, made and to make: Who, Due, State and Today, "
+                                                  "changed in place, and Copy as table for Excel")):
             b = QPushButton(name, objectName="subtle")
             b.setCheckable(True)
             b.setChecked(key == "page")
             b.setToolTip(tip)
             b.setAccessibleName(f"Notes: {name}")
             b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            b.clicked.connect(lambda _=False, k=key: self.notes_mode.emit(k))
+            b.clicked.connect(lambda _=False, k=key: self._mode_clicked(k))
             self.mode_group.addButton(b)
             self.mode_buttons[key] = b
             ml.addWidget(b)
+        self.mode_buttons["tasks"].hide()
         self.mode_strip.hide()
         self.all_mode = False
+        #: Tasks (release 5.246): the list in the notes' place, while ``tasks_mode``. ``page_tasks.wire`` sets the view and
+        #: these: whether Tasks is the task's kept choice, keeping it, whether the page has a tile, and drawing the rows.
+        self.tasks_view: QWidget | None = None
+        self.tasks_mode = False
+        self.tasks_kept = lambda: False
+        self.keep_tasks = lambda on: None
+        self.has_tiles = lambda: False
+        self.refresh_tasks = lambda: None
+        self._more = False        # whether All notes has more than the page to read, as the window last said
+        self._switching = False   # a click on the switch, being answered
         # All notes' Group strip (release 5.157, the notes topics plan's decision 709): By day, By meeting or By topic, shown
         # beside the switch while All notes is on, kept per task as the switch is.
         self.group_box = QWidget(objectName="notesGroup")
@@ -565,7 +580,7 @@ class TaskPane(QScrollArea):
 
     def _relandmark(self) -> None:
         inner = self.widget()
-        if self.all_mode:  # the landmarks are the page's headings, which All notes doesn't show
+        if self.all_mode or self.tasks_mode:  # the landmarks are the page's headings, which All notes and Tasks don't show
             self.verticalScrollBar().set_marks([], inner.height())
             return
         base = self.notes.viewport().mapTo(inner, QPoint(0, 0)).y()
@@ -577,21 +592,97 @@ class TaskPane(QScrollArea):
         return [self.top, self.bottom, *self.header.views(), self.history.summary, self.all_view]
 
     # ---- All notes (release 5.140, the notes consolidation plan's decisions 602 to 605) ----
+    def _mode_clicked(self, key: str) -> None:
+        """A choice on the switch: Tasks is kept for the task (release 5.246) and This page or All notes takes it off, before
+        the window answers ``notes_mode`` as it always has."""
+        self.keep_tasks(key == "tasks")
+        self._switching = True
+        try:
+            self.notes_mode.emit(key)
+        finally:
+            self._switching = False
+
     def set_mode_switch(self, shown: bool, mode: str, group: str = topics.DEFAULT_GROUP) -> None:
         """The Notes heading's switch, shown when there's more than the page to read, on ``mode``; and while All notes is
-        on, its Group strip on ``group`` (release 5.157)."""
-        self.mode_strip.setVisible(shown)
-        self.mode_buttons["all" if mode == "all" and shown else "page"].setChecked(True)
+        on, its Group strip on ``group`` (release 5.157). Since release 5.246 Tasks is on it too once wired, while the page
+        has a tile, so it shows for that alone; All notes only when there's more to read. A task opened on This page whose
+        kept choice is Tasks opens on Tasks."""
+        more = self._more if self._switching else shown  # a click says shown; whether there's more is what the window last said
+        self._more = more
+        tiles = self.tasks_view is not None and self.has_tiles()
+        if mode == "page" and tiles and not self._switching and self.tasks_kept():
+            mode = "tasks"
+        if mode == "tasks" and not tiles:
+            mode = "page"
+        strip = more or tiles
+        self.mode_strip.setVisible(strip)
+        self.mode_buttons["all"].setVisible(more or self.tasks_view is None)
+        self.mode_buttons["tasks"].setVisible(tiles)
+        on = mode if mode in ("all", "tasks") and strip else "page"
+        self.mode_buttons[on].setChecked(True)
         self.group_box.setVisible(shown and mode == "all")
         self.group_buttons[group if group in self.group_buttons else topics.DEFAULT_GROUP].setChecked(True)
+        if self.tasks_view is not None:
+            self.show_tasks(on == "tasks")
         self._fit_head()
+
+    def set_tasks_view(self, view: QWidget) -> None:
+        """Tasks' list (release 5.246), in the notes' frame in their place while it's on."""
+        self.tasks_view = view
+        view.hide()
+        self.tasks_row = QWidget(objectName="pageTasksRow")
+        tl = QHBoxLayout(self.tasks_row)
+        tl.setContentsMargins(self._margin, 0, 0, 0)  # on the page's edge, as the notes' words
+        tl.addWidget(view, 1)
+        self.tasks_row.hide()
+        self.card.layout().addWidget(self.tasks_row)
+        # Typed on This page, a tile offers Tasks; a page put in again (a capture added to it) draws the rows again.
+        self._tiles_timer = QTimer(self, singleShot=True, interval=0, timeout=self._tiles_again)
+        self._tiles_rows = False
+        self.notes.changed.connect(lambda _body: self._tiles_soon(False))
+        self.notes.page_set.connect(lambda: self._tiles_soon(True))
+
+    def _tiles_soon(self, rows: bool) -> None:
+        self._tiles_rows = self._tiles_rows or rows
+        self._tiles_timer.start()
+
+    def _tiles_again(self) -> None:
+        """The page changed: Tasks is offered while it has a tile, and its rows say what the page says now."""
+        rows, self._tiles_rows = self._tiles_rows, False
+        if self.tasks_view is None or self.all_mode or not self.task_id:
+            return
+        tiles = self.has_tiles()
+        if tiles == self.mode_buttons["tasks"].isHidden() or (tiles and self.mode_strip.isHidden()):
+            self.set_mode_switch(self._more, "tasks" if self.tasks_mode else "page")
+        elif rows and self.tasks_mode:
+            self.refresh_tasks()
+
+    def show_tasks(self, on: bool) -> None:
+        """Tasks in the notes' place, its rows drawn from the page in the editor; or the page again."""
+        if self.tasks_view is None:
+            return
+        was, self.tasks_mode = self.tasks_mode, on
+        if on:
+            self.refresh_tasks()
+        self.tasks_row.setVisible(on)
+        self.tasks_view.setVisible(on)
+        self.notes_row.setVisible(not on and not self.all_mode)
+        if on:
+            self.summary_box.hide()
+        elif was and not self.all_mode:
+            self.summary_box.setVisible(getattr(self.summary, "total", 0) > 0)
+        if on != was:
+            self._fit_outline()
+            self._landmark_timer.start()
 
     def show_all_notes(self, html: str | None, entries=(), targets=(), current: int = -1, counts: dict[int, int] | None = None) -> None:
         """All notes in the frame with its outline's ``entries`` (with a ``targets`` entry each: ("day", "2026-11-03"),
         ("page", "T000022"), ("anchor", "topic:T000022:0"), ("band", "T000022"), or ("", "") for a heading), ``current``
         marked, and ``counts`` (a topic's runs, by its entry's number) at their right; or, with ``html`` None, the page."""
         self.all_mode = html is not None
-        self.notes_row.setVisible(not self.all_mode)
+        if self.all_mode and self.tasks_mode:
+            self.show_tasks(False)
+        self.notes_row.setVisible(not self.all_mode and not self.tasks_mode)
         self.all_row.setVisible(self.all_mode)
         if self.all_mode:
             self.summary_box.hide()
@@ -601,7 +692,7 @@ class TaskPane(QScrollArea):
             self.all_outline.current = -1
             self.all_outline.set_current(current)
         else:
-            self.summary_box.setVisible(getattr(self.summary, "total", 0) > 0)
+            self.summary_box.setVisible(getattr(self.summary, "total", 0) > 0 and not self.tasks_mode)
         self._fit_outline()
         self._landmark_timer.start()
 
@@ -773,6 +864,10 @@ class TaskPane(QScrollArea):
                 self.all_slot.place()
             return
         self.all_slot.hide()
+        if self.tasks_mode:  # Tasks (release 5.246): the page's headings aren't there, so no outline and no Jump to
+            self.outline_button.setVisible(False)
+            self.jump_button.setVisible(False)
+            return
         if self.outline.count() == 0 and self.outline_on:
             self.outline.rebuild()
         show = self.outline_on and fits and self.outline.count() > 0
@@ -936,5 +1031,6 @@ class TaskPane(QScrollArea):
         """Everything the pane shows, as words: what the tests read. The history's words are included whether it's open or
         not, as they were when it was always shown."""
         rail = self.top.toPlainText() if not self.top.isHidden() else ""
-        notes = self.all_view.toPlainText() if self.all_mode else self.notes.toPlainText()
+        notes = (self.all_view.toPlainText() if self.all_mode else self.tasks_view.text() if self.tasks_mode and self.tasks_view is not None
+                 else self.notes.toPlainText())
         return "\n".join((self.header.text(), rail, "Notes", notes, "Captures and summaries", self.bottom.toPlainText()))
