@@ -180,8 +180,9 @@ class CaptureApp(QObject):
         # T-mails captured when they're sent (K8's release C, release 5.123): Sent Items watched while one waits.
         self.message_capture: str | None = None
         self.sent = sent_watch.Watcher(ctx.conn, ctx.data_root, ctx.fs, ctx.settings, ctx.now, self.t_mail_captured,
-                                       lambda work: QTimer.singleShot(0, work))
+                                       lambda work: QTimer.singleShot(0, work), told_late=self.t_mail_late)
         ctx.t_mail_opened = self.sent.started
+        ctx.t_mail_sending = self.sent.listen  # release 5.237, decision 1043: Log progress's own send heard
         ctx.t_mail_report = self.sent.report
         self.timer = QTimer(self)
         self.timer.setInterval(60_000)
@@ -318,6 +319,12 @@ class CaptureApp(QObject):
             self.browse.refresh()
         else:
             self.browse.dirty = True
+
+    def t_mail_late(self, title: str, words: str) -> None:
+        """An email Log progress sent isn't captured 30 minutes on (release 5.237, decision 1045): say so, once, and why
+        when DocRepo knows. Clicking it opens nothing."""
+        self.reminder_task, self.reminder_many, self.message_capture = None, False, None
+        self.notify(title, words)
 
     def _message_clicked(self) -> None:
         """Clicking a reminder opens the browse tool's Reminders list, on that task when there's one; clicking a T-mail's

@@ -149,6 +149,10 @@ class Settings:
     #: Whether Log progress's Enter sends the draft in its own window (decision 590 A); off, Enter logs and brings the draft
     #: back to the front for the owner to send (590 B).
     progress_sends: bool = True
+    #: Whether the copy in Sent Items of an email Log progress sent gets its task's name as a category, whatever
+    #: ``outlook_categories`` says (release 5.237, the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision
+    #: 1046). On by default: it goes on the copy only after it's sent, so nobody on the email sees it.
+    progress_category: bool = True
     backup_dir: str | None = None
     backup_every_days: int = 7
     backup_keep: int = 8
@@ -339,8 +343,9 @@ class Settings:
                     "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172 and 5.177)
             if not data[key]:
                 del data[key]
-        if data["progress_sends"]:  # release 5.139: written once it's turned off
-            del data["progress_sends"]
+        for key in ("progress_sends", "progress_category"):  # releases 5.139 and 5.237: written once turned off
+            if data[key]:
+                del data[key]
         if data["quiet_days"] == 21:  # release 5.131: written once it's changed from its default, as the optional ones are
             del data["quiet_days"]
         for key in ("today_meetings", "task_cards"):  # releases 5.127 and 5.218: on by default, so written only once turned off

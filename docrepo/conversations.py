@@ -307,18 +307,30 @@ def record_t_mail(conn: sqlite3.Connection, task: str, kind: str, opened: str, i
     return cur.lastrowid
 
 
-def learn_index(conn: sqlite3.Connection, t_mail: int, index: str) -> bool:
+def learn_index(conn: sqlite3.Connection, t_mail: int, index: str, same_conversation: bool = False) -> bool:
     """Give a T-mail kept with no conversation the index Outlook gave its email later (release 5.141): a new email Outlook
     wouldn't let DocRepo tag gets one only when it's sent. From then on its conversation follows its task, as any T-mail's
-    does. False, and nothing changed, for an index with no key or a T-mail that already has a conversation."""
+    does. False, and nothing changed, for an index with no key or a T-mail that already has a conversation.
+
+    With ``same_conversation`` (release 5.237, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decisions
+    1043 and 1044: an email Log progress sent) a T-mail that has a conversation also takes the index when it's of the
+    **same** conversation (the same key) and differs from the one kept: the index Outlook sent the email with, which a
+    reply read from its draft may not have had yet. An index of another conversation is never taken. True when it changed
+    anything."""
     k = key(index)
     if not k:
         return False
+    hexed = clean_hex(index)
     with transaction(conn):
-        changed = conn.execute("UPDATE t_mails SET conversation = ?, conversation_index = ? WHERE id = ? AND conversation IS NULL",
-                               (k, clean_hex(index), t_mail)).rowcount
+        if same_conversation:
+            changed = conn.execute("UPDATE t_mails SET conversation = ?, conversation_index = ? WHERE id = ? AND (conversation IS NULL "
+                                   "OR (conversation = ? AND (conversation_index IS NULL OR conversation_index <> ?)))",
+                                   (k, hexed, t_mail, k, hexed)).rowcount
+        else:
+            changed = conn.execute("UPDATE t_mails SET conversation = ?, conversation_index = ? WHERE id = ? AND conversation IS NULL",
+                                   (k, hexed, t_mail)).rowcount
     if changed:
-        log.info("T-mail %s: its conversation learned when sent, %s…", t_mail, k[:8])
+        log.info("T-mail %s: its conversation index learned when sent, %s… (%s)", t_mail, k[:8], layout(hexed))
     return bool(changed)
 
 

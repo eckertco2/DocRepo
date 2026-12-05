@@ -2,7 +2,15 @@
 
 One line per release, newest first: its number, the date it was built, and what it brought. `PROGRESS.md` has each release's details. A release is tagged in git as `v` and its number, from 5.87 on.
 
-Since 2026-11-12, releases ship in weekly trains (the design workspace's `docs/mods/cold-eyes-plan.md`, decisions 464 to 468): each train has a heading with the day it was pushed to GitHub, over its releases. Releases keep their own numbers and tags.
+A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
+
+## Train of 2026-12-05
+
+Releases merged to `main` and not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.237 | 2026-12-04 | Log progress's sent email captured and categorised (the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decisions 1042 to 1047, taken as recommended at the owner's "Yes, build them"). **Every email Log progress sends is kept with its draft's place and subject**, a reply's too, not only a new email's, so DocRepo knows its copy in Sent Items however Outlook changes it on the way out (1042). **DocRepo listens for the send before it sends**, so the index Outlook sends with is the one kept (1043). **A copy whose index doesn't match is found by its conversation, subject and time**: the same conversation, the same subject, sent within 30 minutes of Log progress's send; when two could be it, neither is taken (1044). **When a sent copy isn't found within 30 minutes, DocRepo says so once**, in a notice from the tray: what was sent, how long ago, and why, as far as it knows, and that it keeps looking for 14 days. The troubleshooting report's T-mail lines say how each was known, its index's layout, and any problem saving or marking its copy, with no content (1045). **The sent copy gets its task's name as a category**, by a switch of its own in Settings' Outlook card, "Log progress marks the email it sends with the task's name", on by default and apart from "Mark filed emails in Outlook"; nothing goes on the email before it's sent, so its recipients never see it. When Outlook won't mark it, the T-mail captured notice says so (1046). **A send that fails in any way comes back to you**: a reply Outlook won't pop out of the reading pane, or an Outlook DocRepo can't reach, now brings the draft back, takes the mark off and says to press Send in Outlook, as other failed sends did (1047). No schema change (`app_state` keys only), no new package, view, window or glossary term; one new setting. |
 
 ## Third train of 2026-12-04
 

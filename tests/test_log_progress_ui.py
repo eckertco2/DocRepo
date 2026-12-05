@@ -15,7 +15,7 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import conversations, outlook, waits  # noqa: E402
+from docrepo import conversations, outlook, sent_watch, waits  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import EmailItem  # noqa: E402
@@ -25,6 +25,7 @@ from docrepo.ui.log_progress import LogProgress  # noqa: E402
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
 RIGGING, MIKE = "T000012", "P004"
 GUID = bytes.fromhex("0F1E2D3C4B5A69788796A5B4C3D2E1F0")
+SEND_DRAFT = outlook.send_draft  # the real one, before a test's fake stands in for it (release 5.237)
 
 
 @pytest.fixture(scope="module")
@@ -194,3 +195,60 @@ def test_an_emails_conversation_wins_over_the_current_task(window):
     conversations.record_t_mail(conn, RIGGING, "new", "2026-10-07 09:00:00", index)
     window.open_for(draft(index=index + "8000000001"))
     assert window.task == RIGGING and window.task_how == "from conversation"
+
+
+# ---- release 5.237 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decisions 1043, 1046 and 1047) ----
+def test_the_watch_listens_before_the_send_and_looks_after_it(window, monkeypatch):
+    """Decision 1043: Outlook's ItemSend for Log progress's own send is heard, since the watch listens first."""
+    order: list[str] = []
+    window.ctx.t_mail_sending = lambda: order.append("listen")
+    window.ctx.t_mail_opened = lambda: order.append("watch")
+    monkeypatch.setattr(outlook, "send_draft", lambda draft: order.append("send"), raising=False)
+    window.open_for(draft(index=conversations.new_index(NOW, GUID) + "8000000001"), task=RIGGING)
+    window.line.setText("Replied to Mike about the crane")
+    window.submit()
+    assert order == ["listen", "send", "watch"]
+    order.clear()
+    window.ctx.settings.progress_sends = False  # the owner sends it: nothing of DocRepo's sends, so nothing listens first
+    window.open_for(draft(), task=RIGGING)
+    window.line.setText("Asked Mike again")
+    window.submit()
+    assert order == ["watch"]
+
+
+def test_a_com_error_popping_out_brings_the_draft_back(window, monkeypatch):
+    """Decision 1047: a plain COM error in the pop-out comes back as OutlookError, so the draft is shown for the owner to
+    send, its mark taken off, and Enter says so."""
+    conn = window.ctx.conn
+
+    def broken(draft, wait=None, say=None):
+        raise RuntimeError("The object invoked has disconnected from its clients.")
+
+    monkeypatch.setattr(outlook, "send_draft", SEND_DRAFT)
+    monkeypatch.setattr(outlook, "pop_out", broken)
+    window.open_for(draft(inline=True), task=RIGGING)
+    window.line.setText("Replied to Mike in the reading pane")
+    window.submit()
+    assert window.outlook_calls == [("show", "RE: Crane quote")] and window.said[-1][1]
+    assert "Outlook didn't send it (" in window.said[-1][0] and window.said[-1][0].endswith("press Send in Outlook.")
+    assert [d.how for d in sent_watch.drafts(conn).values()] == [""]  # the mark taken off: watched as before
+
+
+def test_settings_log_progress_category_switch_loads_and_saves(window):
+    """Decision 1046: Settings' Outlook card has the switch, on to start; turned off, it's saved."""
+    import json
+
+    from docrepo.ui.settings_view import SettingsView
+
+    ctx = window.ctx
+    view = SettingsView(ctx, lambda text: None, lambda title, text: True)
+    view.load()
+    box = view.progress_category
+    assert box.text() == "Log progress marks the email it sends with the task's name" and box.isChecked()
+    assert box.toolTip() == "Its copy in Sent Items gets the task's name as a category, once DocRepo has captured it"
+    box.setChecked(False)
+    assert view.save() == ["progress_category"] and ctx.settings.progress_category is False
+    assert json.loads((ctx.data_root / "Config" / "settings.json").read_text(encoding="utf-8"))["progress_category"] is False
+    view.load()
+    assert not view.progress_category.isChecked()
+    view.deleteLater()
