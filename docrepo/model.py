@@ -535,10 +535,16 @@ class Model:
         ]
         self.documents: dict[str, Document] = {r["id"]: Document(**{k: r[k] for k in r.keys()}) for r in q("SELECT * FROM documents ORDER BY id")}
         self.versions: list[Version] = [Version(**{k: r[k] for k in r.keys()}) for r in q("SELECT * FROM document_versions ORDER BY id")]
-        self.copies: list[SavedCopy] = [
+        copies = [
             SavedCopy(r["id"], r["task"], r["name"], r["document"], r["from_capture"], r["replaced"], bool(r["old"]))
             for r in q("SELECT * FROM saved_copies ORDER BY id")
         ]
+        left = self._left_by_discard(copies)
+        #: Saved files, less those a discarded capture left on its task (release 5.242, the design workspace's
+        #: docs/mods/group-b-2026-12-03-plan.md, decision 1075): every reader of a task's files goes through these.
+        self.copies: list[SavedCopy] = [f for f in copies if f.id not in left]
+        #: The saved files left out of ``copies``: their files stay in their tasks' Files folders, and Bring back lists them.
+        self.discarded_copies: list[SavedCopy] = [f for f in copies if f.id in left]
         self.agenda: list[AgendaItem] = [AgendaItem(**{k: r[k] for k in r.keys()}) for r in q("SELECT * FROM agenda_items ORDER BY id")]
         self._holders: dict[str, list[str]] | None = None  # document -> tasks, worked out when first asked
         # Release 5.220 (decision 974): the projects, worked out once on first use, and each task's projects as asked.
@@ -578,6 +584,28 @@ class Model:
         self.tagged = tagged_load(conn)
 
     # ---- names ----
+    def _left_by_discard(self, rows: list[SavedCopy]) -> set[int]:
+        """The saved files a discarded capture left on its task (release 5.242, decision 1075), by ID: a saved file (not an
+        old version) whose capture is discarded, on one of that capture's tasks (so a file Move took elsewhere never goes),
+        where no live capture on the task lists its document and the task has no old version of it (Replace it keeps the
+        pair together, decision 917). Read once, as docs.db is read: when no saved file's capture is discarded, the usual
+        case, nothing more is worked out."""
+        gone = {c.id for c in self.captures.values() if c.discarded}
+        candidates = [f for f in rows if not f.old and f.from_capture in gone]
+        if not candidates:
+            return set()
+        on = {f.task for f in candidates}
+        listed: set[tuple[str, str]] = set()  # (task, document) a live capture on the task lists
+        for c in self.captures.values():
+            if not c.discarded:
+                for t in self.capture_tasks(c):
+                    if t in on:
+                        listed.update((t, d) for d in c.document_ids)
+        olds = {(f.task, f.document) for f in rows if f.old}
+        return {f.id for f in candidates
+                if f.task in self.capture_tasks(self.captures[f.from_capture])
+                and (f.task, f.document) not in listed and (f.task, f.document) not in olds}
+
     def uses_day_headings(self, task_id: str) -> bool:
         """Whether the task's new captures go under a heading for their day: always, since release 5.69 (the notes
         workspace plan's decision 345, which retires decision 119's per-task choice). ``Task.day_headings`` is kept in

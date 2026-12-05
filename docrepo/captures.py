@@ -187,6 +187,30 @@ def copy_name(day: str, name: str, taken: Iterable[str]) -> str:
 #: Where a replaced saved file is kept, in its task's Files folder (release 5.206, the design workspace's
 #: docs/mods/workspace-files-plan.md, decision 917).
 OLD_VERSIONS = "_old versions"
+#: Where a file Remove from this task takes off its task is kept, in its task's Files folder (release 5.242, the design
+#: workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1077): moved there, never deleted.
+REMOVED = "_removed"
+
+
+def free_name(name: str, taken: Iterable[str]) -> str:
+    """``name`` when no name in ``taken`` is it in any case, else "stem (2).ext", then (3) and on (release 5.242): a file
+    Remove keeps in ``_removed``, or Move renames into another task's folder."""
+    lowered = {t.lower() for t in taken}
+    if name.lower() not in lowered:
+        return name
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem:
+        stem, ext = name, ""
+    ext = f".{ext}" if ext else ""
+    n = 2
+    while f"{stem} ({n}){ext}".lower() in lowered:
+        n += 1
+    return f"{stem} ({n}){ext}"
+
+
+def folder_names(folder: Path) -> set[str]:
+    """The names in a folder, files and folders alike; empty when it isn't there (release 5.242)."""
+    return {p.name for p in folder.iterdir()} if folder.is_dir() else set()
 
 
 def old_version_name(name: str, day: str, taken: Iterable[str]) -> str:
