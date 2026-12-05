@@ -1,0 +1,221 @@
+"""The owner's confirmation of a normalize file, and the clean transcript made from it (release 5.247, stage D of meeting
+processing; the design workspace's ``docs/mods/meeting-processing-plan.md``, decision 1032). No Qt.
+
+The owner confirms what meeting-normalize proposed (``docrepo.meeting_check`` has checked it first): who each speaker's
+label is, which corrections to make, and the answers to its questions. Only items the check offered are taken. The
+confirmation is kept in ``Imports\\<meeting ID>-confirmed.json`` in the data root (JSON, DocRepo's own), so a pack made
+again makes the same clean transcript without asking again; a newer confirmation for the meeting replaces it.
+
+``clean`` makes the pack's ``extract\\transcript_clean.md`` from the meeting's turns and a confirmation: each turn with
+the same ID, its speaker's label replaced by the name confirmed (a label left unnamed, and every turn from where the
+speakers can't be told apart, keep the transcript's label), and each ticked correction made in its own turn only. Nothing
+else in any turn changes. The Confirm window (stage E) makes a confirmation; until it comes, ``kb meeting
+--confirm-as-proposed`` takes everything as the agent proposed it (``as_proposed``).
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from docrepo import agent_pack, turns
+from docrepo.meeting_check import Correction, Normalize, Report, fold, words_pattern
+from docrepo.safe_fs import SafeFS
+from docrepo.tree_files import IMPORTS, MAX_FILE
+
+#: The confirmation's format.
+CONFIRMED_FORMAT = "docrepo-meeting-confirmed-1"
+#: How a confirmation was made.
+AS_PROPOSED, IN_THE_WINDOW = "as proposed", "in the Confirm window"
+
+
+@dataclass(frozen=True)
+class Named:
+    """Who a speaker's label is: a person in People (their ID) or not (None), and the name the clean transcript gives."""
+
+    person: str | None
+    name: str
+
+
+@dataclass
+class Choices:
+    """What the owner picked: for each label, who it is (None keeps the label); the corrections ticked, by their place in
+    the file; the answers, by question ID; and the turn from which the speakers can't be told apart."""
+
+    speakers: dict[str, Named | None] = field(default_factory=dict)
+    corrections: list[int] = field(default_factory=list)
+    answers: dict[str, str] = field(default_factory=dict)
+    degraded_from: str | None = None
+
+
+@dataclass
+class Confirmed:
+    """A confirmation, as kept: the transcript it's for (its name and the pack's fingerprint of it), the labels named,
+    the corrections ticked (in the file's order), the answers, where separation breaks down, when and how."""
+
+    meeting: str
+    transcript: str
+    fingerprint: str
+    speakers: dict[str, Named] = field(default_factory=dict)
+    corrections: list[Correction] = field(default_factory=list)
+    answers: dict[str, str] = field(default_factory=dict)
+    degraded_from: str | None = None
+    confirmed_at: str = ""
+    how: str = AS_PROPOSED
+
+
+@dataclass(frozen=True)
+class Cleaned:
+    """The clean transcript's text, and how many of the confirmation's corrections were made and how many skipped (their
+    words no longer found in their turn)."""
+
+    text: str
+    made: int
+    skipped: int
+
+
+def confirmed_path(data_root: Path, meeting_id: str) -> Path:
+    """Where a meeting's confirmation is kept: ``Imports\\<meeting ID>-confirmed.json`` in the data root."""
+    return data_root / IMPORTS / f"{meeting_id}-confirmed.json"
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+# ---- what the owner confirms ----
+def as_proposed(report: Report) -> Choices:
+    """Everything as the file proposes it, for ``--confirm-as-proposed`` now and the Confirm window's starting state in
+    stage E: each speaker offered as the file maps it (a person by People's name), except one it calls unknown, which
+    keeps its label; every correction offered, ticked; no answers; ``degraded_from`` as the file has it. Stopped items
+    are left out."""
+    n = report.normalize
+    if n is None:
+        return Choices()
+    speakers: dict[str, Named | None] = {
+        s.label: None if s.unknown else Named(s.person, s.known_name or s.name) for s in n.speakers if s.ok}
+    return Choices(speakers, [i for i, c in enumerate(n.corrections) if c.ok], {}, n.degraded_from)
+
+
+def confirmed(normalize: Normalize, choices: Choices, fingerprint: str, at: datetime, how: str = AS_PROPOSED) -> Confirmed:
+    """The confirmation to keep, from the owner's choices. Only items the check offered are taken: a choice for a stopped
+    item, or for a label, correction or question the file hasn't got, is ignored, as is a blank name or answer."""
+    labels = {s.label for s in normalize.speakers if s.ok}
+    speakers = {label: Named(n.person, _one_line(n.name)) for label, n in choices.speakers.items()
+                if label in labels and n is not None and n.name.strip()}
+    ticked = sorted({i for i in choices.corrections if 0 <= i < len(normalize.corrections) and normalize.corrections[i].ok})
+    corrections = [Correction(c.turn, c.original, c.corrected, c.basis) for c in (normalize.corrections[i] for i in ticked)]
+    asked = {q.id for q in normalize.questions if q.ok}
+    answers = {qid: a.strip() for qid, a in choices.answers.items() if qid in asked and a.strip()}
+    return Confirmed(normalize.meeting, normalize.transcript, fingerprint, speakers, corrections, answers,
+                     choices.degraded_from, f"{at:%Y-%m-%d %H:%M}", how)
+
+
+# ---- kept in Imports ----
+def to_json(c: Confirmed) -> str:
+    """The confirmation as kept: its format first, then its fields."""
+    data = {"format": CONFIRMED_FORMAT, "meeting": c.meeting, "transcript": c.transcript, "fingerprint": c.fingerprint,
+            "confirmed_at": c.confirmed_at, "how": c.how,
+            "speakers": {label: {"person": n.person, "name": n.name} for label, n in c.speakers.items()},
+            "corrections": [{"turn": x.turn, "original": x.original, "corrected": x.corrected, "basis": x.basis}
+                            for x in c.corrections],
+            "answers": c.answers, "degraded_from": c.degraded_from}
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def write_confirmed(fs: SafeFS, data_root: Path, c: Confirmed) -> Path:
+    """Keep a confirmation, through SafeFS, replacing an earlier one for the meeting: the newest is the one kept."""
+    return fs.write_text(confirmed_path(data_root, c.meeting), to_json(c))
+
+
+def _texts(data: dict[str, Any], keys: tuple[str, ...]) -> list[str] | None:
+    """The fields' values, when every one is a string."""
+    values = [data.get(k) for k in keys]
+    return [v for v in values if isinstance(v, str)] if all(isinstance(v, str) for v in values) else None
+
+
+def from_json(data: Any, meeting_id: str) -> Confirmed | None:
+    """A confirmation from its JSON, or None when it isn't one for this meeting in this format, whole."""
+    if not isinstance(data, dict) or data.get("format") != CONFIRMED_FORMAT or data.get("meeting") != meeting_id:
+        return None
+    fields = _texts(data, ("transcript", "fingerprint", "confirmed_at", "how"))
+    speakers, corrections, answers = data.get("speakers"), data.get("corrections"), data.get("answers")
+    degraded = data.get("degraded_from")
+    if (fields is None or not isinstance(speakers, dict) or not isinstance(corrections, list)
+            or not isinstance(answers, dict) or not (degraded is None or isinstance(degraded, str))):
+        return None
+    named: dict[str, Named] = {}
+    for label, n in speakers.items():
+        person = n.get("person") if isinstance(n, dict) else None
+        if not (isinstance(n, dict) and isinstance(n.get("name"), str) and (person is None or isinstance(person, str))):
+            return None
+        named[label] = Named(person, n["name"])
+    fixes = []
+    for x in corrections:
+        values = _texts(x, ("turn", "original", "corrected", "basis")) if isinstance(x, dict) else None
+        if values is None:
+            return None
+        fixes.append(Correction(*values))
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in answers.items()):
+        return None
+    transcript, fingerprint, at, how = fields
+    return Confirmed(meeting_id, transcript, fingerprint, named, fixes, dict(answers), degraded, at, how)
+
+
+def read_confirmed(data_root: Path, meeting_id: str) -> Confirmed | None:
+    """The meeting's kept confirmation, or None when it's missing, can't be read, is of another format or is malformed.
+    Never raises."""
+    path = confirmed_path(data_root, meeting_id)
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_FILE:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return from_json(data, meeting_id)
+
+
+# ---- the clean transcript ----
+def clean(meeting_id: str, transcript_name: str, turn_list: list[turns.Turn], c: Confirmed) -> Cleaned:
+    """The clean transcript (decision 1032): the turns as ``transcript_numbered.md`` has them, with the same IDs, the
+    speakers named and the ticked corrections made, under a line saying it's from the owner's confirmation.
+
+    A label is replaced by the name confirmed for it, except a label left unnamed and every turn from ``degraded_from``
+    on, which keep the transcript's label; a turn with no speaker is as it is. A ticked correction changes only its own
+    turn: every match of its words there, case and runs of spaces aside, becomes the corrected words; corrections in
+    one turn are made in the file's order. One whose words aren't found any more is skipped, and counted."""
+    names = {fold(label): n.name for label, n in c.speakers.items() if n.name.strip()}
+    ids = [t.id for t in turn_list]
+    cut = ids.index(c.degraded_from) if c.degraded_from in ids else None
+    fixes: dict[str, list[Correction]] = {}
+    for x in c.corrections:
+        fixes.setdefault(x.turn, []).append(x)
+    made, skipped = 0, sum(len(v) for k, v in fixes.items() if k not in ids)  # a turn the transcript hasn't got
+    out = []
+    for i, t in enumerate(turn_list):
+        text = t.text
+        for x in fixes.get(t.id, []):
+            pattern = words_pattern(x.original)
+            corrected = _one_line(x.corrected)
+            changed, count = pattern.subn(lambda _m, words=corrected: words, text) if pattern else (text, 0)
+            if count:
+                made, text = made + 1, changed
+            else:
+                skipped += 1
+        speaker = t.speaker
+        if speaker and (cut is None or i < cut):
+            speaker = _one_line(names.get(fold(speaker), speaker))
+        out.append(turns.Turn(t.id, speaker, t.time, text, t.line))
+    line = (f"The turns of {transcript_name} as in transcript_numbered.md, with the same IDs: the speakers named and the "
+            f"ticked corrections made, from the owner's confirmation of {c.confirmed_at} ({c.how}).")
+    if cut is not None:
+        line += (f" From {c.degraded_from} on, the speakers can't be told apart, so their labels are kept as "
+                 "transcribed.")
+    line += " Cite a turn by its ID, as [T001]."
+    head = [agent_pack.DATA_LINE, "", f"# Clean transcript {meeting_id}", "", line]
+    text = "\n".join(head) + "\n"
+    if out:
+        text += "\n" + turns.numbered(out)
+    return Cleaned(text, made, skipped)

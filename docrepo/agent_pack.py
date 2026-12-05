@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -35,6 +36,10 @@ WORKSPACE = "Agent.code-workspace"
 RULES_FILE = Path(".github") / "copilot-instructions.md"
 #: Where each agent's own file is.
 AGENTS_DIR = Path(".github") / "agents"
+#: An address or a path, which no file an agent writes may hold (release 5.107's rule for a consultant's map, shared by
+#: every LLM file DocRepo reads back since release 5.247): a web address, ``file:``, ``www.``, a ``\\`` share, or a drive
+#: letter and a slash.
+ADDRESS = re.compile(r"https?://|file:|www\.|\\\\|(?<![A-Za-z])[A-Za-z]:[\\/]", re.I)
 
 RULES = """# DocRepo's agent folder
 

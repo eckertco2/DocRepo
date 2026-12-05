@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from string import Template
 
-from docrepo import __version__
+from docrepo import __version__, agent_pack
 from docrepo.extract import Section, file_info, sections_of
 from docrepo.model import Model
 from docrepo.pages import capture_dir
@@ -41,7 +41,6 @@ MAX_PAGE_BYTES = 2 * 1024 * 1024
 OUTLINE_LINES = 200
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 -]{1,58}[A-Za-z0-9]")
 _REF = re.compile(r"(D\d+)#([A-Za-z0-9-]+)")
-_ADDRESS = re.compile(r"https?://|file:|www\.|\\\\|(?<![A-Za-z])[A-Za-z]:[\\/]", re.I)
 _BUILD = re.compile(r"build ([0-9a-f]{12})")
 
 
@@ -489,7 +488,7 @@ def _common(lines: list[str], check: PageCheck) -> None:
     """What no map page may hold: an address or a path, a code block, a heading that isn't an entry."""
     seen_text = False
     for n, line in enumerate(lines, 1):
-        if _ADDRESS.search(line):
+        if agent_pack.ADDRESS.search(line):  # one rule for every LLM file an agent writes (release 5.247)
             check.problems.append(f"line {n} holds an address or a path")
         if line.lstrip().startswith(("```", "~~~")):
             check.problems.append(f"line {n} starts a code block")

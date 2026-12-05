@@ -176,7 +176,8 @@ def build_parser() -> argparse.ArgumentParser:
     # knowledge base's commands for an agent. Each reads docs.db without changing it and writes its pack in System\Agent.
     kb = commands.add_parser("kb", help="the knowledge base's commands for an agent: each reads docs.db without changing it, writes "
                                         "its pack in System\\Agent in the data root, and changes nothing else (kb meeting makes "
-                                        "Config\\vocabulary.md when it's missing)")
+                                        "Config\\vocabulary.md when it's missing, and --confirm-as-proposed keeps "
+                                        "Imports\\<meeting ID>-confirmed.json)")
     kb_commands = kb.add_subparsers(dest="kb_command", required=True, metavar="KB_COMMAND")
     kb_meeting = kb_commands.add_parser("meeting", help="write a meeting's pack for Copilot's meeting agents (release 5.234): its "
                                                         "notes, its transcript in numbered turns, People and the vocabulary, in "
@@ -187,6 +188,16 @@ def build_parser() -> argparse.ArgumentParser:
     kb_meeting.add_argument("--tier", choices=("light", "full"),
                             help="the record's tier (default: full with a transcript, light without)")
     kb_meeting.add_argument("--transcript", metavar="NAME", help="which of its transcripts, such as transcript-2.md (default: the newest)")
+    # Release 5.247 (stage D, decisions 1025 and 1032): the normalize file checked, and confirmed until the Confirm window.
+    normalize = kb_meeting.add_mutually_exclusive_group()
+    normalize.add_argument("--check", action="store_true",
+                           help="check meeting-normalize's file in Copilot's folder against the transcript it names, People "
+                                "and the vocabulary, and print counts and codes only (release 5.247). It writes nothing, "
+                                "the pack included")
+    normalize.add_argument("--confirm-as-proposed", action="store_true",
+                           help="until the Confirm window: takes the speaker map and every correction as the agent "
+                                "proposed them, after the check, keeps that in Imports\\<meeting ID>-confirmed.json and "
+                                "writes the pack with its clean transcript (release 5.247). It adds no spelling anywhere")
     return parser
 
 
@@ -441,9 +452,13 @@ def cmd_kb_meeting(args: argparse.Namespace) -> int:
     if opened is None:
         return 1
     root, settings, fs, conn = opened
+    meeting_id = args.meeting.strip().upper()
+    if args.check or args.confirm_as_proposed:
+        with closing(conn):
+            return _kb_meeting_normalize(args, root, settings, fs, conn, meeting_id)
     with closing(conn):
         try:
-            pack = meeting_pack.build(conn, root, settings, fs, args.meeting.strip().upper(), args.tier, args.transcript)
+            pack = meeting_pack.build(conn, root, settings, fs, meeting_id, args.tier, args.transcript)
         except meeting_pack.PackError as e:
             print(e, file=sys.stderr)
             return 1
@@ -451,11 +466,91 @@ def cmd_kb_meeting(args: argparse.Namespace) -> int:
     lines = pack.lines()
     if not settings.copilot_folder:
         lines.append("Copilot's folder isn't set in Settings: set it, then run this again, so the agents have a place to write.")
+    elif pack.normalize_waiting:
+        lines.append(f"Next: meeting-normalize's file is in Copilot's folder. Check it with kb meeting {pack.meeting} --check, "
+                     "then confirm it.")
+    elif pack.confirmed_at:
+        lines.append("Next: the clean transcript is ready for the meeting-extract agent, which comes with a later release.")
     else:
         lines.append(f"Next: in VS Code, open {pack.folder.parents[1] / 'Agent.code-workspace'} and have the meeting-normalize "
                      f"agent normalize {pack.meeting}.")
     print("\n".join(lines[:10]))
     return 0
+
+
+def _kb_meeting_normalize(args: argparse.Namespace, root: Path, settings: Settings, fs: SafeFS, conn: sqlite3.Connection,
+                          meeting_id: str) -> int:
+    """``kb meeting --check`` and ``--confirm-as-proposed`` (release 5.247; decisions 1025 and 1032): read
+    meeting-normalize's file from Copilot's folder and check it against the transcript it names (among the meeting's),
+    People and the pack's vocabulary, printing counts and codes only, at most ten lines. ``--check`` writes nothing.
+    ``--confirm-as-proposed`` then keeps the agent's proposal as the owner's confirmation and writes the pack, with its
+    clean transcript. 1 when there's nothing to check, or the file can't be used."""
+    from docrepo import meeting_check, meeting_clean, meeting_pack, transcripts, vocabulary
+
+    if not settings.copilot_folder:
+        print("Copilot's folder isn't set in Settings: meeting-normalize writes its file there. Set it, then run this again.",
+              file=sys.stderr)
+        return 1
+    model = Model(conn)
+    t = model.tasks.get(meeting_id)
+    if t is None or t.discarded:
+        print(f"There's no task {meeting_id}.", file=sys.stderr)
+        return 1
+    try:
+        found = meeting_pack.choose_transcript(model, meeting_id)
+        if found is None:
+            print(f"{meeting_id} has no transcript: there's no normalize file to check.", file=sys.stderr)
+            return 1
+        text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+        if text is None:
+            print(f"No normalize file for {meeting_id} in Copilot's folder yet: have meeting-normalize write it.",
+                  file=sys.stderr)
+            return 1
+        # The transcript the file names, among the meeting's own; when it names none of them, the newest, and the check
+        # says the file was written for another.
+        named = meeting_check.transcript_named(text)
+        doc = next((d for d in transcripts.meeting_transcripts(model, meeting_id)
+                    if named and d.name.casefold() == named.casefold()), found)
+        said = meeting_pack.read_transcript(root, meeting_id, doc)
+    except meeting_pack.PackError as e:
+        print(e, file=sys.stderr)
+        return 1
+    known = meeting_check.known_spellings(meeting_pack.vocabulary_rows(model, conn, vocabulary.read(root)))
+    report = meeting_check.check_normalize(text, meeting_id, said.name, said.reading, model.people, known)
+    log.info("normalize file %s: %d problems, %d warnings%s", meeting_id, len(report.problems), len(report.warnings),
+             ", stopped" if report.stopped else "")
+    _utf8_stdout()
+    n = report.normalize
+    if args.check or n is None:  # a stopped file has nothing to confirm
+        print("\n".join(meeting_check.report_lines(report, meeting_id)))
+        return 1 if report.stopped else 0
+
+    c = meeting_clean.confirmed(n, meeting_clean.as_proposed(report), said.fingerprint, datetime.now(),
+                                meeting_clean.AS_PROPOSED)
+    meeting_clean.write_confirmed(fs, root, c)
+    log.info("normalize file %s confirmed as proposed", meeting_id)
+    try:
+        pack = meeting_pack.build(conn, root, settings, fs, meeting_id, args.tier, said.name)
+    except meeting_pack.PackError as e:
+        print(e, file=sys.stderr)
+        return 1
+    labels = {x.speaker for x in said.reading.turns if x.speaker}
+    named_now = sum(1 for label in labels if label in c.speakers)
+    made = _n_of(pack.corrections_made, "correction") + " made"
+    if pack.corrections_skipped:
+        made += f" ({pack.corrections_skipped} no longer found)"
+    lines = [meeting_check.counts_line(report, meeting_id),
+             f"{meeting_check.problems_line(report)} {meeting_check.warnings_line(report)}",
+             f"Confirmed as proposed: {_n_of(named_now, 'speaker')} named, {len(labels) - named_now} kept as "
+             f"{'its label' if len(labels) - named_now == 1 else 'their labels'}, {made}, "
+             f"{_n_of(report.questions, 'question')} unanswered.",
+             *pack.lines()]
+    print("\n".join(lines[:10]))
+    return 0
+
+
+def _n_of(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
 
 
 def cmd_turns_check(args: argparse.Namespace) -> int:
