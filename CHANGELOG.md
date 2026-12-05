@@ -15,7 +15,7 @@ Releases 5.245 and 5.246, releases A and D of the notes plan (the design workspa
 
 ## Train of 2026-12-05
 
-Releases merged to `main` and not pushed yet.
+Releases 5.237, 5.240 and 5.242, pushed to GitHub together on Saturday 2026-12-05 at the owner's word ("Yes, ship all three"): the first wave of the memo of 2026-12-03's group B (the design workspace's `docs/mods/group-b-2026-12-03-plan.md`). The email Log progress sends is captured on its task and marked with its category, a fault the owner reported; closing a project with open work under it asks first, and **Split off the doing…** moves a project's own work to a new task under it; and a file on the wrong task can be removed from it or moved to another, with Undo, while a discarded capture's saved files leave its tasks. A release goes out as soon as it's tested, committed and merged (decision 1041), so the three went out together once all were. The schema stays 32, no package is new, and one setting is added (Log progress's category); the glossary's **project** says what a project is, with no new term. The version stays 5.247: these three were numbered when group B was planned, before 5.244 and 5.247 went out. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-05-test.md`.
 
 | Release | Date | What |
 |---|---|---|
