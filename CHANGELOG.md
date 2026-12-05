@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Second train of 2026-12-05
 
-Releases 5.245 and 5.246, releases A and D of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`): tiles you type, with Ctrl+T, in the capture window and on a notes page; and a page's tasks as a list, Tasks beside This page and All notes. They add glossary terms, **tile**, **to make** and **Tasks**. The schema stays 32, no package is new, and the version stays 5.247, the highest already on GitHub. Not pushed yet: a release goes out as soon as it's tested, committed and merged (decision 1041).
+Releases 5.245 and 5.246, pushed to GitHub together on Saturday 2026-12-05 at the owner's word ("Commit, merge, push"): releases A and D of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`). Tiles you type, with Ctrl+T, in the capture window and on a notes page, each made a task at Save, or on a page once the caret has left it, with Undo; and a page's tasks as a list, **Tasks** beside This page and All notes, its Who, Due in words, State and Today changed in place. A release goes out as soon as it's tested, committed and merged (decision 1041), so the two went out together once both were. The schema stays 32 and no package is new; three glossary terms are new, **tile**, **to make** and **Tasks**. The version stays 5.247, the highest already on GitHub: these two were lettered when the notes plan was written and numbered when built, after 5.247. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-05-second-test.md`.
 
 | Release | Date | What |
 |---|---|---|
