@@ -382,11 +382,19 @@ class ProgressForm(QObject):
         return None if self.state_key == progress.CLOSED else self.back.day()
 
     def check(self) -> tuple[str, str] | None:
-        """What stops Enter before anything is kept, as (row, words): waiting with nobody, or Other…'s words not a day."""
+        """What stops Enter before anything is kept, as (row, words): waiting with nobody, Other…'s words not a day, or Keep
+        it open on closing a project with open work under it (release 5.240, decision 1062), said on the content row."""
         if self.state_key == progress.WAITING and not self.people:
             return "who", progress.NOBODY
         if self.back.key == back_row.OTHER and self.back_day() is None and self.state_key != progress.CLOSED:
             return "back", NOT_A_DAY
+        if self.state_key == progress.CLOSED and self.task and not self.next_step:
+            from docrepo import project_edits
+            from docrepo.ui import projects_ui
+
+            parent = self.parent()
+            if not projects_ui.may_close(parent if isinstance(parent, QWidget) else None, self.model(), self.task):
+                return "content", project_edits.KEPT_OPEN
         return None
 
     def values(self) -> dict:

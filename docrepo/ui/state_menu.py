@@ -5,6 +5,10 @@ menu has the four states, each with its mark and the current one ticked, and, fo
 its n open subtasks", which closes every open level below it. Every task row's right-click menu has the same menu as a
 State submenu. A pick saves at once, as Edit task does: a status log line as "Browse tool", no capture. ``UndoButton`` takes
 it back for ten seconds. ``docrepo.edits.set_states`` makes the change; this module only draws the menus.
+
+Since release 5.240 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1062) Closed on a project with
+open work under it asks first: Cancel, Close it alone, or Close all, which is the branch line's pick
+(``docrepo.ui.projects_ui.close_answer``).
 """
 from __future__ import annotations
 
@@ -12,8 +16,9 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter
-from PySide6.QtWidgets import QMenu, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QWidget
 
+from docrepo import project_edits
 from docrepo.db import STATES
 from docrepo.model import Model
 from docrepo.ui import tokens
@@ -23,8 +28,8 @@ from docrepo.ui.icons import icon, tinted
 MARKS = {"Not started": ("state-ns", "text3"), "In progress": ("state-ip", "accent"), "Parked": ("state-pk", "parked"), "Closed": ("state-cl", "success")}
 #: How long Undo stays offered after a change (decision 363).
 UNDO_MS = 10_000
-#: The menu's line for closing a whole branch (decision 364).
-BRANCH = "Closed, with its {n} open subtask{s}"
+#: The menu's line for closing a whole branch (decision 364); a form's question names it too (release 5.240).
+BRANCH = project_edits.BRANCH
 #: The menu's line for a wait (release 5.166, decision 762): Log progress, on that state.
 WAITING = "Waiting on a reply…"
 #: A collection's pick that makes it a task again (release 5.167, decision 781): ``BrowseWindow.set_state`` knows it.
@@ -39,8 +44,9 @@ def state_icon(state: str) -> QIcon:
 
 def open_below(model: Model, task_id: str) -> list[str]:
     """Every task below ``task_id``, at every level, that isn't Closed or discarded, in the tree's order: what "Closed, with
-    its open subtasks" closes too (decision 364, as mocked)."""
-    return [x for x in model.descendants_of(task_id) if x in model.tasks and model.tasks[x].state != "Closed" and not model.tasks[x].discarded]
+    its open subtasks" closes too (decision 364, as mocked). Since release 5.240 the rule is ``project_edits.open_under``,
+    with no Qt, which the question before closing a project counts with too."""
+    return project_edits.open_under(model, task_id)
 
 
 def can_change(model: Model, task_id: str | None) -> bool:
@@ -73,7 +79,11 @@ def state_menu(parent: QWidget | None, model: Model, task_id: str, pick: Callabl
     """The menu of states for a task: picking one calls ``pick(state, branch)``, where ``branch`` closes its open subtasks too.
     The current state is ticked and is where the keyboard starts. ``title`` names it as a submenu. ``wait`` (release 5.166,
     decision 762) adds **Waiting on a reply…** after In progress, for a task that isn't closed: it opens Log progress on
-    that state, since a wait is a mark on In progress (decision 580), not a state of its own."""
+    that state, since a wait is a mark on In progress (decision 580), not a state of its own.
+
+    Since release 5.240 (decision 1062) **Closed** on a project with open work under it asks first (``_pick``): Cancel
+    does nothing, Close it alone picks ``("Closed", False)`` and Close all picks the branch line's ``("Closed", True)``.
+    Its tooltip says so. The branch line itself asks nothing."""
     t = model.task(task_id)
     if t.collection:
         return collection_menu(parent, model, task_id, pick, title)
@@ -84,12 +94,15 @@ def state_menu(parent: QWidget | None, model: Model, task_id: str, pick: Callabl
     group = QActionGroup(menu)
     group.setExclusive(True)
     current: QAction | None = None
+    asks = project_edits.close_count(model, task_id)
     for s in STATES:
         a = menu.addAction(state_icon(s), s)
         a.setCheckable(True)
         a.setChecked(s == t.state)
         group.addAction(a)
-        a.triggered.connect(lambda _=False, s=s: pick(s, False))
+        a.triggered.connect(lambda _=False, s=s: _pick(model, task_id, s, pick))
+        if s == "Closed" and asks:
+            a.setToolTip(project_edits.closed_tip(asks))
         if s == t.state:
             current = a
         if s == "In progress" and wait is not None and t.state != "Closed":
@@ -105,6 +118,19 @@ def state_menu(parent: QWidget | None, model: Model, task_id: str, pick: Callabl
     if current is not None:
         menu.setActiveAction(current)
     return menu
+
+
+def _pick(model: Model, task_id: str, state: str, pick: Callable[[str, bool], None]) -> None:
+    """A state picked from the menu (release 5.240, decision 1062): Closed on a project with open work under it asks first,
+    over the window in front; any other pick is made at once."""
+    if state != "Closed":
+        pick(state, False)
+        return
+    from docrepo.ui import projects_ui
+
+    branch = projects_ui.close_answer(QApplication.activeWindow(), model, task_id)
+    if branch is not None:
+        pick("Closed", branch)
 
 
 def collection_menu(parent: QWidget | None, model: Model, task_id: str, pick: Callable[[str, bool], None], title: str = "State") -> QMenu:

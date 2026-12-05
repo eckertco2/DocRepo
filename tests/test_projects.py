@@ -360,6 +360,28 @@ def test_the_menus_project_line(sample_conn):
     assert greyed is not None and not greyed.enabled and "built in" in greyed.tip
 
 
+def test_split_line_follows_the_project_line(sample_conn):
+    """Release 5.240 (decision 1063): Split off the doing… after Make it a project or Not a project, before Make it a
+    collection, on a task that can be a project, marked one already or not."""
+    m = Model(sample_conn)
+    for x, first in ((RIGGING, "project"), (REACTOR, "not_project")):
+        entries = task_commands.kind_entries(m, x)
+        assert [e.do for e in entries][:3] == [first, "split", "collection"]
+        split_line = entries[1]
+        assert (split_line.label, split_line.tip) == (project_edits.SPLIT, project_edits.SPLIT_TIP) and split_line.enabled
+
+
+def test_no_split_line_for_a_routine_task_a_meeting_a_collection_or_a_discarded_one(sample_conn):
+    shelf = new(sample_conn, "Job aids", collection=True)
+    gone = new(sample_conn, "Order spare gaskets")
+    tasks.set_discarded(sample_conn, SETTINGS, gone, "Made by mistake", at=AT, via=edits.BROWSE)
+    q = quick.ensure_parent(sample_conn, SETTINGS, AT)
+    m = Model(sample_conn)
+    for x in (SAFETY, MEETING, shelf, gone, q):
+        assert task_commands.split_entry(m, x) is None, x
+        assert "split" not in [e.do for e in task_commands.kind_entries(m, x)], x
+
+
 def test_project_edits_say_what_they_did(sample_root):
     conn, root, fs = sample_root
     out = project_edits.set_project(conn, root, fs, RIGGING, True, AT)
