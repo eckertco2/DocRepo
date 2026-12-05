@@ -37,6 +37,16 @@ def set_pinned(conn: sqlite3.Connection, task_id: str, document_id: str, on: boo
         return True
 
 
+def pin_at(conn: sqlite3.Connection, task_id: str, document_id: str, place: int) -> None:
+    """Pin a document back at ``place`` in its task's order (0 the first, clamped to the list's end), the others renumbered:
+    Remove's and Move's Undo (release 5.242, the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1080).
+    A document pinned already is moved there."""
+    with transaction(conn):
+        docs = [d for d in pins_of(conn, task_id) if d != document_id]
+        docs.insert(max(0, min(place, len(docs))), document_id)
+        _renumber(conn, task_id, docs)
+
+
 def move_pin(conn: sqlite3.Connection, task_id: str, document_id: str, step: int) -> bool:
     """Move a pin up (-1) or down (+1) in its task's order. Returns whether it moved."""
     with transaction(conn):

@@ -216,3 +216,71 @@ def test_inbox_since_stops_at_its_limit_and_keeps_each_fields_first_refusal():
     assert list(refused) == ["ConversationIndex"] and "0x80004004" in refused["ConversationIndex"]
     assert [p.step for p in outlook.PROBLEMS] == ["reading an Inbox email's ConversationIndex"]  # once, not each time
     assert mails[0].asked == []  # never looked at
+
+
+# ---- release 5.237 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1047) ----
+class _Reply:
+    """A reply in the reading pane: Save and Display work; it has its place."""
+
+    Class, Subject, EntryID = 43, "RE: Crane quote", "D1"  # noqa: N815
+
+    def __init__(self) -> None:
+        from types import SimpleNamespace
+
+        self.Parent = SimpleNamespace(StoreID="S1")  # noqa: N815
+        self.events: list[str] = []
+
+    def Save(self):  # noqa: N802 - Outlook's name
+        self.events.append("save")
+
+    def Display(self):  # noqa: N802
+        self.events.append("display")
+
+
+class _SessionRefused:
+    """Outlook whose reading pane lets the reply go, but whose Session raises a COM error."""
+
+    class _Explorer:
+        ActiveInlineResponse = None  # noqa: N815
+
+    def ActiveExplorer(self):  # noqa: N802
+        return self._Explorer()
+
+    def ActiveInspector(self):  # noqa: N802
+        return None
+
+    @property
+    def Session(self):  # noqa: N802
+        raise com_error(-2147417848, "The object invoked has disconnected from its clients.")
+
+
+def _front(item) -> outlook.FrontDraft:
+    return outlook.FrontDraft(item, True, item.Subject, "", "D1", "S1", None)
+
+
+def test_send_draft_turns_a_com_error_reading_the_session_into_outlook_error(monkeypatch):
+    """Popping a reply out read ``app.Session`` outside its ``try``: a COM error there got past Log progress's
+    ``except OutlookError``, and the draft was neither sent nor brought back."""
+    reply = _Reply()
+    monkeypatch.setattr(outlook, "connect", lambda: (_SessionRefused(), "GetActiveObject"))
+    with pytest.raises(outlook.OutlookError):
+        outlook.send_draft(_front(reply), wait=lambda s: None)
+    assert reply.events == ["save", "display"]  # never sent
+
+
+def test_send_draft_turns_any_failure_joining_outlook_into_outlook_error(monkeypatch):
+    def broken():
+        raise com_error(-2147023174, "The RPC server is unavailable.")
+
+    monkeypatch.setattr(outlook, "connect", broken)
+    before = len(outlook.PROBLEMS)
+    with pytest.raises(outlook.OutlookError, match="couldn't reach Outlook"):
+        outlook.send_draft(_front(_Reply()), wait=lambda s: None)
+    assert len(outlook.PROBLEMS) > before  # kept for the troubleshooting report
+
+    def odd(draft, wait, say):
+        raise AttributeError("Outlook.Application.ActiveExplorer")
+
+    monkeypatch.setattr(outlook, "pop_out", odd)
+    with pytest.raises(outlook.OutlookError, match="didn't pop the reply out"):
+        outlook.send_draft(_front(_Reply()), wait=lambda s: None)

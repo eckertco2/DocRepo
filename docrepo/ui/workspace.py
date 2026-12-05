@@ -38,7 +38,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
-from docrepo import all_notes, db, edits, meeting_rows, meetings, notes_page, progress, task_tile, topics, waits
+from docrepo import all_notes, db, edits, file_edits, meeting_rows, meetings, notes_page, progress, task_tile, topics, waits
 from docrepo import workspace as ws
 from docrepo.dates import days_words, long_date, short, to_date
 from docrepo.detail import PageState, esc, link
@@ -46,7 +46,7 @@ from docrepo.model import TODAY
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
-from docrepo.ui import decision_register, tokens
+from docrepo.ui import decision_register, file_menu, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
@@ -301,6 +301,7 @@ class Workspace(QWidget):
         self.resources.document().setDocumentMargin(2)
         self.resources.setFrameShape(QFrame.Shape.NoFrame)
         self.resources.anchorClicked.connect(lambda url: self.on_link(url.toString()))
+        self.resources.link_menu = self._resource_menu  # a file's Remove and Move (release 5.242, decision 1076)
         # The drop box above Resources (release 5.205, decision 910): a file, a link or an email, into the pinned window.
         from docrepo.ui.workspace_drop import DropBox
 
@@ -642,6 +643,25 @@ class Workspace(QWidget):
         y = bar.value()
         self.resources.setHtml(ws.resources_html(m, found, self.picked, self.search.text(), self.folded))
         QTimer.singleShot(0, lambda: bar.setValue(y))
+
+    def _resource_menu(self, href: str, at: QPoint) -> bool:
+        """A right-click on a file in Resources (release 5.242, decision 1076): Remove from this task… and, for a saved
+        file, Move to another task…, for the tasks Resources gathers. False for anything else (a link typed in notes or a
+        reference field, a task, an email), which keeps the page's own menu."""
+        m = self.browse.model()
+        if self.here not in m.tasks:
+            return False
+        scope = [x for x in ws.resource_order(m, self.picked or self.here, self.state.stop_at_projects) if x in m.tasks]
+        targets = file_edits.targets_for_href(m, href, scope)
+        if not targets:
+            return False
+        menu = QMenu(self)
+        try:
+            file_menu.add_lines(menu, self.browse, file_menu.of_work_host(self.host), targets, self.here)
+            self.host.run_menu(menu, at)
+        finally:
+            menu.deleteLater()
+        return True
 
     # ---- picking ----
     def pick(self, task_id: str) -> None:

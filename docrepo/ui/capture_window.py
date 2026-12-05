@@ -3775,6 +3775,9 @@ class CaptureWindow(QWidget):
             # 916): Esc stops the save here, with nothing written.
             if not file_versions.check(self, draft):
                 return
+            from docrepo.ui import projects_ui  # an Update closing a project with open work asks first (release 5.240, decision 1062)
+            if not projects_ui.check_update(self, draft):
+                return
             # A note can go straight onto its task's page (release 5.69): any page open with unsaved typing is saved first.
             self.ctx.save_open_pages()
             QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)

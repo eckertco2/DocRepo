@@ -1463,7 +1463,10 @@ def discard_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, captu
     """Discard a capture saved by mistake. It leaves its tasks' raw text logs, summaries and files, the Unfiled view and
     search, and is kept in the Discarded view. Its folder and capture.md stay as they are, and changes it made to tasks
     stay in their status logs. Its block comes off its tasks' notes pages (decision 106); a block the owner edited there
-    stays, unless ``off_edited_pages`` (the browse tool asks first: ``notes_page.edited_blocks``)."""
+    stays, unless ``off_edited_pages`` (the browse tool asks first: ``notes_page.edited_blocks``). Its saved files leave its
+    tasks' files too, the files staying in their tasks' Files folders, unless a live capture on the task lists the same
+    document or the task has an old version of it (release 5.242, decision 1075: ``Model.copies``); Bring back lists them
+    again."""
     model, stories = stories_for(conn, data_root, at)
     c = model.captures.get(capture_id)
     if c is None:

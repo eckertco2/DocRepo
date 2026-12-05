@@ -34,7 +34,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySe
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabBar, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from docrepo import db, finder, opener, overview, pins, task_tile
+from docrepo import db, file_edits, finder, opener, overview, pins, task_tile
 from docrepo import task_view_pages as pages
 from docrepo.captures import capture_folder
 from docrepo.overview import KIND_NAMES, KINDS, SOURCE_NAMES, SOURCES, TYPE_NAMES, TYPE_ORDER, Record
@@ -48,7 +48,7 @@ from docrepo.ui.page_view import PageView
 from docrepo.ui.result_list import ResultList, Row
 from docrepo.ui.save_link import SaveLinkZones
 from docrepo.ui.state_menu import UndoButton, can_change, state_menu
-from docrepo.ui import t_mails, task_menus
+from docrepo.ui import file_menu, t_mails, task_menus
 from docrepo.ui.style import page_css
 
 log = logging.getLogger(__name__)
@@ -1269,6 +1269,13 @@ class TaskView(QWidget):
         else:
             self.foot_undo.forget()
 
+    def _tell_file(self, text: str, undo) -> None:
+        """What a file's Remove or Move did (release 5.242, decision 1080), in the footer with Undo for ten seconds, as
+        ``_tell_move``; the browse tool's status line says it too."""
+        self.say(text)
+        self._foot_timer.start(10_000)
+        self.foot_undo.offer(undo, "Put it back as it was. The history keeps both changes.")
+
     def _row_menu(self, i: int, at) -> None:
         """A row's right-click menu: what its buttons do, a task row's Add to and Edit, the task page's own (release 5.98,
         decision 392), and its State submenu (decision 361)."""
@@ -1290,6 +1297,14 @@ class TaskView(QWidget):
                 t, to, branch, after=lambda: self.refresh(keep=True), tell=self._tell_state), wait=self.browse.wait_on(r.id))
             menu.addSeparator()
             menu.addMenu(sub)
+        if r.kind == "file":  # Remove from this task… and Move to another task… (release 5.242, decision 1076)
+            m = self.browse.model()
+            targets = file_edits.targets(m, r.id, overview.family(m, self.task_id))
+            if targets:
+                menu.addSeparator()
+                host = file_menu.FileHost(do=lambda change: self.browse._do(change), say_undo=self._tell_file,
+                                          run_menu=self.browse.run_menu, top=self, say=self.say)
+                file_menu.add_lines(menu, self.browse, host, targets, self.task_id)
         try:
             self.browse.run_menu(menu, at)
         finally:

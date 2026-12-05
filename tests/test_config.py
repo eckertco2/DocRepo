@@ -161,3 +161,16 @@ def test_init_creates_the_standard_folders_once(tmp_path):
     assert (root / "Config" / "settings.json").exists()
     assert created
     assert init_data_root(root) == []
+
+
+def test_log_progress_marks_its_email_by_default_and_is_written_once_off(tmp_path):
+    """Release 5.237 (decision 1046): "Log progress marks the email it sends" is on to start, and settings.json says so
+    only once it's turned off."""
+    root = tmp_path / "DocRepoData"
+    fs = make_safe_fs(root, Settings())
+    assert Settings().progress_category is True
+    Settings(me="P001").save(fs, root)
+    assert "progress_category" not in json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))
+    Settings(me="P001", progress_category=False).save(fs, root)
+    assert json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))["progress_category"] is False
+    assert Settings.load(root).progress_category is False

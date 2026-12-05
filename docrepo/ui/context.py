@@ -39,6 +39,9 @@ class AppContext:
     open_capture_page: Callable[[str], None] = lambda capture_id: None
     #: A T-mail was just opened (release 5.123): the app starts watching Sent Items for it.
     t_mail_opened: Callable[[], None] = lambda: None
+    #: Log progress is about to send the owner's draft (release 5.237, decision 1043): the app joins Outlook and hears its
+    #: sends and Sent Items first, reading nothing, so its own send is heard. True when it's listening.
+    t_mail_sending: Callable[[], object] = lambda: False
     #: The troubleshooting report's T-mail lines (release 5.123): the waiting T-mails, the watch and the last sweep.
     t_mail_report: Callable[[], list[str]] | None = None
     #: Opens the quick summary (release 5.131): on a subject's key ("person:P004"), or with its box for None.
