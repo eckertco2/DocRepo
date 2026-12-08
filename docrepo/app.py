@@ -178,6 +178,8 @@ class CaptureApp(QObject):
             hotkey.HOTKEY_IDS["progress_hotkey"]: lambda: self.wheels.log_progress(),  # release 5.139, decision 583
             hotkey.HOTKEY_IDS["lookup_hotkey"]: lambda: self.wheels.glossary_lookup(),  # release 5.172, decision 808
             hotkey.HOTKEY_IDS["current_hotkey"]: lambda: current_ui.back_to_it(self.browse),  # release 5.177, decision 829
+            hotkey.HOTKEY_IDS["mail_hotkey"]: lambda: self.wheels.compose_from_hotkey("email"),  # release 5.252, decision 1152
+            hotkey.HOTKEY_IDS["invite_hotkey"]: lambda: self.wheels.compose_from_hotkey("invite"),
         }
         self.register_hotkey()
         if db.get_state(ctx.conn, OPEN_KEY) == "1":  # open or closed is remembered across restarts (release 5.43)

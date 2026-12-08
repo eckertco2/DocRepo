@@ -149,6 +149,11 @@ SEARCH_KEYS = (
     ("Right-click (glossary lookup)", "Copy any one cell of the row; the Menu key or Shift+F10 opens it on the current row"),
     ("Backspace (glossary lookup)", "In an empty box, goes back from one glossary to the whole search"),
     ("Esc", "Clears what's typed; again, closes it (recent captures and the glossary lookup: closes it)"),
+    # A new email and a meeting invite (release 5.252, the group C plan's decisions 1147 and 1152): the task picker, Now first.
+    ("Enter (a new email, a meeting invite)", "Takes the row that's current: the current task, first under Now, until you move "
+                                              "or type. The email is a T-mail for it; the invite has its title as the subject"),
+    ("No task (a new email, a meeting invite)", "Its row, then Enter: a plain email or invite, for no task"),
+    ("Esc (a new email, a meeting invite)", "Closes it, opening nothing; the keyboard goes back to the window you were in"),
 )
 
 

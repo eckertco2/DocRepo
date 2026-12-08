@@ -188,11 +188,15 @@ def test_the_command_back_to_it(browse):
     assert current_ui.back_to_it(browse) and is_open(browse) and workspace_ui.opened(browse).here == RIGGING
 
 
-def test_the_hotkey_is_last_and_the_command_is_registered():
+def test_the_hotkey_keeps_its_place_and_the_command_is_registered():
     from docrepo import hotkey
     from docrepo.ui import wheel_commands
 
-    assert hotkey.HOTKEYS[-1][0] == "current_hotkey" and "current.open" in wheel_commands.REGISTRY
+    # Last when it came (release 5.177); since release 5.252 (decision 1153) the new email's and the invite's come after it,
+    # as a hotkey's Windows ID is its place, so its own ID stays as it was.
+    settings = [s for s, _label in hotkey.HOTKEYS]
+    assert settings[settings.index("current_hotkey") + 1:] == ["mail_hotkey", "invite_hotkey"]
+    assert hotkey.HOTKEY_IDS["current_hotkey"] == 13 and "current.open" in wheel_commands.REGISTRY
 
 
 def test_the_workspace_bars_toggle_both_ways(browse):

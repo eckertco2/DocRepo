@@ -34,6 +34,12 @@ Ask for an update (``ask_t_mail``) makes a new T-mail with its To, Subject and
 words filled in: it writes those fields, shows the email so Outlook adds the
 owner's signature, puts the words before it, and still never sends it.
 
+From the Execution wheel (release 5.252, the group C plan's decisions 1148 and
+1149), on the owner's command, it opens a new email for no task (``plain_email``):
+nothing written on it, never saved, not a T-mail. And a new meeting request
+(``new_invite``): only its meeting status and subject written, in memory before
+it's shown, and never saved, sent or read back.
+
 Log progress (release 5.139, the email progress plan's decisions 584 and 590)
 finds the email being written in Outlook's active window (``front_draft``) and,
 on the owner's Enter in its window, sends that draft (``send_draft``), setting
@@ -56,7 +62,8 @@ and sent.
 Since release 5.127 (the cold-eyes plan's decisions 488 to 495) it reads today's appointments from the default calendar
 for Today's Meetings (``todays_appointments``): only their subject, start, end, location, whether all day, busy status,
 meeting status, sensitivity and whether recurring, never attendees, the organizer or the body. It never starts Outlook
-to do it, and writes nothing to the calendar. ``try_calendar`` is ``python -m docrepo calendar-try`` (release 5.224, the
+to do it, and writes nothing to the calendar itself; a meeting request it opens (``new_invite``, release 5.252) reaches it
+only when the owner sends or saves it in Outlook. ``try_calendar`` is ``python -m docrepo calendar-try`` (release 5.224, the
 calendar agendas plan's decision 979), for the corporate computer: the next 14 days read the same way, a day at a time and
 then all at once (``read_range``), each twice, for its counts and times only.
 
@@ -530,6 +537,62 @@ def new_t_mail(now: datetime) -> Opened:
     entry_id, store_id = where_kept(item) if how != "made" else ("", "")  # saved to Drafts: its place there (release 5.141)
     log.info("Outlook: opened a new T-mail, its conversation index %s", how)
     return Opened(index if conversations.key(index) else "", how, entry_id, store_id)
+
+
+# ---- A new email and a meeting invite from the Execution wheel (release 5.252, the group C plan's decisions 1148 to 1151) ----
+OL_APPOINTMENT_ITEM = 1  # CreateItem's olAppointmentItem: a new appointment
+OL_MEETING = 1  # MeetingStatus olMeeting: the appointment made a meeting request, with attendees to invite
+
+
+def plain_email() -> None:
+    """A new email for no task (decision 1148): made, shown and brought forward, with nothing written on it, never saved,
+    given no conversation index and kept nowhere, so it isn't a T-mail. A ``Display`` Outlook refuses closes it unsaved.
+    It never starts Outlook, and DocRepo never sends it."""
+    app, _how = connect()
+    try:
+        item = app.CreateItem(OL_MAIL_ITEM)  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("making a new email (CreateItem)", e)
+        raise OutlookError(f"Outlook didn't make a new email ({detail}).", "making a new email", detail) from e
+    allow_outlook("New email")
+    try:
+        item.Display()
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("opening the new email (Display)", e)
+        _close_unsaved(item)
+        raise OutlookError(f"Outlook didn't open the new email ({detail}).", "opening the new email", detail) from e
+    to_front(lambda: item.GetInspector, "New email")
+    log.info("Outlook: opened a new email, for no task")
+
+
+def new_invite(subject: str) -> None:
+    """A new Outlook meeting request for the owner to fill in and send (decisions 1149 and 1151): an appointment made a
+    meeting (``MeetingStatus``, Microsoft's own way), its subject the task's title, or none for no task. DocRepo writes
+    those two fields, in memory before it's shown, and nothing else: no body, no attendees, no time or place, which are
+    Outlook's own. It never saves, sends or reads it back, and never starts Outlook; a ``Display`` Outlook refuses closes it
+    unsaved. What reaches Drafts, the calendar or Sent Items afterwards is Outlook's doing, at the owner's Send or Save or
+    Outlook's AutoSave. A field Outlook won't take is kept for the troubleshooting report, and the owner fills it in."""
+    app, _how = connect()
+    try:
+        item = app.CreateItem(OL_APPOINTMENT_ITEM)  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("making a new meeting (CreateItem)", e)
+        raise OutlookError(f"Outlook didn't make a new meeting ({detail}).", "making a new meeting", detail) from e
+    try:
+        item.MeetingStatus = OL_MEETING
+        if subject:
+            item.Subject = subject
+    except Exception as e:  # noqa: BLE001 - it opens anyway, for the owner to fill in
+        record_problem("filling the new meeting's status and subject", e)
+    allow_outlook("Meeting invite")
+    try:
+        item.Display()
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("opening the new meeting (Display)", e)
+        _close_unsaved(item)
+        raise OutlookError(f"Outlook didn't open the new meeting invite ({detail}).", "opening the new meeting", detail) from e
+    to_front(lambda: item.GetInspector, "Meeting invite")
+    log.info("Outlook: opened a new meeting invite, %s", "its subject the task's title" if subject else "for no task")
 
 
 # ---- Ask for an update (release 5.125, the cold-eyes plan's decisions 481 to 487) ----
@@ -1773,7 +1836,9 @@ def _keep_once(step: str, detail: str) -> None:
 def todays_appointments(day: date) -> list[Appointment]:
     """Today's appointments from the running Outlook (decisions 488 and 493). It never starts Outlook: with none running,
     or none whose window is open, it raises CalendarProblem "closed" and keeps nothing as a problem. Busy, refused and any
-    other failure raise their kind, kept once for the troubleshooting report. Nothing is written to Outlook."""
+    other failure raise their kind, kept once for the troubleshooting report. Nothing is written to Outlook: the calendar
+    itself is written to only by a meeting request DocRepo opens (``new_invite``, release 5.252), when the owner sends or
+    saves it in Outlook."""
     began = perf_counter()
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:

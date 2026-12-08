@@ -248,13 +248,24 @@ def test_t_mails_take_progress_and_waits_end_only_three_ways(env):
     assert db.SCHEMA_VERSION >= 26
 
 
+#: The default file as releases 5.139 to 5.251 wrote it, Log progress last on the Execution wheel: a constant of its own since
+#: release 5.252 added SW and NW after it (the group C plan's decision 1153), and moved current.open's suggestion off NW.
+TEXT_5_139 = (wheels_config.DEFAULT_TEXT
+              .replace(wheels_config._MAIL_INVITE_END.replace("{nl}", "\n"), wheels_config._OLD_EXECUTION_END.replace("{nl}", "\n"))
+              .replace(wheels_config._CURRENT_COMMENT, wheels_config._OLD_CURRENT_COMMENT))
+
+
 def test_the_execution_wheel_gets_log_progress_once():
-    old = wheels_config.DEFAULT_TEXT.replace(wheels_config._NE_SLOTS, wheels_config._OLD_W_SLOT)
-    assert old != wheels_config.DEFAULT_TEXT and "progress.log" not in old
-    assert wheels_config.progress_slot(old) == wheels_config.DEFAULT_TEXT
+    assert "mail.new" not in TEXT_5_139 and TEXT_5_139.count(wheels_config._NE_SLOTS) == 1
+    old = TEXT_5_139.replace(wheels_config._NE_SLOTS, wheels_config._OLD_W_SLOT)
+    assert old != TEXT_5_139 and "progress.log" not in old
+    assert wheels_config.progress_slot(old) == TEXT_5_139
+    assert wheels_config.progress_slot(TEXT_5_139) == TEXT_5_139
     assert wheels_config.progress_slot(wheels_config.DEFAULT_TEXT) == wheels_config.DEFAULT_TEXT
     changed = old.replace('"label": "Find files"', '"label": "Files"')  # a wheel the owner changed stays theirs
     assert wheels_config.progress_slot(changed) == changed
+    # Then release 5.252's upgrade, chained after it, brings it to today's default.
+    assert wheels_config.mail_invite_slots(wheels_config.progress_slot(old)) == wheels_config.DEFAULT_TEXT
 
 
 # ================= outlook.py's side, with fake COM objects (decisions 584 and 590) =================
