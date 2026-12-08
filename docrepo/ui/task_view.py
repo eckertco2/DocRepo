@@ -1487,9 +1487,12 @@ class TaskView(QWidget):
         self.take_drop(kind, paths, zone_at(self.width(), event.position().x()) if kind == "files" else "")
 
     def take_drop(self, kind: str, paths: list[str], zone: str = "") -> None:
-        """A drop, on the zones or the window: the capture window takes it, as a note on this task."""
+        """A drop, on the zones or the window: the capture window takes it, as a note on this task; the window the note opened
+        in, one of up to four since release 5.253."""
         if self.browse.capture is None:
             return
-        self.browse.open_capture(task=self.task_id, mode="note")
-        self.browse.capture.dropped(kind, paths, zone)
+        w = self.browse.open_capture(task=self.task_id, mode="note")
+        if w is None:
+            return
+        w.dropped(kind, paths, zone)
         self.say("The capture window has them, as a note on this task. Add a word if you like, and save.")

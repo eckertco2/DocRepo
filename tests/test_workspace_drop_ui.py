@@ -49,14 +49,15 @@ def setup(qapp, sample_root):
     yield w, work
     for win in list(w.work_windows.values()):
         win.close()  # its notes saved
-    capture._items_timer.stop()
-    capture.hide()
-    if capture.pin_window is not None:
-        capture.pin_window.hide()
-        capture.pin_window.deleteLater()
+    for each in w.capture_host.windows:  # window 1 and any the host made (release 5.253)
+        each._items_timer.stop()
+        each.hide()
+        if each.pin_window is not None:
+            each.pin_window.hide()
+            each.pin_window.deleteLater()
+        each.deleteLater()
     if getattr(w, "quick_window", None) is not None:
         w.quick_window.hide()
-    capture.deleteLater()
     w.deleteLater()
 
 
@@ -211,15 +212,36 @@ def test_a_file_only_a_program_holds_says_why_and_opens_nothing(setup):
     assert w.window().status.text() == workspace_drop.HELD
 
 
-def test_a_capture_it_was_holding_goes_to_drafts_first(setup, tmp_path):
+def test_a_capture_it_was_holding_stays_and_the_drop_opens_another_window(setup, tmp_path):
+    """Since release 5.253 (decision 1155) a capture holding words keeps them: the drop opens window 2, pinned."""
     browse, work = setup
     w = opened(browse, work.crane)
-    capture = browse.capture
-    capture.show_capture(task=work.rig, mode="note")
-    capture.content.setPlainText("Ask Priya about the sling list")
+    first = browse.capture
+    first.show_capture(task=work.rig, mode="note")
+    first.content.setPlainText("Ask Priya about the sling list")
     drop_files(w, files_mime(a_file(tmp_path)), SAVE)
-    assert pinned(browse) and capture.task == work.crane and "sling" not in capture.content.toPlainText()
-    assert capture.pin_window.message.toolTip() == "Your other capture is in Drafts."
+    second = browse.capture  # the last-used window now
+    assert second is not first and len(browse.capture_host.windows) == 2
+    assert pinned(browse) and second.task == work.crane and [e.row.name for e in second.files] == ["Lift plan.txt"]
+    assert first.isVisible() and first.task == work.rig and "sling" in first.content.toPlainText()
+    assert second.pin_window.message.toolTip() != "Your other capture is in Drafts."
+
+
+def test_at_four_windows_the_last_used_ones_capture_goes_to_drafts_first(setup, tmp_path):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    host = browse.capture_host
+    browse.capture.show_capture(task=work.rig, mode="note")
+    browse.capture.content.setPlainText("Ask Priya about the sling list")
+    for words in ("Call Dana about the crane", "Check V-110's gasket", "Ask Mike for the lift plan"):  # windows 2 to 4
+        host.open(task=work.rig, mode="note").content.setPlainText(words)
+    drop_files(w, files_mime(a_file(tmp_path, "Sling list.txt")), SAVE)
+    assert len(host.windows) == 4 and [x.task for x in host.windows].count(work.crane) == 1
+    fourth = browse.capture
+    assert pinned(browse) and fourth.task == work.crane and fourth.content.toPlainText().strip() == ""
+    assert fourth.pin_window.message.toolTip() == "Your other capture is in Drafts."
+    drop_files(w, files_mime(a_file(tmp_path, "Lift plan.txt")), SAVE)  # a fifth: the last-used one again, filed first
+    assert len(host.windows) == 4 and browse.capture is fourth and [e.row.name for e in fourth.files] == ["Lift plan.txt"]
 
 
 def test_show_capture_pinned_opens_the_small_window_alone(setup):

@@ -4,7 +4,7 @@ These are the words DocRepo's code, docs and AI assistants use, and what each on
 
 ## 1. Captures
 
-- **Capture window**: the hotkey window where everything enters DocRepo. The browse tool's Add note, Update and New task buttons open it with a task already picked.
+- **Capture window**: the hotkey window where everything enters DocRepo. The browse tool's Add note, Update and New task buttons open it with a task already picked. Up to four can be open at once, each its own capture (release 5.253); the hotkeys act on the last one used.
 - **Capture**: one saved use of the capture window: its input plus the record of its outputs, with an ID such as C000187. It names both the act and the saved record; closing the window without saving leaves no capture.
 - **Capture type**: what a capture is for, chosen in the window: Note, New task or Update. One capture can be several types at once. Discussions and meetings (Meeting notes from release 5.8 to 5.169) isn't a type: it's the window's way of taking the notes of a discussion or a meeting, which are a note on the meeting.
 - **Note**: reference information linked to a task without changing its state or its latest update, typed by hand or in files. It becomes part of the task's raw text log.

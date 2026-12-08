@@ -150,17 +150,18 @@ class DropBox(QFrame):
 def hand_over(browse: BrowseWindow, task_id: str, kind: str, paths: list[str], zone: str = "",
               names: Mapping[str, str] | None = None, say: Callable[..., None] | None = None) -> None:
     """What the box took, in the pinned window as a Note on ``task_id`` (decision 911): opened pinned, without the
-    full window first, then the drop handed to it as a drop on it would be, its description ready to type. A capture it
-    was holding goes to Drafts first, and its line says so. ``say``: where it's said (the workspace's window's line, its
-    host's, since release 5.226); the browse window's line by default."""
+    full window first, then the drop handed to it as a drop on it would be, its description ready to type. Since release
+    5.253 (decision 1156) a capture window holding words stays as it is, and the note opens in another, up to four, its
+    pinned window stacked above any other; at four the last-used one's capture goes to Drafts first, and its line says
+    so. ``say``: where it's said (the work window's line, its host's, since release 5.226); the browse window's line by
+    default."""
     say = say or browse.say
     if kind == "virtual":
         say(HELD, error=True)
         return
     if not kind or task_id not in browse.model().tasks:
         return
-    browse.open_capture(task=task_id, mode="note", pinned=True)
-    capture = browse.capture
+    capture = browse.open_capture(task=task_id, mode="note", pinned=True)  # the window it opened in (release 5.253)
     pin = capture.pin_window if capture is not None else None
     if pin is None:
         return  # the capture window isn't running: open_capture said so

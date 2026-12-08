@@ -372,7 +372,10 @@ def app(qapp, data_root, fs, monkeypatch):
     yield a
     a.timer.stop()  # release 5.131: its minute tick otherwise goes on into later tests, on a closed database
     a.wheels.window.hide()
-    a.window.hide()
+    for w in a.host.windows:  # window 1 and any the host made (release 5.253)
+        w.hide()
+        if w.pin_window is not None:
+            w.pin_window.hide()
     a.browse.hide()
     a.tray.hide()
     qapp.removeNativeEventFilter(a.filter)
@@ -591,6 +594,20 @@ def test_the_blank_capture_puts_an_open_capture_in_drafts(capture, data_root):
     assert capture.draft_label.text() == "Your other capture is in Drafts."
     (kept,) = drafts.listed(data_root)
     assert kept.data["content"] == "A draft about the pump" and kept.data["title"] == "Its title"
+
+
+def test_the_wheels_blank_capture_opens_another_window_while_one_holds_words(app, data_root):
+    """Release 5.253 (decision 1155): the wheel's blank capture comes through the host, so below four windows the words
+    typed stay where they are and the blank capture is window 2."""
+    from docrepo import drafts
+
+    app.window.show_capture()
+    app.window._set_plain(app.window.content, "A draft about the pump")
+    pick(app, "capture", UP)
+    second = app.host.last
+    assert second is not app.window and second.isVisible() and not second.content.value()[0]
+    assert app.window.isVisible() and app.window.content.value()[0] == "A draft about the pump"
+    assert drafts.listed(data_root) == [] and second.windowTitle() == "DocRepo Capture 2"
 
 
 def test_the_blank_capture_with_nothing_in_the_window_just_opens(capture, data_root):

@@ -210,10 +210,9 @@ class Wheels(QObject):
 
     def _palette(self, wheel: Wheel) -> None:
         """Ctrl+K: the way out for what doesn't fit. The capture window's palette from the Capture wheel, otherwise the
-        browse tool's."""
+        browse tool's. The capture window's is the last-used one's (release 5.253, decision 1157)."""
         if wheel.id == "capture":
-            self.app.window.show_capture()
-            self.app.window.open_palette()
+            self.app.host.open().open_palette()
         else:
             self.app.show_browse()
             self.app.browse.open_palette()
@@ -236,7 +235,8 @@ class Wheels(QObject):
 
     # ---- what the commands open ----
     def capture_selection(self) -> None:
-        self.app.window.capture_selection(self.snapshot)
+        """The Capture wheel's Email or file, on the last-used capture window (release 5.253, decision 1157)."""
+        self.app.host.last.capture_selection(self.snapshot)
 
     def task_search(self, then: str = "find_files") -> None:
         from docrepo.ui.task_search import TaskSearch
