@@ -395,13 +395,31 @@ def follow_up_home(model: Model, task_id: str | None) -> str | None:
     return here
 
 
+#: A new meeting under a task that isn't a meeting starts named by today's date and this word, "2026-12-03 Discussion"
+#: (release 5.241, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decision 1070).
+DISCUSSION = "Discussion"
+
+
 def meeting_name(model: Model, task_id: str | None, today: date) -> str:
     """The name the meeting starts with: a regular meeting's occurrence by its day, "2026-10-08 Business team meeting"
     (release 5.216, decision 935; "Business team meeting 8 Oct" before it), a one-off meeting's own title, since it's the
-    meeting itself, else none."""
+    meeting itself. A new meeting under a task that isn't a meeting is a discussion named by its day (release 5.241,
+    decision 1070), "2026-12-03 Discussion", then "2026-12-03 Discussion 2" and on when the task already has one of that
+    name, not discarded, so Save needs no name typed. With no task, none: a top-level meeting is named by hand."""
     case = meeting_case(model, task_id)
-    return (meetings.name_with_day(today, model.task(task_id).title) if case == "regular"
-            else model.task(task_id).title if case == "oneoff" else "")
+    if case == "regular":
+        return meetings.name_with_day(today, model.task(task_id).title)
+    if case == "oneoff":
+        return model.task(task_id).title
+    if not task_id or task_id not in model.tasks:
+        return ""
+    first = meetings.name_with_day(today, DISCUSSION)
+    taken = {model.tasks[c].title for c in model.children_of(task_id) if c in model.tasks and not model.tasks[c].discarded}
+    name, n = first, 1
+    while name in taken:
+        n += 1
+        name = f"{first} {n}"
+    return name
 
 
 def item_names(model: Model, settings: Settings, refs: dict[str, str] | None = None) -> items.Names:

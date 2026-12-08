@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+import pytest
+
 from docrepo import glossaries, hotkey, sample_scale, tagged, timings
 from docrepo.config import Settings
 from docrepo.glossaries import Glossary
@@ -161,14 +163,31 @@ def test_the_budget_s_glossary_is_made_up_and_the_same_each_time():
     rows = sample_scale.glossary_rows(500)
     assert rows == sample_scale.glossary_rows(500) and all(len(r) == len(sample_scale.GLOSSARY_COLUMNS) for r in rows)
     assert len({r[1] for r in rows}) == 500
-    assert timings.BUDGET["lookup"].seconds == 0.05
+    assert timings.BUDGET["lookup"].seconds == 0.05 and timings.BUDGET["lookup_named"].seconds == 0.05
 
 
-def test_the_lookup_is_timed_over_two_glossaries_of_25000_rows():
-    # Release 5.215 (decision 932): over every glossary at once, the instrument list beside the equipment list.
-    x = timings._lookup(1)
-    assert x.key == "lookup" and x.note.startswith("25,000 rows in 2 glossaries") and "one glossary of 20,000 rows" in x.note
+@pytest.fixture(scope="module")
+def budget_database():
+    """The lookup's budgets' database (release 5.239: three glossaries, 55,000 rows), built once for these tests."""
+    base = timings.lookup_database()
+    yield base
+    base[0].close()
+
+
+def test_the_lookup_is_timed_over_people_and_the_glossaries_searched_by_default(sample_conn, budget_database):
+    # Release 5.215 (decision 932): over every glossary at once, the instrument list beside the equipment list. Release
+    # 5.239 (decision 1060): through lookup.find, over the sample's people repeated to 1,000 too, with the 30,000-row tag
+    # list beside them only when named.
+    x = timings._lookup(1, budget_database, Model(sample_conn).active_people())
+    assert x.key == "lookup" and x.note.startswith("25,000 rows in 2 glossaries and 1,000 people, 30,000 more only when named, 9 keys")
+    assert "one glossary of 20,000 rows" in x.note
     assert x.seconds < 1.0  # the budget itself is the scale run's; this only says it ran
+
+
+def test_the_named_lookup_is_timed_on_one_glossary_of_30000_rows(budget_database):
+    x = timings._lookup_named(1, budget_database)
+    assert x.key == "lookup_named" and x.note.startswith("30,000 rows in one glossary named first, 9 keys, the slowest")
+    assert x.seconds < 1.0
 
 
 # ---- every glossary at once (release 5.215, decisions 928 to 932) ----
@@ -251,16 +270,17 @@ def test_one_glossary_s_lookup_reads_only_its_own_rows(sample_conn):
     assert "SEARCH glossary_rows" in plan and "(glossary=?)" in plan
 
 
-def test_the_budget_s_database_has_two_made_up_glossaries():
+def test_the_budget_s_database_has_three_made_up_glossaries(budget_database):
     rows = sample_scale.instrument_rows(500)
     assert rows == sample_scale.instrument_rows(500) and all(len(r) == len(sample_scale.INSTRUMENT_COLUMNS) for r in rows)
     assert len({r[0] for r in rows}) == 500
-    mem, equipment, instruments = timings.lookup_database()
-    try:
-        counts = {g.name: g.rows for g in glossaries.all_glossaries(mem)}
-        assert counts == {"Equipment": 20_000, "Instruments": 5_000}
-        found, total = glossaries.lookup_all(mem, "pump")
-        assert {f.glossary for f in glossaries.lookup_all(mem, "pressure")[0]} <= {equipment, instruments} and total > 50
-        assert len(found) == 50
-    finally:
-        mem.close()
+    mem, equipment, instruments, plant = budget_database
+    counts = {g.name: g.rows for g in glossaries.all_glossaries(mem)}
+    assert counts == {"Equipment": 20_000, "Instruments": 5_000, timings.NAMED: 30_000}
+    found, total = glossaries.lookup_all(mem, "pump", among=[equipment, instruments])
+    assert {f.glossary for f in glossaries.lookup_all(mem, "pressure", among=[equipment, instruments])[0]} <= {equipment, instruments}
+    assert total > 50 and len(found) == 50
+    # Release 5.239 (decision 1060): the tag list only when named has tags of its own, made up from another seed.
+    tags = {r[1] for r in sample_scale.glossary_rows(30_000, seed=sample_scale.SEED + 2)}
+    assert len(tags) == 30_000 and tags != {r[1] for r in sample_scale.glossary_rows()}
+    assert int(mem.execute("SELECT count(*) FROM glossary_rows WHERE glossary = ?", (plant,)).fetchone()[0]) == 30_000

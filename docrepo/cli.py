@@ -134,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
                                                             "System\\diagnostics")
     try_calendar.add_argument("--days", type=some_days, default=outlook.TRY_DAYS, metavar="N",
                               help=f"how many days from today (default: {outlook.TRY_DAYS})")
+    # Release 5.250 (the agent window plan's release A, decisions 1121 and 1122): for the corporate computer, Copilot CLI signed in.
+    commands.add_parser("agent-try", help="try Copilot CLI the way the agent window will drive it (release 5.250): nine steps in "
+                                          "the data root's agent folder, with fixed made-up prompts, each in a minute at most. "
+                                          "It prints counts, times, names of kinds and versions only, no reply, path or name, "
+                                          "and keeps them in System\\diagnostics")
     commands.add_parser("make-shortcut", help="make DocRepo.lnk, to move into your Startup folder so DocRepo starts when you sign in")
     set_hotkey = commands.add_parser("set-hotkey", help="choose the capture window's hotkey, such as \"Ctrl+Alt+Space\"")
     set_hotkey.add_argument("keys")
@@ -942,6 +947,39 @@ def cmd_calendar_try(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_agent_try(args: argparse.Namespace) -> int:
+    """Try Copilot CLI the way the agent window will drive it (release 5.250, the agent window plan's decisions 1121 and
+    1122; ``agent_try.run``): nine steps in the data root's agent folder, with fixed made-up prompts. Prints its report and
+    keeps it in System\\diagnostics: counts, times, names of kinds and versions only. It needs the data root set up, Windows
+    and Copilot CLI; without either of the last two it says so and exits 1."""
+    from docrepo import agent_try, copilot_cli, timings
+
+    if not agent_try.runs_here():
+        print("agent-try needs Windows and Copilot CLI.", file=sys.stderr)
+        return 1
+    root = _data_root(args)
+    if root is None:
+        return 1
+    if not (root / SETTINGS_FILE).exists():
+        print(f"{root} isn't set up yet. Run: python -m docrepo init", file=sys.stderr)
+        return 1
+    settings = Settings.load(root)
+    fs = make_safe_fs(root, settings)
+    setup_logging(fs, root)
+    if copilot_cli.resolve(settings) is None:
+        print("agent-try needs Windows and Copilot CLI: copilot wasn't found on PATH. Check that copilot starts in a terminal, "
+              "then run agent-try again from that terminal.", file=sys.stderr)
+        return 1
+    _utf8_stdout()
+    print(f"Trying Copilot CLI with fixed made-up prompts, nine steps of {agent_try.STEP_SECONDS:g} s at most each; "
+          "the report keeps counts, times and versions only ...", flush=True)
+    text = "\n".join(agent_try.run(settings, root, fs, datetime.now()))
+    print(text)
+    path = timings.save_report(fs, root, text, datetime.now(), prefix="agent-try")
+    print(f"Kept as {path.relative_to(root)} in the data root. Bring it, or the text above, to the personal computer.")
+    return 0
+
+
 def cmd_backup(args: argparse.Namespace) -> int:
     """Make a backup now, and say what it did."""
     opened = _open(args)
@@ -1027,6 +1065,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "appbar-try": cmd_appbar_try,
     "outlook-try": cmd_outlook_try,
     "calendar-try": cmd_calendar_try,
+    "agent-try": cmd_agent_try,
     "make-shortcut": cmd_make_shortcut,
     "set-hotkey": cmd_set_hotkey,
     "where": cmd_where,

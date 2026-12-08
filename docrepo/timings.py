@@ -63,7 +63,11 @@ BUDGETS = (
     # Release 5.172 (the glossaries plan's decision 809): the slowest key typed in the glossary lookup, on a made-up
     # glossary of 20,000 rows in four columns (``sample_scale.glossary_rows``), in a database of its own in memory. Since
     # release 5.215 (decision 932), over every glossary at once, with a made-up instrument list of 5,000 rows beside it.
-    Budget("lookup", "The glossary lookup, a key typed, over two glossaries of 25,000 rows", 0.05),
+    # Since release 5.239 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1060), over 1,000 people
+    # too, with a made-up 30,000-row tag list beside them only when named; and that list named first, on its own.
+    Budget("lookup", "The glossary lookup, a key typed, over people and the glossaries searched by default (25,000 rows), "
+                     "with a 30,000-row one beside them only when named", 0.05),
+    Budget("lookup_named", "The glossary lookup, a key typed, in a 30,000-row glossary named first", 0.05),
     Budget("page", "A task page with 300 notes", 0.3),
     # Release 5.245 (the design workspace's docs/mods/notes-tasks-plan.md, decision 1100): the busiest task's notes page with
     # 50 made tiles more, its lines read and each tile's task drawn (``task_tile.tile``), as the notes editor asks, given
@@ -254,8 +258,15 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
         if "search" in wanted:
             t, results = _clock(lambda: search.search(conn, m, words, today), runs)
             out.append(Timing("search", t, runs, f"{len(results):,} results"))
-        if "lookup" in wanted:
-            out.append(_lookup(runs))
+        if wanted & {"lookup", "lookup_named"}:  # one database for both (release 5.239), built once
+            base = lookup_database()
+            try:
+                if "lookup" in wanted:
+                    out.append(_lookup(runs, base, m.active_people()))
+                if "lookup_named" in wanted:
+                    out.append(_lookup_named(runs, base))
+            finally:
+                base[0].close()
         busiest, notes = busiest_task(m)
         if "page" in wanted and busiest:
             def page() -> int:
@@ -373,10 +384,17 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
 LOOKUP_TYPED = ("p", "p-", "p-2", "p-26", "p-267", "p267", "pump", "pump feed", "line 2 pump")
 
 
-def lookup_database() -> tuple[sqlite3.Connection, int, int]:
-    """The lookup's budget's database, in memory: a made-up equipment list of 20,000 rows and four columns, and since
-    release 5.215 (decision 932) a made-up instrument list of 5,000 beside it, for every glossary at once. Returns the
-    connection and the two glossaries' IDs."""
+#: The lookup's budgets' glossary only when named (release 5.239, decision 1060): a made-up tag list, and its size.
+NAMED, NAMED_ROWS = "Plant tags", 30_000
+#: How many people the lookup's budget searches (decision 1060): the data root's active people, repeated with new IDs.
+LOOKUP_PEOPLE = 1_000
+
+
+def lookup_database() -> tuple[sqlite3.Connection, int, int, int]:
+    """The lookup's budgets' database, in memory: a made-up equipment list of 20,000 rows and four columns; since release
+    5.215 (decision 932) a made-up instrument list of 5,000 beside it, for every glossary at once; and since release 5.239
+    (decision 1060) a made-up tag list of 30,000, ``NAMED``, searched only when named. Returns the connection and the three
+    glossaries' IDs."""
     from docrepo import glossaries, sample_scale
 
     mem = db.connect_memory()
@@ -384,33 +402,67 @@ def lookup_database() -> tuple[sqlite3.Connection, int, int]:
     equipment = glossaries.create(mem, "Equipment", sample_scale.GLOSSARY_COLUMNS, 1, sample_scale.glossary_rows(), "made up", at)
     instruments = glossaries.create(mem, "Instruments", sample_scale.INSTRUMENT_COLUMNS, 0, sample_scale.instrument_rows(),
                                     "made up", at)
-    return mem, equipment, instruments
+    plant = glossaries.create(mem, NAMED, sample_scale.GLOSSARY_COLUMNS, 1,
+                              sample_scale.glossary_rows(NAMED_ROWS, seed=sample_scale.SEED + 2), "made up", at)
+    return mem, equipment, instruments, plant
 
 
-def _lookup(runs: int) -> Timing:
+def _people(people) -> list:
+    """``people`` repeated with new IDs to ``LOOKUP_PEOPLE`` (decision 1060), so a big People list is timed."""
+    from dataclasses import replace
+
+    base = list(people)
+    if not base:
+        return []
+    return [replace(base[n % len(base)], id=f"{base[n % len(base)].id}-{n}") for n in range(LOOKUP_PEOPLE)]
+
+
+def _lookup(runs: int, base: tuple[sqlite3.Connection, int, int, int], people=()) -> Timing:
     """The glossary lookup (release 5.172, decision 809): each of ``LOOKUP_TYPED`` looked up ``runs`` times, the slowest
-    key's median counting. Since release 5.215 (decision 932) the keys are typed over every glossary at once
-    (``glossaries.lookup_all``), on a made-up equipment list of 20,000 rows and an instrument list of 5,000, in a database
-    of their own in memory; the note gives one glossary's slowest key too (``glossaries.lookup`` on the equipment list).
-    The data root's own glossaries aren't read: the budget is the lookup's, on lists of that size."""
-    from docrepo import glossaries
+    key's median counting. Since release 5.215 (decision 932) the keys are typed over every glossary at once, and since
+    release 5.239 (decision 1060) through ``lookup.find``: over ``people`` (the data root's active people, repeated to
+    1,000; their index built once, outside the timing, as the window builds it once each time it opens) and the glossaries searched by default, the
+    made-up equipment list of 20,000 rows and instrument list of 5,000, with the tag list of 30,000 beside them only when
+    named, in ``base``, ``lookup_database``'s database in memory. The note gives one glossary's slowest key too
+    (``glossaries.lookup`` on the equipment list). The data root's own glossaries aren't read: the budget is the lookup's,
+    on lists of that size."""
+    from docrepo import glossaries, lookup
 
-    mem, equipment, _instruments = lookup_database()
-    try:
-        g = glossaries.get(mem, equipment)
-        assert g is not None
-        total = int(mem.execute("SELECT count(*) FROM glossary_rows").fetchone()[0])
-        slowest, which, one = 0.0, "", 0.0
-        for typed in LOOKUP_TYPED:
-            t, _ = _clock(lambda typed=typed: glossaries.lookup_all(mem, typed), runs)
-            if t >= slowest:
-                slowest, which = t, typed
-            t, _ = _clock(lambda typed=typed: glossaries.lookup(mem, g, typed), runs)
-            one = max(one, t)
-        return Timing("lookup", slowest, runs, f"{total:,} rows in 2 glossaries, {len(LOOKUP_TYPED)} keys, the slowest "
-                                               f"{len(which)} characters; one glossary of {g.rows:,} rows {duration(one)}")
-    finally:
-        mem.close()
+    mem, equipment, _instruments, plant = base
+    g = glossaries.get(mem, equipment)
+    assert g is not None
+    listed = glossaries.by_recent(glossaries.all_glossaries(mem), [])
+    named_only = [str(plant)]
+    index = lookup.people_index(_people(people))
+    searched = sum(x.rows for x in lookup.searched_by_default(listed, named_only))
+    slowest, which, one = 0.0, "", 0.0
+    for typed in LOOKUP_TYPED:
+        t, _ = _clock(lambda typed=typed: lookup.find(mem, index, typed, listed, (), named_only), runs)
+        if t >= slowest:
+            slowest, which = t, typed
+        t, _ = _clock(lambda typed=typed: glossaries.lookup(mem, g, typed), runs)
+        one = max(one, t)
+    return Timing("lookup", slowest, runs, f"{searched:,} rows in {len(listed) - len(named_only)} glossaries and {len(index):,} "
+                                           f"people, {NAMED_ROWS:,} more only when named, {len(LOOKUP_TYPED)} keys, the "
+                                           f"slowest {len(which)} characters; one glossary of {g.rows:,} rows {duration(one)}")
+
+
+def _lookup_named(runs: int, base: tuple[sqlite3.Connection, int, int, int]) -> Timing:
+    """The glossary lookup with a glossary named first (release 5.239, decision 1060): each of ``LOOKUP_TYPED`` typed after
+    "Plant tags: ", in ``base``'s made-up tag list of 30,000 rows, searched alone (``lookup.find``), the slowest key's median
+    counting."""
+    from docrepo import glossaries, lookup
+
+    mem, _equipment, _instruments, plant = base
+    listed = glossaries.by_recent(glossaries.all_glossaries(mem), [])
+    named_only = [str(plant)]
+    slowest, which = 0.0, ""
+    for typed in LOOKUP_TYPED:
+        t, _ = _clock(lambda typed=typed: lookup.find(mem, (), f"{NAMED}: {typed}", listed, (), named_only), runs)
+        if t >= slowest:
+            slowest, which = t, typed
+    return Timing("lookup_named", slowest, runs, f"{NAMED_ROWS:,} rows in one glossary named first, {len(LOOKUP_TYPED)} keys, "
+                                                 f"the slowest {len(which)} characters")
 
 
 def _grouped(m, conn: sqlite3.Connection, data_root: Path, settings: Settings, today, project: str, runs: int) -> Timing:

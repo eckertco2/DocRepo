@@ -21,7 +21,7 @@ import logging
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -303,21 +303,29 @@ class Found:
 
 @dataclass(frozen=True)
 class FoundIn(Found):
-    """A row the lookup lists from every glossary (release 5.215, decision 930): a ``Found`` with its glossary's ID."""
+    """A row the lookup lists from every glossary (release 5.215, decision 930): a ``Found`` with its glossary's ID, and
+    since release 5.239 (decision 1052) the rank it was ordered by (``_ranker``'s 0 to 3), so the lookup can rank people
+    beside it as one list."""
 
     glossary: int
+    rank: int = 3
 
 
-def _match(words: Sequence[str], glossary_id: int | None = None) -> tuple[str, list[object]]:
+def _match(words: Sequence[str], glossary_id: int | None = None, among: Collection[int] | None = None) -> tuple[str, list[object]]:
     """The WHERE for rows holding every word in some cell, in one glossary or, with no ``glossary_id``, in every one (release
-    5.215). A word with a digit also matches the row's text with its tag marks left out (``squeeze``), so it's found however
-    the tag was typed."""
+    5.215), or only in those ``among`` names (release 5.239, decision 1056: the glossaries searched by default), each read by
+    the key. A word with a digit also matches the row's text with its tag marks left out (``squeeze``), so it's found
+    however the tag was typed."""
     esc = "ESCAPE '\\'"
     clauses: list[str] = []
     params: list[object] = []
     if glossary_id is not None:
         clauses.append("glossary = ?")
         params.append(glossary_id)
+    if among is not None:
+        ids = sorted({int(x) for x in among})
+        clauses.append(f"glossary IN ({','.join('?' * len(ids))})" if ids else "0")
+        params += ids
     for w in words:
         if _DIGITS.search(w):
             # As typed, or with the tag's marks left out of both: "p204" finds P-204A, and "p-204" does too.
@@ -379,23 +387,26 @@ def _cells_at(conn: sqlite3.Connection, glossary_id: int, places: Sequence[int])
         f"SELECT pos, cells FROM glossary_rows WHERE glossary = ? AND pos IN ({marks})", [glossary_id, *places])}  # noqa: S608 - fixed text; values are parameters
 
 
-def lookup_all(conn: sqlite3.Connection, typed: str, recent: Sequence[str] = (),
-               limit: int = LOOKUP_SHOWN) -> tuple[list[FoundIn], int]:
+def lookup_all(conn: sqlite3.Connection, typed: str, recent: Sequence[str] = (), limit: int = LOOKUP_SHOWN,
+               among: Collection[int] | None = None) -> tuple[list[FoundIn], int]:
     """The rows of every glossary holding every word typed, in any column (release 5.215, decisions 928 and 930), at most
     ``limit``, as one list ranked as one; and how many match in all. Nothing typed lists nothing: the window shows the
-    glossaries then.
+    glossaries then. Since release 5.239 (decision 1056) ``among`` keeps to those glossaries, by ID (the lookup's
+    glossaries searched by default), read by the key so the others' rows are never read; None searches every one, and
+    none at all finds nothing without a query.
 
-    One query over every glossary's rows, matched as ``lookup`` matches; each hit ranked by ``lookup``'s four ranks with its
-    own glossary's tag column, ties going by the glossary's place in the lookup's list (``by_recent`` with ``recent``, the
-    last used first, then by name), then by the sheet's order. As in ``lookup``, only each match's glossary, place and
-    folded text are read to order them, and only the rows listed are read whole."""
+    One query over those glossaries' rows, matched as ``lookup`` matches; each hit ranked by ``lookup``'s four ranks with
+    its own glossary's tag column, ties going by the glossary's place in the lookup's list (``by_recent`` with ``recent``,
+    the last used first, then by name), then by the sheet's order. As in ``lookup``, only each match's glossary, place and
+    folded text are read to order them, and only the rows listed are read whole. Each ``FoundIn`` carries its rank, worked
+    out once, in its sort key, so the lookup can rank people beside it (decision 1052)."""
     words = words_of(typed)
-    if not words:
+    if not words or (among is not None and not among):
         return [], 0
     known = {int(r[0]): (r[1], r[2]) for r in conn.execute("SELECT id, name, tag_column FROM glossaries")}
     place = {k: n for n, k in enumerate(recent)}
     order = {gid: (place.get(str(gid), len(place)), name.casefold()) for gid, (name, _tag) in known.items()}
-    where, params = _match(words)
+    where, params = _match(words, among=among)
     hits = conn.execute(f"SELECT glossary, pos, folded FROM glossary_rows WHERE {where}", params).fetchall()  # noqa: S608 - fixed text; values are parameters
     rank = _ranker(words)
     last = (len(place) + 1, "")
@@ -404,14 +415,14 @@ def lookup_all(conn: sqlite3.Connection, typed: str, recent: Sequence[str] = (),
         gid = int(r[0])
         tag = known[gid][1] if gid in known else None
         return rank(r[2], tag), order.get(gid, last), gid, int(r[1])
-    listed = [(int(r[0]), int(r[1])) for r in sorted(hits, key=sort_key)[:limit]]
+    listed = [(k[2], k[3], k[0]) for k in sorted(map(sort_key, hits))[:limit]]
     if not listed:
         return [], 0
     by_glossary: dict[int, list[int]] = {}
-    for gid, pos in listed:
+    for gid, pos, _rank in listed:
         by_glossary.setdefault(gid, []).append(pos)
     cells = {(gid, p): c for gid, places in by_glossary.items() for p, c in _cells_at(conn, gid, places).items()}
-    return [FoundIn(p, cells[gid, p], gid) for gid, p in listed if (gid, p) in cells], len(hits)
+    return [FoundIn(p, cells[gid, p], gid, r) for gid, p, r in listed if (gid, p) in cells], len(hits)
 
 
 def tag_of(g: Glossary, cells: Sequence[str]) -> str:

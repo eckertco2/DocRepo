@@ -1561,28 +1561,37 @@ def _label_list(q: str, names: Names) -> list[Option]:
     return out
 
 
-def _agenda_list(q: str, names: Names) -> list[Option]:
+def _agenda_list(q: str, names: Names, today: date | None = None) -> list[Option]:
     """The ``**agenda,`` list (release 5.144, decision 621): what the agenda picker offers. Before typing: Today, the open
     meetings, then people, as the @ list has them. Typing: Today, people and any open task, matched as the @ and # lists
     match them, the names that start with what's typed first, then a person ahead of a task, as a bare name is read
     (decision 541). You aren't on it: your own agenda is Today (decision 542). A name that's on no list finds nothing, as
-    in the # list: an agenda is never a new person."""
+    in the # list: an agenda is never a new person.
+
+    With ``today`` (release 5.238, decision 1050), a meeting already held (``Model.meeting_held``) isn't listed before
+    typing: only the meetings to come are. Typing finds it after the rest, in its rank order, with when it was held as its
+    grey part, and the cut at eight comes after that, so it never pushes out a live one. With no day, the list is as before."""
     people = [p for p in names.active if not p.me]
     m = names.model
+    dated = m is not None and today is not None
     if not q.strip():
-        meetings = [t for t in m.open_meetings() if t.id in names.tasks] if m is not None else []
+        meetings = [t for t in (m.meetings_to_come(today) if dated else m.open_meetings()) if t.id in names.tasks] if m is not None else []
         return ([Option("Today", "Today", "Your own agenda")] + [Option(t.title, t.title, "Meeting", t.id) for t in meetings]
                 + [Option(p.name, p.name, " · ".join(["Person", *p.aliases]), p.id) for p in people][:7])
     tasks = [x for x in names.tasks.values() if x.open]
     found = _ranked(q, [("today", ("Today",), ()), *((p, (p.name, *p.aliases), ()) for p in people),
                         *((x, (x.title, x.id), ancestor_titles(m, x.id)) for x in tasks)])
+    held: dict[str, str] = {}
+    if dated:
+        held = {x.id: words for x in found if isinstance(x, RefTask) and x.id in m.tasks and (words := m.meeting_held(m.tasks[x.id], today))}
+        found = [x for x in found if not (isinstance(x, RefTask) and x.id in held)] + [x for x in found if isinstance(x, RefTask) and x.id in held]
     out = []
     for x in found[:8]:
         if x == "today":
             out.append(Option("Today", "Today", "Your own agenda"))
         elif isinstance(x, RefTask):
             meeting = m is not None and x.id in m.tasks and m.tasks[x.id].meeting
-            out.append(Option(x.title, x.title, "Meeting" if meeting else "", x.id))
+            out.append(Option(x.title, x.title, held.get(x.id) or ("Meeting" if meeting else ""), x.id))
         else:
             out.append(Option(x.name, x.name, " · ".join(["Person", *x.aliases]), x.id))
     return out
@@ -1681,15 +1690,16 @@ def task_matches(q: str, tasks: Iterable[tuple[str, str]], path: Callable[[str],
     return _ranked(q, [(task_id, (title, task_id), path(task_id) if typed else ()) for task_id, title in tasks])
 
 
-def options(t: Typing, names: Names) -> list[Option]:
+def options(t: Typing, names: Names, today: date | None = None) -> list[Option]:
     """The list for what's being typed: open tasks for #; people for @ and @L., then @__ and "Add … to people". Words
     after a space go on narrowing it, matching the start of any word of a name, in any order; a task's words also match
-    the names on its path (round 7's item 91, release 5.74)."""
+    the names on its path (round 7's item 91, release 5.74). ``today``, the computer's day, goes only to the ``**agenda,``
+    list, which leaves out a meeting already held until it's typed (release 5.238, decision 1050); with none it's as before."""
     q = t.q.lower()
     if t.of == "labels":
         return _label_list(t.q, names)
     if t.of == "agendas":
-        return _agenda_list(t.q, names)
+        return _agenda_list(t.q, names, today)
     if t.sigil == "**":
         return star_options(t.q, names)
     if t.sigil == "#":

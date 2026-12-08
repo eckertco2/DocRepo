@@ -13,6 +13,8 @@ its documents can be found and opened in seconds from the keyboard. It opens fro
   turn into chips. With nothing typed, Overview shows Pinned, Recent and Latest updates.
 - **The preview (right):** the chosen record's facts and text, the lines that matched while searching, and its actions:
   Open, Show in File Explorer, Copy path and Pin. A note opens at its block on its task page.
+- **Dragging out** (release 5.243, decision 1081): a file's row drags into another program as a copy (``file_drag``);
+  this window doesn't take its own rows' drags back.
 
 Release 5.37's Notes page tab went in release 5.98 (decision 391): the notes are on the task page, beside this window.
 
@@ -29,7 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRunnable, Qt, QThreadPool, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QRunnable, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabBar, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -48,7 +50,7 @@ from docrepo.ui.page_view import PageView
 from docrepo.ui.result_list import ResultList, Row
 from docrepo.ui.save_link import SaveLinkZones
 from docrepo.ui.state_menu import UndoButton, can_change, state_menu
-from docrepo.ui import file_menu, t_mails, task_menus
+from docrepo.ui import file_drag, file_menu, t_mails, task_menus
 from docrepo.ui.style import page_css
 
 log = logging.getLogger(__name__)
@@ -272,6 +274,7 @@ class TaskView(QWidget):
         self.list.folded.connect(self._fold)
         self.list.state_clicked.connect(self._state_clicked)  # a task row's state (release 5.76, round 7's item 101)
         self.list.row_menu.connect(self._row_menu)
+        self.list.drag_out = self._drag_out  # a file row drags out as a copy (release 5.243, decision 1081)
         self.list.installEventFilter(self)
         self.stack.addWidget(self.list)
         self.empty = _page()
@@ -1436,12 +1439,34 @@ class TaskView(QWidget):
         self.browse.task_view_closed(self.task_id)
         super().closeEvent(event)
 
+    # ---- dragging a file out (release 5.243, decision 1081) ----
+    def _drag_key(self) -> str:
+        """DocRepo's mark on a drag out of this window's list: this window doesn't take it back."""
+        return f"findfiles:{self.task_id}"
+
+    def _drag_out(self, i: int) -> QMimeData | None:
+        """What a row carries when it's dragged out, or None: a file's row only, not one marked missing."""
+        row = self.list.rows[i] if 0 <= i < len(self.list.rows) else None
+        if row is None or row.record is None:
+            return None
+        r = row.record
+        return file_drag.record_mime(r, self.ctx.data_root, missing=r.id in self.missing, key=self._drag_key())
+
+    def _own_drag(self, event) -> bool:
+        """A drag out of this window's own list: ignored, so a slip of the hand doesn't add a task's file to it again."""
+        if file_drag.came_from(event.mimeData()) == self._drag_key():
+            event.ignore()
+            return True
+        return False
+
     # ---- dropping files and emails on it (decision 165): the capture window takes them, on this task ----
     # Files from File Explorer meet the two zones, Save in DocRepo and Link, and each is saved or linked by the one it lands
     # on (release 5.145, the save or link plan's decision 633).
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt's name
         from docrepo.ui.capture_window import read_drop
 
+        if self._own_drag(event):
+            return
         kind, paths = read_drop(event.mimeData(), links=True)
         if kind:
             event.acceptProposedAction()
@@ -1453,6 +1478,8 @@ class TaskView(QWidget):
         from docrepo.ui.save_link import zone_at
 
         self.zones.uncover()
+        if self._own_drag(event):
+            return
         kind, paths = read_drop(event.mimeData(), links=True)
         if not kind:
             return

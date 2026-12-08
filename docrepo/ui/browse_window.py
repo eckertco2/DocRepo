@@ -69,6 +69,7 @@ from docrepo.ui.icons import icon
 from docrepo.ui.look import LOOK, Help, KeyTips, set_hints, tip
 from docrepo.ui.nav_pane import WIDTH as NAV_WIDTH, NavPane
 from docrepo.ui.page_view import PageView
+from docrepo.ui import file_drag
 from docrepo.ui.task_pane import TaskPane
 from docrepo.ui.templates_view import TemplatesPane
 from docrepo.ui.tree_import import TreeFilesPane
@@ -439,6 +440,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.page.document().setDocumentMargin(32)
         self.page.anchorClicked.connect(self.on_link)
         self.page.link_menu = self.page_link_menu  # a task's link: the tile's menu (release 5.138)
+        self.page.drag_out = lambda href: file_drag.href_mime(self.model(), self.ctx.data_root, href)  # a file drags out (5.243)
         self.page.layout_changed.connect(self._page_width_changed)
         self.detail_stack.addWidget(self.page)
         self.detail_stack.addWidget(self._build_edit_form())
@@ -449,6 +451,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         for view in self.task_pane.views():
             view.anchorClicked.connect(self.on_link)
             view.link_menu = self.page_link_menu  # a subtask's link or circle: the tile's menu (release 5.138, decision 577)
+            view.drag_out = lambda href: file_drag.href_mime(self.model(), self.ctx.data_root, href)  # release 5.243, decision 1081
         self.task_pane.layout_changed.connect(self._page_width_changed)
         # Which groups are open on each task's page (release 5.84), kept in docs.db like the notes' folds.
         self.task_pane.header.fold_changed.connect(self._save_page_fold)
@@ -775,8 +778,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                     Command("Task", "Add to Today", lambda: self.add_to_today(tid), "D"),
                     Command("Task", "Add to an agenda", lambda: self.open_capture(task=tid, mode="update", agenda_focus=True), "A"),
                     Command("Task", "Edit task", lambda: self.edit_task(tid), "E")]
-            if task.meeting:
-                out.append(Command("Task", "Discussion or meeting", lambda: self.open_capture(task=tid, meeting=True), "M"))
+            # On any task, as M is (release 5.241, decision 1069): a new discussion under one that isn't a meeting.
+            out.append(Command("Task", "Discussion or meeting", lambda: self.open_capture(task=tid, meeting=True), "M"))
             out += [Command("Task", "Find files", lambda: self.open_task_view(tid), "O"),
                     Command("Task", "Copy prompt", lambda: self.copy_prompt(tid)),
                     Command("Task", "Save as template", lambda: self.templates.save_as(tid)),

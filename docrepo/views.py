@@ -690,9 +690,11 @@ def agenda_markdown(m: Model, target: str, today: date) -> str:
     return "\n".join(lines)
 
 
-def meetings_for_menu(m: Model, exclude: str | None) -> list[Task]:
-    """Add to agenda's list: the open meetings, those with open items first."""
-    meetings = [t for t in m.open_meetings() if t.id != exclude]
+def meetings_for_menu(m: Model, exclude: str | None, today: date) -> list[Task]:
+    """Add to agenda's list: the open meetings still to come, those with open items first. A meeting already held isn't
+    listed (release 5.238, decision 1051: ``Model.meetings_to_come``): the menu has no box to type its name in, so An
+    agenda… finds it, in the capture window's agenda box."""
+    meetings = [t for t in m.meetings_to_come(today) if t.id != exclude]
     return sorted(meetings, key=lambda t: not m.open_items_for(t.id))
 
 
