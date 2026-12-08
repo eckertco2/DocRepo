@@ -46,7 +46,7 @@ from docrepo.model import TODAY
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
-from docrepo.ui import decision_register, file_menu, tokens
+from docrepo.ui import decision_register, file_drag, file_menu, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
@@ -302,15 +302,23 @@ class Workspace(QWidget):
         self.resources.setFrameShape(QFrame.Shape.NoFrame)
         self.resources.anchorClicked.connect(lambda url: self.on_link(url.toString()))
         self.resources.link_menu = self._resource_menu  # a file's Remove and Move (release 5.242, decision 1076)
+        # A file, folder or link drags out as a copy, marked as this workspace's (release 5.243, decision 1081); the model is
+        # read when it's dragged.
+        self.resources.drag_out = lambda href: file_drag.href_mime(self.browse.model(), self.browse.ctx.data_root, href, self._drag_key())
         # The drop box above Resources (release 5.205, decision 910): a file, a link or an email, into the pinned window.
         from docrepo.ui.workspace_drop import DropBox
 
         self.drop_box = DropBox(box)
         self.drop_box.dropped.connect(self._dropped)
+        self.drop_box.ignore = self._drag_key  # not its own Resources' drags, so a slip of the hand adds nothing (1081)
         for w in (self.drop_box, cap, self.search, self.scope):
             bl.addWidget(w)
         bl.addWidget(self.resources, 1)
         return box
+
+    def _drag_key(self) -> str:
+        """DocRepo's mark on a drag out of this workspace's Resources (release 5.243, decision 1081)."""
+        return f"workspace:{self.here}"
 
     # ---- what's where ----
     @property

@@ -14,10 +14,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 
-from docrepo.dates import long_date
+from docrepo.dates import long_date, to_date
 from docrepo.links import is_folder, is_link
-from docrepo.kinds import is_work
-from docrepo.schedule import due_of, held_on, start_of
+from docrepo.kinds import is_occurrence, is_work
+from docrepo.schedule import due_of, held_on, start_of, windows
 from docrepo.tagged import load as tagged_load
 
 TYPE_NAMES = {"note": "Note", "new_task": "New task", "update": "Update"}
@@ -995,6 +995,44 @@ class Model:
     def open_meetings(self) -> list[Task]:
         """The open tasks with Meeting ticked."""
         return [t for t in self.tasks.values() if t.meeting and is_work(t)]
+
+    def meeting_held(self, task: Task, today: date) -> str:
+        """The words a list shows for a meeting already held, or "" when it hasn't been held (release 5.238, the design
+        workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1048). The one rule every list an agenda item is put on
+        from asks, whatever the meeting's state. ``today`` is the computer's day; dates have no time of day, so a meeting on
+        today hasn't been held all day.
+
+        - A task that isn't a meeting: "".
+        - An occurrence of a regular meeting is held whatever its day, since notes work through the series' agenda, never
+          its own: "Held Tue 1 Dec" for a day before today, "Held today", or "Part of Business team meeting" (the series'
+          title) for a later day or none.
+        - A regular meeting is held once its series has ended: no next time, and it has started (one starting more than
+          400 days ahead has no next time either). "Last held Tue 29 Sep", its last occurrence's last day, or "Ended".
+        - A one-off meeting is held when its day (Due, else Deadline, else Start) is before today: "Held Tue 1 Dec". One on
+          today, or with no date, isn't."""
+        if not task.meeting:
+            return ""
+        on = task.due or task.deadline or task.start
+        day = to_date(on) if on else None  # a one-off's or an occurrence's day
+        if is_occurrence(self, task):
+            if day is not None and day < today:
+                return f"Held {long_date(day, today)}"
+            if day == today:
+                return "Held today"
+            series = next((self.tasks[p] for p in self.parents_of(task.id)
+                           if p in self.tasks and self.tasks[p].meeting and self.tasks[p].recurrence and not self.tasks[p].collection), None)
+            return f"Part of {series.title if series is not None else 'a regular meeting'}"
+        if task.recurrence:
+            if due_of(task, today) is not None or start_of(task) > today:
+                return ""
+            past = windows(task, today)
+            return f"Last held {long_date(past[-1][1], today)}" if past else "Ended"
+        return f"Held {long_date(day, today)}" if day is not None and day < today else ""
+
+    def meetings_to_come(self, today: date) -> list[Task]:
+        """The open meetings that haven't been held (decision 1048), in ``open_meetings``' order: what a list an agenda item
+        is put on from offers with nothing typed (release 5.238)."""
+        return [t for t in self.open_meetings() if not self.meeting_held(t, today)]
 
     def agenda_targets(self) -> list[str]:
         """Open meetings first, then any other task or person with open items. Today has a view of its own."""

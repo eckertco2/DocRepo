@@ -83,7 +83,14 @@ class Rect:
 
 class Hover:
     """Decision 219: widens after the pointer has rested on it for ``hover_ms``; contracts ``contract_ms`` after the pointer
-    leaves, and never while the pointer is on it or something holds it open (a box with the cursor, a menu, a task's detail)."""
+    leaves, and never while the pointer is on it or something holds it open (a box with the cursor, a menu, a task's detail).
+
+    ``enabled`` (the wheels config's ``hover``) is the pointer's say both ways: off, the pointer neither widens nor narrows
+    it, and only ``open_wide`` and ``contract`` change it (release 5.241, the design workspace's
+    ``docs/mods/group-b-2026-12-03-plan.md``, decision 1073; before it, it still narrowed by itself once the pointer left).
+
+    ``pinned`` (release 5.241, decision 1072: docked with Stay wide while docked) keeps it wide whatever happens: ``tick``
+    changes nothing and says wide, ``contract`` does nothing and ``waiting`` is False, until ``pin(False)``."""
 
     def __init__(self, hover_ms: int = 400, contract_ms: int = 1500, enabled: bool = True) -> None:
         self.hover_ms, self.contract_ms, self.enabled = hover_ms, contract_ms, enabled
@@ -92,6 +99,7 @@ class Hover:
         self.rest_since = 0
         self.left_at = 0
         self.dismissed = False  # Esc contracted it with the pointer still on it: it stays narrow until the pointer comes back
+        self.pinned = False  # docked to stay wide (release 5.241, decision 1072)
         self._at = (0, 0)
 
     def pointer_in(self, t: int, at: tuple[int, int] = (0, 0)) -> None:
@@ -115,21 +123,37 @@ class Hover:
         self.wide = True
 
     def contract(self) -> None:
-        """Esc: narrow now, and it doesn't widen again under a pointer that hasn't moved off it."""
+        """Esc: narrow now, and it doesn't widen again under a pointer that hasn't moved off it. Nothing while it's pinned
+        (release 5.241, decision 1072): docked to stay wide, Esc and closing leave it wide."""
+        if self.pinned:
+            return
         self.wide = False
         self.dismissed = self.inside
 
+    def pin(self, on: bool) -> None:
+        """Docked to stay wide (release 5.241, decision 1072). On: wide, and kept so. Off: narrow at once and, as after Esc,
+        not widened again under a pointer that hasn't moved off it."""
+        self.pinned = on
+        self.wide = on
+        self.dismissed = False if on else self.inside
+
     def tick(self, t: int, holding: bool = False, hover_ms: int | None = None) -> bool:
-        """Whether it's wide now. ``hover_ms`` overrides the wait, for an edge between two monitors."""
+        """Whether it's wide now. ``hover_ms`` overrides the wait, for an edge between two monitors. Pinned, it's wide and
+        nothing changes; with ``enabled`` off, the pointer neither widens nor narrows it (decision 1073)."""
+        if self.pinned:
+            return True
         if not self.wide and self.enabled and self.inside and not self.dismissed and t - self.rest_since >= (hover_ms if hover_ms is not None else self.hover_ms):
             self.wide = True
-        elif self.wide and not self.inside and not holding and t - self.left_at >= self.contract_ms:
+        elif self.wide and self.enabled and not self.inside and not holding and t - self.left_at >= self.contract_ms:
             self.wide = False
         return self.wide
 
     def waiting(self, holding: bool = False) -> bool:
-        """Whether a timer is still needed: something may change on its own."""
-        return (not self.wide and self.enabled and self.inside and not self.dismissed) or (self.wide and not self.inside and not holding)
+        """Whether a timer is still needed: something may change on its own. Never while it's pinned, nor with ``enabled``
+        off (release 5.241, decisions 1072 and 1073)."""
+        if self.pinned or not self.enabled:
+            return False
+        return (not self.wide and self.inside and not self.dismissed) or (self.wide and not self.inside and not holding)
 
 
 def snap_side(centre_x: int, monitor: Rect) -> str:

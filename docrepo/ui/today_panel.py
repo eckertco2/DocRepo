@@ -35,6 +35,13 @@ Release 5.235 (``docs/mods/fixes-2026-12-03-plan.md``, decisions 1039 and 1040):
 under Now or in Due in the next 7 days, does nothing; the task's detail is Enter on the keyboard's row, or **Details** on its
 right-click menu, and a double-click still opens it as Settings' Open a task in says. A note's row keeps its click. The top
 line's menu has **Clear finished**: closed tasks off Today, and today's done ones out of sight until tomorrow.
+
+Release 5.241 (``docs/mods/group-b-2026-12-03-plan.md``, decisions 1069 to 1074): M on the keyboard's row is **Discussion
+or meeting…**, the tile menu's new line (a new discussion under a task that isn't a meeting, named by today's date). Docked
+with **Stay wide while docked**, under Dock at this edge on the top line's menu, the strip is the width widened and the panel
+is pinned wide (``pin_wide``): it never narrows, and the grip sets that width and moves the strip. With the wheels config's
+``"hover": false`` the pointer neither widens nor narrows it, and a second click on its top line narrows it. The two Resets
+move a docked strip, and the width widened is capped at two thirds of the whole screen, not of what a strip leaves of it.
 """
 from __future__ import annotations
 
@@ -1962,13 +1969,23 @@ class TodayPanel(QWidget):
         self.box_row.setVisible(wide and self._detail is None)
         self.close_button.setVisible(wide)
 
+    def pin_wide(self, on: bool) -> None:
+        """Docked with Stay wide while docked (release 5.241, decision 1072): wide and kept so, or let go, narrow at once.
+        The full rows follow at once; the caller places the window (``Dock.set_wanted``, ``Dock.set_wide``, ``open_panel``)."""
+        if self.hover.pinned != on:
+            self.hover.pin(on)
+            self._apply_wide()
+
     def target_width(self) -> int:
         """At rest, widened, or with a detail (a task's page) showing, at least as wide as it widens to (decision 694)."""
         s = self.settings
         return max(s.detail_width, self.wide_width()) if self._detail else self.wide_width() if self.hover.wide else self.rest_width()
 
     def _screen_width(self) -> int:
-        return self._screen().availableGeometry().width()
+        """The whole screen's width, for the two-thirds cap on the width widened (release 5.241, decision 1072): not what's
+        left of it beside the taskbar and app bars, since a strip docked wide would narrow its own cap, and change at every
+        ``ABN_POSCHANGED``."""
+        return self._screen().geometry().width()
 
     def wide_width(self) -> int:
         """The width it widens to: dragged and kept (release 5.154, decision 694), or else the wheels config's."""
@@ -2022,17 +2039,24 @@ class TodayPanel(QWidget):
 
     def keep_wide(self) -> None:
         self.ctx.keep_state(WIDE_WIDTH_KEY, self._wide or "")
+        if self.dock.stays_wide():  # the strip is the width widened: it follows when the drag ends (release 5.241, 1072)
+            self.dock.moved()
+            self.place_window(animate=False)
 
     def reset_wide(self) -> None:
-        """Back to the wheels config's width widened (``hover_width``)."""
+        """Back to the wheels config's width widened (``hover_width``); a strip docked to stay wide moves to it (release
+        5.241, decision 1074)."""
         self._wide = None
         self.ctx.keep_state(WIDE_WIDTH_KEY, "")
+        self.dock.moved()
         self.place_window()
 
     def reset_rest(self) -> None:
-        """Back to the wheels config's width at rest."""
+        """Back to the wheels config's width at rest; a docked strip moves to it (release 5.241, decision 1074: before it,
+        the strip kept its old width until the next move)."""
         self._rest = None
         self.ctx.keep_state(REST_WIDTH_KEY, "")
+        self.dock.moved()
         self.place_window()
 
     def _place_grip(self) -> None:
@@ -2045,7 +2069,8 @@ class TodayPanel(QWidget):
         x = 0 if self.place_.side == "right" else self.width() - GRIP_WIDTH
         grip.setGeometry(x, top, GRIP_WIDTH, max(0, self.height() - top))
         shown = self._detail is None and not self._dragging and not self._row_dragging()
-        grip.setToolTip("Drag to set the width it widens to. Right-click the top line to reset it" if self.hover.wide
+        grip.setToolTip("Drag to set its width. Right-click the top line to reset it" if self.hover.pinned  # release 5.241
+                        else "Drag to set the width it widens to. Right-click the top line to reset it" if self.hover.wide
                         else "Drag to set its width at rest. Right-click the top line to reset it")
         grip.setVisible(shown or grip.dragging())
         grip.raise_()
@@ -2299,8 +2324,13 @@ class TodayPanel(QWidget):
                 self._drag_from = None
                 if moved:
                     self.dropped(self.frameGeometry().center())
-                else:  # a click on the top line widens it, for those with hover turned off
-                    self.hover.open_wide()
+                else:  # a click on the top line widens it, for those with hover turned off; with hover off, a second
+                    # click narrows it, as the pointer no longer does (release 5.241, decision 1073). With hover on it
+                    # only widens, and docked to stay wide it stays wide (``Hover.contract`` does nothing then).
+                    if not self.hover.enabled and self.hover.wide:
+                        self.hover.contract()
+                    else:
+                        self.hover.open_wide()
                     self._hover_timer.start()
                     self._update_state()
                 return True
@@ -2344,8 +2374,17 @@ class TodayPanel(QWidget):
         dock.setChecked(self.dock.wanted())
         dock.setEnabled(self.dock.can())
         dock.toggled.connect(self.dock.set_wanted)
-        dock.setToolTip("Maximised windows stop at the panel, as at the taskbar. It still widens over them under the pointer.")
+        dock.setToolTip(today_dock.DOCK_TIP)
         self._dock_action = dock
+        # Stay wide while docked (release 5.241, decision 1071): its tick kept even while it's greyed, which it is until
+        # the panel is docked or can be.
+        wide = menu.addAction(today_dock.WIDE_LINE)
+        wide.setCheckable(True)
+        wide.setChecked(self.dock.wide_wanted())
+        wide.setEnabled(self.dock.can() and self.dock.wanted())
+        wide.toggled.connect(self.dock.set_wide)
+        wide.setToolTip(today_dock.WIDE_TIP)
+        self._wide_action = wide
         menu.addAction("Hide", lambda: self.action("close"))
         menu.setToolTipsVisible(True)
         clear = menu.addAction("Clear finished", self.clear_finished)  # release 5.235, decision 1039
@@ -2386,7 +2425,13 @@ class TodayPanel(QWidget):
             r.style().polish(r)
             r.set_wide(self.hover.wide)  # the current row's links show while it's widened (decision 772)
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Enter the detail, Space Done, Delete Remove, W Work on it, Esc back
+    def discuss(self, task_id: str | None) -> None:
+        """M on the keyboard's row (release 5.241, decision 1069): the tile menu's Discussion or meeting… on its task, its
+        meeting's notes, or a new discussion under it named by today's date. Nothing on a note's row."""
+        if task_id:
+            tile_ui.open_discussion(self.browse, task_id)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Enter the detail, Space Done, Delete Remove, W Work on it, M a discussion, Esc back
         key = event.key()
         current = self.rows[self.cursor] if 0 <= self.cursor < len(self.rows) else None
         if key == Qt.Key.Key_Escape:
@@ -2412,6 +2457,8 @@ class TodayPanel(QWidget):
             self.work_on(current.task_id)  # Work on it, as the row's link (release 5.199, decision 884)
         elif key == Qt.Key.Key_W and event.modifiers() == Qt.KeyboardModifier.ShiftModifier and current is not None:
             self.add_to_now(current.task_id)  # Add to Now, at its bottom (release 5.219, decision 949)
+        elif key == Qt.Key.Key_M and not event.modifiers() and current is not None and current.task_id:
+            self.discuss(current.task_id)  # Discussion or meeting (release 5.241, decision 1069)
         elif key == Qt.Key.Key_N and not event.modifiers() and self.add_button.isVisible():
             self.open_box()  # "Add a task" from the keyboard (release 5.189)
         elif key == Qt.Key.Key_F5:  # the calendar read again (release 5.127, decision 493)

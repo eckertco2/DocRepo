@@ -20,7 +20,8 @@ KEY_MAP = (
     ("F", "Find", "", "Ctrl+F finds in this view; Ctrl+Shift+F searches everything", ""),
     ("B", "Browse tool", "Ctrl+Shift+B shows it", "", ""),
     ("P", "Parse, Plan", "", "On the timeline: Plan mode, to drag dates (Ctrl+Z undoes a drop)", "Alt+P runs Parse and populate"),
-    ("M", "Discussion or meeting", "", "Notes of a discussion or meeting for the selected task: its meeting, or a new one under it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript"),
+    ("M", "Discussion or meeting", "", "Notes of a discussion or meeting for the selected task: its meeting, or a new one under it, "
+                                       "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
     ("W", "Work on it", "", "The selected task's workspace: the chain of tasks above it, its notes and theirs, its dates and resources; "
                             "it's first on Now. On Today, Enter and a double-click open it too; Esc goes back. Shift+W: Add to Now, "
@@ -111,8 +112,9 @@ PANEL_KEYS = (
     ("Delete", "Removes it from Today"),
     ("W", "Work on it: the task becomes the one you're working on, first under Now, and its workspace opens (release 5.199)"),
     ("Shift+W", "Add to Now: the task at the bottom of Now, nothing opened (release 5.219)"),
+    ("M", "Discussion or meeting: its notes, summary and transcript; on a task that isn't a meeting, a new discussion under it (release 5.241)"),
     ("N", "A quick task, or a note, typed into Today (release 5.189)"),
-    ("Esc", "Back from the detail; then it contracts and the keyboard goes back to the window you were in"),
+    ("Esc", "Back from the detail; then it contracts, unless it's docked to stay wide, and the keyboard goes back to the window you were in"),
 )
 #: The wheels' task search and file search (release 5.42), Recent captures (release 5.158) and the glossary lookup (release 5.172).
 SEARCH_KEYS = (
@@ -123,11 +125,16 @@ SEARCH_KEYS = (
     ("Ctrl+Shift+C (file search)", "Copies its path"),
     ("Tab (file search)", "Goes to its task's page"),
     ("Enter or Tab (recent captures)", "Opens the capture at its block on its notes page, to work on its words there; on no page, its capture page (release 5.158)"),
-    ("Type (glossary lookup)", "Searches every glossary; Down then Enter: one glossary (release 5.215)"),
-    ("Enter (glossary lookup)", "On a row, copies its tag and closes, for pasting where you were (release 5.172); on the list of glossaries, opens the one moved to"),
+    ("Type (glossary lookup)", "Searches people and the glossaries searched by default; @ first: people only; a glossary's name and a colon "
+                               "first (Plant tags: P-204): that glossary alone, even one searched only when named; Down then Enter: one "
+                               "glossary, or People (release 5.239)"),
+    ("Enter (glossary lookup)", "On a row, copies its tag, or a person's name, and closes, for pasting where you were; on the list, opens the one moved to"),
+    ("Ctrl+E (glossary lookup)", "On a person, copies their email and closes"),
+    ("Ctrl+Shift+C (glossary lookup)", "On a person, copies their name and email as Outlook's To box takes them, and closes"),
     ("Ctrl+C (glossary lookup)", "Copies the whole row, its cells separated by tabs, and closes"),
-    ("Ctrl+Enter (glossary lookup)", "Opens the tag's tagged label page in the browse tool"),
-    ("Backspace (glossary lookup)", "In an empty box, goes back from one glossary to every glossary"),
+    ("Ctrl+Enter (glossary lookup)", "Opens the tag's tagged label page, or the person's page, in the browse tool"),
+    ("Right-click (glossary lookup)", "Copy any one cell of the row; the Menu key or Shift+F10 opens it on the current row"),
+    ("Backspace (glossary lookup)", "In an empty box, goes back from one glossary to the whole search"),
     ("Esc", "Clears what's typed; again, closes it (recent captures and the glossary lookup: closes it)"),
 )
 

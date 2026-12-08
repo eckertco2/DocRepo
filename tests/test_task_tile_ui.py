@@ -142,6 +142,39 @@ def test_the_menu_is_the_same_from_state_on_in_the_tree_and_on_today(browse, ctx
     assert "Done" in labels(today_menu)  # Today's own, on top
 
 
+def test_discussion_or_meeting_is_on_every_tiles_menu_after_update(browse, ctx, monkeypatch):
+    """Release 5.241 (the design workspace's group-b-2026-12-03-plan.md, decision 1069): Discussion or meeting…, with M in
+    its key column, between Update… and New task under this one…, in the tree's menu and the Today view's; it opens what
+    M does, and its tooltip says which."""
+    from docrepo.ui import task_tile as tile_ui
+
+    edits.add_to_today(ctx.conn, ctx.data_root, ctx.fs, REACTOR, "", NOW)
+    browse.refresh()
+    for view in ("tasks", "today"):
+        browse.set_view(view)
+        words = labels(browse.tree.row_menu(row(browse, REACTOR)))
+        at = words.index("Discussion or meeting…")
+        assert words[at - 1:at + 2] == ["Update…", "Discussion or meeting…", "New task under this one…"], view
+    opened = []
+    monkeypatch.setattr(browse, "open_capture", lambda **options: opened.append(options))
+    menu = browse.tree.row_menu(row(browse, REACTOR))
+    line = next(a for a in menu.actions() if a.text().startswith("Discussion or meeting…"))
+    assert line.text().split("\t")[-1] == "M" and line.toolTip() == tile_ui.DISCUSS_TASK_TIP
+    line.trigger()
+    assert opened == [{"task": REACTOR, "meeting": True}]
+    meeting = tile_ui.tile_menu(browse, "T000010", None)  # the business team meeting
+    line = next(a for a in meeting.actions() if a.text().startswith("Discussion or meeting…"))
+    assert line.toolTip() == tile_ui.DISCUSS_MEETING_TIP
+    meeting.deleteLater()
+
+
+def test_the_palette_offers_discussion_or_meeting_on_any_task(browse):
+    """Decision 1069: the palette says what M does, on a task that isn't a meeting too."""
+    for task in (REACTOR, "T000010"):
+        browse.go_task(task)
+        assert any(c.name == "Discussion or meeting" and c.key == "M" for c in browse.palette_commands()), task
+
+
 def test_ask_for_an_update_is_offered_where_someone_else_is_on_the_task(browse, ctx):
     browse.set_view("tasks")
     browse.open.update({REACTOR, INSTALL})
