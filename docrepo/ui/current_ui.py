@@ -4,17 +4,17 @@ to 954, Now holding several in the owner's order). What's kept is ``docrepo.curr
 and does with it.
 
 - ``work_on``: **Work on it** (the tile menu's line, the W key, the page's action, and since release 5.199 a Today row's
-  link, decisions 880 and 883) puts the task at the top of Now, the current task, and opens its workspace; the task first
+  link, decisions 880 and 883) puts the task at the top of Now, the current task, and opens its work window; the task first
   before moves down to second (decision 949). A plain open (a double-click, Enter, Task search, a link) changes nothing.
 - ``add_to_now``: **Add to Now** (the tile menu, after Work on it; Shift+W in the side panel and the lists) puts the task
   at the bottom of Now, opening nothing: the way to line up what's next (decision 949).
 - ``stop``: **Stop working on it**, the first line of the menu of any task on Now: that task off Now, the next first if it
   was (decision 950).
 - ``move_on_now``: Now in a new order, by a drag, Alt+Up and Alt+Down, Move to top and Move to bottom of Now (decision 952).
-- ``back_to_it``: the command ``current.open`` and the hotkey ``current_hotkey``: the current task's workspace, the
-  browse window in front, or a line saying there's none (decision 829).
+- ``back_to_it``: the command ``current.open`` and the hotkey ``current_hotkey``: the current task's work window, in
+  front, or a line saying there's none (decision 829).
 - ``add_now_view`` and ``add_now_panel``: on Today, first, under **Now** ("Now · 3" with more than one), each task on Now
-  in order, the first with **Log progress** and **Workspace** always shown under its title, whether or not it's on Today,
+  in order, the first with **Log progress** and **Work window** always shown under its title, whether or not it's on Today,
   and each shown once (decisions 828 and 951).
 """
 from __future__ import annotations
@@ -43,7 +43,7 @@ ADD = "Add to Now"
 ADD_KEY = "Shift+W"
 ADD_TIP = "At the bottom of Now, opening nothing: to line up what's next. Work on it puts a task first"
 LOG = "Log progress"
-WORKSPACE = "Workspace"
+WORKSPACE = "Work window"  # the owner's word since release 5.227 (decision 970)
 #: The tooltip on Now's heading (decision 951).
 HEAD_TIP = "The tasks you're working on, in your order: the first is the current task. Work on it puts a task first, Add to Now last"
 #: Now's moves on a row's menu (decision 952).
@@ -66,11 +66,10 @@ def now_tasks(browse: BrowseWindow, m: Model | None = None) -> list[str]:
     return current.listed(browse.conn, m if m is not None else browse.model())
 
 
-def work_on(browse: BrowseWindow, task_id: str, from_today: bool | None = None) -> None:
+def work_on(browse: BrowseWindow, task_id: str) -> None:
     """Work on it (decision 826): the task becomes the current one, at the top of Now, the one first before moving down to
-    second (release 5.219, decision 949), and its workspace opens. A collection or a closed task can't be on Now: it opens
-    at its workspace as before, with nothing kept. ``from_today``: the workspace's own (True from the Today side panel's
-    row and W, release 5.199, as its double-click; None, where the browse window was)."""
+    second (release 5.219, decision 949), and its work window opens. A collection or a closed task can't be on Now: its
+    work window opens as before, with nothing kept."""
     from docrepo.ui import workspace as workspace_ui
 
     m = browse.model()
@@ -79,7 +78,7 @@ def work_on(browse: BrowseWindow, task_id: str, from_today: bool | None = None) 
         return
     if current.can_be_on_now(m, task_id):
         current.start(browse.conn, task_id)
-    workspace_ui.open_workspace(browse, task_id, from_today)
+    workspace_ui.open_workspace(browse, task_id)
     redraw(browse)
 
 
@@ -111,7 +110,7 @@ def add_to_now(browse: BrowseWindow, task_id: str, tell: Callable[[str, None], N
 
 def stop(browse: BrowseWindow, task_id: str | None = None, say: Callable[[str], None] | None = None) -> None:
     """Stop working on it (decisions 827 and 950): ``task_id`` off Now, or with None the current task; when it was first,
-    the next becomes the current task. ``say``: where it's said (the workspace's window's line, release 5.226); the
+    the next becomes the current task. ``say``: where it's said (the work window's line, release 5.226); the
     status line by default."""
     m = browse.model()
     ids = current.listed(browse.conn, m)
@@ -152,13 +151,13 @@ def now_moves(browse: BrowseWindow, task_id: str, ids: list[str]) -> list[Line]:
     return lines
 
 
-# ---- the workspace's bar (decision 826) ----
+# ---- the work window's bar (decision 826) ----
 WORK_ON_THIS = "Work on this"
 WORKING_ON_THIS = "Working on this"
 
 
 def bar_toggle(w) -> QPushButton:
-    """The workspace bar's toggle: **Work on this** while the task acted on isn't on Now, **Working on this** (pressed)
+    """The work window bar's toggle: **Work on this** while the task acted on isn't on Now, **Working on this** (pressed)
     while it is (release 5.219, decision 949). A press puts it first on Now, as Work on it does, or, pressed again, takes it
     off Now."""
     from docrepo.ui.icons import icon
@@ -206,21 +205,18 @@ def _toggled(w, on: bool) -> None:
 
 
 def redraw(browse: BrowseWindow) -> None:
-    """Today as it is now, in the side panel, and in the browse window when it shows Today; and each workspace's toggle,
+    """Today as it is now, in the side panel, and in the browse window when it shows Today; and each work window's toggle,
     so taking a task off Now from a menu (a chain card's, the side panel's) shows on its bar at once (release 5.236)."""
-    from docrepo.ui import workspace as workspace_ui
-
     browse.ctx.today_changed()
-    if browse.view == TODAY and not workspace_ui.is_open(browse):
+    if browse.view == TODAY:
         browse.render_list()
     for w in browse.workspaces():
         sync_toggle(w)
 
 
 def back_to_it(browse: BrowseWindow) -> bool:
-    """Back to the task you're working on (decision 829), the first on Now: its workspace, the browse window in front
-    (release 5.165's decision 771). With none, says so where the owner is looking, the browse window brought forward. True
-    when it opened."""
+    """Back to the task you're working on (decision 829), the first on Now: its work window, in front (release 5.227).
+    With none, says so where the owner is looking, the browse window brought forward. True when it opened."""
     from docrepo.ui import workspace as workspace_ui
 
     task_id = now_task(browse)
@@ -237,7 +233,7 @@ def back_to_it(browse: BrowseWindow) -> bool:
 
 
 def _buttons(browse: BrowseWindow, task_id: str, name: str, link: str, left: int = 28) -> QWidget:
-    """Log progress and Workspace, under the current task's title, always shown (decision 828)."""
+    """Log progress and Work window, under the current task's title, always shown (decision 828)."""
     from docrepo.ui import workspace as workspace_ui
 
     box = QWidget(objectName=name)
@@ -246,7 +242,7 @@ def _buttons(browse: BrowseWindow, task_id: str, name: str, link: str, left: int
     lay.setSpacing(4)
     for label, tip, do in ((LOG, "A line of what you did, who you're waiting on and when to follow up: on this task",
                             lambda: browse.ctx.log_progress(task_id)),
-                           (WORKSPACE, "Its workspace, to do the work", lambda: workspace_ui.open_workspace(browse, task_id))):
+                           (WORKSPACE, "Its work window, to do the work", lambda: workspace_ui.open_workspace(browse, task_id))):
         b = QPushButton(label, objectName=link)
         b.setToolTip(tip)
         b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -296,7 +292,7 @@ def add_now_view(lists, m: Model, today: date) -> list[str]:
                 from docrepo.ui import workspace as workspace_ui
 
                 lists.tree.set_actions(item, [(workspace_ui.WORK_ON_IT, lambda x=task_id: work_on(lists, x),
-                                               "It becomes the task you're working on, first on Now, and its workspace opens (W)")])
+                                               "It becomes the task you're working on, first on Now, and its work window opens (W)")])
             if moves:
                 lists.tree.set_menu_lines(item, moves)
         if i == 0:
@@ -312,7 +308,7 @@ def add_now_panel(panel, m: Model, today: date) -> list[str]:
     then each task on Now in order as a Now row (``NowRow``, a Today row: its menu, its double-click, its card on hover; not
     among the keyboard's rows; a file or an email dropped on it goes to its task, release 5.197, decision 873). The first,
     the current task, has nothing drawn over it under the pointer (release 5.199, decision 882) and Log progress and
-    Workspace under its title, at rest and widened; the others are plain rows with a Today row's links. Widened, each is
+    Work window under its title, at rest and widened; the others are plain rows with a Today row's links. Widened, each is
     dragged within Now, or out onto the list to take it off Now (release 5.219, decision 952). ``panel.now_rows`` is the
     rows, ``panel.now_row`` the first, ``panel.now_head`` the heading. Returns the tasks on Now, for the bands to leave
     out."""

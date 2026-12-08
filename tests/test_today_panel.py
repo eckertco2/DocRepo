@@ -203,6 +203,8 @@ def app(qapp, data_root, fs, monkeypatch):
     monkeypatch.setattr(QSystemTrayIcon, "showMessage", lambda *a, **k: None)
     a = CaptureApp(qapp, ctx)
     yield a
+    for win in list(a.browse.work_windows.values()):
+        win.close()  # its notes saved
     if a.panel is not None:
         a.panel.close_panel()
         a.panel.deleteLater()
@@ -433,8 +435,15 @@ def test_a_note_shows_its_text_with_make_it_a_task(app, panel):
     assert any(r.title == "Sign the sheets" and r.task_id for r in panel.rows)
 
 
-def test_open_in_the_browse_tool(app, panel):
+def test_open_in_the_browse_tool(app, panel, monkeypatch):
+    from docrepo.ui import task_open
+
     put_on_today(app)
+    monkeypatch.setattr(task_open, "shift_held", lambda: False)
+    panel.open_detail(next(r for r in panel.rows if r.task_id == "T000008").item_id)
+    panel._open_detail_in_browse()
+    assert _ws_open(app, "T000008")  # as Open a task in says: its work window (a window of its own since release 5.227)
+    monkeypatch.setattr(task_open, "shift_held", lambda: True)  # Shift: its page, in the browse window
     panel.open_detail(next(r for r in panel.rows if r.task_id == "T000008").item_id)
     panel._open_detail_in_browse()
     assert app.browse.isVisible() and app.browse.sel == ("task", "T000008")
@@ -1014,7 +1023,7 @@ def test_an_email_dropped_on_the_cover_over_now_goes_to_its_task(app, panel, mon
     assert [e.row.name for e in w.files] == ["Lift plan.txt"]
 
 
-# ---- a double-click opens the workspace (release 5.165, decision 756), maximised and in front (decision 771) ----
+# ---- a double-click opens the task's work window (release 5.165's decision 756; a window of its own since release 5.227) ----
 def _double_click(row) -> None:
     from PySide6.QtTest import QTest
 
@@ -1024,10 +1033,11 @@ def _double_click(row) -> None:
 def _ws_open(app, task) -> bool:
     from docrepo.ui import workspace as workspace_ui
 
-    return workspace_ui.is_open(app.browse) and workspace_ui.opened(app.browse).here == task
+    w = workspace_ui.opened(app.browse, task)
+    return w is not None and w.window().isVisible()
 
 
-def test_a_double_click_opens_the_workspace_with_the_browse_window_hidden(app, panel):
+def test_a_double_click_opens_its_work_window_and_leaves_the_browse_window_hidden(app, panel):
     from docrepo.ui import workspace as workspace_ui
 
     put_on_today(app)
@@ -1035,8 +1045,9 @@ def test_a_double_click_opens_the_workspace_with_the_browse_window_hidden(app, p
     app.browse.hide()
     row = next(r for r in panel.rows if r.task_id == "T000008")
     _double_click(row)
-    assert app.browse.isVisible() and _ws_open(app, "T000008")
-    assert app.browse.isMaximized() and workspace_ui.opened(app.browse).from_today
+    assert _ws_open(app, "T000008") and not app.browse.isVisible()  # decision 965: the browse window as it was
+    w = workspace_ui.opened(app.browse)
+    assert w.buttons["done"].isVisibleTo(w) and not w.window().isMaximized()  # on Today: Done for today (decision 1154)
 
 
 def test_a_double_click_with_the_browse_window_minimised_or_on_another_view(app, panel):
@@ -1046,15 +1057,13 @@ def test_a_double_click_with_the_browse_window_minimised_or_on_another_view(app,
     app.browse.show_browse("tasks")
     app.browse.setWindowState(Qt.WindowState.WindowMinimized)
     _double_click(next(r for r in panel.rows if r.task_id == "T000008"))
-    assert not app.browse.isMinimized() and app.browse.isMaximized() and _ws_open(app, "T000008")
-    # A workspace already open: the other task's takes its place.
+    assert app.browse.isMinimized() and _ws_open(app, "T000008") and app.browse.view == "tasks"
+    # One open already: the other task's opens beside it, in a window of its own (decision 966).
     _double_click(next(r for r in panel.rows if r.task_id == "T000012"))
-    assert _ws_open(app, "T000012") and app.browse.isMaximized()
+    assert _ws_open(app, "T000012") and _ws_open(app, "T000008") and app.browse.isMinimized()
 
 
-def test_leaving_the_workspace_puts_the_browse_window_back(app, panel):
-    from docrepo.ui import workspace as workspace_ui
-
+def test_the_browse_window_keeps_its_size_and_place(app, panel):
     put_on_today(app)
     panel.refresh()
     app.browse.show_browse("tasks")
@@ -1062,9 +1071,9 @@ def test_leaving_the_workspace_puts_the_browse_window_back(app, panel):
     app.browse.setGeometry(100, 100, 900, 600)
     before = app.browse.geometry()
     _double_click(next(r for r in panel.rows if r.task_id == "T000008"))
-    assert app.browse.isMaximized()
-    workspace_ui.leave(app.browse)
-    assert not app.browse.isMaximized() and app.browse.geometry().size() == before.size()
+    assert _ws_open(app, "T000008") and not app.browse.isMaximized() and app.browse.geometry() == before  # 771 retires
+    app.browse.work_windows["T000008"].close()
+    assert not app.browse.isMaximized() and app.browse.geometry() == before
 
 
 def test_a_note_s_row_has_no_workspace(app, panel):
@@ -1105,11 +1114,11 @@ def test_add_a_task_becomes_the_box(app, panel):
 
 # ---- Work on it on Today's rows (release 5.199, the design workspace's docs/mods/today-work-preview-plan.md, 880 to 884) ----
 def _opened(monkeypatch) -> list:
-    """The workspace's opening, faked: what it was asked to open, and whether it came from Today."""
+    """The work window's opening, faked: what it was asked to open."""
     from docrepo.ui import workspace as workspace_ui
 
     opened: list = []
-    monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id, from_today=None, origin=None: opened.append((task_id, from_today)))
+    monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id: opened.append(task_id))
     return opened
 
 
@@ -1122,10 +1131,10 @@ def test_a_tasks_row_has_later_and_work_on_it_and_it_works_it(app, panel, monkey
     row = next(r for r in panel.rows if r.task_id == "T000008")
     links = {b.text(): b for b in row.buttons.findChildren(QPushButton)}
     assert list(links) == ["Later", "Work on it"] and "Done" not in links and "Remove" not in links
-    assert "workspace" in links["Work on it"].toolTip() and "(W)" in links["Work on it"].toolTip()
+    assert "work window" in links["Work on it"].toolTip() and "(W)" in links["Work on it"].toolTip()
     opened = _opened(monkeypatch)
     links["Work on it"].click()
-    assert opened == [("T000008", True)]  # from Today, as the panel's double-click opens it
+    assert opened == ["T000008"]  # its Done for today shows while it's on Today, however it's opened (decision 1154)
     assert current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
     assert panel.now_row is not None and panel.now_row.task_id == "T000008"
     assert "T000008" not in [r.task_id for r in panel.rows]  # shown once, under Now
@@ -1148,14 +1157,15 @@ def test_work_on_it_puts_it_first_and_keeps_the_one_before_second(app, panel, mo
     put_on_today(app)
     opened = _opened(monkeypatch)
     next(r for r in panel.rows if r.task_id == "T000008").work_clicked()
-    assert opened == [("T000008", True)] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
+    assert opened == ["T000008"] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
     assert panel.now_row.task_id == "T000008" and [r.task_id for r in panel.now_rows] == ["T000008", "T000012"]
     assert "T000012" not in [r.task_id for r in panel.rows]  # under Now, not in its band
 
 
 @pytest.mark.parametrize("on_today", [True, False])
 def test_the_now_row_has_no_links(app, panel, on_today):
-    """Decision 882: Now is being worked, with Log progress and Workspace of its own; on Today or off it."""
+    """Decision 882: Now is being worked, with Log progress and Work window of its own (Workspace until release 5.227);
+    on Today or off it."""
     _now_on(app, panel, on_today=on_today)
     now = panel.now_row
     assert now.buttons.findChildren(QPushButton) == []
@@ -1163,7 +1173,7 @@ def test_the_now_row_has_no_links(app, panel, on_today):
     QApplication.processEvents()
     assert not now.buttons.isVisibleTo(now)
     words = [b.text() for b in now.parent().findChildren(QPushButton) if b.isVisibleTo(panel)]
-    assert words == ["Log progress", "Workspace"]
+    assert words == ["Log progress", "Work window"]
 
 
 def test_the_now_rows_menu_keeps_done_and_remove(app, panel, monkeypatch):
@@ -1186,7 +1196,7 @@ def test_w_works_on_the_keyboards_row(app, panel, monkeypatch):
     assert opened == [] and current.get(app.ctx.conn, Model(app.ctx.conn)) is None
     panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id == "T000008"))
     key(panel, Qt.Key.Key_W)
-    assert opened == [("T000008", True)] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
+    assert opened == ["T000008"] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"
 
 
 def test_space_and_delete_still_do_done_and_remove(app, panel):
@@ -1323,11 +1333,11 @@ def test_a_double_click_opens_the_task_with_no_detail_behind_it(app, panel, monk
     from docrepo.ui import task_open
 
     opened = []
-    monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False, from_today=None: opened.append((task_id, from_today)))
+    monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False: opened.append(task_id))
     put_on_today(app)
     panel.refresh()
     _double_click(next(r for r in panel.rows if r.task_id == "T000008"))
-    assert opened == [("T000008", True)] and panel.detail_id() is None
+    assert opened == ["T000008"] and panel.detail_id() is None
 
 
 def test_details_on_the_menu_and_enter_open_the_detail(app, panel, monkeypatch):

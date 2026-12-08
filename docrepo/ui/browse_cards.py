@@ -12,11 +12,15 @@ Its clients (decision 942):
   left (``PreviewCard.place``). Under its facts, the row's own words that the card doesn't say (decision 944): its
   ``NOTE_ROLE`` (the Today view's "Added Mon", "Urgent: due Fri"), "Working on it" on Now, and a two-line row's second
   line (a search result's, an agenda item's note).
-- **tiles that are widgets of their own**: Priorities' cards and the rows inside them, and the workspace's chain cards,
+- **tiles that are widgets of their own**: Priorities' cards and the rows inside them, and the work window's chain cards,
   which call ``widget`` on enter and ``left`` on leave.
 
+Since release 5.227 (the design workspace's ``docs/mods/work-window-plan.md``, decision 1006) each work window has a
+controller of its own (``BrowseCards(browse, window=...)``), whose card that window owns: it arms while that window is
+the active one, and goes when that window stops being it or hides, as the browse window's does for the browse window.
+
 The card waits Windows' hover time (``task_preview.windows_hover_ms``), and goes on any press, key, wheel or drag in
-DocRepo (the controller's own rule), when the browse window stops being the active one or hides, when another view is
+DocRepo (the controller's own rule), when its window stops being the active one or hides, when another view is
 picked, and while a menu or a popup is open it doesn't arm. Unlike the panel's, it isn't kept out of screen captures
 (decision 946): the browse window itself isn't. Settings' "Show a task's card when the pointer rests on it" (decision
 945, ``Settings.task_cards``) off, nothing arms it and every tile keeps its tooltip.
@@ -39,26 +43,29 @@ NOW_NOTE = "Working on it"
 
 
 class BrowseCards(QObject):
-    """The browse window's task card: armed by a list's tile row or a tile widget, shown after the hover time beside it,
-    taken away by the controller's own rules and the browse window's (decision 943)."""
+    """A window's task card: armed by a list's tile row or a tile widget, shown after the hover time beside it, taken
+    away by the controller's own rules and its window's (decision 943). ``window`` is the window whose tiles it serves
+    and which owns the card: the browse window (by default), or a work window (release 5.227)."""
 
-    def __init__(self, browse: BrowseWindow) -> None:
-        super().__init__(browse)
+    def __init__(self, browse: BrowseWindow, window: QWidget | None = None) -> None:
+        owner = window if window is not None else browse
+        super().__init__(owner)
+        self.window = owner
         self.browse = browse
-        self.preview = task_preview.TaskPreview(browse.model, browse.today, lambda: task_preview.windows_hover_ms(), parent=browse)
+        self.preview = task_preview.TaskPreview(browse.model, browse.today, lambda: task_preview.windows_hover_ms(), parent=self.window)
         #: What armed the card last: a list (``RowTree``) or a tile widget. A list's None, or a widget's leave, takes away
         #: only what it armed itself.
         self.source: QObject | None = None
-        browse.installEventFilter(self)
+        self.window.installEventFilter(self)
 
     def on(self) -> bool:
         """Settings' switch (decision 945)."""
         return bool(self.browse.ctx.settings.task_cards)
 
     def _may_arm(self) -> bool:
-        """The card arms only with the switch on, the browse window the active one (as a tooltip shows only there), and no
-        menu or popup open."""
-        return self.on() and self.browse.isActiveWindow() and QApplication.activePopupWidget() is None
+        """The card arms only with the switch on, its window the active one (as a tooltip shows only there), and no menu or
+        popup open."""
+        return self.on() and self.window.isActiveWindow() and QApplication.activePopupWidget() is None
 
     # ---- the lists' rows ----
     def row(self, tree: RowTree, item: QTreeWidgetItem | None) -> None:
@@ -100,8 +107,8 @@ class BrowseCards(QObject):
     def showing(self) -> bool:
         return self.preview.showing()
 
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name: the browse window's own events
-        if watched is self.browse and event.type() in (QEvent.Type.WindowDeactivate, QEvent.Type.Hide):
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name: its window's own events
+        if watched is self.window and event.type() in (QEvent.Type.WindowDeactivate, QEvent.Type.Hide):
             self.hide()
         return False
 

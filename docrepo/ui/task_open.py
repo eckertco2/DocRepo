@@ -2,11 +2,12 @@
 
 One helper every place that opens a task calls: a double-click or Enter on a list's row or a tile (the browse tool's lists,
 the Today side panel, the Priorities board), Task search, the quick summary's task link, File search's Task and the side
-panel's Open. It follows Settings' **Open a task in** (``Settings.open_tasks_in``): its **workspace**, to start, or its
-**page**. Shift with the double-click or Enter, and the tile menu's second line, give the other one.
+panel's Open. It follows Settings' **Open a task in** (``Settings.open_tasks_in``): its **work window** (the saved value
+"workspace"; a window of its own since release 5.227), to start, or its **page**. Shift with the double-click or Enter,
+and the tile menu's second line, give the other one.
 
 A link inside a page still goes to the task's page (``BrowseWindow.go_task``): reading on from one page to the next isn't
-starting work. A collection (release 5.167) has no workspace of work, so it always opens at its page.
+starting work. A collection (release 5.167) has no work window of work, so it always opens at its page.
 
 This supersedes decisions 667 (a double-click on Today opens the workspace) and 572 (a double-click opens the task's
 page), and takes in 756 (the side panel's double-click).
@@ -36,7 +37,7 @@ def shift_held() -> bool:
 
 
 def opens_workspace(browse: BrowseWindow, task_id: str, other: bool = False) -> bool:
-    """Whether opening the task goes to its workspace: as the setting says, or the other way with ``other``. Never for a
+    """Whether opening the task goes to its work window: as the setting says, or the other way with ``other``. Never for a
     collection, or a task that's gone."""
     t = browse.model().tasks.get(task_id)
     if t is None or t.collection:
@@ -44,14 +45,14 @@ def opens_workspace(browse: BrowseWindow, task_id: str, other: bool = False) -> 
     return (browse.ctx.settings.open_tasks_in != PAGE) != other
 
 
-def open_task(browse: BrowseWindow, task_id: str, *, other: bool = False, from_today: bool | None = None, origin: str | None = None) -> None:
-    """Open a task as Settings says, or the other way with ``other``: its workspace (``workspace.open_workspace``, the
-    browse window coming forward maximised) or its page (``task_tile.open_task``, the browse window forward at it).
-    ``from_today`` and ``origin`` are the workspace's: where Esc goes back to."""
+def open_task(browse: BrowseWindow, task_id: str, *, other: bool = False) -> None:
+    """Open a task as Settings says, or the other way with ``other``: its work window (``workspace.open_workspace``, a
+    window of its own, the browse window left as it is, release 5.227) or its page (``task_tile.open_task``, the browse
+    window forward at it)."""
     from docrepo.ui import task_tile as tile_ui
     from docrepo.ui import workspace as workspace_ui
 
     if opens_workspace(browse, task_id, other):
-        workspace_ui.open_workspace(browse, task_id, from_today, origin)
+        workspace_ui.open_workspace(browse, task_id)
     else:
         tile_ui.open_task(browse, task_id)

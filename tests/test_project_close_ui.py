@@ -84,8 +84,8 @@ def browse(qapp, sample_root, asked):
     w.show_browse()
     QApplication.processEvents()
     yield w, trial
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture.deleteLater()
     w.deleteLater()
 

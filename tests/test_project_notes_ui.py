@@ -47,8 +47,8 @@ def setup(qapp, sample_root):
     w.resize(1500, 900)
     w.set_view("today")
     yield w, work
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture.deleteLater()
     w.deleteLater()
 
@@ -103,7 +103,7 @@ def test_a_subtasks_workspace_opens_on_its_projects_notes_its_own_marked(setup):
     assert "Attendees: Priya, Tom, Mike." in text and "drawings found; survey booked for 17 Nov" in text  # the project's, the survey's
     assert "Crane vendor's booking page" in text and "Use the 90 t crane" in text  # its own
     assert colours.LIGHT["own_edge"] in pane.all_view.toHtml()  # its own lines' soft edge
-    assert "Gathered from" in browse.status.text()
+    assert "Gathered from" in w.window().status.text()  # the work window's own line (5.227)
 
 
 def test_a_quick_tasks_workspace_opens_on_itself_not_on_quick_tasks(setup):
@@ -145,7 +145,7 @@ def test_a_double_click_on_its_own_lines_writes_there_and_alt_left_comes_back(se
     w = opened(browse, work.crane)
     double_click(w.pane.all_view, "Crane vendor's booking page")
     pane = w.pane
-    assert workspace_ui.is_open(browse) and not pane.all_mode and pane.task_id == work.crane
+    assert workspace_ui.opened(browse) is not None and not pane.all_mode and pane.task_id == work.crane
     assert pane.notes.textCursor().block().text().startswith("Crane vendor's booking page")  # the line double-clicked
     assert "to write in here" in pane.banner.text() and "Back to the project&#x27;s notes" in pane.banner.text()
     assert switch(w) == ["Project", "All notes", "This page *"]
@@ -154,7 +154,7 @@ def test_a_double_click_on_its_own_lines_writes_there_and_alt_left_comes_back(se
     w.back()
     settle()
     assert pane.all_mode and switch(w)[0] == "Project *" and w.came_from_notes is None
-    assert "Back to the project's notes" in browse.status.text()
+    assert "Back to the project's notes" in w.window().status.text()  # its own line (release 5.227)
 
 
 def test_a_double_click_in_a_captures_block_lands_on_that_block(setup):
@@ -168,7 +168,7 @@ def test_the_pencil_on_its_own_band_writes_there_too(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     w.on_link(f"notesgo:{work.crane}:")
-    assert workspace_ui.is_open(browse) and not w.pane.all_mode and w.came_from_notes[0] == "project"
+    assert workspace_ui.opened(browse) is not None and not w.pane.all_mode and w.came_from_notes[0] == "project"
     w.back()
     assert w.pane.all_mode
 
@@ -177,10 +177,9 @@ def test_another_tasks_lines_keep_edit_there(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     double_click(w.pane.all_view, "Fan deck is worse")
-    assert not workspace_ui.is_open(browse) and browse.sel == ("task", work.kickoff)
-    assert "Alt+Left goes back to the workspace of Crane for the fan lift" in browse.status.text()
-    browse._back_to_all_notes()
-    assert workspace_ui.is_open(browse) and w.here == work.crane and w.notes_shown(browse.model())[0] == "project"
+    assert browse.sel == ("task", work.kickoff)  # its page in the browse window, which comes forward (release 5.227)
+    assert browse.status.text().endswith("The work window of Crane for the fan lift is still open.")
+    assert workspace_ui.opened(browse) is w and w.here == work.crane and w.notes_shown(browse.model())[0] == "project"
 
 
 def test_all_notes_marks_its_own_too_and_by_day_its_follow_ups(setup):
@@ -196,7 +195,7 @@ def test_all_notes_marks_its_own_too_and_by_day_its_follow_ups(setup):
     w.state.notes_weeks = 0
     w.render()
     double_click(w.pane.all_view, "Use the 90 t crane")  # By day, a follow-up opened into its meeting's notes
-    assert workspace_ui.is_open(browse) and not w.pane.all_mode and w.pane.task_id == work.crane
+    assert workspace_ui.opened(browse) is not None and not w.pane.all_mode and w.pane.task_id == work.crane
 
 
 # ---- the switch and what's kept (decision 900) ----
@@ -207,18 +206,21 @@ def test_this_page_chosen_is_kept_for_that_task_and_the_task_pages_switch_is_apa
     settle()
     assert not w.pane.all_mode and w.pane.task_id == work.crane and db.get_state(browse.conn, ws.NOTES_KEY + work.crane) == "page"
     assert "all_notes" not in folds(browse, work.crane)  # the task page's This page · All notes is its own
-    w.close_to_origin()
+    w.window().close()
+    settle()
     w = opened(browse, work.crane)
     assert not w.pane.all_mode and switch(w) == ["Project", "All notes", "This page *"]
     w = opened(browse, work.rig)
     assert w.pane.all_mode and switch(w)[0] == "Project *"  # another task: the project's notes
-    w.close_to_origin()
+    w.window().close()
+    settle()
     browse.go_task(work.rig)
     settle()
     browse._set_notes_mode("all")  # the task page's All notes for Rig: the workspace's switch is apart
     w = opened(browse, work.rig)
     assert w.notes_shown(browse.model()) == ("project", work.project)
-    w.close_to_origin()
+    w.window().close()
+    settle()
     browse.go_task(work.crane)
     settle()
     assert not browse.task_pane.all_mode  # the crane's task page: This page, as it was

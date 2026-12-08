@@ -38,21 +38,33 @@ def browse(qapp, sample_root):
     w.show_browse()
     w.resize(1440, 900)
     yield w
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     w.deleteLater()
 
 
+def is_open(browse) -> bool:
+    """A work window is open (release 5.227)."""
+    return workspace_ui.opened(browse) is not None
+
+
 def opened(browse) -> str:
-    """Where the last open went: "workspace" with its task, or "page" with the selected task."""
-    if workspace_ui.is_open(browse):
+    """Where the last open went: "workspace" with its work window's task, or "page" with the selected task."""
+    if is_open(browse):
         return f"workspace:{workspace_ui.opened(browse).here}"
     return f"page:{browse.sel[1]}" if browse.sel and browse.sel[0] == "task" else "nowhere"
 
 
 def back(browse) -> None:
-    if workspace_ui.is_open(browse):
-        workspace_ui.opened(browse).close_to_origin()
+    """Every work window closed."""
+    for win in list(browse.work_windows.values()):
+        win.close()
+
+
+def done_shows(browse) -> bool:
+    """Its Done for today shows: whenever its task is on Today, however it was opened (decision 1154)."""
+    w = workspace_ui.opened(browse)
+    return w.buttons["done"].isVisibleTo(w)
 
 
 def test_the_helper_follows_the_setting_and_shift_gives_the_other(browse):
@@ -94,7 +106,7 @@ def test_the_board_the_side_panel_and_task_search_open_it_so(browse, monkeypatch
     monkeypatch.setattr(today_panel, "_full_screen_candidates", lambda own: [])
     panel = SimpleNamespace(browse=browse)
     today_panel.TodayPanel.open_in_browse(panel, RIGGING)
-    assert opened(browse) == f"workspace:{RIGGING}" and workspace_ui.opened(browse).from_today
+    assert opened(browse) == f"workspace:{RIGGING}"
     back(browse)
     search = SimpleNamespace(then="page", app=SimpleNamespace(browse=browse))
     task_search.TaskSearch.open_task(search, HOLIDAY)
@@ -107,7 +119,7 @@ def test_the_board_the_side_panel_and_task_search_open_it_so(browse, monkeypatch
 def test_a_link_inside_a_page_still_goes_to_the_page(browse):
     browse.set_view("tasks")
     browse.go_task(RIGGING)
-    assert opened(browse) == f"page:{RIGGING}" and not workspace_ui.is_open(browse)
+    assert opened(browse) == f"page:{RIGGING}" and not is_open(browse)
 
 
 def test_shift_enter_in_the_tree_opens_the_page(browse):
@@ -156,7 +168,7 @@ def test_a_today_rows_double_click_and_shift_enter(browse, monkeypatch):
     browse.set_view("today")
     browse.render_list()
     browse.double_click(_today_row(browse, HOLIDAY))
-    assert opened(browse) == f"page:{HOLIDAY}" and not workspace_ui.is_open(browse)
+    assert opened(browse) == f"page:{HOLIDAY}" and not is_open(browse)
 
 
 def test_the_side_panels_double_click_follows_the_setting(browse, monkeypatch):
@@ -172,7 +184,7 @@ def test_the_side_panels_double_click_follows_the_setting(browse, monkeypatch):
         panel.open_panel()
         row = next(r for r in panel.rows if r.task_id == HOLIDAY)
         row.tile.opened.emit(HOLIDAY)
-        assert opened(browse) == f"workspace:{HOLIDAY}" and workspace_ui.opened(browse).from_today
+        assert opened(browse) == f"workspace:{HOLIDAY}" and done_shows(browse)  # on Today
         back(browse)
         monkeypatch.setattr(task_open, "shift_held", lambda: True)
         row.tile.opened.emit(HOLIDAY)
@@ -180,7 +192,7 @@ def test_the_side_panels_double_click_follows_the_setting(browse, monkeypatch):
         monkeypatch.setattr(task_open, "shift_held", lambda: False)
         browse.ctx.settings.open_tasks_in = "page"
         row.tile.opened.emit(HOLIDAY)
-        assert opened(browse) == f"page:{HOLIDAY}" and not workspace_ui.is_open(browse)
+        assert opened(browse) == f"page:{HOLIDAY}" and not is_open(browse)
     finally:
         panel.close_panel()
         panel.deleteLater()

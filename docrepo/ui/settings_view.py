@@ -143,7 +143,7 @@ def check_values(ctx: AppContext, values: dict[str, Any]) -> dict[str, Any]:
     if "quiet_days" in out and not (isinstance(out["quiet_days"], int) and 1 <= out["quiet_days"] <= 365):
         raise SettingsProblem("Gone quiet is after 1 to 365 days.")
     if out.get("open_tasks_in", "workspace") not in OPEN_TASKS_IN:  # release 5.174
-        raise SettingsProblem("A task opens in its workspace or its page.")
+        raise SettingsProblem("A task opens in its work window or its page.")
     if out.get("theme", "light") not in THEMES:  # release 5.194
         raise SettingsProblem("The theme is Light, Dark or As Windows is set.")
     if out.get("me") and out["me"] not in Model(ctx.conn).people:
@@ -665,14 +665,14 @@ class SettingsView(QWidget):
         self.meetings_on = QCheckBox("Show today's meetings from Outlook")
         self.meetings_on.setToolTip("Today's first group, and the Today side panel's first line. Off, DocRepo doesn't read the calendar")
         self.cards_on = QCheckBox("Show a task's card when the pointer rests on it")
-        self.cards_on.setToolTip("In the lists, on the Priorities board, in a workspace's chain and in the Today side panel. Off, "
+        self.cards_on.setToolTip("In the lists, on the Priorities board, in a work window's chain and in the Today side panel. Off, "
                                  "each shows its tooltip instead")
         self.meeting_links = MeetingLinks(self.ctx, self.message)
         self._card(lay, "Today", [
             ("Today's meetings", "Today's first group lists today's appointments in your Outlook calendar: each one's time, subject and "
                                  "place, and, once it's linked, how many are on its agenda, with Agenda and Meeting notes. DocRepo only "
                                  "reads the calendar, never its attendees or words, and never starts Outlook to do it.", self.meetings_on),
-            ("Task cards", "Rest the pointer on a task, in a list, on the Priorities board, in a workspace's chain or in the Today "
+            ("Task cards", "Rest the pointer on a task, in a list, on the Priorities board, in a work window's chain or in the Today "
                            "side panel widened, and a card beside it says its project, what it's under, its state, its latest "
                            "updates and its next dates. Off, each shows its tooltip, as before the card.", self.cards_on),
             ("Meeting links", "Each appointment's subject you've linked, and the meeting task or person it's linked to: it's linked "

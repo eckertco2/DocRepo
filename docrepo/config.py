@@ -16,7 +16,7 @@ from docrepo.layer0 import DEFAULT_DROP, OTHER_LINKS, entry_problem, tidy_list
 from docrepo.safe_fs import SafeFS
 
 #: Open a task in (release 5.174, decision 815): each choice and its words in Settings.
-OPEN_TASKS_IN = {"workspace": "Its workspace", "page": "Its page"}
+OPEN_TASKS_IN = {"workspace": "Its work window", "page": "Its page"}  # the saved value "workspace" kept (release 5.227, decision 970)
 #: The themes Settings offers (release 5.194, the redesign's decision 869), each with its words there. "system" follows Windows'
 #: own light or dark setting, read as DocRepo starts.
 THEMES = {"light": "Light", "dark": "Dark", "system": "As Windows is set"}
@@ -207,7 +207,7 @@ class Settings:
     #: the side panel's first line. On by default; off, DocRepo doesn't read the calendar at all.
     today_meetings: bool = True
     #: A task's card when the pointer rests on its tile (release 5.218, the design workspace's docs/mods/card-and-now-plan.md,
-    #: decision 945): in the browse window's lists, on the Priorities board, in a workspace's chain and in the Today side
+    #: decision 945): in the browse window's lists, on the Priorities board, in a work window's chain and in the Today side
     #: panel. On by default; off, each shows the tooltips it had before release 5.200. Written only once it's turned off.
     task_cards: bool = True
     #: The weekly review (release 5.128, the cold-eyes plan's decisions 499 and 502): the day Today offers it, as "Fri", and

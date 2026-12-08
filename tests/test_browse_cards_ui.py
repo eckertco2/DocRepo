@@ -56,6 +56,8 @@ def browse(ctx):
     opened(w)
     yield w
     w.task_cards.hide()
+    for win in list(w.work_windows.values()):
+        win.close()
     capture.deleteLater()
     w.deleteLater()
 
@@ -92,9 +94,9 @@ def move(tree, pos: QPoint, buttons=Qt.MouseButton.NoButton) -> None:
                                              buttons, Qt.KeyboardModifier.NoModifier))
 
 
-def rest(browse) -> None:
-    """Windows' hover time passes."""
-    p = browse.task_cards.preview
+def rest(browse, cards=None) -> None:
+    """Windows' hover time passes (on ``cards``, a work window's, or the browse window's)."""
+    p = (cards or browse.task_cards).preview
     assert p.timer.isActive() and p.timer.interval() == task_preview.windows_hover_ms()
     p.timer.stop()
     p._show()
@@ -308,15 +310,16 @@ def test_a_row_inside_a_parents_card_shows_its_own_task_with_its_priority(browse
 def test_a_chain_card_arms_it(browse):
     workspace_ui.open_workspace(browse, RIGGING)
     settle()
-    chain = workspace_ui.opened(browse).chain
-    card = chain.cards[REACTOR]
-    assert card.tile.previewed and card.tile.toolTip() == ""
+    w = workspace_ui.opened(browse)
+    cards = w.window().cards  # the work window's own (release 5.227): its card floats over it, not the browse window
+    card = w.chain.cards[REACTOR]
+    assert card.tile.previewed and card.tile.toolTip() == "" and cards is not browse.task_cards
     enter(card)
-    assert browse.task_cards.preview.task_id == REACTOR
-    rest(browse)
-    assert browse.task_cards.showing() and browse.task_cards.preview.card.lines == facts(browse, REACTOR)
+    assert cards.preview.task_id == REACTOR and browse.task_cards.preview.task_id is None
+    rest(browse, cards)
+    assert cards.showing() and cards.preview.card.lines == facts(browse, REACTOR) and cards.preview.parent() is w.window()
     leave(card)
-    assert not browse.task_cards.showing()
+    assert not cards.showing()
 
 
 # ---- the switch (decision 945) ----

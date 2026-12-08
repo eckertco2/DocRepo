@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QLineEdit,
     QPushButton,
+    QWidget,
 )
 
 from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty states (release 5.196)
@@ -352,10 +353,11 @@ class TodayList:
 
     # ---- Later (release 5.116, decision 417) ----
     def later_menu(self, task_id: str, item_id: int | None = None, at: QPoint | None = None,
-                   tell: Callable[[str, Callable[[], None] | None], None] | None = None) -> None:
-        """Later's menu: Tomorrow, 3 days, 1 week, 2 weeks, 1 month, each with its day, and Other…."""
+                   tell: Callable[[str, Callable[[], None] | None], None] | None = None, parent: QWidget | None = None) -> None:
+        """Later's menu: Tomorrow, 3 days, 1 week, 2 weeks, 1 month, each with its day, and Other…. ``parent`` owns it, this
+        window by default (a work window's own, release 5.227)."""
         today, workdays = self.today(), self._workdays()
-        menu = QMenu(self)
+        menu = QMenu(parent or self)
         for key, label in later.CHOICES:
             day = later.later_day(key, today, workdays)
             menu.addAction(f"{label}\t{long_date(day, today)}", lambda _=False, d=day: self.do_later(task_id, day=d, item_id=item_id, tell=tell))
@@ -399,7 +401,7 @@ class TodayList:
     def close_today_item(self, item_id: int, how: str, tell: Callable[[str, Callable[[], None] | None], None] | None = None,
                          log: bool = False) -> None:
         """Done or Remove on Today. Since release 5.166 (decision 755) a tick, ``log`` (the side panel's and the Today view's
-        Done), on an open task opens Log progress for it, on Closed, and changes nothing until its Enter; the workspace's
+        Done), on an open task opens Log progress for it, on Closed, and changes nothing until its Enter; the work window's
         Done for today, which means just that, still closes the item. Done on a note, or on a task already closed, closes the item; on the
         closed task the capture window then opens as an Update on it, its text starting "Done today: " (decision 421). Undo, for ten seconds, puts the item back as it was and takes away that
         Update if nothing was typed in it, as Discussed's Undo does (release 5.91). ``tell``: where to say it, with Undo, such
@@ -488,7 +490,7 @@ class TodayList:
             from docrepo.ui import workspace as workspace_ui
 
             links = (*links, (workspace_ui.WORK_ON_IT, lambda: current_ui.work_on(self, task_id),
-                              "It becomes the task you're working on, first on Today under Now, and its workspace opens (W)"))
+                              "It becomes the task you're working on, first on Today under Now, and its work window opens (W)"))
         if task_id and waits.current(self.model(), task_id) is not None:  # a wait's row (release 5.139, decision 595)
             from docrepo import conversations
             from docrepo.ui import t_mails

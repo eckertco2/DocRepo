@@ -344,10 +344,10 @@ def test_a_double_click_on_a_due_row_opens_its_workspace(app, panel, monkeypatch
     from docrepo.ui import task_open
 
     opened = []
-    monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False, from_today=None: opened.append((task_id, from_today)))
+    monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False: opened.append(task_id))
     row = a_due_task_row(panel)
     _click(row, double=True)
-    assert opened == [(row.task_id, True)]
+    assert opened == [row.task_id]  # the work window knows its task is on Today itself (release 5.227, decision 1154)
 
 
 def test_a_right_click_on_a_due_row_is_the_tiles_menu(app, panel, monkeypatch):

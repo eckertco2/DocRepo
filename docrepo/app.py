@@ -305,6 +305,7 @@ class CaptureApp(QObject):
             self.browse.refresh()
         else:
             self.browse.dirty = True
+            self.browse.redraw_work()  # its work windows show it now, the browse window hidden or not (release 5.227)
 
     def notify(self, title: str, text: str) -> None:
         self.tray.showMessage(title, text, make_icon(), 6000)
@@ -319,6 +320,7 @@ class CaptureApp(QObject):
             self.browse.refresh()
         else:
             self.browse.dirty = True
+            self.browse.redraw_work()  # its work windows show it now (release 5.227)
 
     def t_mail_late(self, title: str, words: str) -> None:
         """An email Log progress sent isn't captured 30 minutes on (release 5.237, decision 1045): say so, once, and why

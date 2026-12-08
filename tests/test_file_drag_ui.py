@@ -67,8 +67,8 @@ def browse(ctx):
     yield w
     for view in list(w.task_views.values()):
         view.close()
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture._items_timer.stop()
     capture.hide()
     if capture.pin_window is not None:
