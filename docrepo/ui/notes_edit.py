@@ -47,6 +47,11 @@ the facts above and the history below (``task_pane``).
   (``tile_renamed``), Backspace on its empty name takes the line off the page and leaves the task (``tile_removed``),
   and Ctrl+click opens it. Its circle is the state menu and its right-click the tile's menu, as before; resting the
   pointer on its name is its task card (``tile_hover``). A task line whose task is gone is its words, a link, as before.
+- **A tile's fields** (release 5.248, release B: decisions 1088 to 1091): the caret's tile shows its Who, Due and ⋯ pills
+  (``tile_bubbles``); a tile to make keeps them on its item line and its making takes them, a made tile's go to its task
+  at once (``tile_field_changed``, read back with ``tile_fields_of``). Once the caret leaves, a made tile is its circle
+  and its name: its days, marks and flags show while it's open. Task details (``task_details``, Alt+Shift+T, kept per page
+  by the browse window) says every tile's people and Due at its line's end.
 """
 from __future__ import annotations
 
@@ -65,7 +70,7 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QImage,
                            QTextTableFormat)
 from PySide6.QtWidgets import QMenu, QSizePolicy, QTextEdit, QWidget
 
-from docrepo import markup, notes_page, quiet_notes
+from docrepo import markup, notes_page, quiet_notes, tile_fields
 from docrepo.detail import files_text, run_files
 from docrepo.links import ADDRESS, read_address
 from docrepo.notes_page import Line
@@ -74,7 +79,7 @@ from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import tile_edit, tokens
 from docrepo.ui.icons import icon, tinted
-from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, NUMBERED, RichEdit, block_markup
+from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
 LEFT = 28   # the gutter beside the page, where the fold arrows and the captures' marks go
 MARK = 14
@@ -152,6 +157,11 @@ class NotesEdit(RichEdit):
     tile_removed = Signal(str, str)
     #: The pointer came onto a made tile's name (its task), or off every tile (""): its task card (release 5.218's).
     tile_hover = Signal(str)
+    #: A made tile's field changed in its bubble (release 5.248, decision 1088): its task, what ("who", "due", "pick" or
+    #: "unpick") and the value (the people as (ID, name), the Due, or the ``tile_fields.Pick``).
+    tile_field_changed = Signal(str, str, object)
+    #: Task details turned on or off by its key (release 5.248, decision 1091), for the browse window to keep for the page.
+    details_toggled = Signal(bool)
     takes_pictures = True
     takes_tiles = True  # Ctrl+T (release 5.245)
     takes_headings = True  # the format bar's Heading menu (release 5.28); the page folds its headings itself
@@ -169,6 +179,11 @@ class NotesEdit(RichEdit):
     #: parent a task, the number of one before it, or None for the page's home, the tasks made, in order; None when they
     #: weren't. Set by the browse window; None, and tiles wait as item lines.
     make_tiles: Callable[[list[tuple[str, str | int | None]]], list[str] | None] | None = None
+    #: A made tile's fields (release 5.248): given its task, ``tile_fields.Fields`` as the model has them. Set by the browse
+    #: window; None, and a made tile's pills are empty.
+    tile_fields_of: Callable[[str], tile_fields.Fields] | None = None
+    #: A made tile's Task details (release 5.248): given its task, (its people's names, its Due, whether it's closed).
+    tile_people_of: Callable[[str], tuple[list[str], str, bool]] | None = None
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -206,6 +221,7 @@ class NotesEdit(RichEdit):
         self._making = False
         self._hover_tile = ""
         self._pages = 0  # how many pages were put in, so a making knows the page it read is still there
+        self.task_details = False  # release 5.248 (decision 1091): set per page by the browse window
         doc = self.document()
         doc.documentLayout().documentSizeChanged.connect(lambda _: self._fit())
         doc.contentsChange.connect(self._contents_change)
@@ -226,6 +242,7 @@ class NotesEdit(RichEdit):
             "Ctrl+Alt+3": lambda: self.set_heading(3), "Ctrl+Alt+0": lambda: self.set_heading(0),
             "Alt+Shift+-": lambda: self.fold_here(True), "Alt+Shift+_": lambda: self.fold_here(True),
             "Alt+Shift++": lambda: self.fold_here(False), "Alt+Shift+=": lambda: self.fold_here(False),
+            "Alt+Shift+T": self.toggle_task_details,  # Task details (release 5.248, decision 1091)
         })
 
     # ---- what a block is ----
@@ -694,9 +711,15 @@ class NotesEdit(RichEdit):
                                                                 tile_edit.stored_of(block), t.title, tile_edit.room_of(block)))
         return True
 
+    def tile_open(self, b) -> bool:
+        """Whether a made tile is open (release 5.248, decision 1090): the caret's, so its days, marks and flags show. A
+        task line that isn't a tile you type (an older page's) always shows them."""
+        return not tile_edit.is_tile(b) or (self.bubbles is not None and self.bubbles.is_open(b))
+
     def tile_parts(self, b) -> list[tuple[QRect, str, str, str]]:
         """Where a task line's tile parts are, in the viewport (decision 652): its circle, then its days and its marks, each
-        with what it is, its task and its tooltip. Empty for a line that isn't drawn as a tile."""
+        with what it is, its task and its tooltip. Empty for a line that isn't drawn as a tile. A collapsed made tile
+        (release 5.248, decision 1090) has its circle and its kind's mark alone."""
         ref = self.ref_of(b) if b.isValid() and b.isVisible() and self.kind(b) == "task" else None
         t = self.tile(ref[1]) if ref else None
         if t is None:
@@ -709,6 +732,8 @@ class NotesEdit(RichEdit):
         mark = task_tile.kind_mark(t) if tile_edit.is_tile(b) else None
         if mark is not None:  # a made tile's kind (release 5.245), between its circle and its name, as a tile has it
             out.append((QRect(x + tile_ui.STATE + 4, mid - tile_ui.KIND // 2, tile_ui.KIND, tile_ui.KIND), "kind", t.task_id, mark[1]))
+        if not self.tile_open(b):  # collapsed: its circle and its name
+            return out
         if tile_edit.is_tile(b) and self._extras(t):  # Urgent's flag after its words' last line
             end = QTextCursor(b)
             end.movePosition(QTextCursor.MoveOperation.EndOfBlock)
@@ -748,6 +773,10 @@ class NotesEdit(RichEdit):
                 p.setFont(tokens.ui_font(tokens.CAPTION, semibold=bool(t.days.kind)))
                 p.setPen(QColor(tokens.colour(tile_ui.days_colour(t.days))))
                 p.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, ("◆ " if t.days.deadline else "") + t.days.shown)
+        if not self.tile_open(b):  # collapsed (release 5.248, decision 1090): with Task details, its people and Due
+            if self.task_details:
+                tile_edit.paint_details(self, p, b)
+            return
         if t.marks:
             edge = self.viewport().width() - int(self.document().documentMargin()) - 2 - tile_ui.DAYS_W - 8
             tile_ui.paint_marks(p, edge, circle.center().y(), t.marks, scale)
@@ -787,12 +816,16 @@ class NotesEdit(RichEdit):
         tile = notes_page.tile_of(line.text) if line.kind == "text" else None
         if tile is not None:  # a tile to make (release 5.245, decision 1083), read as the page opens: not touched yet
             bf = tile_edit.tile_format(self._block_format("text"), tile_edit.TO_MAKE, tile[0])
+            # Its fields off its line, kept on the tile (release 5.248, decision 1088): its name is its words.
+            words = tile_fields.split(tile[1], today=tile_edit.today_of(self), person=tile_edit.person_finder(self))
+            if words.fields:
+                bf.setProperty(tile_edit.FIELDS, words.fields.dumps())
             if new_block:
                 c.insertBlock(bf, QTextCharFormat())
             else:
                 c.setBlockFormat(bf)
                 c.setBlockCharFormat(QTextCharFormat())
-            self._put_words(c, tile[1])
+            self._put_words(c, words.name)
             return
         if line.kind == "task" and (made := self.tile(line.ref)) is not None:
             # A made tile (release 5.245, decision 1087): its task's title, whole, to edit in place; the line as it's kept.
@@ -1191,6 +1224,8 @@ class NotesEdit(RichEdit):
     def set_page(self, body: str, folds: list[str] = (), day_headings: bool = False) -> None:
         """Show a page, as docs.db holds it, with the headings in ``folds`` folded. Undo starts afresh."""
         self._save_timer.stop()
+        if self.bubbles is not None:
+            self.bubbles.close()  # a bubble open on the page before goes with it (release 5.248)
         self._fresh = set()
         self._in_tile, self._pages = None, self._pages + 1
         doc = self.document()
@@ -1298,17 +1333,47 @@ class NotesEdit(RichEdit):
         has left are made (release 5.245, decision 1086); ``leaving``: the page is losing the caret, so the one it's in too."""
         self._save_timer.stop()
         if self.make_tiles is not None and not self._making:
-            self._make_pending(None if leaving or not self.hasFocus() else self.textCursor().block())
+            # A tile whose bubble has the keyboard is still the caret's (release 5.248), so it isn't made yet.
+            open_ = self.bubbles.block() if self.bubbles is not None and self.bubbles.holds_keyboard() else None
+            self._make_pending(open_ if open_ is not None else None if leaving or not self.hasFocus() else self.textCursor().block())
         body = self.page()
         if body != self.saved_body:
             self.saved_body = body
             self.changed.emit(body)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if self.bubbles is not None and self.bubbles.holds_keyboard():  # into its tile's bubble (release 5.248): still in it
+            super().focusOutEvent(event)
+            return
         self.leave_tile()  # a renamed tile's task renamed: the caret has left it
         self.save_now(leaving=True)  # before the capture window, say, adds to the page
         self.focus_changed.emit(False)
         super().focusOutEvent(event)
+
+    # ---- Task details (release 5.248, decision 1091) ----
+    def set_task_details(self, on: bool) -> None:
+        """Task details on or off: every tile's people and Due at its line's end. Only drawn: the page doesn't change."""
+        if on != self.task_details:
+            self.task_details = on
+            self.viewport().update()
+
+    def toggle_task_details(self) -> None:
+        """Alt+Shift+T: Task details the other way, for the browse window to keep for this page (``details_toggled``)."""
+        self.set_task_details(not self.task_details)
+        self.details_toggled.emit(self.task_details)
+
+    def has_caret(self) -> bool:
+        """Whether the page has the caret: the keyboard, or one of its tile's bubbles has it (release 5.248), so it isn't
+        drawn again under the typing."""
+        return self.hasFocus() or (self.bubbles is not None and self.bubbles.holds_keyboard())
+
+    def bubble_left(self) -> None:
+        """The keyboard left a tile's bubble for somewhere off the page (release 5.248): the tile is left, as when the page
+        loses the caret."""
+        self.leave_tile()
+        self.save_now(leaving=True)
+        self.focus_changed.emit(False)
+        self.viewport().update()
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt's name
         self.focus_changed.emit(True)
@@ -1330,6 +1395,7 @@ class NotesEdit(RichEdit):
         if prev is not None and prev.isValid() and prev != b:
             self._in_tile = None
             self._left_tile(prev)
+            self.viewport().update()  # the tile left is collapsed, its pills gone (release 5.248, decision 1090)
             b = self.textCursor().block()  # a renamed tile's save may have drawn the page again
         if tile_edit.is_tile(b) and self.hasFocus():
             if self._in_tile is None or self._in_tile.block() != b:
@@ -1375,7 +1441,8 @@ class NotesEdit(RichEdit):
         marks = [QTextCursor(x.block) for x in pend]
         self._making = True
         try:
-            made = self.make_tiles([(x.name, x.parent) for x in pend])
+            # Each with its fields when it has any (release 5.248, decision 1088): its making sets them.
+            made = self.make_tiles([(x.name, x.parent, x.fields) if x.fields else (x.name, x.parent) for x in pend])
         finally:
             self._making = False
         if page != self._pages:  # the page was put in again meanwhile: its lines are as docs.db has them
@@ -2176,7 +2243,13 @@ class NotesEdit(RichEdit):
 
     # ---- copy and paste: inside the page, lines stay what they are ----
     def createMimeDataFromSelection(self):  # noqa: N802 - Qt's name
+        """A copy (release 5.249): ``RichEdit``'s, its HTML written from the page's lines with its tiles' tasks and its
+        pictures' files (``copy_html``), and the page's own token, unique to this editor (its ``id`` with its count), so
+        only this page pastes it back as its lines: the task page's editor and the workspace's could each paste the
+        other's old copy when their counts met."""
         mime = super().createMimeDataFromSelection()
+        self._copied = None  # the page's own copy is its fragment, below, not RichEdit's markup
+        mime.removeFormat(MARKUP_MIME)
         c = self.textCursor()
         doc, start, end = self.document(), c.selectionStart(), c.selectionEnd()
 
@@ -2191,14 +2264,95 @@ class NotesEdit(RichEdit):
         lst = first.textList()
         self._clip_first = (QTextBlockFormat(first.blockFormat()),
                             (lst.format().indent(), lst.format().style() in NUMBERED) if lst is not None else None)
-        mime.setData(PAGE_MIME, QByteArray(str(self._clip_token).encode()))
+        mime.setData(PAGE_MIME, QByteArray(self._clip_id().encode()))
         return mime
+
+    def _clip_id(self) -> str:
+        """The page's last copy's token: this editor's own, and which copy (release 5.249)."""
+        return f"{id(self)}:{self._clip_token}"
+
+    def copy_html(self, lines: list[str]) -> str:
+        """The HTML a copy of the page's ``lines`` puts on the clipboard (``clip_html.page_html``), with each made tile's
+        task's title and state and each picture's own file."""
+        from docrepo import clip_html
+
+        # With Task details on, a copied tile says its who and due too (decision 1113, joined with release 5.248).
+        details = self._clip_details if self.task_details else None
+        return clip_html.page_html(lines, picture=self._clip_picture, tile=self._clip_tile, details=details)
+
+    def _clip_details(self, task_id: str, fields: tile_fields.Fields) -> str:
+        """A tile's Task details for a copy, "Tom · Fri 11 Dec", as its line's end shows them (release 5.248): a made tile's
+        from its task, a tile to make's from its fields."""
+        if task_id:
+            return tile_edit.task_details(self, task_id)[0]
+        return tile_fields.details(tile_fields.field_people(fields), fields.due, tile_edit.today_of(self))[0]
+
+    def _clip_tile(self, task_id: str) -> tuple[str, bool] | None:
+        """A made tile's task, for a copy: its title, and whether it's closed."""
+        t = self.tile(task_id)
+        return (t.title, t.closed) if t is not None else None
+
+    def _clip_picture(self, document_id: str) -> tuple[str, int, int] | None:
+        """A picture's own file, for a copy, at the size the page shows it; None when there's none to read."""
+        from PySide6.QtGui import QImageReader
+
+        path = self.picture_path(document_id) if self.picture_path else None
+        if path is None or not Path(path).is_file():
+            return None
+        size = QImageReader(str(path)).size()
+        if size.width() <= 0 or size.height() <= 0:
+            return None
+        w = min(size.width(), PICTURE_WIDTH)
+        return str(Path(path).resolve()), w, max(1, round(size.height() * w / size.width()))
+
+    def _clip_block(self, block, start: int, end: int, seen: set[int]) -> list[str]:
+        """A copied line as the page keeps it, a heading's or a line of text's cut to the selection; a table once, whole;
+        a line only the notes hide (release 5.201) left out."""
+        if self.hidden_here(block):
+            return []
+        kind = self.kind(block)
+        if kind == "cell":
+            table = QTextCursor(block).currentTable()
+            if table is None or table.firstPosition() in seen:
+                return []
+            seen.add(table.firstPosition())
+            return self.table_lines(table)
+        cut = start > block.position() or end < block.position() + block.length() - 1
+        if cut and kind == "heading":
+            words = " ".join(block_markup(block, span=(start, end))[0].partition(" ")[2].split())
+            return [notes_page.heading_line(words, block.blockFormat().headingLevel())]
+        if cut and kind == "text":
+            return [notes_page.text_line(block_markup(block, span=(start, end))[0])]
+        return [self._line_out(block, kind)]
+
+    def _words_line(self, block, start: int, end: int) -> str:
+        """Part of one line, copied: its words, with their marks on a line of text or a tile's name, as a line of text."""
+        from docrepo.ui.rich_edit import words_between
+
+        marked = self.kind(block) in ("text", "tile")
+        return notes_page.text_line(markup.escape_line_start(words_between(block, start, end, marks=marked)))
+
+    def _style_pasted(self, first: int, last: int) -> None:
+        """The lines a paste from elsewhere put in, ``first`` to ``last`` by number, given their kind's look (release
+        5.249): a heading's size, room and weight, a line's spacing."""
+        doc = self.document()
+        for n in range(first, last + 1):
+            b = doc.findBlockByNumber(n)
+            if b.isValid() and self.kind(b) != "cell":
+                self.style_block(b)
 
     def _paste_html_tables(self, html: str) -> None:
         """Pasted HTML with tables: each table as a table of the page's (one line of text a cell, merged cells split, no
-        colours or widths), and the rest as lines of DocRepo's markup, in after the caret's line."""
+        colours or widths), and the rest as lines of DocRepo's markup, in after the caret's line. Since release 5.249
+        (decision 1114) a heading at level 1 or 2 stays a heading and a deeper one is bold words; Word's and Outlook's
+        lists are real lists, their marks kept; a link's address is spelled out after its words, as ``RichEdit``'s paste
+        does (5.66); and the message says how many pictures among the words weren't kept."""
+        from docrepo import paste
+        from docrepo.ui.rich_edit import spell_out_links
+
         tmp = QTextDocument()
-        tmp.setHtml(html)
+        tmp.setHtml(paste.mso_lists_to_html(html))
+        spell_out_links(tmp)
         lines: list[Line] = []
         it = tmp.rootFrame().begin()
         while not it.atEnd():
@@ -2206,10 +2360,14 @@ class NotesEdit(RichEdit):
             if frame is not None and isinstance(frame, QTextTable):
                 lines += [Line("row", x) for x in self.table_lines(frame)]
             elif b.isValid():
-                words, _ = block_markup(b)
-                if words.strip():
+                words, _ = block_markup(b, deepest=2)
+                level = b.blockFormat().headingLevel()
+                if 0 < level <= 2 and b.textList() is None and words:
+                    lines.append(Line("heading", markup.heading_of(words)[1], level))
+                elif words.strip():
                     lines.append(Line("text", words))
             it += 1
+        self.say_pictures_left(paste.pictures_in(html))
         if not lines:
             return
         c = self.textCursor()
@@ -2233,7 +2391,7 @@ class NotesEdit(RichEdit):
 
     def insertFromMimeData(self, source) -> None:  # noqa: N802 - Qt's name
         # Read as data, not hasFormat: Qt's own copy lists only its own formats, as the clipboard hands it back here.
-        ours = self._clip is not None and bytes(source.data(PAGE_MIME)).decode(errors="ignore") == str(self._clip_token)
+        ours = self._clip is not None and bytes(source.data(PAGE_MIME)).decode(errors="ignore") == self._clip_id()
         if not ours:
             files = [u.toLocalFile() for u in source.urls() if u.isLocalFile() and Path(u.toLocalFile()).is_file()] if source.hasUrls() else []
             if files:  # files dropped on the page: captures of the page's (decision 126)
@@ -2342,6 +2500,8 @@ class NotesEdit(RichEdit):
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         pos = event.position().toPoint()
+        if self.bubbles is not None and not self.isReadOnly() and self.bubbles.press(event):
+            return  # a tile's pill (release 5.248)
         if event.button() == Qt.MouseButton.LeftButton and (pic := self.picture_at(pos)):
             # A click on a picture stays where it is (release 5.165, decision 770): a plain click puts the cursor there,
             # nothing more; Ctrl+click opens its file. Its document is Go to its document, on the right-click menu.

@@ -350,9 +350,10 @@ def test_folds_are_kept_for_each_task(browse, ctx):
 def test_day_headings_from_the_notes_menu(browse, ctx):
     browse.go_task("T000012")
     # Release 5.69: every page has day headings, so the Notes menu has no switch for them. Release 5.201: Show what DocRepo
-    # added, whose being on shows Fold days older than two weeks.
+    # added, whose being on shows Fold days older than two weeks. Release 5.248: Task details, with its key.
     menu = [a.text() for a in browse.task_pane.menu_button.menu().actions() if a.text()]
-    assert menu == ["Fold all headings", "Unfold all", "Fold days older than two weeks", "Show what DocRepo added", "Page history…"]
+    assert menu == ["Fold all headings", "Unfold all", "Fold days older than two weeks", "Show what DocRepo added",
+                    "Task details\tAlt+Shift+T", "Page history…"]
     assert browse.task_pane.added_action.isChecked() and browse.task_pane.old_days_action.isVisible()
     assert Model(ctx.conn).uses_day_headings("T000012") and browse.task_pane.notes.day_headings
 

@@ -373,6 +373,22 @@ class ContentEdit(RichEdit):
     #: Called when the box loses the keyboard, to close that list.
     left: Callable[[], None] | None = None
 
+    # A tile's bubbles (release 5.248, the notes tasks plan's decision 1088): the capture window's names and day, from the
+    # window the box is in (the capture window, or the pinned window, which shows its text).
+    def _capture(self):
+        w = self.window()
+        return getattr(w, "capture", w)
+
+    @property
+    def tile_names(self) -> Callable[[], items.Names] | None:
+        names = getattr(self._capture(), "names", None)
+        return names if callable(names) else None
+
+    @property
+    def tile_today(self) -> Callable[[], date] | None:
+        ctx = getattr(self._capture(), "ctx", None)
+        return (lambda: ctx.now().date()) if ctx is not None else None
+
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         if self.list_keys and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier and self.list_keys(event.key()):
             event.accept()
@@ -777,6 +793,7 @@ class CaptureWindow(QWidget):
         self.content = ContentEdit()
         self.content.takes_pictures = True  # a picture pasted becomes the capture's file (release 5.27, decision 129)
         self.content.image_pasted.connect(self._picture_pasted)
+        self.content.message.connect(self._say_paste)  # pictures a paste of words left out (release 5.249)
         self.content.setMinimumHeight(120)
         self.content.setPlaceholderText(CONTENT_PLACEHOLDER)
         self.content.textChanged.connect(self._content_changed)
@@ -2830,6 +2847,8 @@ class CaptureWindow(QWidget):
         name = f"<b>{esc(t.title)}</b>" if t else ""
         # The items each line with an operator makes (release 5.8).
         its = [it for it in self.reading.items if it.on] if self.reading and not self.from_capture else []
+        in_row = self.item_cards.in_row(its)  # a tile's Due and Today are its row's, not counted apart (release 5.248)
+        its = [it for it in its if it.key not in in_row]
         counts = [f"{n} {label.lower()}{'s' if n > 1 else ''}" for k, label in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in its))]
         items_text = f" From its items it makes {and_list(counts)}." if counts else ""
         if self.meeting_on:
@@ -3027,6 +3046,15 @@ class CaptureWindow(QWidget):
             return ""
         self._add_file(FileRow(name, original, found=False), src, line, focus=line is None)
         return name
+
+    def _say_paste(self, text: str) -> None:
+        """What a paste couldn't keep (release 5.249, decision 1114: pictures among pasted words): on the pinned window's
+        message line while pinned, the window's own message line otherwise, until the next thing it says."""
+        if self.pinned and self.pin_window is not None:
+            self.pin_window.show_message(text)
+            return
+        self.error.setText(text)
+        self.error.setVisible(bool(text))
 
     def _say_unfound(self, names: list[str]) -> None:
         """While pinned, where the rows aren't in view, the pinned window's message line says it once (decision 924)."""

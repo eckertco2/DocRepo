@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -46,7 +47,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import db, edits, items, page_tasks as pt, task_tile
+from docrepo import db, edits, items, page_tasks as pt, task_tile, tile_fields
 from docrepo.dates import short
 from docrepo.due_words import shown_iso
 from docrepo.parse import Who
@@ -676,6 +677,9 @@ def page_rows(notes: NotesEdit, m, today: date) -> list[pt.Row]:
             name = tile_edit.name_of(b)
             if name:
                 row = pt.tile_row(name, key=str(b.blockNumber()), order=len(rows), level=list_level(b))
+                f = tile_edit.fields_of(b)
+                if f:  # its bubbles' fields, kept on it until its task is made (release 5.248)
+                    row = replace(row, who=tile_fields.who_words(f), lead=f.lead.words if f.lead else "", due=f.due, today=f.today)
         elif (ref := notes.ref_of(b)) is not None and ref[0] == "task" and notes.kind(b) == "task":
             marks_ = marks_ if marks_ is not None else task_tile.marks(m, today)
             row = pt.made_row(m, ref[1], today, key=str(b.blockNumber()), order=len(rows), level=list_level(b), marks_=marks_)

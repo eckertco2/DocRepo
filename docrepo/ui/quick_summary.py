@@ -30,7 +30,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
-from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QFontMetrics, QGuiApplication, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
@@ -54,7 +54,7 @@ from docrepo import edits, save, summary
 from docrepo.detail import esc, section_head
 from docrepo.markup import page_title
 from docrepo.summary import AgendaRow, Builder, Section, Subject, Summary
-from docrepo.ui import confirm, conversation_page, tokens
+from docrepo.ui import clip, confirm, conversation_page, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
 from docrepo.ui.style import page_css, style_sheet
@@ -1089,10 +1089,7 @@ class QuickSummary(QWidget):
     def copy(self) -> None:
         if self.view is None:
             return
-        data = QMimeData()
-        data.setText(self.view.markdown)
-        data.setHtml(self.view.html)
-        QGuiApplication.clipboard().setMimeData(data)
+        clip.put(self.view.html, self.view.markdown)  # in data Qt made (release 5.249)
         self.say("Copied, as rich text and Markdown.")
 
     def open_page(self) -> None:

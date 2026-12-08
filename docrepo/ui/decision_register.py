@@ -13,23 +13,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QMimeData
-from PySide6.QtGui import QGuiApplication
-
 from docrepo import decisions
+from docrepo.ui import clip
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
 
 LINK = "copydecisions"
-
-
-def mime(table: list[tuple[str, ...]]) -> QMimeData:
-    """The register as the clipboard holds it: its HTML, and its Markdown as the text."""
-    data = QMimeData()
-    data.setHtml(decisions.html(table))
-    data.setText(decisions.markdown(table))
-    return data
 
 
 def copy(w: BrowseWindow, task_id: str) -> None:
@@ -45,6 +35,6 @@ def put(say: Callable[[str], None], table: list[tuple[str, ...]]) -> None:
     if not table:
         say("There are no decisions to copy.")
         return
-    QGuiApplication.clipboard().setMimeData(mime(table))
+    clip.put(decisions.html(table), decisions.markdown(table))  # its HTML, and its Markdown as the text (5.249: in data Qt made)
     n = len(table)
     say(f"Copied the decision register: {n} decision{'s' if n != 1 else ''}, as a table.")

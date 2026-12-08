@@ -243,6 +243,12 @@ class TaskPane(QScrollArea):
         self.added_action.setCheckable(True)
         self.added_action.setToolTip("Days, captions, file lines, updates and what each change line did, on every notes page and All notes")
         self.added_action.triggered.connect(lambda: self.notes_menu.emit("added"))
+        # Task details (release 5.248, the notes tasks plan's decision 1091): every tile's people and Due at its line's end.
+        # Kept per page, off until the owner turns it on; Alt+Shift+T on the page does the same (``NotesEdit``).
+        self.details_action = menu.addAction("Task details\tAlt+Shift+T")
+        self.details_action.setCheckable(True)
+        self.details_action.setToolTip("Every tile's people and Due at its line's end, on this page")
+        self.details_action.triggered.connect(lambda: self.notes_menu.emit("details"))
         self.old_days_action.setVisible(False)
         menu.addSeparator()
         menu.addAction("Page history…", lambda: self.notes_menu.emit("history"))

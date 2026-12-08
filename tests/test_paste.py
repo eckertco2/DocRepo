@@ -2,7 +2,7 @@
 put on the clipboard, with made-up text."""
 from __future__ import annotations
 
-from docrepo.paste import bullets_to_dashes, has_list, html_to_text
+from docrepo.paste import bullets_to_dashes, has_list, html_to_text, mso_lists_to_html, pictures_in
 
 # OneNote nests a sub-list's <ul> straight inside the outer <ul>, and its plain text has no bullets.
 ONENOTE = """<html><head><meta name=Generator content="Microsoft OneNote 15"><style>p {margin:0}</style></head>
@@ -57,3 +57,31 @@ def test_html_without_a_list_is_left_to_the_plain_text():
 def test_bullet_characters_in_plain_text_become_dashes():
     assert bullets_to_dashes("Walkdown\n•\tGuard\n\t•\tBolts\no\tPaint\n· Drain\nonly a word") == (
         "Walkdown\n- Guard\n  - Bolts\n- Paint\n- Drain\nonly a word")
+
+
+# ---- release 5.249 (decision 1114): Word's and Outlook's lists as real lists, and the pictures among pasted words ----
+def test_word_s_list_paragraphs_become_nested_lists_with_their_words_kept():
+    out = mso_lists_to_html(WORD)
+    assert "mso-list" not in out and "supportLists" not in out
+    body = out[out.index("<ul>"):out.index("<p class=MsoNormal>")].replace("\n", "")
+    assert body == "<ul><li>Order the seal kit<ul><li>Two spares</li></ul></li></ul><ol><li>Confirm the price</li></ol>"
+    assert out.endswith("<p class=MsoNormal>Thanks</p>\n</body></html>")
+
+
+def test_a_list_s_bold_and_links_are_kept_and_a_paragraph_between_ends_the_list():
+    raw = ("<p style='mso-list:l0 level1 lfo1'><![if !supportLists]><span>1.<span>&nbsp;</span></span><![endif]><b>Book</b> the "
+           "<a href='https://example.com/crane'>crane</a></p><p>Between</p>"
+           "<p style='mso-list:l0 level1 lfo1'><![if !supportLists]><span>2.<span>&nbsp;</span></span><![endif]>Order seals</p>")
+    out = mso_lists_to_html(raw)
+    assert out == ("<ol><li><b>Book</b> the <a href='https://example.com/crane'>crane</a></li></ol><p>Between</p>"
+                   "<ol><li>Order seals</li></ol>")
+
+
+def test_html_without_word_s_lists_is_left_as_it_was():
+    assert mso_lists_to_html(ONENOTE) == ONENOTE
+
+
+def test_pictures_among_the_words_are_counted_once_each():
+    vml = ("<p><!--[if gte vml 1]><v:imagedata src='a.png'/><img src='a.png'><![endif]--><![if !vml]><img src='a.png'>"
+           "<![endif]></p><p>Words <IMG SRC='b.png'></p>")
+    assert pictures_in(vml) == 2 and pictures_in("<p>No pictures</p>") == 0 and pictures_in("") == 0
