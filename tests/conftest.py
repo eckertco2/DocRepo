@@ -148,6 +148,15 @@ def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_copilot_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Copilot CLI isn't found (release 5.250), so no test ever starts the computer's own and nothing reaches the network.
+    The tests that drive one start ``tests/fake_copilot.py``, the stand-in, in its place (``tests/test_acp.py``)."""
+    from docrepo import copilot_cli
+
+    monkeypatch.setattr(copilot_cli, "resolve", lambda settings=None: None)
+
+
+@pytest.fixture(autouse=True)
 def close_log_file():
     """Detach DocRepo's log file after each test, so it doesn't stay open."""
     yield

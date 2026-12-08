@@ -1,6 +1,6 @@
 # DocRepo
 
-Capture work notes, emails and documents in seconds, organize them as a tree of tasks, and keep track of people's capacity. DocRepo is a Windows desktop app written in Python with PySide6. It makes no network connections.
+Capture work notes, emails and documents in seconds, organize them as a tree of tasks, and keep track of people's capacity. DocRepo is a Windows desktop app written in Python with PySide6. Its own code makes no network connections; the one way out is GitHub Copilot CLI, your own install, which DocRepo starts and talks to over its standard input and output (release 5.250's `agent-try`, and the agent window to come), handing it only what you give it.
 
 Status: in everyday use. `python -m docrepo --version`, or the Version row in Settings' Look card, says which release is running. `CHANGELOG.md` lists every release in a line, and `PROGRESS.md` has the details.
 
@@ -212,6 +212,8 @@ and start DocRepo.
 **To see how quick DocRepo is on your data,** run `.venv\Scripts\python.exe -m docrepo timings`. It times loading, the view counts, a search, the busiest task's page, a save, a drop on a Today bin and a move on the Priorities board (release 5.159), a state change (release 5.163), the task tree, the Timeline, the daily work and a rebuild against their budgets, in a few minutes, and changes nothing: what writes is timed on a copy of `docs.db` in memory. It prints counts and times only, never a title, a name or a word of what you captured, and keeps them in `System\diagnostics`.
 
 **To see how quickly Outlook gives DocRepo your calendar ahead** (release 5.224), with classic Outlook open, run `.venv\Scripts\python.exe -m docrepo calendar-try`. It reads the next 14 days of your calendar (`--days N` for another number, 1 to 60) a day at a time and then all at once, each way twice, and prints how many appointments each read saw and how long it took: counts and times only, never a subject, a place or a name. It writes nothing to Outlook and never starts it (with Outlook closed it says so), and keeps its report in `System\diagnostics`.
+
+**To see how Copilot CLI answers DocRepo** (release 5.250), before the agent window is built, with Copilot CLI installed and signed in (`copilot` starts in a terminal with no sign-in prompt), run `.venv\Scripts\python.exe -m docrepo agent-try` from that terminal. In nine steps it starts Copilot CLI again and again in your data root's agent folder, `System\Agent`, as the agent window will (the Agent Client Protocol, `copilot --acp --stdio`), with fixed made-up prompts only: it initialises, makes a session, asks for the single word "ready", asks for a file to be written (and refuses when Copilot asks first), starts it with a meeting agent and with an agent that doesn't exist, loads the session again, and tries `copilot -p` once. Each step has a minute at most. It prints counts, times, names of kinds and versions only, never a reply, a path or a name, and keeps its report in `System\diagnostics`. DocRepo deletes nothing: if your company's settings let Copilot write without asking, its try file, `System\Agent\try\docrepo-try.txt`, stays.
 
 ## Try it with the sample data
 

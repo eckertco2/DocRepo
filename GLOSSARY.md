@@ -199,6 +199,7 @@ These are the words DocRepo's code, docs and AI assistants use, and what each on
 - **Thread**: an email conversation. Its chunks are grouped by thread, so an agent can pull the whole conversation.
 - **AI layer**: whatever does processing and answers questions over the data root. It sits beside DocRepo, as Copilot skills and scripts that work on the data root; DocRepo itself runs no model.
 - **Agent**: an LLM working through a task with tools, such as Copilot in agent mode.
+- **Copilot CLI**: GitHub Copilot's command-line program, the owner's own install, which DocRepo starts for the agent window (a later release) and for `agent-try` (release 5.250), and talks to over its standard input and output. The one program DocRepo starts besides File Explorer and the documents `opener.py` opens; only `copilot_cli.py` starts it.
 - **Skill**: a packaged set of instructions an agent follows, such as the planned email processing skill.
 - **Turn**: one speaker's stretch of a transcript, as the transcript has it, numbered `T001`, `T002`… (`T1000` past 999) in the order it comes (release 5.233). Its words are the transcript's, never changed; only the speaker's label and the time, where the format has them, are kept beside them. A meeting record's citations name turns. Four formats are read: a WebVTT file, a name-and-time line over the words, a label and a colon before them, and plain paragraphs, one turn each; `turns-check` says which one a transcript was read as.
 
