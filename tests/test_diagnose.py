@@ -274,3 +274,23 @@ def test_outlook_check_takes_try_inbox_on_the_command_line(tmp_path, capsys, mon
     assert asked["try_inbox"] is True and asked["try_t_mail"] is True
     assert main(["--data-root", str(root), "outlook-check"]) == 0
     assert asked["try_inbox"] is False
+
+
+# ---- release 5.251 (the design workspace's docs/mods/group-c-2026-12-03-plan.md, decision 1145) ----
+def test_the_report_has_the_replies_line(data_root):
+    line = ("Replies: the switch on; watching the Inbox: yes; 1 conversation Log progress sent on, on an open task (of 1); "
+            "last look 2026-10-19 15:30; last reply marked 2026-10-19 15:31; last problem: none")
+    text = diagnose.build_report(data_root, NOW, [], check_outlook=fake_check, replies=[line])
+    assert "## Replies categorised as they arrive" in text and f"- {line}" in text
+    assert "## Replies categorised as they arrive\n\nReplies to an email Log progress sent" in text
+    assert "Not available." in diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
+
+
+def test_outlook_check_on_the_command_line_has_the_replies_line(tmp_path, capsys, monkeypatch):
+    root = tmp_path / "Data"
+    assert main(["--data-root", str(root), "init"]) == 0
+    monkeypatch.setattr(diagnose, "outlook_check", fake_check)
+    assert main(["--data-root", str(root), "outlook-check"]) == 0
+    out = capsys.readouterr().out
+    assert ("- Replies: the switch on; watching the Inbox: not known from the command line (the running app watches); "
+            "0 conversations Log progress sent on, on an open task (of 0)") in out

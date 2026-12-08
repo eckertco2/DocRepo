@@ -252,3 +252,35 @@ def test_settings_log_progress_category_switch_loads_and_saves(window):
     view.load()
     assert not view.progress_category.isChecked()
     view.deleteLater()
+
+
+def test_settings_replies_switch_loads_and_saves_under_log_progresss_category(window):
+    """Release 5.251 (the design workspace's docs/mods/group-c-2026-12-03-plan.md, decision 1143): Settings' Outlook card has
+    the replies' switch, under Log progress's category, on to start; turned off, it's saved and the app is told. The hard
+    rules name it by its words (decision 1144)."""
+    import json
+    from pathlib import Path
+
+    from docrepo.ui.settings_view import SettingsView
+
+    ctx = window.ctx
+    told: list[list[str]] = []
+    ctx.settings_changed = told.append
+    view = SettingsView(ctx, lambda text: None, lambda title, text: True)
+    view.load()
+    box = view.reply_category
+    words = "Replies to an email Log progress sent get its task's name too, as they arrive in the Inbox"
+    assert box.text() == words and box.isChecked()
+    assert box.toolTip().startswith("While DocRepo and Outlook are both open, DocRepo looks at each new email in the Inbox (only its "
+                                    "conversation and when it came)") and box.toolTip().endswith("up to a week back.")
+    grid = box.parentWidget().layout()
+    row = grid.getItemPosition(grid.indexOf(box))[0]
+    assert grid.itemAtPosition(row - 2, 1).widget() is view.progress_category  # the row under Log progress's category
+    box.setChecked(False)
+    assert view.save() == ["reply_category"] and ctx.settings.reply_category is False and told == [["reply_category"]]
+    assert json.loads((ctx.data_root / "Config" / "settings.json").read_text(encoding="utf-8"))["reply_category"] is False
+    view.load()
+    assert not view.reply_category.isChecked()
+    rules = (Path(__file__).resolve().parents[1] / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+    assert f"\"{words}\"" in rules
+    view.deleteLater()

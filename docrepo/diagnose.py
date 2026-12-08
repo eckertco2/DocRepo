@@ -724,9 +724,10 @@ def antivirus_status() -> list[str]:
 
 def build_report(data_root: Path | None, now: datetime, drags: Sequence[DragNote] | None,
                  check_outlook: Callable[[], tuple[list[Step], str]] | None = None, drops: Sequence[DropNote] | None = None,
-                 t_mails: Sequence[str] | None = None) -> str:
+                 t_mails: Sequence[str] | None = None, replies: Sequence[str] | None = None) -> str:
     """The report as Markdown. ``drags`` and ``drops`` are None from the command line, where there's no capture window;
-    ``t_mails`` is the running app's watch on Sent Items (release 5.123), None without it."""
+    ``t_mails`` is the running app's watch on Sent Items (release 5.123), None without it; ``replies`` the Replies line
+    (release 5.251, decision 1145: ``reply_watch.report``), from the running app or the command line."""
     check_outlook = check_outlook or outlook_check
     lines = ["# DocRepo troubleshooting report", "",
              f"Made {now:%Y-%m-%d %H:%M}. To bring it to the personal computer, copy it (Copy report) or take the file from "
@@ -785,6 +786,11 @@ def build_report(data_root: Path | None, now: datetime, drags: Sequence[DragNote
               "Each T-mail DocRepo opened that it hasn't captured yet, by ID and age, whether DocRepo is watching Outlook's Sent "
               "Items for them, and the last sweep (release 5.123). A T-mail is looked for 14 days.", ""]
     lines += [f"- {_cell(x)}" for x in t_mails] if t_mails is not None else ["Not available from the command line (the running app watches)."]
+    lines += ["", "## Replies categorised as they arrive", "",
+              "Replies to an email Log progress sent, given its task's name as a category as they arrive in the Inbox (release "
+              "5.251): the switch, the watch on the default Inbox, the conversations, and the last mark and problem. Counts, "
+              "times and codes only.", ""]
+    lines += [f"- {_cell(x)}" for x in replies] if replies is not None else ["Not available."]
     lines += ["", "## Outlook problems since DocRepo started", ""]
     lines += ([f"- {p.at} · {p.step}: {p.detail}" for p in outlook.PROBLEMS] if outlook.PROBLEMS
               else ["None." if drags is not None else "Not available from the command line (they're kept by the running app)."])

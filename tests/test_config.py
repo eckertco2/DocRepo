@@ -174,3 +174,16 @@ def test_log_progress_marks_its_email_by_default_and_is_written_once_off(tmp_pat
     Settings(me="P001", progress_category=False).save(fs, root)
     assert json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))["progress_category"] is False
     assert Settings.load(root).progress_category is False
+
+
+def test_replies_get_their_tasks_name_by_default_and_the_switch_is_written_once_off(tmp_path):
+    """Release 5.251 (decision 1143): "Replies to an email Log progress sent get its task's name too" is on to start, and
+    settings.json says so only once it's turned off."""
+    root = tmp_path / "DocRepoData"
+    fs = make_safe_fs(root, Settings())
+    assert Settings().reply_category is True
+    Settings(me="P001").save(fs, root)
+    assert "reply_category" not in json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))
+    Settings(me="P001", reply_category=False).save(fs, root)
+    assert json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))["reply_category"] is False
+    assert Settings.load(root).reply_category is False
