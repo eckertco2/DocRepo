@@ -1,6 +1,7 @@
 """The hard rules on files and programs (release 5.87, the review of 2026-11-06, F7): every write, copy, move, new folder
-and delete goes through ``safe_fs.py``, and only ``opener.py`` starts another program. The scan reads each module's
-syntax tree, as ``test_no_network.py`` does for networking modules, so the rule holds by test and not by inspection."""
+and delete goes through ``safe_fs.py``, and only ``opener.py`` starts another program, with one exception since release 5.250:
+``copilot_cli.py`` starts Copilot CLI (the agent window plan's decisions 1115 and 1137). The scan reads each module's syntax
+tree, as ``test_no_network.py`` does for networking modules, so the rule holds by test and not by inspection."""
 from __future__ import annotations
 
 import ast
@@ -15,7 +16,10 @@ ALLOWED = {
     "log_setup.py": "the log handler writes its own file, at a path from checked_path",
     "backup.py": "SQLite's backup API writes into the backup folder, at a path from checked_path",
     "opener.py": "Windows' open and File Explorer, for the allow-list only",
+    "copilot_cli.py": "Copilot CLI only, its command and fixed words as a list, no shell (decision 1115)",
 }
+#: What the scan's failure says.
+RULE = "write through SafeFS, and start programs only in opener.py and copilot_cli.py"
 #: Modules any use of which is a write or a launch.
 BANNED_MODULES = ("shutil", "subprocess")
 #: Functions of ``os`` that write, delete or launch.
@@ -89,7 +93,7 @@ def test_only_the_allowed_modules_write_or_launch():
         uses = banned_uses(f.read_text(encoding="utf-8"))
         if uses:
             problems[rel] = uses
-    assert problems == {}, "write through SafeFS, and start programs only in opener.py"
+    assert problems == {}, RULE
 
 
 def test_the_allowed_modules_are_there():
@@ -153,3 +157,19 @@ def test_a_shutil_copy_in_another_module_fails_the_scan():
     source = (PACKAGE / "captures.py").read_text(encoding="utf-8")
     assert banned_uses(source) == []
     assert banned_uses(source + "\nimport shutil\nshutil.copy('a', 'b')\n")
+
+
+def test_a_subprocess_in_another_module_still_fails_the_scan():
+    """Release 5.250 allows ``subprocess`` in ``copilot_cli.py`` alone: anywhere else it's still caught."""
+    assert "copilot_cli.py" in ALLOWED and "agent_try.py" not in ALLOWED and "acp.py" not in ALLOWED
+    for name in ("acp.py", "agent_try.py", "cli.py"):
+        source = (PACKAGE / name).read_text(encoding="utf-8")
+        assert banned_uses(source) == [], name
+        found = banned_uses(source + "\nimport subprocess\nsubprocess.Popen(['copilot', '--acp'])\n")
+        assert any(f.endswith("import subprocess") for f in found) and any(f.endswith("subprocess.Popen") for f in found), name
+
+
+def test_copilot_cli_starts_a_program_as_allowed_and_the_rule_names_it():
+    """``copilot_cli.py`` does start a program (so its entry checks something), and the failure names both modules."""
+    assert banned_uses((PACKAGE / "copilot_cli.py").read_text(encoding="utf-8"))
+    assert "opener.py and copilot_cli.py" in RULE
