@@ -37,16 +37,17 @@ class Registered:
 
 
 def _capture_new(app: CaptureApp, args: Mapping[str, Any]) -> None:
-    """An empty capture window: a capture open with something in it goes to Drafts first (release 5.77, decision 337).
-    With "blank" false, the open capture stays, with that type checked."""
+    """An empty capture window (release 5.77, decision 337): since release 5.253 (decision 1156) another one beside a
+    capture window holding words, up to four, and at four the last-used one, its capture to Drafts first. With "blank"
+    false, the last-used capture window as it is, with that type checked."""
     if args["blank"]:
-        app.window.open_blank(args["mode"])
+        app.host.blank(args["mode"])
     else:
-        app.window.show_capture(mode=args["mode"], keep=True)
+        app.host.open(mode=args["mode"], keep=True)
 
 
 def _capture_pin(app: CaptureApp, _args: Mapping[str, Any]) -> None:
-    app.window.pin()
+    app.host.last.pin()  # the last-used capture window (release 5.253, decision 1157)
 
 
 def _capture_selection(app: CaptureApp, _args: Mapping[str, Any]) -> None:
@@ -54,7 +55,7 @@ def _capture_selection(app: CaptureApp, _args: Mapping[str, Any]) -> None:
 
 
 def _capture_meeting(app: CaptureApp, _args: Mapping[str, Any]) -> None:
-    app.window.show_capture(meeting=True)
+    app.host.open(meeting=True)  # a command: another window beside one holding words (release 5.253, decision 1156)
 
 
 def _capture_recent(app: CaptureApp, _args: Mapping[str, Any]) -> None:
@@ -64,8 +65,9 @@ def _capture_recent(app: CaptureApp, _args: Mapping[str, Any]) -> None:
 
 
 def _today_new_item(app: CaptureApp, _args: Mapping[str, Any]) -> None:
-    """Ctrl+Shift+D's command, not a way of its own (release 5.99, the consolidation plan's decision 393)."""
-    app.window.open_quick_task()
+    """Ctrl+Shift+D's command, not a way of its own (release 5.99, the consolidation plan's decision 393), on the last-used
+    capture window (release 5.253)."""
+    app.host.quick_task()
 
 
 def _today_panel(app: CaptureApp, args: Mapping[str, Any]) -> None:

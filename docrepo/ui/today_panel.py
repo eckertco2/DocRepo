@@ -2244,7 +2244,8 @@ class TodayPanel(QWidget):
 
     def drop_on(self, task_id: str, kind: str = "", paths: list[str] | None = None, found: DropRead | None = None) -> None:
         """Decision 407: the capture window, opened as an Update on the task, with what was dropped in it, as if it had
-        been dropped there. A capture it was holding goes to Drafts first, as any open for a task does."""
+        been dropped there. A capture window holding words stays as it is, and another opens for the drop, up to four
+        (release 5.253, ``BrowseWindow.drop_on_task``), as any open for a task does."""
         self.browse.drop_on_task(task_id, kind, paths, found)
 
     def _update_state(self) -> None:

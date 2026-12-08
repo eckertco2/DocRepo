@@ -18,13 +18,16 @@ Outlook emails and web links on while finding them in Outlook and File Explorer.
 The main hotkey, its open button, F12, or double-clicking its top line bring the full window back, on the same capture.
 Ctrl+Enter saves; Esc closes it, and anything unsaved goes to Drafts, as the full window's does (release 5.77, decision
 334). It stays where it's moved to until DocRepo restarts.
+
+Since release 5.253 (decision 1160) each of up to four capture windows can be pinned: each pinned window stacks up from
+the bottom right, one above another, then in a column to the left on a screen too short for them.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QCursor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget
 
@@ -50,6 +53,8 @@ WIDTH, HEIGHT, MARGIN = 320, 236, 16
 HEAD = 32
 #: Each row's height, so nothing moves as rows fill and empty.
 ROW = 26
+#: The room between two pinned windows stacked up from the bottom right (release 5.253, decision 1160).
+STACK_GAP = 8
 
 
 def what_was_added(capture: CaptureWindow) -> str:
@@ -326,14 +331,41 @@ class PinWindow(QWidget):
             self.desc.setFocus()
 
     def place(self) -> None:
-        """At the bottom right of the screen the capture window (or the mouse) is on, or where it was last moved to."""
+        """At the bottom right of the screen the capture window (or the mouse) is on, or where it was last moved to. With
+        another capture window pinned there (release 5.253, decision 1160), it stacks up above it, one above another, and
+        when there's no room above, in a column to the left, from the bottom again."""
         if self._moved is not None and any(s.availableGeometry().contains(self._moved) for s in QGuiApplication.screens()):
             self.move(self._moved)
             return
         at = self.capture.geometry().center() if self.capture.isVisible() else QCursor.pos()
         screen = QGuiApplication.screenAt(at) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
-        self.move(area.x() + area.width() - WIDTH - MARGIN, area.y() + area.height() - HEIGHT - MARGIN)
+        right, bottom = area.x() + area.width() - WIDTH - MARGIN, area.y() + area.height() - HEIGHT - MARGIN
+        x, y = right, bottom
+        taken = self._others()
+        while any(QRect(x, y, WIDTH, HEIGHT).intersects(g) for g in taken):
+            if y - HEIGHT - STACK_GAP >= area.y():  # the next place up
+                y -= HEIGHT + STACK_GAP
+            elif x - WIDTH - STACK_GAP >= area.x():  # no room above: a column to the left, from the bottom again
+                x, y = x - WIDTH - STACK_GAP, bottom
+            else:  # no room anywhere: the bottom right, over the others
+                x, y = right, bottom
+                break
+        self.move(x, y)
+
+    def _others(self) -> list[QRect]:
+        """Where the other capture windows' pinned windows are, those shown (release 5.253)."""
+        host = getattr(self.capture, "host", None)
+        if host is None:
+            return []
+        return [w.pin_window.geometry() for w in host.windows
+                if w is not self.capture and w.pin_window is not None and w.pin_window.isVisible()]
+
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Activated, its capture window is the last-used one, which the hotkeys act on (release 5.253, decision 1157)."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.capture._used()
 
     # ---- the top line moves it; double-clicking it brings the full window back ----
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name

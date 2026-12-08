@@ -97,7 +97,7 @@ class _MessageFilter(QAbstractNativeEventFilter):
             self.app.hotkey_actions[msg.wParam]()
             return True, 0
         if self.show_id and msg.message == self.show_id:
-            self.app.window.show_capture()
+            self.app.host.open()  # the last-used capture window (release 5.253, decision 1157)
             return True, 0
         if self.browse_id and msg.message == self.browse_id:
             self.app.show_browse()
@@ -124,9 +124,12 @@ class CaptureApp(QObject):
         ctx.start_backup = self.start_backup
         self._backup_thread: threading.Thread | None = None
         self.backup_finished.connect(self._backup_done)
+        # Window 1, made at start-up and never deleted (release 5.253, decision 1157): every global hotkey is registered on
+        # its handle, and its title is what a second copy finds. The others, up to four, are the host's to make on need.
         self.window = CaptureWindow(ctx)
         self.hwnd = int(self.window.winId())
         self.browse = BrowseWindow(ctx, self.window)
+        self.host = self.browse.capture_host  # the capture windows (``capture_host.CaptureHost``), made around window 1
         self.wheels = Wheels(self)  # the navigation wheels (release 5.41)
         ctx.wheel_palette = self.wheels.palette_commands
         ctx.open_summary = self.wheels.quick_summary  # the quick summary, from a page or Ctrl+K (release 5.131)
@@ -136,10 +139,11 @@ class CaptureApp(QObject):
         ctx.open_lookup = self.wheels.glossary_lookup_from_palette  # the glossary lookup, from Ctrl+K (release 5.172)
         self.panel: TodayPanel | None = None  # the Today side panel, made the first time it opens (release 5.43)
         menu = QMenu()
-        menu.addAction("New capture", lambda: self.window.show_capture())
-        menu.addAction("Drafts…", lambda: self.window.open_drafts())  # captures closed before they were saved (release 5.77)
+        # The tray's capture lines act on the last-used capture window (release 5.253, decision 1157).
+        menu.addAction("New capture", lambda: self.host.open())
+        menu.addAction("Drafts…", lambda: self.host.last.open_drafts())  # captures closed before they were saved (release 5.77)
         menu.addAction("Open browse tool", lambda: self.show_browse())
-        menu.addAction("Mods log", lambda: self.window.show_capture(mods=True))
+        menu.addAction("Mods log", lambda: self.host.open(mods=True))
         self.pause_action = QAction("Pause hotkeys", menu)
         self.pause_action.triggered.connect(self.toggle_pause)
         menu.addAction(self.pause_action)
@@ -158,17 +162,18 @@ class CaptureApp(QObject):
         self.filter = _MessageFilter(self)
         qt.installNativeEventFilter(self.filter)
         self.registered: list[int] = []
-        #: What each hotkey's Windows ID does (hotkey.HOTKEYS).
+        #: What each hotkey's Windows ID does (hotkey.HOTKEYS). The capture window's act on the last-used one (release 5.253,
+        #: decision 1157).
         self.hotkey_actions: dict[int, Callable[[], None]] = {
             hotkey.HOTKEY_IDS["hotkey"]: self.toggle_window,
             hotkey.HOTKEY_IDS["browse_hotkey"]: lambda: self.show_browse(),
-            hotkey.HOTKEY_IDS["note_hotkey"]: lambda: self.window.open_with_hotkey("note"),
-            hotkey.HOTKEY_IDS["new_task_hotkey"]: lambda: self.window.open_with_hotkey("new_task"),
-            hotkey.HOTKEY_IDS["update_hotkey"]: lambda: self.window.open_with_hotkey("update"),
-            hotkey.HOTKEY_IDS["agenda_hotkey"]: lambda: self.window.open_with_hotkey("agenda"),
-            hotkey.HOTKEY_IDS["today_hotkey"]: lambda: self.window.open_quick_task(),  # the wheels' today.new_item runs it too (release 5.99)
-            hotkey.HOTKEY_IDS["pin_hotkey"]: self.window.toggle_pin,
-            hotkey.HOTKEY_IDS["outlook_hotkey"]: self.window.add_selected_email,
+            hotkey.HOTKEY_IDS["note_hotkey"]: lambda: self.host.with_hotkey("note"),
+            hotkey.HOTKEY_IDS["new_task_hotkey"]: lambda: self.host.with_hotkey("new_task"),
+            hotkey.HOTKEY_IDS["update_hotkey"]: lambda: self.host.with_hotkey("update"),
+            hotkey.HOTKEY_IDS["agenda_hotkey"]: lambda: self.host.with_hotkey("agenda"),
+            hotkey.HOTKEY_IDS["today_hotkey"]: lambda: self.host.quick_task(),  # the wheels' today.new_item runs it too (release 5.99)
+            hotkey.HOTKEY_IDS["pin_hotkey"]: lambda: self.host.last.toggle_pin(),
+            hotkey.HOTKEY_IDS["outlook_hotkey"]: lambda: self.host.last.add_selected_email(),
             hotkey.HOTKEY_IDS["today_panel_hotkey"]: lambda: self.today_panel_action("hotkey"),
             hotkey.HOTKEY_IDS["progress_hotkey"]: lambda: self.wheels.log_progress(),  # release 5.139, decision 583
             hotkey.HOTKEY_IDS["lookup_hotkey"]: lambda: self.wheels.glossary_lookup(),  # release 5.172, decision 808
@@ -238,7 +243,7 @@ class CaptureApp(QObject):
         else:
             self.register_hotkey()
         self.pause_action.setText("Resume hotkeys" if self.paused else "Pause hotkeys")
-        self.window.hotkey_label.setText("Hotkeys paused" if self.paused else self.ctx.settings.hotkey)
+        self.host.set_hotkey_words("Hotkeys paused" if self.paused else self.ctx.settings.hotkey)  # every capture window's
         self.notify("Hotkey", "Hotkeys paused. They do nothing until you resume them." if self.paused else "Hotkeys resumed.")
 
     def show_browse(self, view: str | None = None, task: str | None = None) -> None:
@@ -254,14 +259,14 @@ class CaptureApp(QObject):
         if "task_cards" in keys:
             self.browse.task_cards.hide()
         if any(k in ("links_keep", "links_drop", "other_links") for k in keys):
-            self.window.links_changed()
+            self.host.each(lambda w: w.links_changed())  # every capture window's (release 5.253, decision 1159)
             self.browse.settings_view.show_link_lists()
         if any(k in hotkey.HOTKEY_IDS or k == "wheel_hotkeys" for k in keys):
             self.unregister_hotkeys()
             self.paused = False
             self.pause_action.setText("Pause hotkeys")
             self.register_hotkey()
-            self.window.hotkey_label.setText(self.ctx.settings.hotkey)
+            self.host.set_hotkey_words(self.ctx.settings.hotkey)
 
     def wheels_changed(self) -> None:
         """The config file's wheels changed: their hotkeys follow, and Settings' boxes."""
@@ -280,16 +285,13 @@ class CaptureApp(QObject):
         self.panel.action(do)
 
     def toggle_window(self) -> None:
-        if self.window.pinned:  # the main hotkey brings a pinned capture back in full (mods log round 3, M0054)
-            self.window.unpin()
-        elif self.window.isVisible() and self.window.isActiveWindow():
-            self.window.hide()
-        else:
-            self.window.show_capture()
+        """The main hotkey, on the last-used capture window (release 5.253, decision 1157): shown, or hidden when it's the
+        active window; a pinned one comes back in full (mods log round 3, M0054)."""
+        self.host.toggle()
 
     def _tray_clicked(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            self.window.show_capture()
+            self.host.open()
 
     # ---- notifications and reminders ----
     def edit_task_dates(self, task_id: str) -> None:
@@ -467,7 +469,7 @@ class CaptureApp(QObject):
             self.panel.dock.undock()
 
     def quit(self) -> None:
-        self.window.keep_draft(closing=True)  # an open capture waits in Drafts for the next start (release 5.77)
+        self.host.keep_all()  # each open capture waits in Drafts for the next start (release 5.77), every window's (5.253)
         self.give_back_strip()
         self.unregister_hotkeys()
         self.tray.hide()

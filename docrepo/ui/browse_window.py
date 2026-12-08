@@ -145,12 +145,15 @@ NO_PAGE_VIEWS = ("capacity", "settings", "timeline", "priorities")
 
 
 class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelLists, DocumentLists, CaptureLists, ActivityList, PlanningHooks, PageCommands, NotesPages, QWidget):
-    """The browse tool's window. ``capture`` is the capture window it opens for new captures and updates."""
+    """The browse tool's window. ``capture`` is the capture window it opens for new captures and updates: since release
+    5.253 the last-used of up to four, which ``capture_host`` keeps, made around the one it's given."""
 
     def __init__(self, ctx: AppContext, capture=None) -> None:
         super().__init__(None, Qt.WindowType.Window)
         self.ctx = ctx
-        self.capture = capture
+        #: The capture windows (release 5.253, ``capture_host.CaptureHost``), made at the end of ``__init__`` around
+        #: ``capture``; None when there's no capture window.
+        self.capture_host = None
         ctx.save_open_pages = self.save_open_notes  # before the capture window adds a note to a page (release 5.69)
         ctx.open_capture_page = lambda cid: (self.show_browse(), self.go_capture(cid))  # an email captured before (release 5.93)
         self.setObjectName("browse")
@@ -243,8 +246,22 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         # All notes (release 5.140): two shortcuts on one key where focus is would fire neither.
         for keys, handler in (("Alt+Right", lambda: review_list.go(self)), ("Alt+Left", lambda: review_list.go(self, back=True))):
             QShortcut(QKeySequence(keys), self.middle, context=Qt.ShortcutContext.WidgetWithChildrenShortcut, activated=handler)
-        if capture is not None:
-            capture.saved.connect(self.capture_saved)
+        self.capture = capture  # the capture windows' host, around it (release 5.253), which sends each save to capture_saved
+
+    @property
+    def capture(self):
+        """The last-used capture window (release 5.253, decision 1157), or None when the capture window isn't running."""
+        return self.capture_host.last if self.capture_host is not None else None
+
+    @capture.setter
+    def capture(self, window) -> None:
+        """The capture windows, made around ``window`` (window 1); None for none, as some tests have it."""
+        if window is None:
+            self.capture_host = None
+            return
+        from docrepo.ui.capture_host import CaptureHost  # the capture window's module, loaded only with one
+
+        self.capture_host = CaptureHost(self.ctx, window, self)
 
     # ================= building the window =================
     def _build(self) -> None:
@@ -1297,12 +1314,15 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.say(dialog.outcome)
 
     # ================= the capture window =================
-    def open_capture(self, **options) -> None:
-        """Open the capture window: on a task with one capture type checked, with an agenda, or to make a task from a capture."""
-        if self.capture is None:
+    def open_capture(self, **options):
+        """Open the capture window: on a task with one capture type checked, with an agenda, or to make a task from a capture.
+        Since release 5.253 (decisions 1155 and 1156) a command opens another window beside one holding words, up to four
+        (``CaptureHost.open``). Returns the window it opened in, for a drop or an Undo to reach, or None when the capture
+        window isn't running."""
+        if self.capture_host is None:
             self.say("The capture window isn't running. Start DocRepo with: python -m docrepo app", error=True)
-            return
-        self.capture.show_capture(**options)
+            return None
+        return self.capture_host.open(**options)
 
     def capture_for_selected(self, mode: str) -> None:
         """A note (N), a new task under it (T) or an update (U) for the selected task; "agenda" (A) is an update with the
@@ -1508,10 +1528,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         out = self._do(lambda: edits.close_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, how, self._now(), self.model()))
         if not out:
             return
-        opened = ""
+        opened, opened_in = "", None
         if how == "Discussed" and item.subject:
             opened = f"Discussed at {self.model().target_name(item.target)}: "
-            self.open_capture(task=item.subject, mode="update", content=opened)
+            opened_in = self.open_capture(task=item.subject, mode="update", content=opened)  # one of up to four (release 5.253)
             words = f"{self.model().task(item.subject).title}: discussed. Type what was decided and save, or press Esc to skip."
         else:
             words = out.message
@@ -1520,8 +1540,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             if not self._do(lambda: edits.reopen_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model())):
                 return
             kept = ""
-            if opened:
-                kept = self.capture.drop_if_untouched(item.subject, opened)
+            if opened and opened_in is not None:
+                kept = opened_in.drop_if_untouched(item.subject, opened)
             self.say(f"Back on the agenda as it was.{kept}")
 
         self.say_undo(words, undo)

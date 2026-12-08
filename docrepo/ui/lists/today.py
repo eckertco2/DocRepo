@@ -423,10 +423,10 @@ class TodayList:
         if not out:
             return
         task = self.model().tasks.get(item.subject) if item.subject else None
-        opened = ""
+        opened, opened_in = "", None
         if how == "Done" and task is not None and not task.discarded:
             opened = "Done today: "
-            self.open_capture(task=task.id, mode="update", content=opened)
+            opened_in = self.open_capture(task=task.id, mode="update", content=opened)  # one of up to four (release 5.253)
             words = f"{task.title}: done for today. Type the update and save, or close it to skip."
         else:
             words = out.message
@@ -434,7 +434,7 @@ class TodayList:
         def undo() -> None:
             if not self._do(lambda: edits.reopen_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model()), self.sel):
                 return
-            kept = self.capture.drop_if_untouched(task.id, opened) if opened and task is not None and self.capture is not None else ""
+            kept = opened_in.drop_if_untouched(task.id, opened) if opened and task is not None and opened_in is not None else ""
             if tell is not None:
                 tell(f"Back on Today.{kept}", None)
             self.say(f"Back on Today.{kept}")
@@ -466,14 +466,16 @@ class TodayList:
     def drop_on_task(self, task_id: str, kind: str = "", paths: list[str] | None = None, found=None) -> None:
         """A drop on a task in the Today view or the Today side panel (decisions 407 and 419): the capture window, opened as
         an Update on the task, with what was dropped in it, as if it had been dropped there. ``found``: what DocRepo's own
-        drop target took, for an email or a file only a program holds. A capture it was holding goes to Drafts first."""
-        self.open_capture(task=task_id, mode="update")
-        if self.capture is None:
+        drop target took, for an email or a file only a program holds. Since release 5.253 (decision 1156) a capture window
+        holding words stays as it is and another opens for the drop, up to four; at four the last-used one's capture goes
+        to Drafts first. The drop lands in the window it opened; an Update on the task open already takes it."""
+        w = self.open_capture(task=task_id, mode="update")
+        if w is None:
             return
         if found is not None:
-            self.capture.take_drop(found)
+            w.take_drop(found)
         elif kind:
-            self.capture.dropped(kind, list(paths or []))
+            w.dropped(kind, list(paths or []))
 
     def _today_actions(self, item_id: int, task_id: str | None, work: bool = True) -> list[tuple[str, Callable[[], None], str]]:
         """A Today item's actions, its strip and the top of its right-click menu. A task has Edit (Edit task), Note, Later… and,

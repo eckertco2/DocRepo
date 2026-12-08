@@ -20,6 +20,7 @@ from docrepo import capacity, captures, db, drafts, prompts  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.sample import load_sample  # noqa: E402
+from docrepo.ui.capture_host import CaptureHost  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
 from docrepo.ui.drop_target import DropRead, Dropped  # noqa: E402
@@ -125,6 +126,8 @@ def test_the_main_hotkey_and_a_types_hotkey_keep_it(window, ctx):
 
 
 def test_a_command_for_a_task_starts_afresh(window, ctx):
+    """A window on its own, as at four windows (release 5.253, decision 1155): below four, the host opens another
+    (``test_capture_host.py``)."""
     typed(window, "Notes for the crane")
     window.show_capture(task=RIGGING, mode="note")  # the browse tool's N on a task
     assert window.content.toPlainText() == "" and window.task == RIGGING
@@ -293,6 +296,8 @@ def test_the_old_draft_files_move_in(ctx):
     make, made = windows(ctx)
     try:
         w = make()
+        assert (system / "capture-draft.json").exists()  # not as a window is made (release 5.253), but once, at start-up:
+        CaptureHost(ctx, w)  # as the host is made around window 1 (decision 1158)
         assert not (system / "capture-draft.json").exists() and not (system / "capture-draft-aside.json").exists()
         found = listed(ctx)
         assert [d.data["content"] for d in found] == ["Release 5.8's draft", "Set aside"]  # newest first
