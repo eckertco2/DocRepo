@@ -6,8 +6,9 @@ row's right-click menu and Find files' rows. ``docrepo.ui.task_menus`` makes the
   Move…, Put under…, Also put under…, Remove from under… and Discard…. One that doesn't apply is greyed, its tip saying
   why; with several parents, Move… and Remove from under… open a list of them. A quick task, under the built-in Quick
   tasks, has Put under…, which takes it out of Quick tasks in one step (release 5.99, decision 394).
-- **Add to** is Today (D), or On Today ✓ when it's there, then the open meetings, those with open items first, then
-  "An agenda…" (A, a person's or another task's), each opening an Update capture with that agenda.
+- **Add to** is Today (D), or On Today ✓ when it's there, then the open meetings still to come, those with open items
+  first, then "An agenda…" (A, a person's or another task's), each opening an Update capture with that agenda. A meeting
+  already held isn't listed (release 5.238, decision 1051): An agenda… finds it, by its name typed in the agenda box.
 
 An entry names what it does (``do``) and its arguments; it never holds a callable, so the same list is tested as data.
 """
@@ -157,8 +158,9 @@ def kind_entries(m: Model, task_id: str) -> list[Entry]:
 
 
 def add_to_entries(m: Model, task_id: str, today: date) -> list[Entry]:
-    """The Add to menu (decision 392): Today, or On Today ✓; the open meetings with their next dates; anyone else. A
-    collection isn't work, so Today is greyed for one (release 5.167, decision 780)."""
+    """The Add to menu (decision 392): Today, or On Today ✓; the open meetings still to come, with their next dates (not
+    one already held, release 5.238, decision 1051); anyone else. A collection isn't work, so Today is greyed for one
+    (release 5.167, decision 780)."""
     t = m.tasks.get(task_id)
     if t is not None and t.collection:
         out = [Entry("Today", enabled=False, tip="A collection isn't work: put one of its tasks on Today.")]
@@ -167,7 +169,7 @@ def add_to_entries(m: Model, task_id: str, today: date) -> list[Entry]:
     else:
         out = [Entry("Today   ·   your list for today, straight away", "today", key="D")]
     out.append(SEPARATOR)
-    for meeting in meetings_for_menu(m, task_id):
+    for meeting in meetings_for_menu(m, task_id, today):
         when = m.meeting_when(meeting.id, today)
         out.append(Entry(f"{meeting.title}   ·   {meeting.recurrence + ', next ' + when if meeting.recurrence else 'One-off, ' + when}",
                          "agenda", (meeting.id,)))

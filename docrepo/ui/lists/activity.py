@@ -108,12 +108,15 @@ class ActivityList:
         self._button("Copy as Markdown", self.copy_activity, tip="Copy what's shown, as Markdown")
         if not a["select"]:
             return
-        # Select's bar: how many are ticked, the agenda to add them to, and Add to agenda (decision 72).
+        # Select's bar: how many are ticked, the agenda to add them to, and Add to agenda (decision 72). The agendas are the
+        # open meetings still to come, then Today and the people; a meeting already held isn't one (release 5.238, decision
+        # 1051: there's no box to type its name in), and a target kept from before that has since been held falls to the
+        # first row, as any missing target does.
         self._act_count = QLabel()
         self._filter_widget(self._act_count)
         target = QComboBox()
         target.setAccessibleName("Add to")
-        for t in m.open_meetings():
+        for t in m.meetings_to_come(today):
             when = m.meeting_when(t.id, today)
             target.addItem(f"{t.title}{f', {when}' if when else ''}", t.id)
         target.addItem("Today", TODAY)
