@@ -1,7 +1,8 @@
 """Glossaries in the browse tool (release 5.171, the design workspace's glossaries plan, decisions 804 to 806), driven
 offscreen over the sample data with a made-up equipment list: the view beside Tagged labels, Import… through the form
 with every column kept and the tag column guessed, Add these to the tag list too, a glossary's page with Find in rows,
-Import again's preview, Rename and Remove, and the pages they write."""
+Import again's preview, Rename and Remove, and the pages they write; and (release 5.239, decisions 1056 and 1057) the
+Lookup column, Search it only when named, a big import starting only when named, and Remove taking it off both lists."""
 from __future__ import annotations
 
 import os
@@ -21,6 +22,7 @@ from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
 from docrepo.ui.glossary_import_dialog import GlossaryImportDialog  # noqa: E402
 from docrepo.ui.lists import glossaries as glossary_list  # noqa: E402
+from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE  # noqa: E402
 from docrepo.views import VIEW_IDS  # noqa: E402
 
 NOW = datetime(2026, 11, 18, 21, 30)
@@ -160,3 +162,80 @@ def test_a_failed_import_leaves_nothing(browse, ctx, tmp_path):
     dialog.import_now()
     assert glossaries.all_glossaries(ctx.conn) == [] and dialog.outcome == ""
     dialog.deleteLater()
+
+
+# ---- release 5.239: searched by default, or only when named (decisions 1056 and 1057) ----
+def bar_labels(w) -> list[str]:
+    lay = w.actions_layout
+    return [lay.itemAt(i).widget().text() for i in range(lay.count()) if lay.itemAt(i).widget()]
+
+
+def lookup_cell(w, gid: int) -> str:
+    item = next(i for i in w.tree.items() if i.data(0, KEY_ROLE) == ("glossary", str(gid)))
+    return item.data(3, HTML_ROLE)
+
+
+def big_sheet(path, rows: int) -> None:
+    path.write_text("Tag,Description\n" + "".join(f"T-{n:05d},Made-up part {n}\n" for n in range(rows)), encoding="utf-8")
+
+
+def test_the_lookup_column_and_the_page_s_switch(browse, ctx, tmp_path):
+    path = tmp_path / "Equipment.csv"
+    path.write_text(SHEET, encoding="utf-8")
+    import_through_the_form(browse, path)
+    glossary_list.import_new(browse)
+    gid = glossaries.all_glossaries(ctx.conn)[0].id
+    assert browse.tree.headerItem().text(3) == "Lookup"
+    assert lookup_cell(browse, gid) == "By default" and ctx.settings.glossary_named_only == []
+    assert "Searched by default" in browse.page.toPlainText()
+    assert "Search it only when named" in bar_labels(browse) and "Search it by default" not in bar_labels(browse)
+    glossary_list.set_by_default(browse, gid, False)
+    assert ctx.settings.glossary_named_only == [str(gid)]
+    assert Settings.load(ctx.data_root).glossary_named_only == [str(gid)]  # kept in settings.json
+    assert "Only when named" in lookup_cell(browse, gid)
+    assert "Only when named: the lookup searches it when you type “Equipment:” first" in browse.page.toPlainText()
+    assert "Search it by default" in bar_labels(browse) and "Search it only when named" not in bar_labels(browse)
+    glossary_list.set_by_default(browse, gid, True)
+    assert ctx.settings.glossary_named_only == [] and lookup_cell(browse, gid) == "By default"
+    assert "glossary_named_only" not in (ctx.data_root / "Config" / "settings.json").read_text(encoding="utf-8")
+
+
+def test_a_big_import_starts_only_when_named(browse, ctx, tmp_path):
+    said: list[str] = []
+    browse.say = lambda text, error=False: said.append(text)
+    big = tmp_path / "Plant tags.csv"
+    big_sheet(big, 5_001)
+    import_through_the_form(browse, big)
+    glossary_list.import_new(browse)
+    g = glossaries.all_glossaries(ctx.conn)[0]
+    assert g.rows == 5_001 and ctx.settings.glossary_named_only == [str(g.id)]
+    assert "It has 5,001 rows, so the lookup searches it only when it's named: type “Plant tags:” first." in said[-1]
+    assert Settings.load(ctx.data_root).glossary_named_only == [str(g.id)]
+    small = tmp_path / "Spares.csv"
+    big_sheet(small, 5_000)
+    import_through_the_form(browse, small)
+    glossary_list.import_new(browse)
+    s = next(x for x in glossaries.all_glossaries(ctx.conn) if x.name == "Spares")
+    assert s.rows == 5_000 and str(s.id) not in ctx.settings.glossary_named_only and "only when it's named" not in said[-1]
+    glossary_list.set_by_default(browse, g.id, True)  # the owner's choice, which Import again keeps
+    import_through_the_form(browse, big)
+    glossary_list.import_again(browse, g.id)
+    assert ctx.settings.glossary_named_only == [] and "only when it's named" not in said[-1]
+    glossary_list.set_by_default(browse, s.id, False)
+    import_through_the_form(browse, small)
+    glossary_list.import_again(browse, s.id)
+    assert ctx.settings.glossary_named_only == [str(s.id)]
+
+
+def test_remove_takes_it_off_both_lists(browse, ctx, tmp_path):
+    path = tmp_path / "Equipment.csv"
+    path.write_text(SHEET, encoding="utf-8")
+    import_through_the_form(browse, path)
+    glossary_list.import_new(browse)
+    gid = glossaries.all_glossaries(ctx.conn)[0].id
+    glossary_list.set_by_default(browse, gid, False)
+    ctx.settings.glossary_recent = [str(gid), "99"]
+    glossary_list.remove(browse, gid)
+    assert ctx.settings.glossary_named_only == [] and ctx.settings.glossary_recent == ["99"]
+    saved = Settings.load(ctx.data_root)
+    assert saved.glossary_named_only == [] and saved.glossary_recent == ["99"]
