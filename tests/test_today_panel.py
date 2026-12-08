@@ -1352,3 +1352,82 @@ def test_details_on_the_menu_and_enter_open_the_detail(app, panel, monkeypatch):
     panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id == "T000008"))
     key(panel, Qt.Key.Key_Return)
     assert panel.detail_id() == ("task", row.item_id, "T000008")
+
+
+# ---- release 5.241 (docs/mods/group-b-2026-12-03-plan.md): M and Discussion or meeting… (1069), hover off (1073) ----
+def _discussions(app, monkeypatch) -> list:
+    """The capture window's opening, faked: the options it was opened with."""
+    opened: list = []
+    monkeypatch.setattr(app.browse, "open_capture", lambda **options: opened.append(options))
+    return opened
+
+
+def test_m_opens_a_discussion_on_the_keyboards_row(app, panel, monkeypatch):
+    """Decision 1069: M on the keyboard's row is Discussion or meeting on its task; on a note's row, or with Shift, nothing."""
+    put_on_today(app)
+    note_on_today(app)
+    panel.take_keyboard()
+    opened = _discussions(app, monkeypatch)
+    panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id is None))
+    key(panel, Qt.Key.Key_M)
+    assert opened == []
+    panel._move_cursor(next(i for i, r in enumerate(panel.rows) if r.task_id == "T000008"))
+    QApplication.sendEvent(panel, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_M, Qt.KeyboardModifier.ShiftModifier))
+    assert opened == []
+    key(panel, Qt.Key.Key_M)
+    assert opened == [{"task": "T000008", "meeting": True}]
+
+
+def test_a_rows_menu_has_discussion_or_meeting_after_update(app, panel, monkeypatch):
+    put_on_today(app)
+    opened = _discussions(app, monkeypatch)
+    shown = []
+
+    def run(menu, at):
+        lines = [a for a in menu.actions() if a.text()]
+        words = [a.text().split("\t")[0] for a in lines]
+        shown.append(words)
+        lines[words.index("Discussion or meeting…")].trigger()
+
+    monkeypatch.setattr(panel, "run_menu", run)
+    panel.row_menu(next(r for r in panel.rows if r.task_id == "T000008"), QPoint(0, 0))
+    words = shown[-1]
+    assert words.index("Discussion or meeting…") == words.index("Update…") + 1
+    assert opened == [{"task": "T000008", "meeting": True}]
+
+
+def _click_top(panel) -> None:
+    from PySide6.QtTest import QTest
+
+    QTest.mouseClick(panel.top, Qt.MouseButton.LeftButton)
+
+
+def test_with_hover_off_a_click_widens_it_and_only_a_second_click_narrows_it(app, panel):
+    """Decision 1073: with ``"hover": false`` the pointer leaving no longer narrows it after a top-line click; a second
+    click does."""
+    clock = [0]
+    panel.clock = lambda: clock[0]
+    panel.hover.enabled = False
+    _click_top(panel)
+    assert panel.hover.wide and panel.target_width() == panel.wide_width()
+    panel.leaveEvent(QEvent(QEvent.Type.Leave))
+    clock[0] = panel.hover.contract_ms + 10_000
+    panel._hover_tick()
+    assert panel.hover.wide and not panel.hover.waiting()
+    _click_top(panel)
+    assert not panel.hover.wide and panel.target_width() == panel.rest_width()
+
+
+def test_with_hover_on_a_second_click_leaves_it_wide(app, panel):
+    _click_top(panel)
+    assert panel.hover.wide
+    _click_top(panel)
+    assert panel.hover.wide
+
+
+def test_the_panels_keys_list_m():
+    from docrepo.ui import keymap
+
+    keys = dict(keymap.PANEL_KEYS)
+    assert keys["M"].startswith("Discussion or meeting") and "docked to stay wide" in keys["Esc"]
+    assert [k for k, _ in keymap.PANEL_KEYS].index("M") == [k for k, _ in keymap.PANEL_KEYS].index("Shift+W") + 1

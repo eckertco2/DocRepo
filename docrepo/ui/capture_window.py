@@ -1425,9 +1425,11 @@ class CaptureWindow(QWidget):
         else:
             self._place()
             bring_to_front(self)  # restored if it was minimized (release 5.106, decision 405)
-            target = (self.mods.text if mods else self.agenda.edit if agenda_focus else self.meet_name if self.meeting_on and not self.meet_name.text()
+            target = (self.mods.text if mods else self.agenda.edit if agenda_focus else self.meet_name if self._meet_name_first()
                       else self.title if "new_task" in self.types and not self.title.text() else self.content)
             target.setFocus()
+            if target is self.meet_name:  # a discussion's name as it started, selected so typing replaces it (release 5.241)
+                self.meet_name.selectAll()
         self.read_items()
         self._sync_drafts()
         if note:
@@ -1566,11 +1568,22 @@ class CaptureWindow(QWidget):
         self._clear_found()
         self.read_items()
         if focus:
-            (self.meet_name if self.meeting_on and not self.meet_name.text() else self.content).setFocus()
+            if self._meet_name_first():
+                self.meet_name.setFocus()
+                self.meet_name.selectAll()  # a discussion's name as it started, typed over (release 5.241, decision 1070)
+            else:
+                self.content.setFocus()
+
+    def _meet_name_first(self) -> bool:
+        """The name box takes the cursor: empty, or a new meeting's name as it started ("2026-12-03 Discussion"), not typed
+        (release 5.241, decision 1070). A regular or one-off meeting's starts in the notes, as before."""
+        return self.meeting_on and (not self.meet_name.text()
+                                    or (not self._meet_name_typed and meeting_case(self.ctx.model(), self.task) == "new"))
 
     def _fill_meet_name(self) -> None:
         """The meeting's name, unless you typed one: a regular meeting's by today's date ("2026-10-08 Business team meeting",
-        release 5.216), a one-off's own, else empty."""
+        release 5.216), a one-off's own, a new meeting's under a task that isn't a meeting by today's date and Discussion
+        ("2026-12-03 Discussion", release 5.241, decision 1070) until you name it, else empty."""
         m = self.ctx.model()
         case = meeting_case(m, self.task)
         if not self._meet_name_typed:
@@ -1579,7 +1592,8 @@ class CaptureWindow(QWidget):
         t = m.tasks.get(self.task) if self.task else None
         self.meet_what.setText(f"This time's meeting: a new subtask of {t.title}, In progress until you close it." if case == "regular" else
                                "This meeting, as it is." if case == "oneoff" else
-                               f"A new meeting under {t.title}." if t else "A new top-level meeting. Pick a task at the top to put it under one.")
+                               f"A new meeting under {t.title}, named by today's date until you name it." if t else
+                               "A new top-level meeting. Pick a task at the top to put it under one.")
 
     def _meet_typed(self, _: str) -> None:
         self._meet_name_typed = True

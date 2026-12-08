@@ -12,6 +12,14 @@ nothing and the line is greyed.
 
 Every Windows call goes through one ``api`` object (``appbar.WindowsApi``); ``API``, here, is the stand-in tests put in its
 place. Nothing here ever docks on this computer: the tests run offscreen, with the stand-in.
+
+Release 5.241 (the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decisions 1071 and 1072, amending 833's
+strip for this case): **Stay wide while docked**, a ticked line right under Dock at this edge (``today_panel_docked_wide``
+in ``app_state``, off to start; greyed unless the panel is docked or can be), asks Windows for a strip the panel's width
+widened, and pins the panel wide (``Hover.pin``): windows stop at its wide edge and it never narrows, Esc and closing
+included. The grip then sets the width widened and moves the strip. A refusal of the wider strip is a refusal as any:
+the panel floats and Dock at this edge is unticked, while Stay wide keeps its tick for next time. Undocked, the tick does
+nothing. Decision 1074: the two Resets on the top line's menu move a docked strip too.
 """
 from __future__ import annotations
 
@@ -36,6 +44,13 @@ log = logging.getLogger(__name__)
 DOCKED_KEY = "today_panel_docked"
 LINE = "Dock at this edge"
 REFUSED = "Couldn't dock here, so it's floating."
+#: Whether the owner ticked Stay wide while docked (release 5.241, decision 1071), in ``app_state``.
+WIDE_KEY = "today_panel_docked_wide"
+WIDE_LINE = "Stay wide while docked"
+WIDE_TIP = "Docked at its wide width: windows stop at it, and it doesn't narrow. Drag its edge to set the width."
+#: Dock at this edge's tooltip, since release 5.241 saying when it doesn't widen over them.
+DOCK_TIP = ("Maximised windows stop at the panel, as at the taskbar. It still widens over them under the pointer, unless "
+            "it stays wide.")
 #: The stand-in for Windows that tests put here. None: Windows' own, where there is one (``appbar.system_api``).
 API: appbar.Api | None = None
 
@@ -71,10 +86,33 @@ class Dock:
             self.undock()
         self.panel.place_window(animate=False)
 
+    # ---- Stay wide while docked (release 5.241, decisions 1071 and 1072) ----
+    def wide_wanted(self) -> bool:
+        """Whether the owner ticked Stay wide while docked. It does nothing until the panel is docked."""
+        return db.get_state(self.panel.ctx.conn, WIDE_KEY) == "1"
+
+    def stays_wide(self) -> bool:
+        """Docked, with Stay wide ticked: the strip is the width widened and the panel is pinned wide."""
+        return self.strip is not None and self.wide_wanted()
+
+    def width(self) -> int:
+        """The strip's width in Qt's pixels: the width widened while it stays wide, else the width at rest (decision 833)."""
+        return self.panel.wide_width() if self.wide_wanted() else self.panel.rest_width()
+
+    def set_wide(self, on: bool) -> None:
+        """Stay wide ticked or unticked: kept; docked, the strip asked for again at the new width, which pins the panel
+        wide or lets it narrow; then the panel placed again."""
+        self.panel.ctx.keep_state(WIDE_KEY, "1" if on else "0")
+        if self.strip is not None:
+            self.dock()
+        self.panel.place_window(animate=False)
+
     # ---- Windows ----
     def dock(self) -> bool:
-        """Ask Windows for the strip at the panel's side of its screen, its width at rest: registered once, moved after.
-        True when it's docked; a refusal floats the panel, unticks the line and says so (decision 835)."""
+        """Ask Windows for the strip at the panel's side of its screen, its width at rest, or its width widened while it
+        stays wide (release 5.241): registered once, moved after. True when it's docked, the panel then pinned wide or not
+        as Stay wide says; a refusal floats the panel, unpinned and with its round corners back, unticks the line and says
+        so (decision 835)."""
         if not self.wanted() or not self.panel.user_open:
             return False
         talk = api()
@@ -84,7 +122,7 @@ class Dock:
         ratio = screen.devicePixelRatio()
         g = screen.geometry()
         native = Rect(g.x(), g.y(), round(g.width() * ratio), round(g.height() * ratio))
-        r = dock_rect(native, self.panel.place_.side, round(self.panel.rest_width() * ratio))
+        r = dock_rect(native, self.panel.place_.side, round(self.width() * ratio))
         if self.bar is None:
             self.bar = appbar.AppBar(int(self.panel.winId()), talk)
             if not self._atexit:
@@ -94,19 +132,23 @@ class Dock:
         if got is None:
             self.strip = None
             self.panel.ctx.keep_state(DOCKED_KEY, "0")
+            look.square(self.panel, False)  # floating, its corners round again (release 5.241; 5.178 left them square)
+            self.panel.pin_wide(False)  # floating, it widens and narrows as before (release 5.241)
             self.panel.tell_state(REFUSED, None)
             log.info("Today panel: docking refused; floating")
             return False
         self.strip = got
         look.square(self.panel, True)  # square against the screen's edge (release 5.187)
+        self.panel.pin_wide(self.wide_wanted())  # wide for good while it stays wide (release 5.241, decision 1072)
         return True
 
     def undock(self) -> None:
-        """Give the strip back; nothing when there's none."""
+        """Give the strip back, and let the panel narrow again (release 5.241); nothing when there's none."""
         if self.bar is not None:
             self.bar.undock()
             with contextlib.suppress(RuntimeError):  # at exit the panel may be gone already
                 look.square(self.panel, False)
+                self.panel.pin_wide(False)
         self.strip = None
 
     def rect(self) -> QRect | None:
@@ -124,6 +166,7 @@ class Dock:
         return QRect(left, top, back(s.right, g.x()) - left, back(s.bottom, g.y()) - top)
 
     def moved(self) -> None:
-        """The panel's place or width at rest changed: the strip moves with it."""
+        """The panel's place or width at rest changed, or its width widened while it stays wide (release 5.241): the strip
+        moves with it, at the width now wanted."""
         if self.strip is not None or (self.wanted() and self.panel.user_open):
             self.dock()

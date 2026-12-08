@@ -139,6 +139,50 @@ def test_meeting_notes_with_no_meeting_picked(window):
     assert not window.meeting_on and window.types_box.isVisibleTo(window)
 
 
+# ---- a discussion on a task, named by its day (release 5.241, the design workspace's group-b-2026-12-03-plan.md, decision 1070) ----
+def test_a_discussion_on_a_task_starts_named_by_its_day_and_selected(window):
+    """M on Installation: the name box holds "2026-10-08 Discussion", all of it selected so typing replaces it. Checked by
+    the selection, not focus, which isn't reliable offscreen."""
+    from PySide6.QtTest import QTest
+
+    window.show_capture(task="T000008", meeting=True)
+    assert window.meeting_on and window.meet_name.text() == "2026-10-08 Discussion" and not window._meet_name_typed
+    assert window.meet_name.selectedText() == "2026-10-08 Discussion" and not window.meet_name.isReadOnly()
+    assert window.meet_what.text() == "A new meeting under Installation, named by today's date until you name it."
+    assert window.does.text().startswith("Save makes <b>2026-10-08 Discussion</b>")
+    QTest.keyClicks(window.meet_name, "Crane booking talk")
+    assert window.meet_name.text() == "Crane booking talk" and window._meet_name_typed
+
+
+def test_another_task_picked_refills_an_untyped_name_without_selecting_it(window):
+    window.show_capture(task="T000008", meeting=True)
+    window.set_task("T000012")  # Rigging plan
+    assert window.meet_name.text() == "2026-10-08 Discussion" and window.meet_name.selectedText() == ""
+    assert window.meet_what.text().startswith("A new meeting under Rigging plan")
+
+
+def test_a_regular_meetings_name_isnt_selected_and_alt_m_selects_a_discussions(window):
+    window.show_capture(task="T000010", meeting=True)
+    assert window.meet_name.text() == "2026-10-08 Business team meeting" and window.meet_name.selectedText() == ""
+    assert not window._meet_name_first()
+    window.toggle_meeting()  # off
+    window.set_task("T000008")
+    window.toggle_meeting()  # Alt+M on Installation
+    assert window.meet_name.text() == "2026-10-08 Discussion" and window.meet_name.selectedText() == "2026-10-08 Discussion"
+
+
+def test_a_discussion_saves_with_nothing_typed_in_its_name(window, ctx):
+    window.show_capture(task="T000008", meeting=True)
+    window.content.setPlainText("Crane booked for Tuesday.")
+    window.save()
+    assert not window.isVisible() and ctx.messages[-1][1].startswith("Saved C000026. Made the meeting 2026-10-08 Discussion, under Installation.")
+    m = Model(ctx.conn)
+    meeting = m.task(m.captures["C000026"].task)
+    assert meeting.title == "2026-10-08 Discussion" and meeting.meeting and m.parents_of(meeting.id) == ["T000008"]
+    window.show_capture(task="T000008", meeting=True)  # a second the same day
+    assert window.meet_name.text() == "2026-10-08 Discussion 2"
+
+
 def test_the_draft_keeps_itself(window, ctx):
     """Every 30 seconds, in its own folder in System\\Drafts (release 5.77): after a crash or a restart it's in Drafts, and
     the window opens empty."""
@@ -276,7 +320,8 @@ def test_expand_alone_still_folds_the_files_away(window, tmp_path):
     QApplication.processEvents()
     assert window.meeting_on and window.expanded and window.files[0].widget.isVisibleTo(window)
     assert window.folded.text().startswith("While expanded, Copy prompt and the summary is folded away. Files you add are listed under the notes.")
-    assert window.files[0].desc.placeholderText().endswith("Left empty: (the meeting's name) – Attached document – Pump curve.txt")
+    # A discussion on Installation starts named by its day (release 5.241, decision 1070): "(the meeting's name)" before.
+    assert window.files[0].desc.placeholderText().endswith("Left empty: 2026-10-08 Discussion – Attached document – Pump curve.txt")
     window.meet_name.setText("Pump vendor call")
     window._meet_typed("Pump vendor call")
     assert window.files[0].desc.placeholderText().endswith("Left empty: Pump vendor call – Attached document – Pump curve.txt")
