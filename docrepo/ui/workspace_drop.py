@@ -10,6 +10,8 @@ worked on without leaving the workspace.
 - **An email from Outlook** is read through Outlook's selection after the drop, as the Today view reads one (decision 419):
   the browse window gets no ``DropOverlay`` (910). A file only a program holds (one in a zip folder) has no file DocRepo
   can read here, so the status line says what to do, and nothing opens.
+- **A file dragged out of its own workspace's Resources** (release 5.243, decision 1081) isn't taken: it carries that
+  workspace's mark (``ignore``), so a slip of the hand doesn't add a task's file to the same task.
 
 Each drop opens the pinned window (the small capture window: the task, the types, the text, one description at a time) as a
 Note on the task the workspace acts on (``Workspace.acting``: a parent picked in the chain is read only, so it's this
@@ -24,7 +26,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
-from docrepo.ui import tokens
+from docrepo.ui import file_drag, tokens
 from docrepo.ui.capture_window import _accept_copy, link_labels, note_drag, read_drop
 from docrepo.ui.icons import icon
 from docrepo.ui.save_link import SaveLinkZones, zone_at
@@ -68,6 +70,10 @@ class DropBox(QFrame):
         lay.addWidget(self.words, 1)
         self._draw_mark()
         self.zones = SaveLinkZones(column, lambda zone, paths: self._landed("files", paths, zone), compact=True)
+        #: The key of the drags it doesn't take (release 5.243, decision 1081): its own workspace's Resources', so a file
+        #: dragged from there by a slip of the hand isn't added to the same task again (``file_drag.came_from``). None: it
+        #: takes every drag it can read.
+        self.ignore: Callable[[], str] | None = None
 
     # ---- how it looks ----
     def _draw_mark(self) -> None:
@@ -90,7 +96,16 @@ class DropBox(QFrame):
         self.zones.cover(paths)
 
     # ---- the drag ----
+    def _own(self, event) -> bool:
+        """A drag out of this workspace's own Resources: ignored, and nothing lit (release 5.243, decision 1081)."""
+        if self.ignore is not None and file_drag.came_from(event.mimeData()) == self.ignore():
+            event.ignore()
+            return True
+        return False
+
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if self._own(event):
+            return
         kind = note_drag("enter", event.mimeData(), links=True)
         if not kind:
             event.ignore()
@@ -101,6 +116,8 @@ class DropBox(QFrame):
             self.cover(read_drop(event.mimeData(), links=True)[1])
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if self._own(event):
+            return
         if read_drop(event.mimeData(), links=True)[0]:
             _accept_copy(event)
         else:
@@ -110,6 +127,8 @@ class DropBox(QFrame):
         self.over(False)
 
     def dropEvent(self, event) -> None:  # noqa: N802
+        if self._own(event):
+            return
         self.over(False)
         self.zones.uncover()
         mime = event.mimeData()

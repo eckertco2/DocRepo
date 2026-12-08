@@ -4,7 +4,8 @@ searching as you type across every task's files and saved emails.
 Names and descriptions answer on the keystroke; the extracted text follows on a worker thread as typing pauses, with the
 lines that matched in the preview. Each row says which task it's on. Enter opens (through ``docrepo/opener.py`` and its
 allow-list), Ctrl+Enter shows it in File Explorer, Ctrl+Shift+C copies the path, and Tab goes to its task's page. If nothing
-matches, what was typed carries to Search everything.
+matches, what was typed carries to Search everything. Since release 5.243 (decision 1081) a file's row drags out into
+another program as a copy.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMimeData, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget
 
@@ -22,6 +23,7 @@ from docrepo import task_view_pages as pages
 from docrepo.captures import capture_folder
 from docrepo.overview import Record
 from docrepo.search import extracted_text
+from docrepo.ui import file_drag
 from docrepo.ui.filter_chips import FilterChips
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.result_list import ResultList, Row
@@ -89,6 +91,7 @@ class FileSearch(QWidget):
         self.list.chosen.connect(lambda _row: self.show_preview())
         self.list.activated_row.connect(lambda row: self.act("open", row))
         self.list.action.connect(lambda row, name: self.act(name, row))
+        self.list.drag_out = self._drag_out  # a file row drags out as a copy (release 5.243, decision 1081)
         split.addWidget(self.list)
         side = QWidget()
         sl = QVBoxLayout(side)
@@ -332,6 +335,14 @@ class FileSearch(QWidget):
 
     def _opened(self, title: str, error: str) -> None:
         self.foot.setText(error or f"Opened {title}.")
+
+    def _drag_out(self, i: int) -> QMimeData | None:
+        """What a row carries when it's dragged out (release 5.243, decision 1081), or None: a file's row only. File search
+        takes no drops, so its mark only says where the drag came from."""
+        row = self.list.rows[i] if 0 <= i < len(self.list.rows) else None
+        if row is None or row.record is None:
+            return None
+        return file_drag.record_mime(row.record, self.ctx.data_root, key="filesearch")
 
     def search_everything(self) -> None:
         text = self.query

@@ -4,20 +4,22 @@ delegate, as the playbook asks for every long list, so 500 files cost what 50 do
 Rows are group headings (which stay at the top while their rows scroll, and fold), a "found in the text" line, tips,
 an empty notice, "Show all" rows, and items: a file, an email, a note or update, or a subtask, two lines each (one in
 compact rows), with what matched in a mark, the type's coloured mark, and the subtask and date at the right. The chosen
-row shows three quick actions at its right edge, as a hovered one does.
+row shows three quick actions at its right edge, as a hovered one does. Since release 5.243 (decision 1081) a file's row
+drags out into another program as a copy, when the window says what it carries (``drag_out``).
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QAbstractListModel, QEvent, QMimeData, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QAbstractItemView, QFrame, QListView, QStyle, QStyledItemDelegate, QStyleOptionViewItem
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QFrame, QListView, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from docrepo import finder
 from docrepo.dates import short, to_date
 from docrepo.overview import Record
-from docrepo.ui import tokens
+from docrepo.ui import file_drag, tokens
 from docrepo.ui.icons import tinted
 from docrepo.ui.task_tile import STATE_ICONS
 
@@ -397,6 +399,10 @@ class ResultList(QListView):
         self._state_hover: int | None = None  # the task row whose state is under the mouse
         self._state_open: int | None = None  # the task row whose state menu is open
         self._swallow_release = False
+        #: A row dragged out (release 5.243, decision 1081): given a row, the data its drag carries (``file_drag``), or None
+        #: when it doesn't drag (an email, a note, a subtask, a file that isn't there). None: no row drags.
+        self.drag_out: Callable[[int], QMimeData | None] | None = None
+        self._press: tuple[QPoint, int, Row] | None = None  # a left press on an item row: where, which, and the row itself
 
     @property
     def rows(self) -> list[Row]:
@@ -474,6 +480,8 @@ class ResultList(QListView):
             self.viewport().update()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton and self._drag(event.position().toPoint()):
+            return
         super().mouseMoveEvent(event)
         now = self.state_at(event.position().toPoint())
         if now != self._state_hover:
@@ -485,13 +493,38 @@ class ResultList(QListView):
                 self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        i = self.state_at(event.position().toPoint()) if event.button() == Qt.MouseButton.LeftButton else None
+        self._press, self._swallow_release = None, False  # a release a drag or a menu left behind is never waited for past this
+        left, pos = event.button() == Qt.MouseButton.LeftButton, event.position().toPoint()
+        i = self.state_at(pos) if left else None
         if i is not None:  # the state opens its menu, and doesn't choose the row
             event.accept()
             self._swallow_release = True
             self.open_state(i)
             return
+        index = self.indexAt(pos) if left and self.drag_out is not None else None
+        if index is not None and index.isValid():  # an item row, not on a quick action, may drag out (release 5.243)
+            row = self.rows[index.row()]
+            if row.kind == "item" and not self.delegate.action_at(row, self.visualRect(index), pos):
+                self._press = (pos, index.row(), row)
         super().mousePressEvent(event)
+
+    def _drag(self, pos: QPoint) -> bool:
+        """Past the drag distance from a press on an item row, its file drags out as a copy (release 5.243, decision 1081):
+        True when a drag started. A row the list has drawn again since the press doesn't drag, so it's never another file."""
+        at, i, row = self._press
+        if (pos - at).manhattanLength() < QApplication.startDragDistance():
+            return False
+        self._press = None
+        if self.drag_out is None or not (0 <= i < len(self.rows)) or self.rows[i] is not row:
+            return False
+        mime = self.drag_out(i)
+        if mime is None:
+            return False
+        self._swallow_release = True
+        file_drag.start(self, mime)
+        self.setState(QAbstractItemView.State.NoState)  # as Qt's own drag leaves the view: not selecting any more
+        self.stopAutoScroll()
+        return True
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
         index = self.indexAt(self.viewport().mapFromGlobal(event.globalPos())) if event.reason() == event.Reason.Mouse else self.currentIndex()
@@ -503,7 +536,8 @@ class ResultList(QListView):
 
     # ---- the mouse ----
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        if self._swallow_release:  # the press opened a state's menu
+        self._press = None
+        if self._swallow_release:  # the press opened a state's menu, or a drag started (release 5.243)
             self._swallow_release = False
             event.accept()
             return
