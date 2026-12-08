@@ -182,13 +182,14 @@ def save_page(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: st
 
 
 def model_after(before: Model, conn: sqlite3.Connection, *, pages: dict[str, str] | None = None, new_tasks: Sequence[str] = (),
-                at: datetime | None = None) -> Model:
+                at: datetime | None = None, fielded: bool = False) -> Model:
     """``before`` brought up to date for a change that only wrote these (release 5.245, the notes plan's T8: "the model is
     brought up to date for the new tasks only, not rebuilt"): notes ``pages`` saved by the owner at ``at``, and
     ``new_tasks`` just made, with their parents. A copy: ``before`` stays as it was. Its tagged labels are read again from
     docs.db (two small queries; their mentions when asked, as ever), and it's docs.db's state as it is now (``read_at``),
     so the browse tool can keep it. Every other table is as ``before`` read it, which is right only when nothing else
-    changed."""
+    changed. ``fielded`` (release 5.248): the new tasks' tiles had fields, so their agenda items (Today, an agenda) and
+    key dates are read too."""
     from copy import copy
 
     from docrepo import tagged
@@ -214,6 +215,20 @@ def model_after(before: Model, conn: sqlite3.Connection, *, pages: dict[str, str
             children[parent] = [*children.get(parent, []), child]
         after._parents, after._children = parents, children
         after._project_ids, after._projects_of = None, {}
+        if fielded:  # their agenda items and key dates, as Model reads them (release 5.248)
+            from docrepo.model import AgendaItem, KeyDate
+
+            rows = conn.execute(f"SELECT * FROM agenda_items WHERE subject IN ({marks}) ORDER BY id", made).fetchall()  # noqa: S608 - only placeholders
+            if rows:
+                after.agenda = [*before.agenda, *(AgendaItem(**{k: r[k] for k in r.keys()}) for r in rows)]
+                after._status_by_task, after._agenda_by_subject, after._agenda_adders = None, None, None
+            dates = conn.execute(f"SELECT * FROM task_dates WHERE task IN ({marks}) ORDER BY task, pos, id", made).fetchall()  # noqa: S608 - only placeholders
+            if dates:
+                after.key_dates = dict(before.key_dates)
+                for r in dates:
+                    after.key_dates[r["task"]] = [*after.key_dates.get(r["task"], []),
+                                                  KeyDate(r["id"], r["task"], r["start_day"], r["end_day"], r["description"],
+                                                          bool(r["plant"]), bool(r["deadline"]), r["done"], r["pos"])]
     after.tagged = tagged.load(conn)
     after.read_at = None if conn.in_transaction else read_now(conn)
     return after
@@ -224,15 +239,28 @@ def model_after(before: Model, conn: sqlite3.Connection, *, pages: dict[str, str
 TILE_VIA = "Notes page"
 
 
+def _person_named(model: Model, name: str) -> str | None:
+    """The person a tile's line names (its lead, or a person agenda), by name or alias; None when there's no such person."""
+    low = name.lower()
+    return next((p.id for p in model.people.values() if low in (n.lower() for n in (p.name, *p.aliases))), None)
+
+
 def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, page_task: str,
-               tiles: Sequence[tuple[str, str | int | None]], at: datetime, model: Model | None = None) -> Outcome:
+               tiles: Sequence[tuple], at: datetime, model: Model | None = None) -> Outcome:
     """The tasks of a page's tiles to make (decision 1086), made at the page's save once the caret has left them: each a
     (name, parent), its parent a made tile's task, the number of a tile before it in ``tiles`` (a tile under a tile is its
     subtask, decision 1085), or None for the page's own task, or, on a meeting's page, its home task (decision 610: the
     meeting keeps the tile, its follow-ups go under the home). A parent that's gone or discarded is the home too.
 
+    Since release 5.248 (the notes plan's release B, decision 1088) a tile may come with its fields as a third part
+    (``tile_fields.Fields``), which its making sets, as Save sets an item's: its assignees and lead, Due, Start, Urgent and
+    labels (a new label made), then Today and its agendas as agenda items, and its key dates.
+
     Made in one transaction, then the pages they reach written; the Model isn't read again but brought up to date for the
-    new tasks (``model_after``, T8). The outcome's ``undo`` is the new tasks, in the order made, for ``unmake_tiles``."""
+    new tasks (``model_after``, T8; with their agenda items and key dates when they had fields), or read again when a tile
+    made a new label. The outcome's ``undo`` is the new tasks, in the order made, for ``unmake_tiles``, which takes a
+    tile's Today and agenda items off first."""
+    from docrepo import tile_fields
     from docrepo.pages import pages_touched
     from docrepo.save import meeting_home
 
@@ -242,8 +270,9 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
         raise EditError(f"There's no task {page_task} to make tasks under.")
     home = meeting_home(conn, page_task)
     made: list[str] = []
+    fielded = labelled = False
     with transaction(conn):
-        for name, parent in tiles:
+        for name, parent, *rest in tiles:
             title = " ".join(name.split())
             if not title:
                 raise EditError("A tile with no name makes no task.")
@@ -253,8 +282,36 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
                 under = parent
             else:
                 under = home
-            made.append(tasks.create_task(conn, settings, title=title, at=at, created_by=TILE_VIA, parents=[under]))
-    after = model_after(before, conn, new_tasks=made)
+            fields = rest[0] if rest and rest[0] else None
+            sets = tile_fields.making(fields, at.date()) if fields else None
+            values = dict(sets.values) if sets else {}
+            if sets and sets.lead_name and "leads" not in values:  # a lead read off a line by name
+                lead = _person_named(before, sets.lead_name)
+                if lead:
+                    values["leads"] = [lead]
+            for label in values.get("labels", ()):
+                if conn.execute("SELECT 1 FROM labels WHERE name = ?", (label,)).fetchone() is None:
+                    people.add_label(conn, label)
+                    labelled = True
+            task_id = tasks.create_task(conn, settings, title=title, at=at, created_by=TILE_VIA, parents=[under], **values)
+            made.append(task_id)
+            if sets is None:
+                continue
+            fielded = True
+            targets = list(sets.agendas)
+            for name_ in sets.agenda_names:  # a person agenda read off a line by name
+                pid = _person_named(before, name_)
+                if pid and pid not in targets:
+                    targets.append(pid)
+            for target in targets:
+                if target == TODAY or is_person(target) or target in before.tasks:
+                    agenda.add_item(conn, subject=task_id, target=target, note="", added=stamp(at), added_by=TILE_VIA)
+            if sets.key_dates:
+                tasks.add_key_dates(conn, task_id, [tasks.KeyDateRow(kd.start, kd.end, kd.description, kd.plant, kd.deadline)
+                                                    for kd in sets.key_dates], at=at, via=TILE_VIA)
+    # A new label is read again with the whole Model; otherwise the new tasks are brought in, with their agenda items and
+    # key dates when their tiles had fields (release 5.248), and docs.db isn't read again.
+    after = Model(conn) if labelled else model_after(before, conn, new_tasks=made, fielded=fielded)
     first = after.tasks[made[0]].title if made else ""
     out = Outcome(f"{first} is now a task" if len(made) == 1 else f"{len(made)} tasks made", undo=made)
     try:
@@ -271,7 +328,7 @@ def unmake_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     """The toast's Undo after tiles were made (decision 1086): the new tasks discarded (kept in the Discarded view, nothing
     deleted), the last made first, and their task lines on the page put back as plain words, list items at the tile's
     depth, so the next save doesn't make them again. A task that has gained a subtask or an agenda item since is left as
-    it is, and said so."""
+    it is, and said so. The agenda items its tile's fields made (release 5.248: Today, an agenda) are taken off with it."""
     before = model_now(conn, model)
     gone, kept = [], []
     with transaction(conn):
@@ -282,6 +339,9 @@ def unmake_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             if any(k not in gone and not before.task(k).discarded for k in before.children_of(task_id)) or before.open_items_for(task_id):
                 kept.append(t.title)
                 continue
+            for a in before.agendas_on(task_id):  # its tile's Today and agendas (release 5.248)
+                if a.added_by == TILE_VIA:
+                    agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=TILE_VIA)
             tasks.set_discarded(conn, settings, task_id, DISCARD_REASON, at=at, via=BROWSE)
             gone.append(task_id)
         body = notes_page.get(conn, page_task)

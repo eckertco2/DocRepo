@@ -2,7 +2,7 @@
 Tasks beside This page and All notes, kept per task; its rows, the page's tiles (release 5.245's), made and to make; a
 made row's edits to its task; a row to make's name to its tile's words, and its Who, Due and Today making its task first;
 Due typed in words; the keys a spreadsheet has; the order; Copy as table; and the capture window's task section, a tile's
-line rewritten and coloured where its words are. ``test_page_tasks.py`` has the rest, without Qt. Made up."""
+fields (release 5.248) and its line coloured where its words are. ``test_page_tasks.py`` has the rest, without Qt. Made up."""
 from __future__ import annotations
 
 import os
@@ -496,7 +496,9 @@ def tile_in(capture, words: str) -> None:
     capture.read_items()
 
 
-def test_a_tile_s_who_and_today_are_written_on_its_line_where_its_name_is(capture):
+def test_a_tile_s_who_and_today_are_its_fields_on_its_line(capture):
+    """Since release 5.248 (decision 1088) a tile to make's Who and Today are its bubbles' fields: kept on the tile, its
+    name staying its words, and written on its item line round the name, where Save reads them."""
     capture.set_task(INSTALL)
     capture.content.setPlainText(CRANE)
     tile_in(capture, "Order the seals")
@@ -507,7 +509,9 @@ def test_a_tile_s_who_and_today_are_written_on_its_line_where_its_name_is(captur
     type_in(table, r, "who", "Mike")
     capture.read_items()
     b = capture.content.document().lastBlock()
-    assert b.text() == "@Mike Ortiz Order the seals" and tile_edit.to_make(b)  # its **task, stays the tile's
+    assert b.text() == "Order the seals" and tile_edit.to_make(b)  # its name alone
+    assert tile_edit.fields_of(b).who == (("P004", "Mike Ortiz"),)
+    assert capture.content.plain().splitlines()[-1] == "- **task, @[Mike Ortiz](P004) Order the seals"
     row = next(x for x in cards.task_rows if x.name == "Order the seals")
     assert row.who == "Mike Ortiz"
     r = next(i for i, x in enumerate(table.shown) if x.name == "Order the seals")
@@ -515,10 +519,11 @@ def test_a_tile_s_who_and_today_are_written_on_its_line_where_its_name_is(captur
     table.setCurrentCell(r, COL["today"])
     QTest.keyClick(table, Qt.Key.Key_Space)
     capture.read_items()
-    assert capture.content.document().lastBlock().text() == "@Mike Ortiz Order the seals **today"
+    assert capture.content.plain().splitlines()[-1] == "- **task, @[Mike Ortiz](P004) Order the seals **today"
     assert next(x for x in cards.task_rows if x.name == "Order the seals").today
     capture.content.undo()  # one step of the text's undo
-    assert capture.content.document().lastBlock().text() == "@Mike Ortiz Order the seals"
+    b = capture.content.document().lastBlock()
+    assert tile_edit.fields_of(b).who and not tile_edit.fields_of(b).today
 
 
 def test_a_plain_line_s_who_is_written_after_its_marker(capture):

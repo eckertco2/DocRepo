@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import items, page_tasks as pt
+from docrepo import items, page_tasks as pt, tile_fields
 from docrepo.dates import long_date, short
 from docrepo.markup import esc
 from docrepo.model import AgendaItem, Model
@@ -128,11 +128,18 @@ class OperatorHighlighter(QSyntaxHighlighter):
             return (None, (), found)
         line = r.lines[n]
         # A list item made with the list buttons has no "- " in its text; one typed as text has. A tile to make (release
-        # 5.245) holds its name alone, read with the "**task, " before it, whose colour isn't drawn.
-        base = -len(pt.TILE_OP) if tile_edit.is_tile(block) else 0 if block.textList() is not None else line.off
+        # 5.245) holds its name alone, read with the "**task, " before it, whose colour isn't drawn; since release 5.248 its
+        # fields round its name too (``tile_fields.line_fields``), which its pills show instead.
+        top = None
+        if tile_edit.is_tile(block):
+            tile = tile_fields.line_fields(line.text)
+            base, top = (-tile.start, tile.end) if tile is not None else (-len(pt.TILE_OP), None)
+        else:
+            base = 0 if block.textList() is not None else line.off
         return (TINTS.get(self.kinds.get(n, "")),
                 tuple((base + x.start, x.end - x.start, "type" if x.kind in ("type", "param") else "task" if x.kind == "task"
-                       else "none" if x.none else "new" if x.is_new else "person") for x in line.toks if base + x.start >= 0),
+                       else "none" if x.none else "new" if x.is_new else "person") for x in line.toks
+                      if base + x.start >= 0 and (top is None or x.end <= top)),
                 found)
 
     def highlightBlock(self, text: str) -> None:  # noqa: N802 - Qt's name
@@ -353,6 +360,11 @@ class ItemCards(QFrame):
         self._names: items.Names | None = None
         self._reading: items.Reading | None = None
         self.rewrite_line: Callable[[int, str, list[pt.Edit]], bool] | None = None
+        # A tile to make's Who, Due and Today (release 5.248): kept on its tile, as its bubbles keep them (the line's
+        # number, what, the value; whether the line is a tile to make, so it was set).
+        self.tile_field: Callable[[int, str, object], bool] | None = None
+        # Whether a line of the text is a tile to make: its Due and Today show in its row only, with no card (release 5.248).
+        self.tile_line: Callable[[int], bool] | None = None
         t = self.tasks.table
         t.can_rewrite = False
         t.edited.connect(self._task_edited)
@@ -389,7 +401,8 @@ class ItemCards(QFrame):
         self.task_rows = self._task_rows(r, where_text)
         self.tasks.table.can_rewrite = self.rewrite_line is not None
         self.tasks.set_rows(self.task_rows)
-        its_cards = [it for it in its if it.kind != "task"]
+        in_row = self.in_row(its)
+        its_cards = [it for it in its if it.kind != "task" and it.key not in in_row]
         said = None
         if own and own.any:
             parts = [f"Assignees: {', '.join(x.name for x in own.assignees)}" * bool(own.assignees),
@@ -431,7 +444,7 @@ class ItemCards(QFrame):
                 self.cards_box.insertWidget(first + i, card)
         self.cards, self._rows = cards, rows
         self._show_extra(r)
-        on = [it for it in its if it.on]
+        on = [it for it in its if it.on and it.key not in in_row]  # what has a row or a card
         counts = [f"{n} {name.lower()}{'s' if n > 1 else ''}" for k, name in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in on))]
         self.count.setText("Save makes " + _and(counts) if counts else "Nothing to make" if its else "")
         self.hint.setText(
@@ -447,6 +460,15 @@ class ItemCards(QFrame):
             self.setProperty("empty", empty)
             self.style().unpolish(self)
             self.style().polish(self)
+
+    def in_row(self, its: list[items.Item]) -> set[str]:
+        """The fields a tile to make's row shows, its Due and Today (release 5.248): no card of their own, and not counted
+        apart, as its Who is an assignee (decision 1089 retired the card's Due for the same reason). Save still sets
+        each once. A tile's other fields (an agenda, a label, a key date, Start, Lead, Urgent) keep a card each."""
+        if self.tile_line is None:
+            return set()
+        return {it.key for it in its if it.kind == "param" and it.op is not None and it.op.names[0] in ("due", "today")
+                and not it.problem and self.tile_line(it.line)}
 
     # ---- the tasks' rows (release 5.246) ----
     def _today(self) -> date:
@@ -484,11 +506,15 @@ class ItemCards(QFrame):
         if what == "name":
             self._row_now(replace(row, name=value))
             self.changed.emit(key, "title", value)
+        elif what == "due" and self.tile_field is not None and self.tile_field(row.line, what, value):
+            self._row_now(replace(row, due=value, due_key=""))  # a tile to make's Due, on its tile (release 5.248)
         elif what == "due":
             self._row_now(replace(row, due=value, due_key=""))
             self.changed.emit(key, "due", value)
             if row.due_key:
                 self.changed.emit(row.due_key, "off", True)
+        elif what in ("who", "today") and self.tile_field is not None and self.tile_field(row.line, what, value):
+            pass  # a tile to make's Who or Today, kept on its tile as its bubble keeps them (release 5.248)
         elif what in ("who", "today") and self.rewrite_line is not None and self._reading is not None and self._names is not None:
             line = self._reading.lines[row.line] if 0 <= row.line < len(self._reading.lines) else None
             if line is None:
@@ -501,8 +527,11 @@ class ItemCards(QFrame):
     def rewrite_in(self, edit) -> None:
         """Who and Today on a task's row rewrite its line in ``edit``, the capture window's content text (release 5.246)."""
         from docrepo.ui.page_tasks import rewrite_item
+        from docrepo.ui.tile_bubbles import set_tile_field
 
         self.rewrite_line = lambda n, text, changes: rewrite_item(edit, n, text, changes)
+        self.tile_field = lambda n, what, value: set_tile_field(edit, n, what, value)
+        self.tile_line = lambda n: tile_edit.to_make(edit.document().findBlockByNumber(n))
 
     def _row_now(self, row: pt.Row) -> None:
         """A row as its change makes it, at once: the capture window reads the text again only for some changes."""

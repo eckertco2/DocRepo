@@ -28,7 +28,8 @@ The notes page (``notes_edit``) has its own folding, with captions and tables.
 Tiles (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, release A), in a box that ``takes_tiles``
 (the capture window's and the notes page): Ctrl+T makes the line a tile to make, a task drawn on its line with a dashed
 circle; Enter, Tab and Shift+Tab type a list of them (``tile_edit``). Kept as item lines, ``- **task, Book the crane``,
-which Save makes as items always were.
+which Save makes as items always were. Since release 5.248 (release B) the caret's tile has its Who, Due and ⋯ bubbles
+after its name, Ctrl+Tab stepping through them (``tile_bubbles``), and its fields are kept on its item line too.
 """
 from __future__ import annotations
 
@@ -42,7 +43,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QTextEdit, QToolButton, QWidge
 
 from docrepo import markup
 from docrepo.ui.icons import icon
-from docrepo.ui import tile_edit, tokens
+from docrepo.ui import tile_bubbles, tile_edit, tokens
 
 #: The new look's icons on the format bar (decision 4): the highlight, the lists and the checklist.
 ICONS = {"mark": "highlight", "ul": "bullets", "ol": "numbers", "check": "checklist"}
@@ -231,6 +232,12 @@ class RichEdit(QTextEdit):
     stock_headings: Callable[[], Sequence] | None = None
     #: Whether Ctrl+T makes tiles here (release 5.245, decisions 1083 to 1085): the capture window's box and the notes page.
     takes_tiles = False
+    #: A tile's bubbles (release 5.248, decision 1088): the people, tasks and labels they offer (``items.Names``), and the
+    #: day their words are read from, each a function its window sets; without them, no names and the computer's day.
+    tile_names: Callable[[], object] | None = None
+    tile_today: Callable[[], object] | None = None
+    #: Task details (release 5.248, decision 1091): every tile's people and Due at its line's end. The notes page's switch.
+    task_details = False
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -257,6 +264,8 @@ class RichEdit(QTextEdit):
             self._keys.update({f"Ctrl+Alt+{n}": (lambda n=n: self.set_heading(n)) for n in range(4)})
         if self.takes_tiles:  # a tile you type (release 5.245, decision 1084); Ctrl+T was free in both boxes
             self._keys["Ctrl+T"] = self.ctrl_t
+        #: The caret's tile's bubbles (release 5.248, decision 1088), in a box that takes tiles.
+        self.bubbles = tile_bubbles.Bubbles(self) if self.takes_tiles else None
         self._hover = -1
         self._quiet_fold = False
         if self.folds_here:
@@ -301,6 +310,13 @@ class RichEdit(QTextEdit):
         return self._keys.get(QKeySequence(event.keyCombination()).toString())
 
     def event(self, event) -> bool:  # noqa: D102 - Qt's
+        if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and self.bubbles is not None and self.bubbles.claims(event):
+            # Ctrl+Tab and Ctrl+Shift+Tab on a tile (release 5.248, decision 1088): its bubbles, before Qt's focus chain
+            # or a window's tabs; elsewhere they're as they were.
+            if event.type() == QEvent.Type.KeyPress:
+                self.bubbles.step(event.key() == Qt.Key.Key_Backtab or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+            event.accept()
+            return True
         if event.type() == QEvent.Type.ShortcutOverride and (self._key_action(event) or self._heading_keys(event)):
             event.accept()  # the key comes to keyPressEvent, not to a shortcut
             return True
@@ -461,6 +477,8 @@ class RichEdit(QTextEdit):
 
     def clear(self) -> None:
         """Empty the box, and start the next text with no formatting."""
+        if self.bubbles is not None:
+            self.bubbles.close()
         super().clear()
         self.setCurrentCharFormat(QTextCharFormat())
 
@@ -477,6 +495,8 @@ class RichEdit(QTextEdit):
 
     def set_value(self, text: str, formatted: bool) -> None:
         """Show saved content text: markup when ``formatted``, else plain text."""
+        if self.bubbles is not None:
+            self.bubbles.close()
         if formatted:
             self.setHtml(markup.to_html(text))
             self.style_headings()
@@ -639,9 +659,12 @@ class RichEdit(QTextEdit):
         return n
 
     def _paint_tiles(self, p: QPainter, b) -> None:
-        """A tile to make's dashed circle (decision 1090); the notes page paints its made tiles itself."""
+        """A tile to make's dashed circle (decision 1090); the notes page paints its made tiles itself. With Task details
+        (release 5.248, decision 1091), its people and Due at its line's end, unless it's open, when its pills say them."""
         if tile_edit.to_make(b):
             tile_edit.paint_to_make(self, p, b)
+            if self.task_details and not (self.bubbles is not None and self.bubbles.is_open(b)):
+                tile_edit.paint_details(self, p, b)
 
     # ---- checklists (release 5.26, decisions 86 and 91) ----
     def _checkable(self, block) -> bool:
@@ -1092,6 +1115,8 @@ class RichEdit(QTextEdit):
         return QPoint(r.left() - 10, r.center().y())
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if self.bubbles is not None and not self.isReadOnly() and self.bubbles.press(event):
+            return  # a tile's pill (release 5.248)
         if event.button() == Qt.MouseButton.LeftButton and not self.isReadOnly():
             box = self.checkbox_at(event.position().toPoint())
             if box is not None:
@@ -1139,6 +1164,10 @@ class RichEdit(QTextEdit):
                     else:
                         self._paint_tiles(p, b)
             b = b.next()
+        if self.bubbles is not None and self.bubbles.block() is not None:  # the caret's tile's pills (release 5.248)
+            if p is None:
+                p = QPainter(self.viewport())
+            self.bubbles.paint(p)
         if p is not None:
             p.end()
 
@@ -1290,7 +1319,9 @@ class RichEdit(QTextEdit):
             return
         if self.takes_tiles and tile_edit.is_tile(block):
             # A tile's Enter, Tab and Backspace (decision 1085); the rest is typing its name, with no list or checklist
-            # started by "- " or "[] " in it.
+            # started by "- " or "[] " in it. An @ or a ** opens its Who or ⋯ bubble instead (release 5.248, decision 1088).
+            if self.bubbles is not None and self.bubbles.typed(event):
+                return
             if not tile_edit.key(self, event):
                 QTextEdit.keyPressEvent(self, event)
             return

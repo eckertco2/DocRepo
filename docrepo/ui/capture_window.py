@@ -360,6 +360,22 @@ class ContentEdit(RichEdit):
     #: Called when the box loses the keyboard, to close that list.
     left: Callable[[], None] | None = None
 
+    # A tile's bubbles (release 5.248, the notes tasks plan's decision 1088): the capture window's names and day, from the
+    # window the box is in (the capture window, or the pinned window, which shows its text).
+    def _capture(self):
+        w = self.window()
+        return getattr(w, "capture", w)
+
+    @property
+    def tile_names(self) -> Callable[[], items.Names] | None:
+        names = getattr(self._capture(), "names", None)
+        return names if callable(names) else None
+
+    @property
+    def tile_today(self) -> Callable[[], date] | None:
+        ctx = getattr(self._capture(), "ctx", None)
+        return (lambda: ctx.now().date()) if ctx is not None else None
+
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         if self.list_keys and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier and self.list_keys(event.key()):
             event.accept()
@@ -2747,6 +2763,8 @@ class CaptureWindow(QWidget):
         name = f"<b>{esc(t.title)}</b>" if t else ""
         # The items each line with an operator makes (release 5.8).
         its = [it for it in self.reading.items if it.on] if self.reading and not self.from_capture else []
+        in_row = self.item_cards.in_row(its)  # a tile's Due and Today are its row's, not counted apart (release 5.248)
+        its = [it for it in its if it.key not in in_row]
         counts = [f"{n} {label.lower()}{'s' if n > 1 else ''}" for k, label in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in its))]
         items_text = f" From its items it makes {and_list(counts)}." if counts else ""
         if self.meeting_on:

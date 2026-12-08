@@ -89,6 +89,15 @@ EDITOR_KEYS = (
                                           "Tab and Shift+Tab nest it under the tile above, as its subtask, or bring it out"),
     ("Backspace (on a made tile)", "On its empty name, takes the line off the page; the task stays, with Discard it on the message"),
     ("Ctrl+click (on a made tile)", "Opens its task; a click puts the caret in its name, and renaming it renames the task"),
+    ("Ctrl+Tab, Ctrl+Shift+Tab (on a tile)", "From the tile's name to its Who, Due and ⋯ bubbles and back to the name; Ctrl+Shift+Tab "
+                                             "goes the other way (release 5.248). Who takes people from the people list, Due a "
+                                             "date in words, ⋯ Lead, Today, an agenda, Urgent, a label, a key date or Start"),
+    ("Enter, Esc (in a tile's bubble)", "Keeps what's typed and puts the caret back at the end of the tile's name; Tab and "
+                                        "Shift+Tab go on to the next bubble or back"),
+    ("@, ** (in a tile's name)", "@ opens the Who bubble with its list, ** the ⋯ bubble; what's picked goes into the bubble, "
+                                 "not the name"),
+    ("Alt+Shift+T (notes page)", "Task details: each tile's people and due date in grey at its line's end, an overdue one "
+                                 "in red; kept for each page, off at first (release 5.248)"),
 )
 
 

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from docrepo import all_notes, db, edits, notes_page, quiet_notes, task_tile, topics
+from docrepo import all_notes, db, edits, notes_page, quiet_notes, task_tile, tile_fields, topics
 from docrepo.dates import long_date, to_date
 from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
@@ -85,6 +85,14 @@ class NotesPages:
         notes.tile_renamed.connect(lambda task_id, name: self._rename_tile(task_id, name, pane))
         notes.tile_removed.connect(lambda task_id, title: self._tile_removed(task_id, title))
         notes.tile_hover.connect(lambda task_id: self._tile_hover(task_id, pane))
+        # A tile's fields (release 5.248, the notes plan's release B, decisions 1088 to 1091): a made tile's are its task's,
+        # changed at once; the bubbles' people, tasks and labels; Task details, kept per page.
+        notes.tile_fields_of = lambda task_id: tile_fields.made(self.model(), task_id)
+        notes.tile_people_of = lambda task_id: tile_fields.made_people(self.model(), task_id)
+        notes.tile_names = self._tile_names
+        notes.tile_today = self.today
+        notes.tile_field_changed.connect(lambda task_id, what, value: self._tile_field(task_id, what, value, pane))
+        notes.details_toggled.connect(lambda on: self._task_details(on, pane, keyed=True))
         # Move to task and Bring the lines back (release 5.143, the notes consolidation plan's decision 613).
         notes.move_requested.connect(lambda: self.move_to_task(pane))
         notes.bring_back.connect(lambda key: self.bring_lines_back(pane, key))
@@ -384,7 +392,7 @@ class NotesPages:
             return out
         self.render_nav()
         self.render_list()
-        if pane is self.task_pane and not pane.notes.hasFocus():
+        if pane is self.task_pane and not pane.notes.has_caret():  # a tile's bubble too (release 5.248)
             self.render_detail(keep_scroll=True)
         return out
 
@@ -441,6 +449,93 @@ class NotesPages:
         self.toast.say(text, undo=True, ms=UNDO_MS, action="Discard it")
         self._undo = lambda: self.discard_task(task_id)
 
+    # ---- a tile's fields (release 5.248, the notes plan's release B, decisions 1088 to 1091) ----
+    def _tile_names(self):
+        """The people, tasks and labels a tile's bubbles offer (``items.Names``), made once per model."""
+        from docrepo.save import item_names
+
+        m = self.model()
+        kept = getattr(self, "_tile_names_of", None)
+        if kept is None or kept[0] is not m:
+            kept = self._tile_names_of = (m, item_names(m, self.ctx.settings))
+        return kept[1]
+
+    def _tile_field(self, task_id: str, what: str, value, pane: TaskPane) -> None:
+        """A made tile's field changed in its bubble (decision 1088): its task changed at once, as the browse window changes
+        it elsewhere (one change in its history), then its tile and Tasks drawn again. ``what`` is "who" (the people as
+        (ID, name)), "due", or "pick" and "unpick" (a ``tile_fields.Pick``)."""
+        from docrepo import tasks
+        from docrepo.parse import Who
+
+        m = self.model()
+        t = m.tasks.get(task_id)
+        if t is None or t.discarded:
+            return
+        ctx = self.ctx
+        root, fs = ctx.data_root, ctx.fs
+
+        def edit(**values):
+            return lambda: edits.edit_task(self.conn, root, fs, ctx.settings, task_id, self._now(), m, **values)
+
+        def change(**values):
+            return lambda: edits.change_task(self.conn, root, fs, ctx.settings, task_id, self._now(), m, **values)
+
+        made = None
+        if what == "who":
+            made = edit(assignees=[Who(pid, name) for pid, name in value])
+        elif what == "due":
+            made = change(due=value or None)
+        elif what in ("pick", "unpick"):
+            on, p = what == "pick", value
+            if p.kind == "today":  # as Today's box in Tasks does (release 5.246)
+                item = next((a for a in m.today_items() if a.subject == task_id), None)
+                if on:
+                    self.add_to_today(task_id)
+                elif item is not None:
+                    self.close_today_item(item.id, "Removed")
+                self._tile_drawn(pane)
+                return
+            if p.kind == "lead":
+                made = edit(leads=[Who(p.ref, p.words)] if on else [])
+            elif p.kind == "urgent":
+                made = change(urgent=on)
+            elif p.kind == "label":
+                made = edit(labels=[*t.labels, p.words] if on else [x for x in t.labels if x != p.words])
+            elif p.kind == "start":
+                made = change(start=p.words if on else None)
+            elif p.kind == "agenda" and on:
+                made = lambda: edits.add_agenda_item(self.conn, root, fs, p.ref, task_id, "", self._now(), m)  # noqa: E731
+            elif p.kind == "key date" and on:
+                from docrepo import items
+
+                kd = items.read_key_date(p.words, self.today())
+                rows = [*tasks.key_date_rows(self.conn, task_id), tasks.KeyDateRow(kd.start, kd.end, kd.description, kd.plant, kd.deadline)]
+                made = edit(key_dates=rows)
+            else:
+                self.say(f"{t.title}: take it off its agenda there.")
+                return
+        out = self._page_change(made, pane) if made is not None else None
+        if out is not None:
+            self.say(f"{self.model().task(task_id).title}: {out.message}" + (" Problems: " + " ".join(out.problems) if out.problems else ""),
+                     bool(out.problems))
+        self._tile_drawn(pane)
+
+    def _tile_drawn(self, pane: TaskPane) -> None:
+        """A made tile's change shown: its tile, its pills and Tasks."""
+        pane.notes.refresh_tiles()
+        if pane.tasks_mode:
+            pane.refresh_tasks()
+
+    def _task_details(self, on: bool, pane: TaskPane, keyed: bool = False) -> None:
+        """Task details on or off for the page in view (decision 1091), kept with the page's folds, as All notes is."""
+        if keyed:
+            pane.details_action.setChecked(on)
+        else:
+            pane.notes.set_task_details(on)
+        self._save_page_fold("details", on, pane)
+        pane.say("Task details: each tile's people and Due at its line's end on this page." if on
+                 else "Task details off: each tile is its circle and its name, its fields while the caret is on it.")
+
     def _tile_hover(self, task_id: str, pane: TaskPane) -> None:
         """The pointer on a made tile's name: its task's card (release 5.218's, decision 942), beside its line; off it,
         the card goes."""
@@ -491,6 +586,10 @@ class NotesPages:
         # Days older than a fortnight folded as the page opens, where the owner asked for it on this task (release 5.86).
         old_days = bool(self._page_folds(task_id).get("old_days"))
         pane.old_days_action.setChecked(old_days)
+        # Task details as it was left on this page (release 5.248, decision 1091): off until the owner turns it on.
+        details = bool(self._page_folds(task_id).get("details"))
+        pane.details_action.setChecked(details)
+        notes.set_task_details(details)
         if old_days:
             notes.fold_old_days(self.today() - timedelta(days=OLD_DAYS))
         pane.summary.set_folded(db.get_state(self.conn, f"checklist_folded:{task_id}") == "1")
@@ -737,6 +836,8 @@ class NotesPages:
             db.set_state(self.conn, "notes_outline", "1" if pane.outline_on else "0")
         elif which == "added":
             self.apply_show_added(pane.added_action.isChecked())
+        elif which == "details":  # Task details (release 5.248, decision 1091)
+            self._task_details(pane.details_action.isChecked(), pane)
 
     def page_history(self, task_id: str, pane: TaskPane | None = None) -> None:
         """Page history (decision 103): the page as it stood at the end of each day it changed, and Restore, which is an

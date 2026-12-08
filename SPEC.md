@@ -365,6 +365,29 @@ The words used here are defined in `GLOSSARY.md`.
   opens it; the pointer on its name shows its card; Backspace on its empty name takes the line off the page, the task
   staying, with Discard it on the message. Tab on a made tile moves its line only, not its task. Sub-bullets under a
   tile on a page stay on the page. A page's save reads docs.db once (`edits.save_page`'s `model`).
+- **A tile's fields** (release 5.248; the design workspace's `docs/mods/notes-tasks-plan.md`, release B, decisions 1088
+  to 1091 and 1101; `docrepo/tile_fields.py`, `docrepo/ui/tile_bubbles.py`): while the caret is on a tile it's open, its
+  name followed by its **Who**, **Due** and **⋯** bubbles, drawn as pills after the name's last line (in a row under
+  it when they don't fit), an empty one faint and dashed ("+ Who", "+ Due"), each of ⋯'s picks a pill of its own before
+  ⋯; only the caret's tile draws them. **Ctrl+Tab** goes name → Who → Due → ⋯ → name and **Ctrl+Shift+Tab** back,
+  caught before Qt's focus chain only while the caret is on a tile; in a bubble Tab and Shift+Tab do the same, and
+  Enter or Esc take what it reads and put the caret back at the name's end. Who is the people list (D's `WhoEdit`), each
+  an assignee; Due a day in words (D's `DueEdit`, decision 1089); ⋯ the `**` list's other fields, a kind then a comma
+  and its value: Lead, Today, an agenda (a person's, a meeting's or a task's), Urgent, a label (a new one made), a key
+  date, Start. `@` typed in a tile's name opens Who, `**` opens ⋯, the pick going into the bubble, never the name. A
+  click on a pill opens it; a pick's pill offers Remove. A tile to make keeps its fields on its block and writes them on
+  its item line as operators (decision 1083), its people in the stored form before the name and the rest after it,
+  days as docs.db keeps them: `- \*\*task, @[Tom Becker](P003) Book the crane \*\*due, 2026-12-11. \*\*today`;
+  read back only as written (`tile_fields.split`), else the words stay the name; a lead is `**lead, @Mike Ortiz.`, found
+  by name. The capture window's Save reads that line as any item. Its Items show a tile's Who, Due and Today only in
+  its Tasks row's columns, with no card of their own and not counted apart (decision 1089's reason for the card's
+  Due), while its other fields (an agenda other than Today, a label, a key date, Start, Lead, Urgent) keep a small card
+  each, since the narrow list has no column for them; Save still sets each once. A page's making passes them to `edits.make_tiles`, which sets them on the new task and puts Today
+  and the agendas on as agenda items (Undo takes those off again). A made tile's change goes to its task at once
+  (`tile_field_changed`, the browse window's `edits`), and Tasks and the capture window's task section follow. Once the
+  caret leaves, a tile is **collapsed**: its circle and its name, its pills, days and marks hidden. **Task details**
+  (decision 1091), a switch on the Notes menu and **Alt+Shift+T** on a page, kept for each page and off at first, puts
+  "Tom · Fri 11 Dec" in grey at each collapsed tile's line end, an overdue one in red (`tile_edit.details_text`).
 - **Where it goes** (`notes_page.add_block`): at the end of its day's lines, which run to the next day heading whatever
   other headings come between (release 5.28), or under a new heading for its day, made in date order among the day
   headings (97, 113). Since release 5.69 every task's page has day headings (`Model.uses_day_headings`): decision 119's

@@ -23,18 +23,25 @@ task exists, and its circle is dashed till then.
   leaves the task (``NotesEdit.tile_removed``).
 
 A tile is a block of the document with ``TILE`` (``TO_MAKE`` or its task's ID) and ``DEPTH`` among its format's
-properties, not a list item: its name starts ``ROOM`` px in from its depth's indent, where its circle is drawn. Who, Due
-and the other fields as pills are release B's.
+properties, not a list item: its name starts ``ROOM`` px in from its depth's indent, where its circle is drawn.
+
+Release 5.248 (release B, decisions 1088 to 1091) gives a tile its fields: Who, Due and ⋯'s picks as pills after its name
+while the caret is on it (``docrepo.ui.tile_bubbles``). A tile to make keeps them in ``FIELDS`` (``tile_fields.Fields``),
+written round its name on its item line (``line_of``) and read back off it (``from_lists``, and the notes page as it opens);
+a made tile's are its task's. Task details (decision 1091) says a tile's people and Due at its line's end
+(``details_text``).
 """
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 
-from PySide6.QtCore import QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextFormat
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextFormat
 
-from docrepo import markup, notes_page
+from docrepo import markup, notes_page, tile_fields
+from docrepo.tile_fields import Fields
 from docrepo.ui import tokens
 
 #: A tile block's properties: what it is (``TO_MAKE``, or its task's ID once made), its depth (0 at the left) and, for a
@@ -44,6 +51,8 @@ DEPTH = QTextFormat.Property.UserProperty.value + 22
 STORED = QTextFormat.Property.UserProperty.value + 23
 #: A made tile's name as it was drawn (its task's title): typed otherwise, the tile is renamed as the caret leaves it.
 SHOWN = QTextFormat.Property.UserProperty.value + 24
+#: A tile to make's fields (release 5.248, decision 1088), as ``tile_fields.Fields.dumps`` keeps them.
+FIELDS = QTextFormat.Property.UserProperty.value + 25
 TO_MAKE = "make"
 #: A tile to make's block state once it's been typed, made here or entered by the caret: the page makes only these.
 TOUCHED = 2
@@ -102,6 +111,22 @@ def name_of(block) -> str:
     return " ".join(block.text().replace("\ufffc", "").split())
 
 
+def fields_of(block) -> Fields:
+    """A tile to make's fields (release 5.248); none for a made tile, whose fields are its task's."""
+    value = block.blockFormat().property(FIELDS) if block.isValid() else None
+    return Fields.loads(value) if isinstance(value, str) and value else Fields()
+
+
+def set_fields(block, fields: Fields) -> None:
+    """A tile to make's fields made ``fields``: one step of its box's undo, saved as typing is."""
+    f = QTextBlockFormat(block.blockFormat())
+    if fields:
+        f.setProperty(FIELDS, fields.dumps())
+    else:
+        f.clearProperty(FIELDS)
+    QTextCursor(block).setBlockFormat(f)
+
+
 # ---- making and unmaking ----
 def tile_format(base: QTextBlockFormat, value: str, depth: int, stored: str | None = None, shown: str | None = None,
                 room: int = ROOM) -> QTextBlockFormat:
@@ -110,6 +135,8 @@ def tile_format(base: QTextBlockFormat, value: str, depth: int, stored: str | No
     f = QTextBlockFormat(base)
     f.setProperty(TILE, value)
     f.setProperty(DEPTH, max(0, min(DEEPEST, depth)))
+    if value != TO_MAKE:  # a made tile's fields are its task's (release 5.248)
+        f.clearProperty(FIELDS)
     for prop, v in ((STORED, stored), (SHOWN, shown)):
         if v is not None:
             f.setProperty(prop, v)
@@ -149,7 +176,7 @@ def set_tile(block, value: str = TO_MAKE, depth: int = 0, stored: str | None = N
 def clear_tile(block) -> None:
     """``block`` a line of words again, at the left."""
     f = QTextBlockFormat(block.blockFormat())
-    for prop in (TILE, DEPTH, STORED, SHOWN):
+    for prop in (TILE, DEPTH, STORED, SHOWN, FIELDS):
         f.clearProperty(prop)
     f.setLeftMargin(0)
     f.setRightMargin(0)
@@ -331,8 +358,8 @@ def line_of(block) -> str:
     they were, may say more than the title the tile draws. Renamed, its line has its new name."""
     task = task_of(block)
     depth = depth_of(block)
-    if not task:
-        return notes_page.tile_line(words_markup(block), depth)
+    if not task:  # its fields round its name, as its item line's operators (release 5.248)
+        return notes_page.tile_line(tile_fields.line_words(words_markup(block), fields_of(block)), depth)
     stored, name = stored_of(block), renamed(block) or ""
     words = name or (notes_page.read_line(stored).text if stored else name_of(block))
     if stored and not name and notes_page.tile_depth(notes_page.read_line(stored).level) == depth:
@@ -342,7 +369,7 @@ def line_of(block) -> str:
 
 def from_lists(edit) -> int:
     """A box's list items that are item lines of tasks (``- **task, …``, as Qt reads a kept tile to make) made tiles to make
-    again, at their level, as they were typed. How many."""
+    again, at their level, as they were typed, their fields off their line and kept on the tile (release 5.248). How many."""
     n = 0
     b = edit.document().begin()
     while b.isValid():
@@ -350,21 +377,63 @@ def from_lists(edit) -> int:
         if b.textList() is not None and not is_tile(b) and b.text().startswith(KEPT) and b.text()[len(KEPT):].strip():
             depth = max(0, b.textList().format().indent() - 1)
             _drop_operator(b)
+            fields = take_fields(edit, b)
             set_tile(b, TO_MAKE, depth, touch=False)
+            if fields:
+                set_fields(b, fields)
             n += 1
         b = nxt
     return n
 
 
+def take_fields(edit, block) -> Fields:
+    """A line's fields as ``line_words`` writes them round its name (release 5.248), taken off it, its name's look kept."""
+    text = block.text()
+    s = tile_fields.split(text, escaped=False, today=today_of(edit), person=person_finder(edit))
+    if not s.fields:
+        return Fields()
+    c = QTextCursor(block)
+    for start, end in ((s.end, len(text)), (0, s.start)):  # the end first, so the start's places hold
+        if end > start:
+            c.setPosition(block.position() + start)
+            c.setPosition(block.position() + end, QTextCursor.MoveMode.KeepAnchor)
+            c.removeSelectedText()
+    return s.fields
+
+
+def today_of(edit) -> date:
+    """The day a box's words are read from: its window's (``tile_today``), else the computer's."""
+    hook = getattr(edit, "tile_today", None)
+    return hook() if callable(hook) else date.today()
+
+
+def person_finder(edit) -> Callable[[str], str | None] | None:
+    """A person's ID by name, from the box's names (``tile_names``), for an agenda read off a line; None without them."""
+    names = names_of(edit)
+    if names is None:
+        return None
+    return lambda name: next((pid for n, pid in names.person_names if n.lower() == name.strip().lower()), None)
+
+
+def names_of(edit):
+    """The box's people, tasks and labels (``items.Names``), from its window (``tile_names``), or None."""
+    hook = getattr(edit, "tile_names", None)
+    try:
+        return hook() if callable(hook) else None
+    except Exception:  # noqa: BLE001 - a window closing: the bubbles offer no names
+        return None
+
+
 # ---- the page's making (decision 1086) ----
 @dataclass
 class Pending:
-    """A tile the page makes at this save: its block, its name, and its parent (a made tile's task, the number of a tile
-    before it in this save, or None for the page's home)."""
+    """A tile the page makes at this save: its block, its name, its parent (a made tile's task, the number of a tile
+    before it in this save, or None for the page's home) and its fields (release 5.248)."""
 
     block: object
     name: str
     parent: str | int | None
+    fields: Fields = field(default_factory=Fields)
 
 
 def pending(edit, caret=None) -> list[Pending]:
@@ -386,7 +455,7 @@ def pending(edit, caret=None) -> list[Pending]:
             if task:
                 stack.append((d, task))
             elif not waits and name_of(b) and touched(b) and (caret is None or b != caret):
-                out.append(Pending(b, name_of(b), parent))
+                out.append(Pending(b, name_of(b), parent, fields_of(b)))
                 stack.append((d, len(out) - 1))
             else:
                 stack.append((d, None))
@@ -434,6 +503,64 @@ def paint_to_make(edit, p: QPainter, block) -> None:
     p.setPen(pen)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawEllipse(r)
+    p.restore()
+
+
+# ---- Task details (release 5.248, decision 1091) ----
+def details_of(edit, block) -> tuple[str, bool]:
+    """A tile's Task details, "Tom · Fri 11 Dec", and whether it's overdue: a tile to make's from its fields, a made tile's
+    from its task (the box's ``tile_people_of``: its people, its Due and whether it's closed). "" when there's nothing."""
+    today = today_of(edit)
+    task = task_of(block)
+    if not task:
+        f = fields_of(block)
+        return tile_fields.details(tile_fields.field_people(f), f.due, today) if f else ("", False)
+    return task_details(edit, task, today)
+
+
+def task_details(edit, task: str, today=None) -> tuple[str, bool]:
+    """A made tile's Task details by its task: its people, its Due and whether it's overdue, through the box's
+    ``tile_people_of``; ("", False) when there's no such task. ``details_of`` and release 5.249's copy share it."""
+    hook = getattr(edit, "tile_people_of", None)
+    if hook is None:
+        return "", False
+    try:
+        people, due, closed = hook(task)
+    except LookupError:
+        return "", False
+    return tile_fields.details(people, due, today_of(edit) if today is None else today, closed)
+
+
+def details_text(edit, block) -> str:
+    """A tile's Task details in words (decision 1091): its people's first names and its Due, "Tom · Fri 11 Dec"; "" when
+    there's nothing to say. Release J's copy says the same."""
+    return details_of(edit, block)[0]
+
+
+def paint_details(edit, p: QPainter, block) -> None:
+    """A tile's Task details at its line's end, in the third grey, overdue in the critical colour; after its name when the
+    line's end is too near."""
+    text, overdue = details_of(edit, block)
+    if not text:
+        return
+    from docrepo.ui import tokens as t
+
+    font = t.ui_font(t.CAPTION, semibold=overdue)
+    fm = QFontMetrics(font)
+    end = QTextCursor(block)
+    end.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+    er = edit.cursorRect(end)
+    right = edit.viewport().width() - int(edit.document().documentMargin()) - 4
+    w = fm.horizontalAdvance(text)
+    x = max(er.right() + 14, right - w)
+    if x >= right - 8:
+        return
+    if x + w > right:
+        text = fm.elidedText(text, Qt.TextElideMode.ElideRight, right - x)
+    p.save()
+    p.setFont(font)
+    p.setPen(QColor(t.colour("critical" if overdue else "text3")))
+    p.drawText(QRect(x, er.top(), right - x, er.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
     p.restore()
 
 
