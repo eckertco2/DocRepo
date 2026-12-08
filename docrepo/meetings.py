@@ -3,13 +3,16 @@ decisions 488 to 495). No Qt here: the windows draw what this works out.
 
 - **What's read** (488): ``Appointment``, today's appointments in the default calendar with only their subject, start,
   end, location, whether all day, busy status, meeting status, sensitivity and whether recurring. ``outlook.todays_appointments``
-  reads them, never starting Outlook, and writes nothing there.
+  reads them, never starting Outlook, and writes nothing to the calendar itself; a meeting request DocRepo opens
+  (``outlook.new_invite``, release 5.252) reaches it only when the owner sends or saves it in Outlook.
 - **Which show** (489, 490; ``day_view``): timed ones in order, Free ones in grey, all-day ones in one line, cancelled ones
   left out (the read leaves them out), a private one with its time and "Private appointment" only. Past ones fold into
   "2 earlier", and the next one is marked with the minutes until it starts.
 - **Links** (491): a subject's key (``subject_key``: case, RE:, FW:, Updated: and the like set aside) linked once to a task or
   a person, in ``meeting_links`` (schema 26), so a weekly meeting is linked once. ``suggest`` offers the meeting task whose
-  title has the subject's words, for the owner to confirm once with Link.
+  title has the subject's words, for the owner to confirm once with Link. A meeting invite opened from a task links its
+  subject, the task's title, to that task, unless the key is already linked to another (release 5.252, decision 1150;
+  ``ui/compose.py``).
 - **When it's read** (493; ``TodayCalendar``): when Today is drawn and the list is 5 minutes old, and on F5. A read that
   fails keeps the last list, and its problem is said once.
 - **A meeting's name by its day** (release 5.216, decisions 935 to 937; ``name_with_day``, ``name_without_day``): "2026-12-01

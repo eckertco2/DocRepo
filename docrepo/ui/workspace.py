@@ -1,14 +1,15 @@
-"""The workspace (release 5.152; the design workspace's ``docs/mods/workspace-view-plan.md``, decisions 663 to 670, 678 to
-687 and 698 to 702): the task page laid out for doing the work, in the browse window beside the places (682), in the list's
-and the page's room. It's a way of showing the task page, not a window of its own (663).
+"""The work window's contents (release 5.152 as the workspace, the design workspace's ``docs/mods/workspace-view-plan.md``,
+decisions 663 to 670, 678 to 687 and 698 to 702; since release 5.227, its ``docs/mods/work-window-plan.md``, decisions 965
+to 968 and 1004 to 1008, in a window of its own, one per task, ``docrepo.ui.work_window``): the task laid out for doing
+the work. The owner's word is **work window**; ``Workspace`` stays its name in the code (decision 970).
 
-- **Work on it** (W) opens it from a selected task, a tile's right-click menu and the task page's bar; a double-click or
-  Enter on a Today row opens it too (667). Esc, or Task page, goes back where it came from, with the task picked there; a
-  place picked in the sidebar leaves it for that place (682).
-- **The head and the bar** (666): back, the task's name and facts, then Note, Update, Log progress…, New T-mail, Meeting
-  notes, Find files and, opened from Today while the task is on it, Done for today, which keeps you here (687). Its end
-  has a place for the agent buttons to come, which shows nothing until there's one. Picking a subtask makes the bar act on
-  it, saying so (684).
+- **Work on it** (W) opens its work window from a selected task, a tile's right-click menu and the task page's bar; a
+  double-click or Enter opens it as Settings' Open a task in says (release 5.174). Esc closes it; Task page brings the
+  browse window forward at its page, the work window staying open (1007).
+- **The head and the bar** (666): the task's name and facts, then Note, Update, Log progress…, New T-mail, Meeting notes,
+  Find files and, while the task is on Today, Done for today, which keeps you here (687; however it was opened since
+  release 5.227, decision 1154). Its end has a place for the agent buttons to come, which shows nothing until there's one.
+  Picking a subtask makes the bar act on it, saying so (684).
 - **The chain** (664, 686): the project down to this task, then its subtasks. A click on a parent reads its notes in the
   middle (668), a click on a subtask edits its notes in place (684); a double-click works on it.
 - **The middle** (664, 678, 681, 683 and 701): the status card with the quick entry bar, the notes with the chain's
@@ -20,12 +21,11 @@ and the page's room. It's a way of showing the task page, not a window of its ow
 What's shown is ``docrepo.workspace``'s; the widgets are ``docrepo.ui.workspace_parts``. Notes are the task page's own:
 the middle column is a ``TaskPane``, wired as the task page's is (``NotesPages.wire_notes``).
 
-Since release 5.226 (the design workspace's ``docs/mods/work-window-plan.md``, decisions 969, 1004 and 1005) a ``Workspace``
-takes the app's services from the browse window (``self.browse``) and everything that belongs to the window it sits in
-from its host (``self.host``, a ``docrepo.ui.work_host.WorkHost``): its messages and Undo, its changes, its dialogs and
-menus, the task its keys act on, and leaving it. The browse window's host (``BrowseHost``) is the only one yet; the
-layout functions at the end (``ensure``, ``open_workspace``, ``leave``, ``come_back``) still put it in the browse window.
-Tests reach it through ``opened``.
+Since release 5.226 (decisions 969, 1004 and 1005) a ``Workspace`` takes the app's services from the browse window
+(``self.browse``) and everything that belongs to the window it sits in from its host (``self.host``, a
+``docrepo.ui.work_host.WorkHost``): its messages and Undo, its changes, its dialogs and menus, the task card, the task its
+keys act on, and leaving it. Since release 5.227 that host is its work window's (``work_window.WindowHost``), and the
+functions at the end open one (``open_workspace``) and reach them (``opened``, ``made``).
 """
 from __future__ import annotations
 
@@ -42,12 +42,10 @@ from docrepo import all_notes, db, edits, file_edits, meeting_rows, meetings, no
 from docrepo import workspace as ws
 from docrepo.dates import days_words, long_date, short, to_date
 from docrepo.detail import PageState, esc, link
-from docrepo.model import TODAY
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
 from docrepo.ui import decision_register, file_drag, file_menu, tokens
-from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
 from docrepo.ui.page_view import PageView
@@ -62,7 +60,7 @@ if TYPE_CHECKING:
 
 #: The command's name, on menus and the task page's bar.
 WORK_ON_IT = "Work on it"
-WORK_TIP = "Its workspace: the chain of tasks above it, its notes and theirs, its dates and resources, to do the work (W)"
+WORK_TIP = "Its work window: the chain of tasks above it, its notes and theirs, its dates and resources, to do the work (W)"
 
 
 def command(href: str, words: str, tip: str = "") -> str:
@@ -73,10 +71,21 @@ def command(href: str, words: str, tip: str = "") -> str:
             f'<span style="color: {tokens.colour("text2")}">{esc(words)}</span></a>')
 
 
+class _Title(QLabel):
+    """The work window's title (release 5.227, decision 967): on one line wherever there's room for it, wrapping only when its
+    window is narrower than the title and its facts, so a long title never widens the window. A wrapping label alone asks
+    for about a quarter of 80 characters, which would wrap a short title beside empty space."""
+
+    def sizeHint(self) -> QSize:
+        m = self.contentsMargins()
+        one_line = self.fontMetrics().horizontalAdvance(self.text()) + m.left() + m.right() + 2 * self.margin() + 2
+        return QSize(one_line, self.heightForWidth(one_line))
+
+
 class Workspace(QWidget):
-    """The workspace (``opened``). ``here`` is the task it's the workspace of; ``picked`` the task picked in the chain
-    (``here`` until another is); ``meeting`` a meeting whose notes are read in the middle. ``browse`` gives it the app's
-    services, ``host`` what belongs to the window it sits in (release 5.226, decision 1004)."""
+    """A work window's contents (``opened``). ``here`` is its task; ``picked`` the task picked in the chain (``here`` until
+    another is); ``meeting`` a meeting whose notes are read in the middle. ``browse`` gives it the app's services, ``host``
+    what belongs to the window it sits in (release 5.226, decision 1004): since release 5.227, its own work window."""
 
     def __init__(self, browse: BrowseWindow, host: WorkHost) -> None:
         super().__init__(objectName="workspace")
@@ -87,8 +96,6 @@ class Workspace(QWidget):
         self.here = ""
         self.picked = ""
         self.meeting = ""
-        self.origin = TODAY
-        self.from_today = False
         #: All notes' window, in the middle (release 5.140's own, kept for the workspace).
         self.state = PageState(order="new")
         #: The middle's notes (release 5.202, decision 900): "project", "all" or "page", kept per task (``ws.NOTES_KEY``).
@@ -100,15 +107,9 @@ class Workspace(QWidget):
         self.show_earlier = False
         self.show_closed = False
         self.editing = ""
-        #: Where Edit there left it, for Alt+Left back: (here, picked, origin, from_today).
-        self.came_from: tuple[str, str, str, bool] | None = None
         self._found: tuple[tuple, dict] | None = None
         #: The task Include inner projects was last read for (release 5.222): another in view folds the unfolded entries.
         self._inner_for: str | None = None
-        self._sizes: list[int] | None = None
-        #: The browse window as it was before the workspace maximised it (release 5.165, decision 771): whether it was
-        #: maximised, and its size and place, restored when the workspace goes.
-        self._window: tuple[bool, QRect] | None = None
         self._rows: dict[str, ws.DateRow] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -124,9 +125,10 @@ class Workspace(QWidget):
         self.chain.menu.connect(self._tile_menu)
         self.chain.state_clicked.connect(lambda task_id, at: self.host.state_menu(task_id, at))
         self.chain.link.connect(self.on_link)
-        # A chain card's task's card on hover (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decision 942).
-        self.chain.hovered.connect(lambda card, on: (browse.task_cards.widget(card, card.task_id) if on
-                                                     else browse.task_cards.left(card)))
+        # A chain card's task's card on hover (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decision 942),
+        # its window's own since release 5.227 (decision 1006).
+        self.chain.hovered.connect(lambda card, on: (self.host.cards().widget(card, card.task_id) if on
+                                                     else self.host.cards().left(card)))
         # The chain as a soft panel set in from the workspace's left, top and bottom (release 5.185, decision 859).
         chain_box = QVBoxLayout()
         chain_box.setContentsMargins(8, 8, 0, 8)
@@ -143,26 +145,23 @@ class Workspace(QWidget):
         hl = QHBoxLayout(head)
         hl.setContentsMargins(14, 10, 16, 4)
         hl.setSpacing(12)
-        self.back_button = QPushButton("Today", objectName="subtle")
-        self.back_button.setIcon(icon("chevron-left"))
-        self.back_button.setToolTip("Back to Today, with the task picked there (Esc)")
-        self.back_button.clicked.connect(self.close_to_origin)
         names = QVBoxLayout()
         names.setSpacing(0)
-        kicker = QLabel("Workspace", objectName="wsKicker")
+        kicker = QLabel("Work window", objectName="wsKicker")  # the owner's word since release 5.227 (decision 970)
         kicker.setFont(tokens.ui_font(tokens.LABEL, semibold=True))
-        self.title = QLabel(objectName="pageTitle")
+        self.title = _Title(objectName="pageTitle")
         self.title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.title.setWordWrap(True)  # a long title wraps rather than widening its window (release 5.227, decision 967)
         names.addWidget(kicker)
         names.addWidget(self.title)
         self.facts = QLabel(objectName="hint")
         self.facts.setTextFormat(Qt.TextFormat.RichText)
+        self.facts.setWordWrap(True)  # as the title: the window's narrowest width is its bar's (release 5.227)
         self.facts.linkActivated.connect(self.on_link)
         self.page_button = QPushButton("Task page", objectName="subtle")
         self.page_button.setIcon(icon("open"))
-        self.page_button.setToolTip("Its task page, beside the list it was opened from")
-        self.page_button.clicked.connect(self.close_to_origin)
-        hl.addWidget(self.back_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.page_button.setToolTip("Its task page, in the browse window, which comes forward; this window stays open")
+        self.page_button.clicked.connect(self.to_task_page)
         hl.addLayout(names)
         hl.addWidget(self.facts, 1, Qt.AlignmentFlag.AlignBottom)
         hl.addWidget(self.page_button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -216,7 +215,7 @@ class Workspace(QWidget):
         self.bar.addWidget(line)
         done = QPushButton("Done for today", objectName="subtle")
         done.setIcon(icon("tick"))
-        done.setToolTip("Off Today as done; you stay here, and Esc goes back to Today, where it's under Done for today")
+        done.setToolTip("Off Today as done, where it's under Done for today; this window stays open")
         done.clicked.connect(self.done_for_today)
         self.bar.addWidget(done)
         self.buttons["done"] = done
@@ -241,7 +240,10 @@ class Workspace(QWidget):
         css = page_css()
         self.pane = WorkPane(css, 22)
         b = self.browse
-        b.wire_notes(self.pane, self.host.say, b.open_ref, back=False)  # its notes say things on its window's line (5.226)
+        b.wire_notes(self.pane, self.host.say, lambda ref: self.from_browse(lambda: b.open_ref(ref)), back=False)  # its window's line (5.226)
+        # A link Ctrl+clicked on its notes: its own links first, as a click on one in All notes (release 5.227).
+        self.pane.notes.open_link.disconnect()
+        self.pane.notes.open_link.connect(self.on_link)
         # This page or All notes, All notes' links and the outline's places are the workspace's own (683).
         self.pane.notes_mode.disconnect()
         self.pane.notes_mode.connect(self.set_mode)
@@ -258,7 +260,7 @@ class Workspace(QWidget):
         self.card.entered.connect(self.quick_entry)
         self.card.state_clicked.connect(lambda at: self.host.state_menu(self.acting, at))
         self.card.later_clicked.connect(self._later)
-        self.card.add_clicked.connect(lambda: b.add_to_today(self.acting))
+        self.card.add_clicked.connect(lambda: b.add_to_today(self.acting, say=self.host.say))  # said on its window's line
         # Release 5.175 (decision 764): More opens the card into Log progress's form, its line the card's box.
         self.card_form = ProgressForm(b.ctx, self.card, line=self.card.box)
         self.card.place_form(self.card_form)
@@ -345,19 +347,14 @@ class Workspace(QWidget):
         mode = ws.notes_mode(self.mode, ws.notes_modes(m, self.here))
         return mode, ws.project_of(m, self.here) if mode == "project" else self.here
 
-    def origin_name(self) -> str:
-        from docrepo.views import VIEWS
-
-        return next((v.label for v in VIEWS if v.id == self.origin), "the list")
-
     # ---- drawing ----
     def render(self) -> None:
         """Draw it all again from the model, keeping what's typed, the scroll and what's picked."""
         b = self.browse
         m = b.model()
-        if self.here not in m.tasks or m.task(self.here).discarded:
-            self.host.leave()
-            b.render_all()
+        if self.here not in m.tasks or m.task(self.here).discarded:  # its window closes, saying why (release 5.227, decision 1008)
+            title = m.task(self.here).title if self.here in m.tasks else self.here
+            self.host.leave(f"{title}'s work window closed: the task was discarded.")
             return
         if self.picked not in m.tasks or m.task(self.picked).discarded:
             self.picked = self.here
@@ -392,8 +389,6 @@ class Workspace(QWidget):
         t = m.task(self.here)
         self.title.setText(t.title)
         self.title.setToolTip(t.id)
-        self.back_button.setText(self.origin_name())
-        self.back_button.setToolTip(f"Back to {self.origin_name()}, with the task picked there (Esc)")
         today = self.browse.today()
         # The state opens its menu; in the text's colour, as a label's link would be the accent (release 5.185).
         parts = [f'<a href="state:{t.id}" style="text-decoration: none"><span style="color: {tokens.colour("text")}">{esc(t.state)}</span></a>']
@@ -414,12 +409,13 @@ class Workspace(QWidget):
         closed = t.state == "Closed"
         self.buttons["progress"].setEnabled(not closed)
         self.buttons["meeting"].setVisible(True)
-        self.buttons["done"].setVisible(self.from_today and ws.today_item(m, self.here) is not None)
+        # Whenever its task is on Today, however the window was opened (release 5.227, decision 1154: 1007 retires from_today).
+        self.buttons["done"].setVisible(ws.today_item(m, self.here) is not None)
 
     def _draw_chain(self, m, pages, today) -> None:
         col = self.chain
         col.clear()
-        col.previewed = self.browse.task_cards.on()  # its tiles' tooltips are the card's while it's on (release 5.218)
+        col.previewed = self.host.cards().on()  # its tiles' tooltips are the card's while it's on (release 5.218)
         c = ws.chain(m, self.here)
         marks = task_tile.marks(m, today)
         col.add_caption("Up the chain")
@@ -919,10 +915,10 @@ class Workspace(QWidget):
         self.host.later_menu(self.acting, item.id if item is not None else None, at)
 
     def done_for_today(self) -> None:
-        """Done for today (666, 687): off Today as done, and the workspace stays; Esc goes back to Today."""
+        """Done for today (666, 687): off Today as done, said on its window's line, and the window stays."""
         item = ws.today_item(self.browse.model(), self.here)
         if item is not None:
-            self.browse.close_today_item(item.id, "Done")
+            self.browse.close_today_item(item.id, "Done", tell=self.host.tell)
 
     # ---- Dates (681, 698 and 699) ----
     def _edit_day(self, key: str) -> None:
@@ -1025,7 +1021,7 @@ class Workspace(QWidget):
         b = self.browse
         menu = QMenu(self)
         do = {"key_date": lambda: self.add_key_date(), "plant": lambda: self.add_key_date(plant=True), "due": self._due_in_quick_edit,
-              "reminder": lambda: b.edit_task(self.acting, more=True)}
+              "reminder": lambda: b.edit_task(self.acting, more=True, parent=self.host.top())}
         for key, words in ws.ADD_DATE:
             menu.addAction(words, do[key])
         return menu
@@ -1103,8 +1099,8 @@ class Workspace(QWidget):
         b = self.browse
         menu = self._more
         menu.clear()
-        menu.addAction(icon("open"), "Task page", self.close_to_origin)
-        menu.addAction(icon("edit"), "Edit task…\tE", lambda: b.edit_task(self.acting))
+        menu.addAction(icon("open"), "Task page", self.to_task_page)
+        menu.addAction(icon("edit"), "Edit task…\tE", lambda: b.edit_task(self.acting, parent=self.host.top()))
         menu.addMenu(task_menus.add_to_menu(b, self.acting, menu))
         menu.addAction(icon("folder"), "Open folder", lambda: b.reveal(b.ctx.data_root / "Tasks" / self.acting))
 
@@ -1117,14 +1113,16 @@ class Workspace(QWidget):
             menu.deleteLater()
 
     def _work_on(self, task_id: str) -> None:
-        """A double-click on a tile in the chain works on that task: its own workspace (684)."""
+        """A double-click on a tile in the chain works on that task: its own work window (684; one per task since release
+        5.227, decision 966)."""
         if task_id != self.here:
-            open_workspace(self.browse, task_id, self.from_today, origin=self.origin)
+            open_workspace(self.browse, task_id)
 
     # ---- links ----
     def on_link(self, href: str) -> None:
         """The workspace's own links first, then those that belong to its window (since release 5.226: a task's or a
-        capture's page, the state menu, Got it); the rest are the browse window's, as on the task page."""
+        capture's page, the state menu, Got it); the rest are the browse window's, as on the task page, the browse window
+        coming forward when one goes to a page there (release 5.227)."""
         kind, _, rest = href.partition(":")
         b = self.browse
         if kind == "wsback":
@@ -1155,7 +1153,7 @@ class Workspace(QWidget):
         elif kind == "wsclosed":
             self.show_closed = not self.show_closed
             self._draw_chain(b.model(), b.pages(), b.today())
-        elif kind == "notesgo":  # Edit there (668): that page at those lines; Alt+Left comes back
+        elif kind == "notesgo":  # Edit there (668): that page at those lines, in the browse window (since release 5.227)
             task_id, _, capture = rest.partition(":")
             line = self.pane.all_view.take_clicked()
             if task_id not in b.model().tasks:
@@ -1163,11 +1161,10 @@ class Workspace(QWidget):
             if task_id == self.acting and self.pane.all_mode and not self.reading():  # its own lines: here (decision 899)
                 self.edit_in_place(capture, line)
                 return
-            self.came_from = (self.here, self.picked, self.origin, self.from_today)
-            title = b.model().task(self.here).title
-            self.host.show_elsewhere("task", task_id, capture or None)  # the workspace goes first, then that page
-            self.came_from = (self.here, self.picked, self.origin, self.from_today)
-            self.host.say(f"Editing {b.model().task(task_id).title}'s notes on its own page. Alt+Left goes back to the workspace of {title}.")
+            m = b.model()  # its page in the browse window, brought forward; this window stays open (release 5.227, decision 1007)
+            self.host.show_elsewhere("task", task_id, capture or None,
+                                     said=f"Editing {m.task(task_id).title}'s notes on its own page. "
+                                          f"The work window of {m.task(self.here).title} is still open.")
         elif kind == "allnotes":
             if rest.startswith("fold:"):  # a band's fold (release 5.157, decision 713)
                 self.state.notes_folded ^= {rest.removeprefix("fold:")}
@@ -1190,33 +1187,39 @@ class Workspace(QWidget):
         elif kind == "new":
             b.open_capture(task=rest, mode="new_task")
         else:
-            b.on_link(QUrl(href))
+            self.from_browse(lambda: b.on_link(QUrl(href)))
+
+    def from_browse(self, run) -> None:
+        """``run``, one of the browse window's own (a link, a reference): when it went to a page there, the browse window
+        comes forward with it (release 5.227), as the work window is beside it, not in it."""
+        b = self.browse
+        before = (b.view, b.sel)
+        run()
+        if (b.view, b.sel) != before:
+            self.host.browse_forward()
+
+    def to_task_page(self) -> None:
+        """Task page: its page in the browse window, brought forward; the work window stays open (decision 1007)."""
+        self.pane.notes.save_now()
+        self.host.show_elsewhere("task", self.here)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
-        """Esc in the search box clears it (679), and only then goes back."""
+        """Esc in the search box clears it (679), and only then closes the window."""
         if watched is self.search and event.type() == event.Type.KeyPress and event.key() == Qt.Key.Key_Escape and self.search.text():
             self.search.clear()
             return True
         return super().eventFilter(watched, event)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        """Esc closes its window (release 5.227, decision 967); a day being typed in Dates is left first."""
         if e.key() == Qt.Key.Key_Escape:
             e.accept()
             if self.editing:
                 self._day_left()
             else:
-                self.close_to_origin()
+                self.host.leave()
             return
         super().keyPressEvent(e)
-
-    def close_to_origin(self) -> None:
-        """Esc, the back button or Task page: back to the view it came from, with the task picked there (687)."""
-        b = self.browse
-        here = self.here
-        self.host.leave()
-        b.view = self.origin
-        b.select("task", here, update_list=True)
-        b.tree.setFocus()
 
     def text(self) -> str:
         """What it shows, as words, for the tests."""
@@ -1236,135 +1239,33 @@ def _words(text: str) -> str:
     return " ".join(text.replace("\ufffc", "").split()).lstrip("•◦▪‣-*☐☑✓ ")
 
 
-# ---- the browse window's side ----
-def is_open(browse: BrowseWindow) -> bool:
-    w = getattr(browse, "workspace", None)
-    return w is not None and not w.isHidden()
-
-
+# ---- the work windows (release 5.227, decisions 965, 966 and 1005) ----
 def opened(browse: BrowseWindow, task_id: str | None = None) -> Workspace | None:
-    """The workspace open now on ``task_id`` (on any task with None), or None (release 5.226, decision 1005): how the
-    tests reach it, so release 5.227's work windows change only what this returns."""
-    w = getattr(browse, "workspace", None)
-    if w is None or w.isHidden() or (task_id is not None and w.here != task_id):
-        return None
-    return w
+    """The workspace of ``task_id``'s open work window, or with None of the one opened last; None when there's none
+    (release 5.226, decision 1005): how the tests reach it."""
+    windows = browse.work_windows
+    if task_id is not None:
+        win = windows.get(task_id)
+    else:
+        win = next(reversed(windows.values()), None)
+    return win.workspace if win is not None else None
 
 
 def made(browse: BrowseWindow) -> list[Workspace]:
-    """The workspaces the browse window holds (``BrowseWindow.workspaces``): in release 5.226 the one, once it's been
-    made, shown or not, as the notes panes have counted it since release 5.152."""
-    w = getattr(browse, "workspace", None)
-    return [w] if w is not None else []
+    """Every open work window's workspace (``BrowseWindow.workspaces``), in the order they were opened."""
+    return [win.workspace for win in browse.work_windows.values()]
 
 
-def ensure(browse: BrowseWindow) -> Workspace:
-    w = getattr(browse, "workspace", None)
-    if w is None:
-        from docrepo.ui.work_host import BrowseHost
+def open_workspace(browse: BrowseWindow, task_id: str):
+    """Work on it (663): the task's work window (``work_window.open_work_window``), brought forward when it's open, the
+    browse window left as it is (release 5.227, decision 965). The window, or None for a task that's gone."""
+    from docrepo.ui.work_window import open_work_window
 
-        w = Workspace(browse, BrowseHost(browse))  # in the browse window, which hosts it (release 5.226, decision 1004)
-        w.hide()
-        browse.split.addWidget(w)
-        browse.split.setStretchFactor(browse.split.indexOf(w), 1)
-        browse.workspace = w
-    return w
-
-
-def open_workspace(browse: BrowseWindow, task_id: str, from_today: bool | None = None, origin: str | None = None) -> None:
-    """Work on it (663): the task's workspace in the list's and the page's room, beside the places (682)."""
-    m = browse.model()
-    t = m.tasks.get(task_id)
-    if t is None or t.discarded:
-        return
-    if not browse.isVisible():
-        browse.show_browse()
-    browse.save_open_notes()
-    w = ensure(browse)
-    was_open = is_open(browse)
-    if not was_open:
-        w.origin = origin or browse.view
-        w._sizes = browse.split.sizes()
-    elif origin:
-        w.origin = origin
-    w.from_today = (w.origin == TODAY) if from_today is None else from_today
-    w.here = w.picked = task_id
-    w.meeting = w.editing = ""
-    w.came_from = None
-    w.show_earlier = w.show_closed = False
-    w.state = PageState(order="new")
-    # The project's notes first (release 5.202, decisions 897 and 900), or what the owner picked for this task since.
-    w.mode = db.get_state(browse.conn, ws.NOTES_KEY + task_id) or ws.DEFAULT_NOTES
-    w._inner_for = None  # Include inner projects as the owner left it for the task in view, read as it's drawn (5.222)
-    w.came_from_notes = None
-    w.search.blockSignals(True)
-    w.search.clear()
-    w.search.blockSignals(False)
-    _show(browse, w)
-    w.render()
-    w.pane.verticalScrollBar().setValue(0)
-    _to_front(browse, w)
-    w.setFocus(Qt.FocusReason.OtherFocusReason)
-    w.host.say(f"{ws.gathered_words(m, task_id, w.state.stop_at_projects)} Esc goes back to {w.origin_name()}.")
-
-
-def _to_front(browse: BrowseWindow, w: Workspace) -> None:
-    """The workspace's window maximised, restored if it was minimised, and in front with the keyboard (release 5.165,
-    decision 771): Qt calls a minimised window, or one behind another program, visible, so showing it isn't enough.
-    What it was before is kept, for ``leave`` to restore."""
-    if w._window is None:
-        w._window = (bool(browse.windowState() & Qt.WindowState.WindowMaximized), QRect(browse.normalGeometry()))
-    browse.setWindowState((browse.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowMaximized)
-    bring_to_front(browse)
-
-
-def _show(browse: BrowseWindow, w: Workspace) -> None:
-    browse.middle.hide()
-    browse.detail.hide()
-    w.show()
-    sizes = browse.split.sizes()
-    i = browse.split.indexOf(w)
-    total = sum(sizes)
-    nav = sizes[0] if browse.nav.isVisible() else 0
-    sizes = [nav] + [0] * (len(sizes) - 1)
-    sizes[i] = max(400, total - nav)
-    browse.split.setSizes(sizes)
-
-
-def leave(browse: BrowseWindow) -> None:
-    """The workspace goes, its notes kept; the list and the page come back as they were. Nothing's drawn: the caller does."""
-    if not is_open(browse):
-        return
-    w = browse.workspace
-    w.pane.notes.save_now()
-    w.hide()
-    browse.middle.show()
-    browse.detail.show()
-    if w._sizes:
-        browse.split.setSizes(w._sizes)
-    if w._window is not None:  # the size and place the browse window had before (decision 771)
-        was_maximised, geometry = w._window
-        w._window = None
-        if not was_maximised:
-            browse.setWindowState(browse.windowState() & ~Qt.WindowState.WindowMaximized)
-            if geometry.isValid():
-                # The layouts between the splitter and the window still hold the workspace's least width (some 1,500 px,
-                # cached while it showed): each is told what's under it changed and works its least width out again, so the
-                # window can have its size back. The splitter itself already knows.
-                for widget in (browse.split, browse.card):
-                    widget.updateGeometry()
-                if browse.layout() is not None:
-                    browse.layout().activate()
-                browse.setGeometry(geometry)
-
-
-def render(browse: BrowseWindow) -> None:
-    """Every workspace shown drawn again (``BrowseWindow.redraw_work``)."""
-    browse.redraw_work()
+    return open_work_window(browse, task_id)
 
 
 def work_key(browse: BrowseWindow) -> None:
-    """W: the selected task's workspace, and it's the task you're working on (release 5.177, decision 826)."""
+    """W: the selected task's work window, and it's the task you're working on (release 5.177, decision 826)."""
     if browse._typing():
         return
     if browse.sel and browse.sel[0] == "task":
@@ -1385,31 +1286,8 @@ def add_key(browse: BrowseWindow) -> None:
 
 
 def open_row(browse: BrowseWindow, task_id: str) -> None:
-    """A task row's double-click or Enter: as Settings' Open a task in says, its workspace or its page, and the other with
-    Shift (release 5.174, decision 815, in place of 667's Today only and 572's page)."""
+    """A task row's double-click or Enter: as Settings' Open a task in says, its work window or its page, and the other
+    with Shift (release 5.174, decision 815, in place of 667's Today only and 572's page)."""
     from docrepo.ui import task_open
 
     task_open.open_task(browse, task_id, other=task_open.shift_held())
-
-
-def come_back(browse: BrowseWindow) -> bool:
-    """Alt+Left on the page Edit there opened: back to the workspace it left, as it was (668)."""
-    w = getattr(browse, "workspace", None)
-    if w is None or w.came_from is None or is_open(browse):
-        return False
-    here, picked, origin, from_today = w.came_from
-    if here not in browse.model().tasks:
-        w.came_from = None
-        return False
-    browse.save_open_notes()
-    w.came_from = None
-    w._sizes = browse.split.sizes()
-    w.here, w.picked, w.origin, w.from_today = here, picked, origin, from_today
-    w.meeting = w.editing = ""
-    w._left_notes()
-    _show(browse, w)
-    w.render()
-    _to_front(browse, w)
-    w.setFocus(Qt.FocusReason.OtherFocusReason)
-    w.host.say(f"Back in the workspace of {browse.model().task(here).title}.")
-    return True

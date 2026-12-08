@@ -16,7 +16,7 @@ from docrepo.layer0 import DEFAULT_DROP, OTHER_LINKS, entry_problem, tidy_list
 from docrepo.safe_fs import SafeFS
 
 #: Open a task in (release 5.174, decision 815): each choice and its words in Settings.
-OPEN_TASKS_IN = {"workspace": "Its workspace", "page": "Its page"}
+OPEN_TASKS_IN = {"workspace": "Its work window", "page": "Its page"}  # the saved value "workspace" kept (release 5.227, decision 970)
 #: The themes Settings offers (release 5.194, the redesign's decision 869), each with its words there. "system" follows Windows'
 #: own light or dark setting, read as DocRepo starts.
 THEMES = {"light": "Light", "dark": "Dark", "system": "As Windows is set"}
@@ -146,6 +146,10 @@ class Settings:
     #: Back to the task you're working on (release 5.177, the design workspace's docs/mods/current-task-plan.md, decision 829):
     #: off until set.
     current_hotkey: str = ""
+    #: A new email and a meeting invite, each for a task picked (release 5.252, the design workspace's
+    #: docs/mods/group-c-2026-12-03-plan.md, decision 1152): off until set.
+    mail_hotkey: str = ""
+    invite_hotkey: str = ""
     #: Whether Log progress's Enter sends the draft in its own window (decision 590 A); off, Enter logs and brings the draft
     #: back to the front for the owner to send (590 B).
     progress_sends: bool = True
@@ -153,6 +157,11 @@ class Settings:
     #: ``outlook_categories`` says (release 5.237, the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision
     #: 1046). On by default: it goes on the copy only after it's sent, so nobody on the email sees it.
     progress_category: bool = True
+    #: Whether a reply to an email Log progress sent gets its task's name as a category as it arrives in the default
+    #: Inbox, while DocRepo and Outlook are both open (release 5.251, the design workspace's
+    #: docs/mods/group-c-2026-12-03-plan.md, decisions 1139 to 1143). On by default, whatever ``progress_category`` and
+    #: ``outlook_categories`` say.
+    reply_category: bool = True
     backup_dir: str | None = None
     backup_every_days: int = 7
     backup_keep: int = 8
@@ -207,7 +216,7 @@ class Settings:
     #: the side panel's first line. On by default; off, DocRepo doesn't read the calendar at all.
     today_meetings: bool = True
     #: A task's card when the pointer rests on its tile (release 5.218, the design workspace's docs/mods/card-and-now-plan.md,
-    #: decision 945): in the browse window's lists, on the Priorities board, in a workspace's chain and in the Today side
+    #: decision 945): in the browse window's lists, on the Priorities board, in a work window's chain and in the Today side
     #: panel. On by default; off, each shows the tooltips it had before release 5.200. Written only once it's turned off.
     task_cards: bool = True
     #: The weekly review (release 5.128, the cold-eyes plan's decisions 499 and 502): the day Today offers it, as "Fri", and
@@ -345,10 +354,10 @@ class Settings:
         data = asdict(self)
         for key in ("wheel_hotkeys", "today_panel_hotkey", "copilot_folder", "reference_links", "tagged_patterns", "tagged_never",
                     "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey",
-                    "glossary_named_only"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177 and 5.239)
+                    "glossary_named_only", "mail_hotkey", "invite_hotkey"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177, 5.239 and 5.252)
             if not data[key]:
                 del data[key]
-        for key in ("progress_sends", "progress_category"):  # releases 5.139 and 5.237: written once turned off
+        for key in ("progress_sends", "progress_category", "reply_category"):  # releases 5.139, 5.237 and 5.251: written once turned off
             if data[key]:
                 del data[key]
         if data["quiet_days"] == 21:  # release 5.131: written once it's changed from its default, as the optional ones are

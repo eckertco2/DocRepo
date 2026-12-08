@@ -145,12 +145,15 @@ NO_PAGE_VIEWS = ("capacity", "settings", "timeline", "priorities")
 
 
 class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelLists, DocumentLists, CaptureLists, ActivityList, PlanningHooks, PageCommands, NotesPages, QWidget):
-    """The browse tool's window. ``capture`` is the capture window it opens for new captures and updates."""
+    """The browse tool's window. ``capture`` is the capture window it opens for new captures and updates: since release
+    5.253 the last-used of up to four, which ``capture_host`` keeps, made around the one it's given."""
 
     def __init__(self, ctx: AppContext, capture=None) -> None:
         super().__init__(None, Qt.WindowType.Window)
         self.ctx = ctx
-        self.capture = capture
+        #: The capture windows (release 5.253, ``capture_host.CaptureHost``), made at the end of ``__init__`` around
+        #: ``capture``; None when there's no capture window.
+        self.capture_host = None
         ctx.save_open_pages = self.save_open_notes  # before the capture window adds a note to a page (release 5.69)
         ctx.open_capture_page = lambda cid: (self.show_browse(), self.go_capture(cid))  # an email captured before (release 5.93)
         self.setObjectName("browse")
@@ -218,6 +221,9 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         #: The open Task views (releases 5.34 and 5.35): one window per task.
         self.task_views: dict = {}
         self.last_task_view: str | None = None
+        #: The open work windows (release 5.227, the design workspace's docs/mods/work-window-plan.md, decision 966): one per
+        #: task, in the order they were opened or last brought forward.
+        self.work_windows: dict = {}
         #: The Templates view (release 5.44): its list, pages and forms.
         self.templates = TemplatesPane(self)
         self.tree_files = TreeFilesPane(self)
@@ -231,7 +237,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                               ("Ctrl+B", lambda: self.show_views_pane(not self.views_button.isChecked())), ("Ctrl+K", self.open_palette),
                               # The weekly review (release 5.128): R marks a project reviewed in step 4.
                               ("R", lambda: None if self._typing() else review_list.mark_reviewed(self)),
-                              # Work on it (release 5.152, the workspace plan's decision 663): the selected task's workspace.
+                              # Work on it (release 5.152, the workspace plan's decision 663): the selected task's work window.
                               ("W", lambda: workspace_ui.work_key(self)),
                               # Add to Now (release 5.219, decision 949): the selected task at the bottom of Now.
                               ("Shift+W", lambda: workspace_ui.add_key(self))):
@@ -240,8 +246,22 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         # All notes (release 5.140): two shortcuts on one key where focus is would fire neither.
         for keys, handler in (("Alt+Right", lambda: review_list.go(self)), ("Alt+Left", lambda: review_list.go(self, back=True))):
             QShortcut(QKeySequence(keys), self.middle, context=Qt.ShortcutContext.WidgetWithChildrenShortcut, activated=handler)
-        if capture is not None:
-            capture.saved.connect(self.capture_saved)
+        self.capture = capture  # the capture windows' host, around it (release 5.253), which sends each save to capture_saved
+
+    @property
+    def capture(self):
+        """The last-used capture window (release 5.253, decision 1157), or None when the capture window isn't running."""
+        return self.capture_host.last if self.capture_host is not None else None
+
+    @capture.setter
+    def capture(self, window) -> None:
+        """The capture windows, made around ``window`` (window 1); None for none, as some tests have it."""
+        if window is None:
+            self.capture_host = None
+            return
+        from docrepo.ui.capture_host import CaptureHost  # the capture window's module, loaded only with one
+
+        self.capture_host = CaptureHost(self.ctx, window, self)
 
     # ================= building the window =================
     def _build(self) -> None:
@@ -618,6 +638,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         for view in list(self.task_views.values()):  # the open Task views read the data again too
             if reach is None or view.task_id in reach:
                 view.reload()
+        self.redraw_work()  # and every open work window, shown or not, the browse window too (release 5.227, decision 1008)
         self.ctx.today_changed()  # and the Today side panel (release 5.43)
 
     def read_again(self) -> None:
@@ -675,13 +696,14 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         return lambda: self.ctx.log_progress(task_id, state="Waiting")
 
     def popup_state_menu(self, task_id: str, at: QPoint, after: Callable[[], None] | None = None,
-                         tell: Callable[[str, Callable[[], None] | None], None] | None = None) -> None:
+                         tell: Callable[[str, Callable[[], None] | None], None] | None = None, parent: QWidget | None = None) -> None:
         """Open the state menu at a point on the screen: a State cell's click, the task page's state, the Task view or the Today
-        side panel. ``after`` redraws the place it came from, and ``tell`` says what happened there too."""
+        side panel. ``after`` redraws the place it came from, and ``tell`` says what happened there too; ``parent`` owns the
+        menu, this window by default (a work window's own, release 5.227)."""
         m = self.model()
         if not can_change(m, task_id):
             return
-        menu = state_menu(self, m, task_id, lambda to, branch: self.set_state(task_id, to, branch, after, tell), wait=self.wait_on(task_id))
+        menu = state_menu(parent or self, m, task_id, lambda to, branch: self.set_state(task_id, to, branch, after, tell), wait=self.wait_on(task_id))
         menu.addSeparator()  # a tile's circle: Log progress… and Got it under the states (release 5.138, decision 567)
         tile_ui.add_wait_lines(self, task_id, menu)
         try:
@@ -780,6 +802,11 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                     Command("Task", "Edit task", lambda: self.edit_task(tid), "E")]
             # On any task, as M is (release 5.241, decision 1069): a new discussion under one that isn't a meeting.
             out.append(Command("Task", "Discussion or meeting", lambda: self.open_capture(task=tid, meeting=True), "M"))
+            # A new email and a meeting invite for it, with no picker (release 5.252, the group C plan's decision 1152).
+            from docrepo.ui import compose
+
+            out += [Command("Task", compose.T_MAIL, lambda: compose.email_for(self, tid, self.say)),
+                    Command("Task", compose.TITLE[compose.INVITE], lambda: compose.invite_for(self, tid, self.say))]
             out += [Command("Task", "Find files", lambda: self.open_task_view(tid), "O"),
                     Command("Task", "Copy prompt", lambda: self.copy_prompt(tid)),
                     Command("Task", "Save as template", lambda: self.templates.save_as(tid)),
@@ -845,23 +872,34 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         if db.get_state(self.ctx.conn, VIEWS_HIDDEN_KEY) != ("0" if on else "1"):
             self.ctx.keep_state(VIEWS_HIDDEN_KEY, "0" if on else "1")
 
-    # ================= the workspaces (release 5.226, the design workspace's docs/mods/work-window-plan.md, decision 1005) =================
+    # ================= the work windows (release 5.227, the design workspace's docs/mods/work-window-plan.md, decisions 965 to 968 and 1005 to 1008) =================
     def workspaces(self) -> list[workspace_ui.Workspace]:
-        """The workspaces this window holds, for its notes panes, saves and redraws: one, once it's been made, until
-        release 5.227's work windows (``workspace_ui.made``)."""
+        """The open work windows' workspaces, for the notes panes, saves and redraws (``workspace_ui.made``)."""
         return workspace_ui.made(self)
 
     def redraw_work(self) -> None:
-        """Every workspace shown drawn again from the model."""
-        for w in self.workspaces():
-            if not w.isHidden():
-                w.render()
+        """Every open work window drawn again from the model; one whose task was discarded closes (decision 1008)."""
+        for win in list(self.work_windows.values()):
+            win.redraw()
+
+    def work_window_closed(self, task_id: str, window=None) -> None:
+        """A work window closed (decision 1008): dropped, and deleted once Qt's done with it, as Find files' are."""
+        win = self.work_windows.get(task_id)
+        if win is not None and (window is None or win is window):
+            del self.work_windows[task_id]
+            win.deleteLater()
+
+    def palette_for(self, task_id: str | None) -> list[Command]:
+        """Ctrl+K's commands with ``task_id`` as the task (a work window's, decision 968), the selection left as it was."""
+        sel = self.sel
+        self.sel = ("task", task_id) if task_id else None
+        try:
+            return self.palette_commands()
+        finally:
+            self.sel = sel
 
     # ================= the list pane =================
     def render_list(self) -> None:
-        if workspace_ui.is_open(self):  # the workspace takes the list's and the page's room (release 5.152, decision 682)
-            self.redraw_work()
-            return
         self.detail.setVisible(self.view not in NO_PAGE_VIEWS)
         if self.view == "priorities":
             self.middle.setCurrentWidget(self.priorities)
@@ -904,9 +942,6 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self._apply_find()
 
     def render_detail(self, keep_scroll: bool = False) -> None:
-        if workspace_ui.is_open(self):  # the workspace shows the task (release 5.152)
-            self.detail.hide()
-            return
         scroll = self.page.verticalScrollBar().value() if keep_scroll else 0
         self._clear_actions()
         self.sync_toolbar()
@@ -1063,9 +1098,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.select(*key)
 
     def select(self, kind: str, item: str, tab: str | None = None, update_list: bool = False, keep_row: bool = False) -> None:
-        """Show an item's page. Each task opens with the scope at With subtasks, and its chapters closed. The workspace
-        goes first, when it's open (release 5.152)."""
-        workspace_ui.leave(self)
+        """Show an item's page. Each task opens with the scope at With subtasks, and its chapters closed."""
         new = (kind, item)
         if new != self.sel:
             if kind == "task":
@@ -1150,7 +1183,6 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         view = self._route_retired(view) or ""
         if view not in VIEW_IDS:
             return
-        workspace_ui.leave(self)  # a place picked in the sidebar leaves the workspace for it (release 5.152, decision 682)
         self.task_cards.hide()  # another view: the task card goes (release 5.218, decision 943)
         if view == "capacity":  # one page for both (decision 229)
             self.timeline.show_capacity()
@@ -1287,12 +1319,15 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.say(dialog.outcome)
 
     # ================= the capture window =================
-    def open_capture(self, **options) -> None:
-        """Open the capture window: on a task with one capture type checked, with an agenda, or to make a task from a capture."""
-        if self.capture is None:
+    def open_capture(self, **options):
+        """Open the capture window: on a task with one capture type checked, with an agenda, or to make a task from a capture.
+        Since release 5.253 (decisions 1155 and 1156) a command opens another window beside one holding words, up to four
+        (``CaptureHost.open``). Returns the window it opened in, for a drop or an Undo to reach, or None when the capture
+        window isn't running."""
+        if self.capture_host is None:
             self.say("The capture window isn't running. Start DocRepo with: python -m docrepo app", error=True)
-            return
-        self.capture.show_capture(**options)
+            return None
+        return self.capture_host.open(**options)
 
     def capture_for_selected(self, mode: str) -> None:
         """A note (N), a new task under it (T) or an update (U) for the selected task; "agenda" (A) is an update with the
@@ -1300,29 +1335,41 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         if not (self.sel and self.sel[0] == "task"):
             self.say("Select a task first. The shortcut works on the task that's selected in the browse tool.")
             return
+        self.capture_for(self.sel[1], mode)
+
+    def capture_for(self, task_id: str, mode: str, say: Callable[..., None] | None = None, parent: QWidget | None = None) -> None:
+        """A letter's action on ``task_id``: the selected task's, or a work window's task (release 5.227, decision 968),
+        whose ``say`` and ``parent`` are its own line and window."""
         if mode == "edit":
-            self.edit_task(self.sel[1])
+            self.edit_task(task_id, parent=parent)
         elif mode in ("find_files", "task_view"):  # O: its Find files (decision 164; the Task view until release 5.98, decision 389)
-            self.open_task_view(self.sel[1])
+            self.open_task_view(task_id)
         elif mode == "today":
-            self.add_to_today(self.sel[1])
+            self.add_to_today(task_id, say=say)
         elif mode == "agenda":
-            self.open_capture(task=self.sel[1], mode="update", agenda_focus=True)
+            self.open_capture(task=task_id, mode="update", agenda_focus=True)
         elif mode == "meeting":  # M: meeting notes for it, its own if it's a meeting (release 5.8)
-            self.open_capture(task=self.sel[1], meeting=True)
+            self.open_capture(task=task_id, meeting=True)
         else:
-            self.open_capture(task=self.sel[1], mode=mode)
+            self.open_capture(task=task_id, mode=mode)
 
     def capture_saved(self, result: SaveResult) -> None:
         """After the capture window saves: show what it did, as the mockup does, with the save's problems after the status
         line until they're opened, and Undo when the save can be taken back (release 5.91)."""
         self.ctx.today_changed()  # the Today side panel reads it again (release 5.43)
         self.problems_line.refresh()
+        # A save on a work window's task (release 5.227): said on that window's line too, and the browse window stays where
+        # it is, as it did while the workspace was in it (release 5.152), since a work window never moves it (decision 968).
+        from docrepo.ui.work_window import saved_on
+
+        windows = saved_on(self, result)
         if not self.isVisible():
             self.dirty = True
+            self.redraw_work()
+            self._say_saved(result, windows, browse=False)
             return
         self.refresh(render=False)
-        if workspace_ui.is_open(self):  # the workspace stays, drawn again with what was saved (release 5.152)
+        if windows:
             self.render_all()
         elif result.created_task:
             self.go_task(result.created_task, pin=True, tab="notes")
@@ -1336,16 +1383,32 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.go_capture(result.capture_id)
         else:
             self.render_all()
+        self._say_saved(result, windows)
+
+    def _say_saved(self, result: SaveResult, windows: list, browse: bool = True) -> None:
+        """A save's words, with Undo when it can be taken back (release 5.91): on this window's line (``browse``), and on each
+        of ``windows``, the work windows of its task (release 5.227)."""
+        lines = ([self] if browse else []) + windows
         if result.undo is not None:
-            undo = result.undo
-            self.say_undo(result.message, lambda: undo() and (self.refresh(), self.say(f"{result.capture_id} is undone: it's discarded, "
-                                                                                       "and the capture is back in the window to save again.")))
+            undo, used = result.undo, []
+            undone = f"{result.capture_id} is undone: it's discarded, and the capture is back in the window to save again."
+
+            def once(where) -> None:  # offered on each line, taken back once
+                if not used:
+                    used.append(where)
+                    if undo():
+                        self.refresh()
+                        where.say(undone)
+
+            for where in lines:
+                where.say_undo(result.message, lambda where=where: once(where))
         else:
-            self.say(result.message)
+            for where in lines:
+                where.say(result.message)
 
     # ================= changes =================
     def _do(self, change: Callable[[], object], select: tuple[str, str] | None = None, counts: bool = True,
-            reach: Collection[str] | None = None) -> object | None:
+            reach: Collection[str] | None = None, say: Callable[..., None] | None = None) -> object | None:
         """Make a change, then show the result. A change that isn't allowed says why and changes nothing.
 
         Since release 5.159 (the design workspace's ``docs/mods/bin-drop-speed-plan.md``, decision 730): the Model a change
@@ -1356,11 +1419,14 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
 
         Since release 5.163 (the design workspace's ``docs/mods/one-read-plan.md``, decisions 746 and 747) every change that
         writes its touched pages hands that Model back, and those called here are handed the shared Model (``self.model()``)
-        as the one from before, so a change reads docs.db once, after it."""
+        as the one from before, so a change reads docs.db once, after it.
+
+        ``say``: where its words go, this window's line by default; a work window's own (release 5.227, decision 1006)."""
+        say = say or self.say
         try:
             out = change()
         except (TaskError, PeopleError, AgendaError, edits.EditError, WriteRefused, OSError, sqlite3.Error, ValueError) as e:
-            self.say(str(e), error=True)
+            say(str(e), error=True)
             return None
         if isinstance(out, edits.Outcome):
             self.ctx.keep(out.model)
@@ -1375,7 +1441,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.render_list()
             self.render_detail()
         if isinstance(out, edits.Outcome):
-            self.say(out.message + (" Problems: " + " ".join(out.problems) if out.problems else ""), bool(out.problems))
+            say(out.message + (" Problems: " + " ".join(out.problems) if out.problems else ""), bool(out.problems))
         return out
 
     def _now(self):
@@ -1467,10 +1533,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         out = self._do(lambda: edits.close_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, how, self._now(), self.model()))
         if not out:
             return
-        opened = ""
+        opened, opened_in = "", None
         if how == "Discussed" and item.subject:
             opened = f"Discussed at {self.model().target_name(item.target)}: "
-            self.open_capture(task=item.subject, mode="update", content=opened)
+            opened_in = self.open_capture(task=item.subject, mode="update", content=opened)  # one of up to four (release 5.253)
             words = f"{self.model().task(item.subject).title}: discussed. Type what was decided and save, or press Esc to skip."
         else:
             words = out.message
@@ -1479,17 +1545,18 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             if not self._do(lambda: edits.reopen_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model())):
                 return
             kept = ""
-            if opened:
-                kept = self.capture.drop_if_untouched(item.subject, opened)
+            if opened and opened_in is not None:
+                kept = opened_in.drop_if_untouched(item.subject, opened)
             self.say(f"Back on the agenda as it was.{kept}")
 
         self.say_undo(words, undo)
 
     # ---- Today (mods log round 1, M0016) ----
-    def add_to_today(self, task_id: str) -> None:
+    def add_to_today(self, task_id: str, say: Callable[..., None] | None = None) -> None:
         """D, or Add to Today: the task goes on Today, and the window stays where it is. It's no quick task: the task is as it
-        was (release 5.99, the consolidation plan's decision 393)."""
-        self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, task_id, "", self._now(), self.model()), self.sel)
+        was (release 5.99, the consolidation plan's decision 393). ``say``: a work window's line (release 5.227)."""
+        self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, task_id, "", self._now(), self.model()), self.sel,
+                 say=say)
 
     def set_today_kind(self, kind: str) -> None:
         """Today's box makes a quick task ("task") or a note ("note")."""
@@ -1682,9 +1749,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
     def _people_options(self, text: str, picked: list[str]) -> list[Option]:
         return people_options(self.model(), self.ctx.settings.me, text, picked)
 
-    def edit_task(self, task_id: str, more: bool = False) -> None:
+    def edit_task(self, task_id: str, more: bool = False, parent: QWidget | None = None) -> None:
         """Edit task (E): every field on one page (mods log round 1, M0008, M0011). ``more`` opens it at More options, as
-        Quick edit's More options… does (release 5.100)."""
+        Quick edit's More options… does (release 5.100). ``parent``: the window it's over, this one by default (a work
+        window's, release 5.227)."""
         if task_id not in self.model().tasks:
             return
         # Its checklist (release 5.26, decision 88 as redone): the Checklist summary, bound to the notes page's lines, so
@@ -1696,7 +1764,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         showing = next((p for p in self.note_panes() if p.task_id == task_id), None)  # the task page's
         notes = showing.notes if showing else self.task_pane.notes
         checklist = ChecklistSummary(notes, foldable=False) if showing else None
-        dialog = TaskEditDialog(self, self.model(), task_id, self._label_options, self._people_options,
+        dialog = TaskEditDialog(parent or self, self.model(), task_id, self._label_options, self._people_options,
                                 lambda anchor, picked: self._pick_task(anchor, picked, None),
                                 reference_fields=self.ctx.settings.reference_fields, today=self.today(), checklist=checklist,
                                 link=self.templates.link_of(task_id), workdays=self._workdays(),

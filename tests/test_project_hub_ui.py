@@ -38,8 +38,8 @@ def setup(qapp, sample_root):
     w.show_browse()
     w.resize(1500, 900)
     yield w, outage
-    if getattr(w, "workspace", None) is not None:
-        w.workspace.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture.deleteLater()
     w.deleteLater()
 
@@ -148,7 +148,7 @@ def test_the_workspaces_project_notes_fold_the_inner_project_and_its_tick_is_kep
     browse, o = setup
     workspace_ui.open_workspace(browse, o.permits)
     settle()
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     pane = w.pane
     assert w.notes_shown(browse.model()) == ("project", o.outage)
     assert pane.inner_box.isVisibleTo(w) and not pane.inner_box.isChecked()
@@ -161,17 +161,19 @@ def test_the_workspaces_project_notes_fold_the_inner_project_and_its_tick_is_kep
     assert w.state.inner_projects and db.get_state(browse.conn, ws.INNER_KEY + o.permits) == "1"
     assert "Cooling tower rebuild · 3 notes" not in pane.all_view.toPlainText()
     assert "Ground bearing study booked." in pane.all_view.toPlainText()
-    workspace_ui.leave(browse)
-    w = workspace_ui.open_workspace(browse, o.permits) or browse.workspace
+    w.window().close()
     settle()
-    assert browse.workspace.state.inner_projects and browse.workspace.pane.inner_box.isChecked()  # kept for the task
+    workspace_ui.open_workspace(browse, o.permits)
+    settle()
+    w = workspace_ui.opened(browse)
+    assert w.state.inner_projects and w.pane.inner_box.isChecked()  # kept for the task
 
 
 def test_the_workspaces_resources_and_card(setup):
     browse, o = setup
     workspace_ui.open_workspace(browse, o.outage)
     settle()
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     words = w.resources.toPlainText()
     assert "Permit office hours" in words and "Crane booking" not in words
     assert "Not the project inside it" in w.scope.text()
@@ -188,7 +190,8 @@ def test_no_tick_in_the_workspace_of_a_task_with_no_project_below(setup):
     browse, o = setup
     workspace_ui.open_workspace(browse, o.fan_lift)
     settle()
-    assert not browse.workspace.pane.inner_box.isVisibleTo(browse.workspace)
+    w = workspace_ui.opened(browse)
+    assert not w.pane.inner_box.isVisibleTo(w)
 
 
 def test_the_fold_words_shorten_on_a_narrow_card(qapp):
@@ -228,7 +231,7 @@ def test_a_parent_picked_in_the_chain_has_its_own_tick(setup):
     browse, o = setup
     workspace_ui.open_workspace(browse, o.fan_lift)
     settle()
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     w.pick(o.outage)
     settle()
     assert w.pane.inner_box.isVisibleTo(w) and not w.pane.inner_box.isChecked()
@@ -250,24 +253,23 @@ def test_a_tick_left_on_a_task_with_no_project_below_gathers_as_off(setup):
     db.set_state(browse.conn, ws.INNER_KEY + o.fan_lift, "1")
     workspace_ui.open_workspace(browse, o.fan_lift)
     settle()
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
     assert not w.state.inner_projects and not w.pane.inner_box.isVisibleTo(w)
 
 
 def test_copy_in_the_workspace_copies_the_decisions_it_lists(setup):
     browse, o = setup
-    browse.said = []
-    browse.say = lambda text, error=False: browse.said.append((text, error))
     workspace_ui.open_workspace(browse, o.outage)
     settle()
-    w = browse.workspace
+    w = workspace_ui.opened(browse)
+    said = w.window().status  # the work window's own line (release 5.227)
     w.on_link(f"copydecisions:{o.outage}")
-    assert browse.said[-1][0] == "There are no decisions to copy."  # the tower's decision isn't listed
+    assert said.text() == "There are no decisions to copy."  # the tower's decision isn't listed
     w.pane.inner_box.click()
     settle()
     assert "Lift the fan" in w.resources.toPlainText()
     w.on_link(f"copydecisions:{o.outage}")
-    assert browse.said[-1][0].startswith("Copied the decision register: 1 decision")
+    assert said.text().startswith("Copied the decision register: 1 decision")
     assert "Lift the fan" in QApplication.clipboard().mimeData().text()
 
 

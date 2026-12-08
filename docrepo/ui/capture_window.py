@@ -17,6 +17,10 @@ Release 5.77 (round 7's item 94, decisions 333 to 338): every open starts empty.
 files it in Drafts, a folder for each in ``System\\Drafts`` (``docrepo.drafts``), and the footer's Drafts button opens one
 again (``docrepo.ui.drafts``). After a crash or a restart, the capture is in Drafts.
 
+Release 5.253 (the design workspace's ``docs/mods/group-c-2026-12-03-plan.md``, decisions 1155 to 1161): up to four
+capture windows, kept by ``docrepo.ui.capture_host.CaptureHost`` (``host``), which picks the one a command takes; a
+command for a window holding words opens another beside it, and only at four files the last-used one in Drafts.
+
 Ported from the browse tool mockup's ``capture.js``; SPEC section 7 describes it.
 """
 from __future__ import annotations
@@ -31,7 +35,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QCursor,
     QDragEnterEvent,
@@ -295,6 +299,15 @@ def _accept_copy(event) -> None:
     event.accept()
 
 
+def is_command(options: Mapping[str, Any]) -> bool:
+    """Whether an open of the capture window (``show_capture``'s keywords) is a command, which starts a capture afresh
+    (decision 334): one for a task, a meeting, some text, a title or Make it a task, and not ``keep``. The main hotkey, a
+    type's hotkey and ``keep`` leave what's there as it is. A command takes another window, up to four, when the one it
+    would have taken holds words (release 5.253, decision 1156: ``capture_host.CaptureHost.open``)."""
+    return not options.get("keep") and bool(options.get("task") or options.get("from_capture") or options.get("meeting")
+                                            or options.get("content") is not None or options.get("title") is not None)
+
+
 class ContentEdit(RichEdit):
     """The content text box, with formatting and lists (mods log round 2, M0045). Files and Outlook emails can be dropped
     on it; ``dropped`` sends read_drop's answer, with the zone a drop of files lands in (release 5.145): files from File
@@ -529,7 +542,8 @@ class KeyDatesEditor(QWidget):
 
 
 class CaptureWindow(QWidget):
-    """The capture window. It's made once at start-up and shown or hidden, so it opens at once."""
+    """A capture window. Window 1 is made at start-up and the others on first need, up to four (release 5.253); each is
+    shown or hidden, never deleted, so it opens at once."""
 
     #: Sends the SaveResult after each save, so the browse tool can show what Save did.
     saved = Signal(object)
@@ -537,6 +551,9 @@ class CaptureWindow(QWidget):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.ctx = ctx
+        #: The capture windows it's one of (release 5.253, ``capture_host.CaptureHost``), once the host takes it; None for a
+        #: window on its own, as the tests make them.
+        self.host = None
         self.setObjectName("capture")
         self.setWindowTitle("DocRepo Capture")
         self.setStyleSheet(style_sheet())
@@ -588,7 +605,8 @@ class CaptureWindow(QWidget):
         self._fit_timer.timeout.connect(self._fit)
         self._build()
         self.reset_draft()
-        drafts.move_old_drafts(ctx.fs, ctx.data_root, ctx.now())  # releases 5.8's and 5.41's draft files (decision 337)
+        # Releases 5.8's and 5.41's draft files (decision 337) move in once, at start-up, as the host is made (release 5.253,
+        # decision 1158: ``CaptureHost``), not as each window is.
         self._sync_drafts()
         self._draft_timer.start()
         for keys, handler in (("Ctrl+Return", self.save), ("Ctrl+Enter", self.save), ("Alt+P", self.parse),
@@ -1389,11 +1407,13 @@ class CaptureWindow(QWidget):
         one-to-one, or the task a meeting under it is about. A command without one starts with none.
 
         Every open starts empty, as closing files what the window held in Drafts (release 5.77, decision 333). While it's
-        open, with something in it, a command for a task, a meeting, some text or Make it a task (the browse tool's, the
-        wheel's) puts that in Drafts first and starts afresh; the main hotkey, a type's hotkey and ``keep`` leave it as it
-        is (decision 334)."""
+        open, with something in it, a command for a task, a meeting, some text or Make it a task (``is_command``) puts that
+        in Drafts first and starts afresh; the main hotkey, a type's hotkey and ``keep`` leave it as it is (decision 334).
+        Since release 5.253 (decision 1155) the browse tool's and the wheels' commands come through the host, which gives
+        a command to a window holding words only at four windows (``CaptureHost.open``), so this filing is the fourth's."""
         note = ""
-        command = not keep and bool(task or from_capture or meeting or content is not None or title is not None)
+        command = is_command({"keep": keep, "task": task, "from_capture": from_capture, "meeting": meeting, "content": content,
+                              "title": title})
         showing = self.isVisible() or (self.pinned and self.pin_window is not None and self.pin_window.isVisible())
         if command and showing and self.holds_draft() and self.file_draft():
             note = "Your other capture is in Drafts."
@@ -1451,6 +1471,19 @@ class CaptureWindow(QWidget):
         self._sync_drafts()
         if note:
             self.draft_label.setText(note)
+        if self.host is not None:
+            self.host.shown(self)  # the last-used window, and the one the next cascades from (decisions 1157 and 1160)
+
+    def _used(self) -> None:
+        """This window, or its pinned window, was activated or pinned: the last-used window now (release 5.253, decision
+        1157), which the hotkeys act on."""
+        if self.host is not None:
+            self.host.used(self)
+
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._used()
 
     def open_with_hotkey(self, kind: str) -> None:
         """A capture type's own hotkey (mods log round 1, M0010 and M0020): "note", "new_task", "update" or "agenda", or
@@ -1484,7 +1517,9 @@ class CaptureWindow(QWidget):
 
     def open_blank(self, mode: str | None = None) -> None:
         """The Capture wheel's blank capture window (release 5.41, decision 215), an ordinary open since release 5.77
-        (decision 337): a capture open with something in it goes to Drafts first, and the window starts empty."""
+        (decision 337): a capture open with something in it goes to Drafts first, and the window starts empty. Since
+        release 5.253 the wheel comes through the host (``CaptureHost.blank``), which picks an empty window while there are
+        fewer than four, so a capture goes to Drafts here only at four."""
         if self.pages.currentIndex() != 0:
             self.show_mods(False)
         showing = self.isVisible() or (self.pinned and self.pin_window is not None and self.pin_window.isVisible())
@@ -1503,6 +1538,8 @@ class CaptureWindow(QWidget):
         capture_selection(self, snap)
 
     def _place(self) -> None:
+        """Centred near the top of the screen the pointer is on; beside another capture window on screen, where the host
+        says (release 5.253, decision 1160: where it is, or 32 px down and right of the last one shown)."""
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
         if self.expanded:  # most of the screen, for meeting notes
@@ -1510,6 +1547,10 @@ class CaptureWindow(QWidget):
             return
         width = min(WIDTH, area.width() - 32)
         self.resize(width, self._fitting_height(area))
+        at = self.host.where(self, self.size()) if self.host is not None else None
+        if at is not None:
+            self.move(at)
+            return
         self.move(area.x() + (area.width() - width) // 2, area.y() + max(16, int(area.height() * 0.05)))
 
     def _fitting_height(self, area) -> int:
@@ -2030,7 +2071,7 @@ class CaptureWindow(QWidget):
         self.draft_id, self._kept = None, None
         self.reset_draft()
         self.draft_label.setText(DRAFT_NOTE if LOOK.show_help else "")
-        self._sync_drafts()
+        self._drafts_changed()
         return True
 
     def _closed(self) -> None:
@@ -2040,16 +2081,31 @@ class CaptureWindow(QWidget):
             self.ctx.notify("Kept in Drafts", "The capture window's Drafts button opens it.")
 
     # ---- the Drafts list (decision 335) ----
+    def _open_drafts(self) -> set[str]:
+        """The drafts open in a window, left out of the Drafts list: this one's, and since release 5.253 (decision 1158)
+        every capture window's."""
+        if self.host is not None:
+            return self.host.draft_ids()
+        return {self.draft_id} if self.draft_id else set()
+
+    def _drafts_changed(self) -> None:
+        """A draft was filed, saved, opened or discarded here: every window's Drafts count follows (release 5.253, decision
+        1158), this one's alone when it has no host."""
+        if self.host is not None:
+            self.host.drafts_changed()
+        else:
+            self._sync_drafts()
+
     def _sync_drafts(self) -> None:
-        """The footer's Drafts button: how many there are, but the one open here; hidden when there are none."""
-        n = len(drafts.listed(self.ctx.data_root, but=self.draft_id))
+        """The footer's Drafts button: how many there are, but those open in a window; hidden when there are none."""
+        n = len(drafts.listed(self.ctx.data_root, but=self._open_drafts()))
         self.drafts_button.setText(f"Drafts {n}")
         self.drafts_button.setAccessibleName(f"Drafts: {n}")
         self.drafts_button.setVisible(n > 0)
 
     def show_drafts(self) -> None:
         """The Drafts button: the list, above it."""
-        found = drafts.listed(self.ctx.data_root, but=self.draft_id)
+        found = drafts.listed(self.ctx.data_root, but=self._open_drafts())
         self._sync_drafts()
         if not found:
             self.draft_label.setText("There are no drafts. A capture closed before it's saved waits there.")
@@ -2072,7 +2128,17 @@ class CaptureWindow(QWidget):
         QTimer.singleShot(0, self.show_drafts)  # once the window is placed, so the list goes above its button
 
     def open_draft(self, draft_id: str) -> None:
-        """A draft from the list, in the window. What the window held goes to Drafts first, so nothing is lost."""
+        """A draft from the list, in the window. What the window held goes to Drafts first, so nothing is lost. A draft
+        another capture window holds already (a list opened before it was taken) brings that window forward instead, so
+        it's never open twice (release 5.253, decision 1158)."""
+        other = self.host.holding(draft_id) if self.host is not None else None
+        if other is not None and other is not self:
+            self._close_drafts_list()
+            self.host.forward(other)
+            return
+        if other is self:  # open here already
+            self.show_capture(keep=True)
+            return
         data = drafts.read(self.ctx.data_root, draft_id)
         if data is None:
             self.draft_label.setText("That draft can't be read any more.")
@@ -2085,6 +2151,7 @@ class CaptureWindow(QWidget):
         lost = self._restore_draft(draft_id, data)
         self.draft_id, self._kept = draft_id, None
         log.info("draft %s opened", draft_id)
+        self._drafts_changed()  # it leaves every window's list (decision 1158)
         self.show_capture(keep=True)
         if lost:
             self.draft_label.setText(f"Not everything came back: add {', '.join(lost)} again.")
@@ -2125,7 +2192,7 @@ class CaptureWindow(QWidget):
         except OSError as e:
             self.draft_label.setText(f"The draft couldn't be discarded ({type(e).__name__}).")
             return
-        self._sync_drafts()
+        self._drafts_changed()
 
         def undo() -> None:
             if done:
@@ -2134,7 +2201,7 @@ class CaptureWindow(QWidget):
                 except OSError as e:
                     self.draft_label.setText(f"The draft couldn't come back ({type(e).__name__}). It's in System\\Drafts\\Done.")
                     return
-            self._sync_drafts()
+            self._drafts_changed()
             self.draft_label.setText("The draft is back in Drafts.")
 
         self._offer_undo("Draft discarded.", undo)
@@ -2195,7 +2262,7 @@ class CaptureWindow(QWidget):
                 log.warning("a finished draft's folder wasn't moved to Done: %s", type(e).__name__)
         self.draft_id, self._kept = None, None
         self.draft_label.setText(DRAFT_NOTE if LOOK.show_help else "")
-        self._sync_drafts()
+        self._drafts_changed()
         return done
 
     def clear(self) -> None:
@@ -2296,8 +2363,9 @@ class CaptureWindow(QWidget):
         self.pin_window.show_message("")
         self.pin_window.sync()
         self.pin_window.path.clear()
-        self.pin_window.place()
+        self.pin_window.place()  # stacked above any other pinned window (release 5.253, decision 1160)
         self.pinned = True
+        self._used()
         self.hide()
         self.pin_window.show()
         self.pin_window.raise_()
@@ -2330,7 +2398,7 @@ class CaptureWindow(QWidget):
         else:
             self.content.setFocus()
 
-    def closeEvent(self, event) -> None:  # noqa: N802 - the X hides it, made once at start-up; hideEvent files the draft
+    def closeEvent(self, event) -> None:  # noqa: N802 - the X hides it, never deleted (release 5.253); hideEvent files the draft
         event.ignore()
         self.hide()
 
@@ -3781,7 +3849,11 @@ class CaptureWindow(QWidget):
             summary_type=summary_type, new_task=new, update=self.update_changes(t) if "update" in self.types else {},
             update_key_dates=self.update_key_dates() if "update" in self.types and t else None,
             from_capture=self.from_capture, quick=self._quick(),
-            meeting=self.meeting_on, meeting_name=self.meet_name.text() if self.meeting_on else "", agenda_ticks=dict(self.agenda_ticks),
+            # The meeting's name only when typed (or given, as a Today meeting's row gives one), as a draft keeps it: else
+            # Save names it then (``save.meeting_name``), against what's saved by then, so two windows' discussions on one
+            # day are "Discussion" and "Discussion 2" (release 5.253, decision 1159).
+            meeting=self.meeting_on, meeting_name=self.meet_name.text() if self.meeting_on and self._meet_name_typed else "",
+            agenda_ticks=dict(self.agenda_ticks),
             agenda_from=self.agenda_from, transcript=self.tabs.transcript_text(),
             item_overrides={k: dict(v) for k, v in self.item_ov.items()}, refs=dict(self.ref_ids), waiting_on=self.waiting_on(),
         )

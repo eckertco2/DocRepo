@@ -56,8 +56,8 @@ def browse(ctx, monkeypatch):
     yield w
     for view in list(w.task_views.values()):
         view.close()
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture.deleteLater()
     w.deleteLater()
 
@@ -270,8 +270,10 @@ def test_the_workspaces_resources_have_the_lines(browse, ctx, tmp_path, monkeypa
     answering(monkeypatch)
     clicking(monkeypatch, browse, REMOVE)
     assert w.resources.link_menu(f"show:copy:{f.id}", QPoint(0, 0))
-    assert browse.said[-1] == f"Removed Pump curve.txt from {title(ctx, RIGGING)}. Its file is in Files\\_removed."
-    browse._status_link("undo")
+    win = w.window()  # said on the work window's own line, with its Undo (release 5.227, decision 1006)
+    assert win.status.text() == f"Removed Pump curve.txt from {title(ctx, RIGGING)}. Its file is in Files\\_removed."
+    assert win.toast.offers_undo()
+    win.toast.undo.click()
     assert copy_of(ctx, RIGGING, doc).id == f.id
 
 

@@ -161,6 +161,36 @@ def test_before_typing_recent_none_then_the_projects_and_the_other_top_level_tas
     p.close()
 
 
+def test_first_lists_its_tasks_under_now_before_anything_else(env):
+    """Release 5.252 (the group C plan's decision 1147): a caller's ``first`` (Now's tasks, for a new email and a meeting
+    invite) heads the list before anything's typed, the first of them current; Recent leaves them out. One that's gone,
+    closed or left out by ``keep`` isn't listed; typed words find as before."""
+    ctx, capture, browse = env
+    m = ctx.model()
+    recent = recent_tasks(m)
+    ctx.conn.execute("UPDATE tasks SET state = 'Closed', closed = '2026-10-08 10:00:00' WHERE id = ?", (VERIFICATION,))
+    first = [recent[0], "T999999", VERIFICATION, REACTOR, recent[0]]
+    p = TaskPicker(browse, ctx.model, first=lambda: first)
+    p.popup(QPoint(100, 100))
+    rows = p.rows()
+    assert isinstance(rows[0], Words) and rows[0].label == "Now"
+    assert [o.ref for o in rows[1:3]] == [recent[0], REACTOR] and isinstance(rows[3], Words)  # once each, in its order
+    assert current(p) == m.task(recent[0]).title
+    at = labels(p).index("Recent")
+    assert recent[0] not in [o.ref for o in rows[at:at + len(recent) + 1] if not isinstance(o, Words)]
+    p.search.setText("reac")
+    assert "Now" not in labels(p) and p.rows()[0].ref == REACTOR
+    p.close()
+    plain = TaskPicker(browse, ctx.model)  # without it, nothing changes
+    plain.popup(QPoint(100, 100))
+    assert "Now" not in labels(plain) and labels(plain)[0] == "Recent"
+    plain.close()
+    p = TaskPicker(browse, ctx.model, first=lambda: [REACTOR], keep=lambda x: x != REACTOR)
+    p.popup(QPoint(100, 100))
+    assert "Now" not in labels(p)
+    p.close()
+
+
 def test_right_and_left_walk_the_tree_before_typing(env):
     ctx, capture, _ = env
     p = opened(capture)

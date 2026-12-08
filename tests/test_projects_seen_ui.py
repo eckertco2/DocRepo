@@ -47,6 +47,8 @@ def browse(qapp, sample_root):
     w.set_view("tasks")
     QApplication.processEvents()
     yield w
+    for win in list(w.work_windows.values()):
+        win.close()
     w.deleteLater()
 
 
@@ -283,7 +285,7 @@ def test_the_capacity_cards_link_opens_not_in_a_project_by_the_first_chain(brows
 def test_the_workspaces_chain_card_of_a_project_is_semibold(browse):
     workspace_ui.open_workspace(browse, RIGGING)
     QApplication.processEvents()
-    cards = browse.workspace.chain.cards
+    cards = workspace_ui.opened(browse).chain.cards
     project, parent = cards[REACTOR].tile._font, cards[INSTALLATION].tile._font
     semibold = tokens.ui_font(semibold=True)
     assert (project.styleName(), project.weight()) == (semibold.styleName(), semibold.weight())

@@ -50,8 +50,8 @@ def setup(qapp, sample_root):
     workspace_ui.open_workspace(w, work.crane)
     settle()
     yield w, work
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture.deleteLater()
     w.deleteLater()
 
@@ -140,7 +140,7 @@ def test_opened_enter_logs_it_all_as_log_progress_would(setup):
     assert wait is not None and wait.on == (MIKE,) and m.task(work.crane).current_status == "Asked Mike for the crane vendor's quote"
     assert not any(a.subject == work.crane for a in m.today_items())  # Back 3 days: off Today now, back by its Reminder
     assert m.task(work.crane).reminder == wait.follow_up
-    assert card.box.text() == "" and not card.more_open and "waiting on Mike" in browse.status.text()
+    assert card.box.text() == "" and not card.more_open and "waiting on Mike" in w.window().status.text()  # its own line
 
 
 def test_opened_a_stop_is_said_in_the_card_and_keeps_nothing(setup):
@@ -170,7 +170,8 @@ def test_opened_done_for_today_and_parked(setup):
     settle()
     m = Model(conn)
     assert m.task(work.crane).state == "Parked" and not any(a.subject == work.crane for a in m.today_items())
-    assert browse.status.text().startswith("Logged on") and "parked" in browse.status.text()
+    said = w.window().status.text()  # the work window's own line (release 5.227)
+    assert said.startswith("Logged on") and "parked" in said
 
 
 def test_esc_in_the_empty_box_closes_the_form_first(setup):
@@ -179,7 +180,7 @@ def test_esc_in_the_empty_box_closes_the_form_first(setup):
     card.set_more(True)
     key(card.box, Qt.Key.Key_Escape)
     settle()
-    assert not card.more_open and workspace_ui.is_open(browse)
+    assert not card.more_open and workspace_ui.opened(browse) is not None
 
 
 def test_shift_enter_keeps_a_note_even_opened(setup):

@@ -34,6 +34,12 @@ Ask for an update (``ask_t_mail``) makes a new T-mail with its To, Subject and
 words filled in: it writes those fields, shows the email so Outlook adds the
 owner's signature, puts the words before it, and still never sends it.
 
+From the Execution wheel (release 5.252, the group C plan's decisions 1148 and
+1149), on the owner's command, it opens a new email for no task (``plain_email``):
+nothing written on it, never saved, not a T-mail. And a new meeting request
+(``new_invite``): only its meeting status and subject written, in memory before
+it's shown, and never saved, sent or read back.
+
 Log progress (release 5.139, the email progress plan's decisions 584 and 590)
 finds the email being written in Outlook's active window (``front_draft``) and,
 on the owner's Enter in its window, sends that draft (``send_draft``), setting
@@ -56,9 +62,15 @@ and sent.
 Since release 5.127 (the cold-eyes plan's decisions 488 to 495) it reads today's appointments from the default calendar
 for Today's Meetings (``todays_appointments``): only their subject, start, end, location, whether all day, busy status,
 meeting status, sensitivity and whether recurring, never attendees, the organizer or the body. It never starts Outlook
-to do it, and writes nothing to the calendar. ``try_calendar`` is ``python -m docrepo calendar-try`` (release 5.224, the
+to do it, and writes nothing to the calendar itself; a meeting request it opens (``new_invite``, release 5.252) reaches it
+only when the owner sends or saves it in Outlook. ``try_calendar`` is ``python -m docrepo calendar-try`` (release 5.224, the
 calendar agendas plan's decision 979), for the corporate computer: the next 14 days read the same way, a day at a time and
 then all at once (``read_range``), each twice, for its counts and times only.
+
+Since release 5.251 (the design workspace's ``docs/mods/group-c-2026-12-03-plan.md``, decisions 1139 to 1145) it hears the
+default Inbox's ``ItemAdd`` (``watch_inbox``), and only the default Inbox, reading each new email's kind, conversation
+index, time received and place and nothing else, as the Inbox try-out reads them (``inbox_since``); ``docrepo.reply_watch``
+decides which replies get their task's category, through ``mark_filed``.
 
 Each field is read on its own, so a field Outlook refuses (its security guard
 can refuse the sender, the recipients or the body) leaves only that field out.
@@ -527,6 +539,62 @@ def new_t_mail(now: datetime) -> Opened:
     return Opened(index if conversations.key(index) else "", how, entry_id, store_id)
 
 
+# ---- A new email and a meeting invite from the Execution wheel (release 5.252, the group C plan's decisions 1148 to 1151) ----
+OL_APPOINTMENT_ITEM = 1  # CreateItem's olAppointmentItem: a new appointment
+OL_MEETING = 1  # MeetingStatus olMeeting: the appointment made a meeting request, with attendees to invite
+
+
+def plain_email() -> None:
+    """A new email for no task (decision 1148): made, shown and brought forward, with nothing written on it, never saved,
+    given no conversation index and kept nowhere, so it isn't a T-mail. A ``Display`` Outlook refuses closes it unsaved.
+    It never starts Outlook, and DocRepo never sends it."""
+    app, _how = connect()
+    try:
+        item = app.CreateItem(OL_MAIL_ITEM)  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("making a new email (CreateItem)", e)
+        raise OutlookError(f"Outlook didn't make a new email ({detail}).", "making a new email", detail) from e
+    allow_outlook("New email")
+    try:
+        item.Display()
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("opening the new email (Display)", e)
+        _close_unsaved(item)
+        raise OutlookError(f"Outlook didn't open the new email ({detail}).", "opening the new email", detail) from e
+    to_front(lambda: item.GetInspector, "New email")
+    log.info("Outlook: opened a new email, for no task")
+
+
+def new_invite(subject: str) -> None:
+    """A new Outlook meeting request for the owner to fill in and send (decisions 1149 and 1151): an appointment made a
+    meeting (``MeetingStatus``, Microsoft's own way), its subject the task's title, or none for no task. DocRepo writes
+    those two fields, in memory before it's shown, and nothing else: no body, no attendees, no time or place, which are
+    Outlook's own. It never saves, sends or reads it back, and never starts Outlook; a ``Display`` Outlook refuses closes it
+    unsaved. What reaches Drafts, the calendar or Sent Items afterwards is Outlook's doing, at the owner's Send or Save or
+    Outlook's AutoSave. A field Outlook won't take is kept for the troubleshooting report, and the owner fills it in."""
+    app, _how = connect()
+    try:
+        item = app.CreateItem(OL_APPOINTMENT_ITEM)  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("making a new meeting (CreateItem)", e)
+        raise OutlookError(f"Outlook didn't make a new meeting ({detail}).", "making a new meeting", detail) from e
+    try:
+        item.MeetingStatus = OL_MEETING
+        if subject:
+            item.Subject = subject
+    except Exception as e:  # noqa: BLE001 - it opens anyway, for the owner to fill in
+        record_problem("filling the new meeting's status and subject", e)
+    allow_outlook("Meeting invite")
+    try:
+        item.Display()
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("opening the new meeting (Display)", e)
+        _close_unsaved(item)
+        raise OutlookError(f"Outlook didn't open the new meeting invite ({detail}).", "opening the new meeting", detail) from e
+    to_front(lambda: item.GetInspector, "Meeting invite")
+    log.info("Outlook: opened a new meeting invite, %s", "its subject the task's title" if subject else "for no task")
+
+
 # ---- Ask for an update (release 5.125, the cold-eyes plan's decisions 481 to 487) ----
 OL_FORMAT_PLAIN = 1  # olFormatPlain: a plain-text email
 _WORD_SECTION = re.compile(r"<div\b[^>]*\bclass=\"?WordSection1\"?[^>]*>", re.IGNORECASE)
@@ -757,13 +825,32 @@ def _inbox_field(item: object, name: str, refused: dict[str, str]) -> object:
         return None
 
 
+def _received(item: object, refused: dict[str, str]) -> datetime | None:
+    """When an Inbox email was received, as the local time Outlook gives; None when Outlook refused it or didn't say."""
+    raw = _inbox_field(item, "ReceivedTime", refused)
+    try:
+        return datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second) if raw is not None else None  # type: ignore[attr-defined]
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _inbox_email(item: object, refused: dict[str, str], received: datetime | None) -> InboxEmail:
+    """One Inbox email's conversation index and place, with when it was received (read already, by ``_received``): the
+    rest of ``INBOX_FIELDS``, and nothing else of it. The try-out (``inbox_since``) and the replies' watch (release 5.251,
+    ``watch_inbox``) read an email this one way. A field Outlook refuses is left empty."""
+    from docrepo import conversations
+
+    index = _inbox_field(item, "ConversationIndex", refused)
+    entry, store = _inbox_field(item, "EntryID", refused), _inbox_field(item, "StoreID", refused)
+    return InboxEmail(conversations.clean_hex(index) if index is not None else "", received,
+                      entry if isinstance(entry, str) else "", store if isinstance(store, str) else "")
+
+
 def inbox_since(folder: object, since: datetime | None, limit: int, refused: dict[str, str] | None = None) -> list[InboxEmail]:
     """The emails in the Inbox received since ``since`` (or any, with None), newest first, at most ``limit`` items looked
     at: each one's conversation index, time received and place only (``INBOX_FIELDS``), as ``sent_since`` reads Sent
     Items. What isn't an email is skipped. A field Outlook refuses is left empty, and its first refusal kept in
     ``refused`` as a code. Nothing is opened, changed or kept."""
-    from docrepo import conversations
-
     refused = {} if refused is None else refused
     items = folder.Items  # type: ignore[attr-defined]
     items.Sort("[ReceivedTime]", True)
@@ -772,19 +859,42 @@ def inbox_since(folder: object, since: datetime | None, limit: int, refused: dic
     while item is not None and seen < limit:
         seen += 1
         if getattr(item, "Class", None) == OL_MAIL:
-            raw = _inbox_field(item, "ReceivedTime", refused)
-            try:
-                when = datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second) if raw is not None else None  # type: ignore[attr-defined]
-            except (AttributeError, TypeError, ValueError):
-                when = None
+            when = _received(item, refused)
             if since is not None and when is not None and when < since:
                 break
-            index = _inbox_field(item, "ConversationIndex", refused)
-            entry, store = _inbox_field(item, "EntryID", refused), _inbox_field(item, "StoreID", refused)
-            out.append(InboxEmail(conversations.clean_hex(index) if index is not None else "", when,
-                                  entry if isinstance(entry, str) else "", store if isinstance(store, str) else ""))
+            out.append(_inbox_email(item, refused, when))
         item = items.GetNext()
     return out
+
+
+class _InboxHandler:
+    """pywin32's handler for the default Inbox's ``ItemAdd`` (release 5.251, the design workspace's
+    ``docs/mods/group-c-2026-12-03-plan.md``, decision 1141). It reads only the new email's kind, conversation index, time
+    received and place (``INBOX_FIELDS``), never its subject, sender, recipients, body or attachments, and hands them on;
+    the work is done after the event has returned (``on_new``, set by ``watch_inbox``). It never raises into Outlook."""
+
+    on_new = None  # set on the class watch_inbox makes
+
+    def OnItemAdd(self, item: object) -> None:  # noqa: N802 - Outlook's event name
+        try:
+            if getattr(item, "Class", None) != OL_MAIL:
+                return
+            refused: dict[str, str] = {}
+            email = _inbox_email(item, refused, _received(item, refused))
+            if self.on_new is not None:
+                self.on_new(email)
+        except Exception as e:  # noqa: BLE001 - an event must never raise into Outlook
+            record_problem("reading an email that arrived in the Inbox", e)
+
+
+def watch_inbox(app: object, on_new) -> object:
+    """Listen for emails arriving in the default Inbox, and only it: never another folder, nor the Inbox's subfolders
+    (release 5.251, decision 1141). Returns the watch, which must be kept for the events to keep coming; its ``close``
+    lets the Inbox go. ``on_new`` gets each one's ``InboxEmail``, inside the event: it should only schedule the work."""
+    import win32com.client
+
+    handler = type("InboxHandler", (_InboxHandler,), {"on_new": staticmethod(on_new)})
+    return win32com.client.WithEvents(inbox(app).Items, handler)
 
 
 def copy_sent(app: object, copy: SentCopy, scratch: Path | None) -> EmailItem:
@@ -1726,7 +1836,9 @@ def _keep_once(step: str, detail: str) -> None:
 def todays_appointments(day: date) -> list[Appointment]:
     """Today's appointments from the running Outlook (decisions 488 and 493). It never starts Outlook: with none running,
     or none whose window is open, it raises CalendarProblem "closed" and keeps nothing as a problem. Busy, refused and any
-    other failure raise their kind, kept once for the troubleshooting report. Nothing is written to Outlook."""
+    other failure raise their kind, kept once for the troubleshooting report. Nothing is written to Outlook: the calendar
+    itself is written to only by a meeting request DocRepo opens (``new_invite``, release 5.252), when the owner sends or
+    saves it in Outlook."""
     began = perf_counter()
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:

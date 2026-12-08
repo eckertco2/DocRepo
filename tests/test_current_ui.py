@@ -43,8 +43,8 @@ def browse(qapp, sample_root, monkeypatch):
     w.show_browse()
     w.resize(1440, 900)
     yield w
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     w.deleteLater()
 
 
@@ -56,14 +56,20 @@ def labels(menu: QMenu) -> list[str]:
     return [a.text().split("\t")[0] for a in menu.actions() if not a.isSeparator()]
 
 
+def is_open(browse) -> bool:
+    """A work window is open (release 5.227)."""
+    return workspace_ui.opened(browse) is not None
+
+
 def back(browse) -> None:
-    if workspace_ui.is_open(browse):
-        workspace_ui.opened(browse).close_to_origin()
+    """Every work window closed."""
+    for win in list(browse.work_windows.values()):
+        win.close()
 
 
 def test_work_on_it_makes_it_current_and_a_double_click_doesnt(browse):
     task_open.open_task(browse, RIGGING)  # a plain open, in its workspace (release 5.174)
-    assert workspace_ui.is_open(browse) and now(browse) is None
+    assert is_open(browse) and now(browse) is None
     back(browse)
     menu = QMenu()
     tile_ui.fill_menu(browse, RIGGING, menu)
@@ -179,14 +185,18 @@ def test_one_read_of_the_current_task_for_a_draw(browse, panel, monkeypatch):
 def test_the_command_back_to_it(browse):
     assert current_ui.back_to_it(browse) is False and current_ui.NONE_YET in browse.status.text()
     current.start(browse.conn, RIGGING)
-    assert current_ui.back_to_it(browse) and workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == RIGGING
+    assert current_ui.back_to_it(browse) and is_open(browse) and workspace_ui.opened(browse).here == RIGGING
 
 
-def test_the_hotkey_is_last_and_the_command_is_registered():
+def test_the_hotkey_keeps_its_place_and_the_command_is_registered():
     from docrepo import hotkey
     from docrepo.ui import wheel_commands
 
-    assert hotkey.HOTKEYS[-1][0] == "current_hotkey" and "current.open" in wheel_commands.REGISTRY
+    # Last when it came (release 5.177); since release 5.252 (decision 1153) the new email's and the invite's come after it,
+    # as a hotkey's Windows ID is its place, so its own ID stays as it was.
+    settings = [s for s, _label in hotkey.HOTKEYS]
+    assert settings[settings.index("current_hotkey") + 1:] == ["mail_hotkey", "invite_hotkey"]
+    assert hotkey.HOTKEY_IDS["current_hotkey"] == 13 and "current.open" in wheel_commands.REGISTRY
 
 
 def test_the_workspace_bars_toggle_both_ways(browse):
@@ -225,4 +235,4 @@ def test_w_makes_the_selected_task_current(browse):
     QApplication.processEvents()
     assert not browse._typing()
     workspace_ui.work_key(browse)
-    assert now(browse) == HOLIDAY and workspace_ui.is_open(browse) and workspace_ui.opened(browse).current_button.isChecked()
+    assert now(browse) == HOLIDAY and is_open(browse) and workspace_ui.opened(browse).current_button.isChecked()

@@ -37,16 +37,17 @@ class Registered:
 
 
 def _capture_new(app: CaptureApp, args: Mapping[str, Any]) -> None:
-    """An empty capture window: a capture open with something in it goes to Drafts first (release 5.77, decision 337).
-    With "blank" false, the open capture stays, with that type checked."""
+    """An empty capture window (release 5.77, decision 337): since release 5.253 (decision 1156) another one beside a
+    capture window holding words, up to four, and at four the last-used one, its capture to Drafts first. With "blank"
+    false, the last-used capture window as it is, with that type checked."""
     if args["blank"]:
-        app.window.open_blank(args["mode"])
+        app.host.blank(args["mode"])
     else:
-        app.window.show_capture(mode=args["mode"], keep=True)
+        app.host.open(mode=args["mode"], keep=True)
 
 
 def _capture_pin(app: CaptureApp, _args: Mapping[str, Any]) -> None:
-    app.window.pin()
+    app.host.last.pin()  # the last-used capture window (release 5.253, decision 1157)
 
 
 def _capture_selection(app: CaptureApp, _args: Mapping[str, Any]) -> None:
@@ -54,7 +55,7 @@ def _capture_selection(app: CaptureApp, _args: Mapping[str, Any]) -> None:
 
 
 def _capture_meeting(app: CaptureApp, _args: Mapping[str, Any]) -> None:
-    app.window.show_capture(meeting=True)
+    app.host.open(meeting=True)  # a command: another window beside one holding words (release 5.253, decision 1156)
 
 
 def _capture_recent(app: CaptureApp, _args: Mapping[str, Any]) -> None:
@@ -64,8 +65,9 @@ def _capture_recent(app: CaptureApp, _args: Mapping[str, Any]) -> None:
 
 
 def _today_new_item(app: CaptureApp, _args: Mapping[str, Any]) -> None:
-    """Ctrl+Shift+D's command, not a way of its own (release 5.99, the consolidation plan's decision 393)."""
-    app.window.open_quick_task()
+    """Ctrl+Shift+D's command, not a way of its own (release 5.99, the consolidation plan's decision 393), on the last-used
+    capture window (release 5.253)."""
+    app.host.quick_task()
 
 
 def _today_panel(app: CaptureApp, args: Mapping[str, Any]) -> None:
@@ -119,6 +121,18 @@ def _glossary_lookup(app: CaptureApp, _args: Mapping[str, Any]) -> None:
     app.wheels.glossary_lookup()
 
 
+def _mail_new(app: CaptureApp, _args: Mapping[str, Any]) -> None:
+    """A new email (release 5.252, the group C plan's decisions 1146 to 1148): a task picked, Now's first, then a T-mail
+    for it in Outlook; No task, a plain email."""
+    app.wheels.compose("email")
+
+
+def _meeting_invite(app: CaptureApp, _args: Mapping[str, Any]) -> None:
+    """A meeting invite (release 5.252, decisions 1146, 1147, 1149 and 1150): a task picked, Now's first, then a new Outlook
+    meeting request with its title as the subject; No task, a plain one."""
+    app.wheels.compose("invite")
+
+
 def _find_files_current(app: CaptureApp, _args: Mapping[str, Any]) -> None:
     """Find files for the task selected in the browse tool, or else the last one opened; with neither, task search, and
     picking a task opens its Find files. Its old name, task_view.current, still works (``wheels_config.RENAMED``)."""
@@ -148,6 +162,8 @@ _ROWS = (
     Registered(CommandSpec("summary.open", "The quick summary",(Arg("set", "", kind="text"),)), _summary_open),
     Registered(CommandSpec("progress.log", "Log progress, on the email you're writing in Outlook"), _progress_log),
     Registered(CommandSpec("current.open", "Back to the task you're working on"), _current_open),  # release 5.177, decision 829
+    Registered(CommandSpec("mail.new", "A new email", ()), _mail_new),  # release 5.252, decision 1146
+    Registered(CommandSpec("meeting.invite", "A meeting invite", ()), _meeting_invite),
 )
 REGISTRY: dict[str, Registered] = {r.spec.id: r for r in _ROWS}
 SPECS: dict[str, CommandSpec] = {r.spec.id: r.spec for r in _ROWS}

@@ -1,7 +1,9 @@
-"""The workspace in the browse window (release 5.152, the design workspace's ``docs/mods/workspace-view-plan.md``,
-decisions 663 to 670, 678 to 687 and 698 to 702), driven offscreen over the sample data with the made-up work of
-``workspace_example``: how it opens and goes back, the chain, the middle column with its quick entry bar, its notes and
-Dates, and the resources with their search."""
+"""The workspace (release 5.152, the design workspace's ``docs/mods/workspace-view-plan.md``, decisions 663 to 670, 678 to
+687 and 698 to 702), in its work window since release 5.227 (``docs/mods/work-window-plan.md``, decisions 965 to 968 and
+1004 to 1008), driven offscreen over the sample data with the made-up work of ``workspace_example``: how it opens and
+closes, the browse window left as it was, the chain, the middle column with its quick entry bar, its notes and Dates, and
+the resources with their search. The window itself (one per task, its place, its keys, staying current) is
+``test_work_window_ui``'s."""
 from __future__ import annotations
 
 import os
@@ -13,7 +15,7 @@ from datetime import date  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QMenu  # noqa: E402
 
 from docrepo import edits, waits  # noqa: E402
 from docrepo import workspace as ws  # noqa: E402
@@ -44,8 +46,8 @@ def setup(qapp, sample_root):
     w.resize(1500, 900)
     w.set_view("today")
     yield w, work
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture.deleteLater()
     w.deleteLater()
 
@@ -73,43 +75,49 @@ def opened(browse, task_id: str):
     return workspace_ui.opened(browse)
 
 
-# ---- opening it and going back (decisions 663, 667, 682 and 687) ----
-def test_a_today_rows_double_click_opens_the_workspace(setup):
+def is_open(browse, task_id: str | None = None) -> bool:
+    return workspace_ui.opened(browse, task_id) is not None
+
+
+# ---- opening it and closing it (decisions 663, 667 and 687; since release 5.227, 965 to 967) ----
+def test_a_today_rows_double_click_opens_its_work_window_beside_the_browse_window(setup):
     browse, work = setup
+    sel = browse.sel
     browse.double_click(row(browse, work.crane))
     settle()
-    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.crane
-    assert browse.middle.isHidden() and browse.detail.isHidden() and browse.nav.isVisible()  # beside the places (682)
-    assert browse.view == "today" and browse.sel == ("task", work.crane)
-    assert "Gathered from 3 pages: this task, 1 under it and 1 above it." in browse.status.text()
+    w = workspace_ui.opened(browse)
+    assert w is not None and w.here == work.crane and w.window() is not browse
+    assert browse.middle.isVisible() and browse.detail.isVisible() and browse.nav.isVisible()  # the list and the page stay
+    assert browse.view == "today" and browse.sel == sel
+    assert w.window().status.text() == "Gathered from 3 pages: this task, 1 under it and 1 above it. Esc closes it."
+    assert "Gathered" not in browse.status.text()
 
 
 def test_enter_and_a_double_click_open_it_as_settings_say(setup):
     """Release 5.174 (decision 815, in place of 667's Today only): on Today and elsewhere alike, as Open a task in says."""
     browse, work = setup
     browse.tree.task_opened(work.crane)
-    assert workspace_ui.is_open(browse)
-    workspace_ui.opened(browse).close_to_origin()
+    assert is_open(browse)
+    workspace_ui.opened(browse).window().close()
     browse.set_view("tasks")
     browse.open.add(work.project)
     browse.render_list()
     browse.double_click(row(browse, work.crane))
-    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.crane
-    workspace_ui.opened(browse).close_to_origin()
+    assert is_open(browse) and workspace_ui.opened(browse).here == work.crane
+    workspace_ui.opened(browse).window().close()
     browse.ctx.settings.open_tasks_in = "page"
     browse.render_list()
     browse.double_click(row(browse, work.crane))
-    assert not workspace_ui.is_open(browse) and browse.sel == ("task", work.crane)
+    assert not is_open(browse) and browse.sel == ("task", work.crane)
 
 
-def test_w_opens_the_selected_tasks_workspace(setup):
+def test_w_opens_the_selected_tasks_work_window(setup):
     browse, work = setup
     browse.set_view("tasks")
     browse.go_task(work.rig)
     browse.tree.setFocus()
     workspace_ui.work_key(browse)
-    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.rig
-    assert workspace_ui.opened(browse).origin == "tasks" and not workspace_ui.opened(browse).from_today
+    assert is_open(browse, work.rig) and browse.view == "tasks" and browse.sel == ("task", work.rig)
 
 
 def test_every_tiles_menu_has_what_a_double_click_does_first(setup):
@@ -125,7 +133,7 @@ def test_every_tiles_menu_has_what_a_double_click_does_first(setup):
     tile_ui.fill_menu(browse, work.crane, other)
     assert labels(other)[:2] == ["Open", "Work on it"] and other.defaultAction().text().startswith("Open")
     menu.actions()[0].trigger()
-    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).here == work.crane
+    assert is_open(browse, work.crane)
 
 
 def test_the_task_page_bar_has_work_on_it(setup):
@@ -135,35 +143,36 @@ def test_the_task_page_bar_has_work_on_it(setup):
     buttons = [b for b in browse.actions.findChildren(type(browse.tb_new)) if b.text() == "Work on it"]
     assert buttons and "W" in buttons[0].toolTip()
     buttons[0].click()
-    assert workspace_ui.is_open(browse) and workspace_ui.opened(browse).origin == "tasks"
+    assert is_open(browse, work.crane) and browse.view == "tasks" and browse.sel == ("task", work.crane)
 
 
-def test_esc_goes_back_to_today_with_the_task_picked(setup):
+def test_esc_closes_it_and_the_browse_window_is_as_it_was(setup):
     browse, work = setup
+    browse.select("task", work.rig)
     w = opened(browse, work.crane)
     key(w, Qt.Key.Key_Escape)
-    assert not workspace_ui.is_open(browse)
-    assert browse.view == "today" and browse.sel == ("task", work.crane) and browse.middle.isVisible()
-    assert browse.tree.currentItem().data(0, KEY_ROLE) == ("task", work.crane)
+    assert not is_open(browse)
+    assert browse.view == "today" and browse.sel == ("task", work.rig) and browse.middle.isVisible()
 
 
-def test_a_place_picked_in_the_sidebar_leaves_it(setup):
+def test_a_place_picked_in_the_sidebar_doesnt_touch_it(setup):
     browse, work = setup
-    opened(browse, work.crane)
+    w = opened(browse, work.crane)
     browse.set_view("tasks")
-    assert not workspace_ui.is_open(browse) and browse.view == "tasks"
+    assert workspace_ui.opened(browse, work.crane) is w and browse.view == "tasks" and w.window().isVisible()
 
 
-def test_done_for_today_shows_from_today_and_keeps_you_here(setup):
+def test_done_for_today_shows_while_its_on_today_and_keeps_you_here(setup):
+    """Release 5.227 (decision 1154): however the window was opened, here by Work on it rather than from Today."""
     browse, work = setup
     browse.capture = None  # Done's Update opens no window here
     w = opened(browse, work.crane)
     assert w.buttons["done"].isVisibleTo(w)
     w.buttons["done"].click()
     settle()
-    assert workspace_ui.is_open(browse) and ws.done_today(browse.model(), work.crane, browse.today())
+    assert is_open(browse) and ws.done_today(browse.model(), work.crane, browse.today())
+    assert w.window().status.text().startswith("Crane for the fan lift: done for today.")  # said on its own line
     assert not w.buttons["done"].isVisibleTo(w)  # only while it's on Today
-    w.close_to_origin()
     assert browse.view == "today"
 
 
@@ -187,7 +196,7 @@ def test_two_parents_show_a_path_each(setup):
     browse, work = setup
     w = opened(browse, work.rig)
     assert list(w.chain.cards) == [work.project, work.crane, work.outage, work.rig]
-    captions = [lb.text() for lb in w.chain.findChildren(type(w.title)) if lb.objectName() == "wsCaption"]
+    captions = [lb.text() for lb in w.chain.findChildren(QLabel) if lb.objectName() == "wsCaption"]
     assert "and under" in captions and "under both" in captions
 
 
@@ -209,17 +218,20 @@ def test_a_click_on_a_subtask_edits_its_notes_and_the_bar_acts_on_it(setup):
     w.chain.cards[work.rig].clicked.emit(work.rig)
     assert w.acting == work.rig and w.pane.task_id == work.rig and not w.pane.all_mode
     assert w.on_label.isVisibleTo(w) and "On Rig the east cell first" in w.on_label.text()
-    assert w.card.entry_row.isVisibleTo(w) and browse.sel == ("task", work.rig)
+    assert w.card.entry_row.isVisibleTo(w) and w.window().keys_task == work.rig  # its own keys' task (968)
+    assert browse.sel != ("task", work.rig)  # the browse window's selection untouched
     QApplication.sendEvent(w, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Left, Qt.KeyboardModifier.AltModifier))
     w.back()
     assert w.picked == work.crane and w.acting == work.crane
 
 
-def test_a_double_click_works_on_that_task(setup):
+def test_a_double_click_works_on_that_task_in_its_own_window(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     w.chain.cards[work.rig].opened.emit(work.rig)
-    assert w.here == work.rig and w.origin == "today"
+    settle()
+    assert w.here == work.crane and workspace_ui.opened(browse, work.crane) is w  # this one stays (966)
+    assert workspace_ui.opened(browse, work.rig).here == work.rig and workspace_ui.opened(browse).here == work.rig
 
 
 # ---- the quick entry bar (decisions 678, 701 and 702) ----
@@ -230,10 +242,10 @@ def test_enter_keeps_an_update_as_the_status_with_undo(setup):
     key(w.card.box, Qt.Key.Key_Return)
     m = browse.model()
     assert m.task(work.crane).current_status == "Mike has the quote: 90 t crane on 24 Nov"
-    assert w.card.box.text() == "" and workspace_ui.is_open(browse)
+    assert w.card.box.text() == "" and is_open(browse)
     newest = max(m.notes_of(work.crane), key=lambda c: c.id)
     assert newest.types == ["update"] and newest.saved.startswith("2026-11-12")  # an Update capture on the task
-    browse._undo()
+    w.window()._undo()  # Undo on the window's own line
     m = browse.model()
     assert m.task(work.crane).current_status == "Asked Mike for the crane vendor's quote"
     assert m.captures[newest.id].discarded
@@ -250,7 +262,7 @@ def test_shift_enter_keeps_a_note_under_today_with_undo(setup):
     assert page.rstrip().endswith("Lift plan needs the east cell first") and "# Thu 12 Nov 2026" in page
     assert m.task(work.crane).current_status == before
     assert "Lift plan needs the east cell first" in w.pane.all_view.toPlainText()  # the project's notes, first (release 5.202)
-    browse._undo()
+    w.window()._undo()
     assert "Lift plan needs" not in browse.model().pages[work.crane]
 
 
@@ -285,24 +297,38 @@ def test_picking_a_parents_heading_in_the_outline_reads_it(setup):
     assert w.picked == work.project and w.pane.all_mode
 
 
-def test_edit_there_opens_its_page_and_alt_left_comes_back(setup):
+def test_edit_there_brings_the_browse_window_forward_at_its_page_and_the_window_stays(setup):
+    """Release 5.227 (decision 1007): ``come_back`` retires, as the work window is still open behind."""
     browse, work = setup
     w = opened(browse, work.crane)
     w.pick(work.project)
     w.on_link(f"notesgo:{work.project}:")
-    assert not workspace_ui.is_open(browse) and browse.sel == ("task", work.project)
-    assert "Alt+Left goes back to the workspace of Crane for the fan lift" in browse.status.text()
-    browse._back_to_all_notes()
-    assert workspace_ui.is_open(browse) and w.here == work.crane and w.picked == work.project
+    assert is_open(browse, work.crane) and browse.sel == ("task", work.project)
+    assert browse.status.text() == ("Editing Cooling tower 2 rebuild's notes on its own page. "
+                                    "The work window of Crane for the fan lift is still open.")
+    assert w.here == work.crane and w.picked == work.project
 
 
-def test_a_saved_capture_keeps_the_workspace(setup):
+def test_task_page_brings_the_browse_window_forward_at_its_page(setup):
     browse, work = setup
-    opened(browse, work.crane)
+    browse.hide()
+    w = opened(browse, work.crane)
+    assert not browse.isVisible()  # a hidden browse window doesn't stop it (1008)
+    w.page_button.click()
+    assert browse.isVisible() and browse.sel == ("task", work.crane) and is_open(browse, work.crane)
+
+
+def test_a_saved_capture_on_its_task_is_said_there_and_the_browse_window_stays(setup):
+    """Release 5.227: a save on a work window's task leaves the browse window where it is (968), its words on the
+    window's line too."""
+    browse, work = setup
+    sel = browse.sel
+    w = opened(browse, work.crane)
     from docrepo.save import SaveResult
 
     browse.capture_saved(SaveResult(None, None, work.crane, [], [], "Saved."))
-    assert workspace_ui.is_open(browse)
+    assert is_open(browse) and browse.view == "today" and browse.sel == sel
+    assert w.window().status.text() == "Saved." and browse.status.text() == "Saved."
 
 
 # ---- Dates (decisions 681, 698 and 699) ----
@@ -316,8 +342,8 @@ def test_a_click_on_a_day_changes_it_in_words_with_undo(setup):
     w.dates.box.setText("mon 23 nov")
     key(w.dates.box, Qt.Key.Key_Return)
     assert browse.model().task(work.crane).due == "2026-11-23"
-    assert workspace_ui.is_open(browse)
-    browse._undo()
+    assert is_open(browse)
+    w.window()._undo()
     assert browse.model().task(work.crane).due == "2026-11-27"
 
 
@@ -329,7 +355,7 @@ def test_esc_leaves_a_day_unchanged(setup):
     w.dates.box.setText("tomorrow")
     key(w.dates.box, Qt.Key.Key_Escape)
     assert w.dates.box is None and w.editing == "" and browse.model().task(work.crane).due == "2026-11-27"
-    assert workspace_ui.is_open(browse)
+    assert is_open(browse)  # the first Esc leaves the day; the window stays (967)
 
 
 def test_a_follow_up_moves_from_dates(setup):
@@ -350,8 +376,8 @@ def test_earlier_dates_fold_behind_show_earlier(setup):
 
 def test_add_a_key_date_on_the_task_being_edited(setup):
     browse, work = setup
-    browse.ask_text = lambda title, label, text: "fri 4 dec Lift drawing to Mike"
     w = opened(browse, work.crane)
+    w.window().ask_text = lambda title, label, text: "fri 4 dec Lift drawing to Mike"  # over its own window (1006)
     assert w.dates.add_button.text() == "Add a date"  # a menu since release 5.205 (decision 912); its lines are test_workspace_drop_ui's
     w.add_key_date()
     assert [k.description for k in browse.model().key_dates_of(work.crane)][-1] == "Lift drawing to Mike"
@@ -367,10 +393,10 @@ def test_the_search_narrows_the_resources_and_esc_clears_it(setup):
     assert "Meetings  1 of 2" in text or "Meetings 1 of 2" in " ".join(text.split())
     assert "booking" not in text
     key(w.search, Qt.Key.Key_Escape)  # Esc clears the search first
-    assert w.search.text() == "" and workspace_ui.is_open(browse)
+    assert w.search.text() == "" and is_open(browse)
     assert "booking" in w.resources.toPlainText()
-    key(w.search, Qt.Key.Key_Escape)  # then goes back
-    assert not workspace_ui.is_open(browse)
+    key(w.search, Qt.Key.Key_Escape)  # then closes the window (967)
+    assert not is_open(browse)
 
 
 def test_a_meeting_row_reads_its_notes_in_the_middle(setup):

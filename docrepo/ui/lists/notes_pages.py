@@ -139,7 +139,7 @@ class NotesPages:
                 pane.old_days_action.setChecked(bool(self._page_folds(pane.task_id).get("old_days")))
             else:
                 pane.notes.show_added = on
-        for ws in self.workspaces():  # release 5.226 (decision 1005): each the browse window holds
+        for ws in self.workspaces():  # release 5.226 (decision 1005): each open work window's, since release 5.227
             if ws.pane.all_mode:
                 ws.render()
         if self.task_pane.all_mode and self.task_pane.task_id:
@@ -167,9 +167,9 @@ class NotesPages:
             menu.deleteLater()
 
     def note_panes(self) -> list[TaskPane]:
-        """Every notes page that's open: the task page's, and the workspace's once it's been opened (release 5.152; since
-        release 5.226, decision 1005, each of ``workspaces``). Until release 5.98 each Task view's Notes page tab had one
-        too."""
+        """Every notes page that's open: the task page's, and each open work window's (release 5.152 as the workspace's;
+        since release 5.226, decision 1005, each of ``workspaces``). Until release 5.98 each Task view's Notes page tab had
+        one too."""
         return [self.task_pane] + [ws.pane for ws in self.workspaces()]
 
     def save_open_notes(self) -> None:
@@ -330,12 +330,8 @@ class NotesPages:
             self.say(f"Alt+Left goes back to {self.model().task(here).title}'s All notes.")
 
     def _back_to_all_notes(self) -> None:
-        """Alt+Left: back to the All notes a double-click or Edit there left, where it was; or to the workspace Edit there
-        left (release 5.152, the workspace plan's decision 668)."""
-        from docrepo.ui import workspace as workspace_ui
-
-        if workspace_ui.come_back(self):
-            return
+        """Alt+Left: back to the All notes a double-click or Edit there left, where it was. (Back to the workspace Edit there
+        left, release 5.152's decision 668, went with release 5.227: the work window stays open behind, decision 1007.)"""
         back, self._all_notes_from = self._all_notes_from, None
         if not back or back[0] not in self.model().tasks:
             return

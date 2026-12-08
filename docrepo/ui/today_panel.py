@@ -129,7 +129,7 @@ COVER_FILE = "Drop on a task: DocRepo keeps the file as it's handed over"
 #: A Today row dragged within the panel (release 5.148, decision 643): its item's number. Not a file, link or email.
 ROW_MIME = "application/x-docrepo-today-item"
 #: Work on it's tooltip on a task's row (release 5.199, decision 880).
-WORK_ON_TIP = "It becomes the task you're working on, first on Today under Now, and its workspace opens (W)"
+WORK_ON_TIP = "It becomes the task you're working on, first on Today under Now, and its work window opens (W)"
 #: Done's tooltip on the panel's menus (release 5.199, decision 884): what it has done since release 5.166 (decision 755).
 DONE_TIP = "Log progress on it, on Closed: Enter takes it off Today"
 #: Clear finished's tooltip on the top line's menu (release 5.235, decision 1039).
@@ -389,7 +389,7 @@ class _Row(_EdgeFrame):
     nothing moves; a note has none (decision 881). A note's click opens the panel's detail, where its Edit and Make it a
     task are; since release 5.235 (the design workspace's ``docs/mods/fixes-2026-12-03-plan.md``, decision 1040) a task's
     click does nothing, in a band or under Now, and its detail is Enter's and the right-click menu's **Details**. A task's
-    double-click opens its workspace (release 5.165, decision 756), with no detail behind it, and its right-click is the
+    double-click opens its work window (release 5.165, decision 756), with no detail behind it, and its right-click is the
     tile's menu (573), with Done, Later…, Remove and Details. Since release 5.200 (decision 887) a task's row has no tooltip
     of its own: resting on it, widened, shows its preview, the project in it, and ``note`` (the row's own words, "On Today
     since Mon"; ``sub`` when it's not given) under it."""
@@ -542,7 +542,7 @@ class _DueRow(_EdgeFrame):
     decision 888, amending 440 to 443 for these rows): its clicks are a Today row's, for its task (a key date's row, its
     task's). Since release 5.235 (``docs/mods/fixes-2026-12-03-plan.md``, decision 1040) a click does nothing, as on a
     task's Today row; its right-click menu's **Details** opens the panel's detail, with Add to Today in place of Done and
-    Remove. A double-click opens it as Settings' Open a task in says (its workspace, to start); a right-click is the tile's
+    Remove. A double-click opens it as Settings' Open a task in says (its work window, to start); a right-click is the tile's
     menu, with Add to Today, Later… and Details on top. Its Add and Later links stay, and it stays a drop target (decision
     407)."""
 
@@ -1302,12 +1302,13 @@ class TodayPanel(QWidget):
         menu.exec(at)
 
     def open_in_browse(self, task_id: str) -> None:
-        """A tile's double-click: the task as Settings' Open a task in says, its workspace (to start) or its page, and the
-        other with Shift (release 5.174, decision 815; the workspace since release 5.165's decision 756), the browse
-        window coming forward (decision 771). The panel's own detail stays on its buttons."""
+        """A tile's double-click: the task as Settings' Open a task in says, its work window (to start) or its page, and the
+        other with Shift (release 5.174, decision 815; the workspace since release 5.165's decision 756). Since release 5.227
+        the work window opens on its own, the browse window left as it is, shown or hidden (decision 965). The panel's own
+        detail stays on its buttons."""
         from docrepo.ui import task_open  # the browse window's, imported when it's used
 
-        task_open.open_task(self.browse, task_id, other=task_open.shift_held(), from_today=True)
+        task_open.open_task(self.browse, task_id, other=task_open.shift_held())
 
     def tell_state(self, text: str, undo: Callable[[], None] | None) -> None:
         """What a pick did, under the list, with Undo for ten seconds (decision 363)."""
@@ -1331,10 +1332,10 @@ class TodayPanel(QWidget):
 
     def work_on(self, task_id: str | None) -> None:
         """Work on it, from a task's row or W (release 5.199, decisions 880 and 884): the tile menu's line, so the task becomes
-        the current one and its workspace opens, the browse window in front; as the panel's double-click does, the workspace
-        knows it came from Today, so its Done for today shows. Redrawn, the task is under Now."""
+        the current one and its work window opens, in front; its Done for today shows while the task is on Today (release
+        5.227, decision 1154). Redrawn, the task is under Now."""
         if task_id:
-            current_ui.work_on(self.browse, task_id, from_today=True)
+            current_ui.work_on(self.browse, task_id)
 
     def _close_item(self, item_id: int | None, how: str) -> None:
         if item_id is None:
@@ -1866,7 +1867,7 @@ class TodayPanel(QWidget):
         if self._detail and self._detail[2]:
             from docrepo.ui import task_open
 
-            task_open.open_task(self.browse, self._detail[2], other=task_open.shift_held(), from_today=True)
+            task_open.open_task(self.browse, self._detail[2], other=task_open.shift_held())
 
     # ================= a task's preview on hover (release 5.200, decisions 886 and 887) =================
     def cards_on(self) -> bool:
@@ -2243,7 +2244,8 @@ class TodayPanel(QWidget):
 
     def drop_on(self, task_id: str, kind: str = "", paths: list[str] | None = None, found: DropRead | None = None) -> None:
         """Decision 407: the capture window, opened as an Update on the task, with what was dropped in it, as if it had
-        been dropped there. A capture it was holding goes to Drafts first, as any open for a task does."""
+        been dropped there. A capture window holding words stays as it is, and another opens for the drop, up to four
+        (release 5.253, ``BrowseWindow.drop_on_task``), as any open for a task does."""
         self.browse.drop_on_task(task_id, kind, paths, found)
 
     def _update_state(self) -> None:

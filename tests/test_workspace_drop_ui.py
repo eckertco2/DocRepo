@@ -47,16 +47,17 @@ def setup(qapp, sample_root):
     w.resize(1500, 900)
     w.set_view("today")
     yield w, work
-    for each in w.workspaces():
-        each.pane.notes.save_now()
-    capture._items_timer.stop()
-    capture.hide()
-    if capture.pin_window is not None:
-        capture.pin_window.hide()
-        capture.pin_window.deleteLater()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
+    for each in w.capture_host.windows:  # window 1 and any the host made (release 5.253)
+        each._items_timer.stop()
+        each.hide()
+        if each.pin_window is not None:
+            each.pin_window.hide()
+            each.pin_window.deleteLater()
+        each.deleteLater()
     if getattr(w, "quick_window", None) is not None:
         w.quick_window.hide()
-    capture.deleteLater()
     w.deleteLater()
 
 
@@ -137,14 +138,14 @@ def test_a_file_on_save_opens_the_small_window_as_a_note_with_it_saved(setup, tm
     assert [(e.row.name, e.switch.saved()) for e in capture.files] == [("Lift plan.txt", True)]
     pin = capture.pin_window
     assert pin.desc.hasFocus() or pin.desc.isVisibleTo(pin)  # its description, one at a time, ready to type
-    assert "as a note on Crane for the fan lift" in browse.status.text()
-    assert workspace_ui.is_open(browse)
+    assert "as a note on Crane for the fan lift" in w.window().status.text()
+    assert workspace_ui.opened(browse) is not None
     pin.desc.setText("Lift plan, rev A")
     pin._described("Lift plan, rev A")
     capture.save()  # Ctrl+Enter
     settle()
     assert (browse.ctx.data_root / "Tasks" / work.crane / "Files" / "2026-11-12 Lift plan.txt").exists()
-    assert workspace_ui.is_open(browse) and not capture.pin_window.isVisible()
+    assert workspace_ui.opened(browse) is not None and not capture.pin_window.isVisible()
 
 
 def test_a_file_on_link_is_linked(setup, tmp_path):
@@ -208,18 +209,39 @@ def test_a_file_only_a_program_holds_says_why_and_opens_nothing(setup):
     mime.setData('application/x-qt-windows-mime;value="FileGroupDescriptorW"', b"\x01\x00\x00\x00")  # a zip folder's file
     send(w.drop_box, mime, w.drop_box.rect().center())
     assert not browse.capture.isVisible() and not (browse.capture.pin_window and browse.capture.pin_window.isVisible())
-    assert browse.status.text() == workspace_drop.HELD
+    assert w.window().status.text() == workspace_drop.HELD
 
 
-def test_a_capture_it_was_holding_goes_to_drafts_first(setup, tmp_path):
+def test_a_capture_it_was_holding_stays_and_the_drop_opens_another_window(setup, tmp_path):
+    """Since release 5.253 (decision 1155) a capture holding words keeps them: the drop opens window 2, pinned."""
     browse, work = setup
     w = opened(browse, work.crane)
-    capture = browse.capture
-    capture.show_capture(task=work.rig, mode="note")
-    capture.content.setPlainText("Ask Priya about the sling list")
+    first = browse.capture
+    first.show_capture(task=work.rig, mode="note")
+    first.content.setPlainText("Ask Priya about the sling list")
     drop_files(w, files_mime(a_file(tmp_path)), SAVE)
-    assert pinned(browse) and capture.task == work.crane and "sling" not in capture.content.toPlainText()
-    assert capture.pin_window.message.toolTip() == "Your other capture is in Drafts."
+    second = browse.capture  # the last-used window now
+    assert second is not first and len(browse.capture_host.windows) == 2
+    assert pinned(browse) and second.task == work.crane and [e.row.name for e in second.files] == ["Lift plan.txt"]
+    assert first.isVisible() and first.task == work.rig and "sling" in first.content.toPlainText()
+    assert second.pin_window.message.toolTip() != "Your other capture is in Drafts."
+
+
+def test_at_four_windows_the_last_used_ones_capture_goes_to_drafts_first(setup, tmp_path):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    host = browse.capture_host
+    browse.capture.show_capture(task=work.rig, mode="note")
+    browse.capture.content.setPlainText("Ask Priya about the sling list")
+    for words in ("Call Dana about the crane", "Check V-110's gasket", "Ask Mike for the lift plan"):  # windows 2 to 4
+        host.open(task=work.rig, mode="note").content.setPlainText(words)
+    drop_files(w, files_mime(a_file(tmp_path, "Sling list.txt")), SAVE)
+    assert len(host.windows) == 4 and [x.task for x in host.windows].count(work.crane) == 1
+    fourth = browse.capture
+    assert pinned(browse) and fourth.task == work.crane and fourth.content.toPlainText().strip() == ""
+    assert fourth.pin_window.message.toolTip() == "Your other capture is in Drafts."
+    drop_files(w, files_mime(a_file(tmp_path, "Lift plan.txt")), SAVE)  # a fifth: the last-used one again, filed first
+    assert len(host.windows) == 4 and browse.capture is fourth and [e.row.name for e in fourth.files] == ["Lift plan.txt"]
 
 
 def test_show_capture_pinned_opens_the_small_window_alone(setup):
@@ -255,28 +277,28 @@ def test_a_key_date_by_fri_ends_friday_with_undo(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     asked: list[str] = []
-    browse.ask_text = lambda title, label, text: asked.append(title) or "Vendor visit by fri"
+    w.window().ask_text = lambda title, label, text: asked.append(title) or "Vendor visit by fri"
     pick(menu_of(browse, w), "Key date…")
     kd = browse.model().key_dates_of(work.crane)[-1]
     assert asked == ["Add a key date"] and (kd.start, kd.end, kd.description, kd.plant) == (None, "2026-11-13", "Vendor visit", False)
     assert any(r.kind == "Key date" and r.words == "Vendor visit" for r, _ in w.dates.shown.values())
-    assert browse.status.text().startswith("Key date on Crane for the fan lift: Vendor visit, by Fri 13 Nov")
-    browse._undo()
+    assert w.window().status.text().startswith("Key date on Crane for the fan lift: Vendor visit, by Fri 13 Nov")
+    w.window()._undo()
     assert [k.description for k in browse.model().key_dates_of(work.crane)] == ["Crane on site"]
-    assert workspace_ui.is_open(browse)
+    assert workspace_ui.opened(browse) is not None
 
 
 def test_a_plant_event_with_its_window(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     asked: list[str] = []
-    browse.ask_text = lambda title, label, text: asked.append(title) or "Turnaround plant activity from 7 dec to 18 dec"
+    w.window().ask_text = lambda title, label, text: asked.append(title) or "Turnaround plant activity from 7 dec to 18 dec"
     pick(menu_of(browse, w), "Plant event…")
     kd = browse.model().key_dates_of(work.crane)[-1]
     assert asked == ["Add a plant event"] and (kd.start, kd.end, kd.description, kd.plant) == ("2026-12-07", "2026-12-18", "Turnaround", True)
     row = next(r for r, _ in w.dates.shown.values() if r.words == "Turnaround")
     assert row.kind == "Plant event" and row.end is not None
-    browse.ask_text = lambda title, label, text: "Line 2 outage 30 nov"  # no "plant activity" typed: Plant event… ticks it
+    w.window().ask_text = lambda title, label, text: "Line 2 outage 30 nov"  # no "plant activity" typed: Plant event… ticks it
     pick(menu_of(browse, w), "Plant event…")
     assert browse.model().key_dates_of(work.crane)[-1].plant
 
@@ -284,10 +306,10 @@ def test_a_plant_event_with_its_window(setup):
 def test_a_key_date_with_no_day_says_so_and_adds_nothing(setup):
     browse, work = setup
     w = opened(browse, work.crane)
-    browse.ask_text = lambda title, label, text: "Vendor visit"
+    w.window().ask_text = lambda title, label, text: "Vendor visit"
     pick(menu_of(browse, w), "Key date…")
     assert [k.description for k in browse.model().key_dates_of(work.crane)] == ["Crane on site"]
-    assert '"Vendor visit" has no day in it' in browse.status.text()
+    assert '"Vendor visit" has no day in it' in w.window().status.text()
 
 
 def test_due_opens_quick_edit_at_due_and_reminder_edit_task_at_more_options(setup):

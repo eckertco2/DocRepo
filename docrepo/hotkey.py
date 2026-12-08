@@ -36,6 +36,10 @@ HOTKEYS: tuple[tuple[str, str], ...] = (
     ("lookup_hotkey", "Glossary lookup"),
     # Release 5.177 (the current task plan's decision 829): last, as a hotkey's Windows ID is its place here. None until set.
     ("current_hotkey", "Back to the task you're working on"),
+    # Release 5.252 (the group C plan's decision 1152): after the last, for the same reason. None until set; each opens the
+    # task picker, Now first.
+    ("mail_hotkey", "A new email, for a task"),
+    ("invite_hotkey", "A meeting invite, for a task"),
 )
 HOTKEY_IDS = {setting: n for n, (setting, _label) in enumerate(HOTKEYS, 1)}
 #: The wheels' hotkeys (release 5.41, decisions 173 and 216): a wheel's ID is this plus its place in Config/wheels.jsonc.

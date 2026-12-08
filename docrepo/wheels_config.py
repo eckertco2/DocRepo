@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from difflib import get_close_matches
 from pathlib import Path
@@ -435,11 +435,15 @@ DEFAULT_TEXT = """\
         //   args: "set" opens a saved set by its name, for one used every day: in a place of its own, such as
         //   "SE": { "label": "Morning meeting", "icon": "people", "command": "summary.open", "args": { "set": "Morning meeting" } }
         // current.open: back to the task you're working on, its workspace in front (release 5.177); on no wheel by default,
-        //   for a place of its own, such as "NW": { "label": "Back to it", "icon": "workspace", "command": "current.open" },
+        //   for a free place on another wheel, such as the Browse wheel's "NW": { "label": "Back to it", "icon": "workspace", "command": "current.open" },
         // find_files.current: Find files for the task selected in the browse tool, or the last one opened.
         "W": { "label": "Find files", "icon": "open", "command": "find_files.current" },
         // progress.log: Log progress, on the email you're writing in Outlook, or a call or a talk.
-        "NE": { "label": "Log progress", "icon": "mail", "command": "progress.log" }
+        "NE": { "label": "Log progress", "icon": "mail", "command": "progress.log" },
+        // mail.new: a new email in Outlook for a task you pick, Now's first (Enter takes the current task): a T-mail. No task: a plain one.
+        "SW": { "label": "New email", "icon": "type-mail", "command": "mail.new" },
+        // meeting.invite: a new Outlook meeting request for a task you pick, Now's first, its subject the task's title. No task: a plain one.
+        "NW": { "label": "Meeting invite", "icon": "calendar", "command": "meeting.invite" }
       }
     }
   ],
@@ -592,6 +596,51 @@ def lookup_slot(text: str) -> str:
     return text.replace(old, _LOOKUP_END.replace("{nl}", nl))
 
 
+#: The Execution wheel's last slot as releases 5.139 to 5.251 wrote it, Log progress on NE; and what release 5.252 (the group
+#: C plan's decisions 1146 and 1153) adds after it, A new email on SW and A meeting invite on NW, each with its comment above
+#: it, with "{nl}" for the file's own line ending. ``_OLD_EXECUTION_END`` and ``_MAIL_INVITE_END`` are the wheel's end before
+#: and after, in the default.
+_LOG_PROGRESS_SLOT = '"NE": { "label": "Log progress", "icon": "mail", "command": "progress.log" }'
+_MAIL_SLOT = ("        // mail.new: a new email in Outlook for a task you pick, Now's first (Enter takes the current task): a T-mail. "
+              "No task: a plain one.{nl}"
+              '        "SW": { "label": "New email", "icon": "type-mail", "command": "mail.new" }')
+_INVITE_SLOT = ("        // meeting.invite: a new Outlook meeting request for a task you pick, Now's first, its subject the task's title. "
+                "No task: a plain one.{nl}"
+                '        "NW": { "label": "Meeting invite", "icon": "calendar", "command": "meeting.invite" }')
+_WHEEL_CLOSE = "{nl}      }"
+_OLD_EXECUTION_END = _LOG_PROGRESS_SLOT + _WHEEL_CLOSE
+_MAIL_INVITE_END = _LOG_PROGRESS_SLOT + ",{nl}" + _MAIL_SLOT + ",{nl}" + _INVITE_SLOT + _WHEEL_CLOSE
+#: The lines the Execution wheel may end with as a default wrote it, for ``mail_invite_slots`` to add after (decision 1153):
+#: Log progress's NE. A release that adds a slot after it before this upgrade meets a file adds its line here.
+_EXECUTION_ENDS = (_LOG_PROGRESS_SLOT,)
+#: ``current.open``'s suggestion as releases 5.177 to 5.251 wrote it, on the Execution wheel's NW, and where it points now.
+_OLD_CURRENT_COMMENT = '//   for a place of its own, such as "NW": { "label": "Back to it", "icon": "workspace", "command": "current.open" },'
+_CURRENT_COMMENT = ("//   for a free place on another wheel, such as the Browse wheel's \"NW\": "
+                    '{ "label": "Back to it", "icon": "workspace", "command": "current.open" },')
+
+
+def mail_invite_slots(text: str, ends: Sequence[str] = _EXECUTION_ENDS) -> str:
+    """Release 5.252 (decisions 1146 and 1153): a file whose Execution wheel still ends as the default wrote it (one of
+    ``ends``, then the wheel's close, in the file's own line ending) gets A new email on SW and A meeting invite on NW, each
+    only when its place is free and its command is named nowhere in the file, once. With NW added, ``current.open``'s
+    suggestion, which named NW, points to another wheel. A wheel you've changed stays yours, and so does every other line;
+    both commands are still on Ctrl+K and their own hotkeys."""
+    adds = [slot for direction, command, slot in (("SW", "mail.new", _MAIL_SLOT), ("NW", "meeting.invite", _INVITE_SLOT))
+            if command not in text and _slot_free(text, "execution", direction)]
+    if not adds:
+        return text
+    nl = "\r\n" if "\r\n" in text else "\n"
+    close = _WHEEL_CLOSE.replace("{nl}", nl)
+    end = next((e for e in ends if text.count(e + close) == 1), None)
+    if end is None:
+        return text
+    slots = ("," + nl).join(s.replace("{nl}", nl) for s in adds)
+    upgraded = text.replace(end + close, end + "," + nl + slots + close)
+    if _INVITE_SLOT in adds and upgraded.count(_OLD_CURRENT_COMMENT) == 1:
+        upgraded = upgraded.replace(_OLD_CURRENT_COMMENT, _CURRENT_COMMENT)
+    return upgraded
+
+
 def write_defaults(fs: SafeFS, data_root: Path, registry: Mapping[str, CommandSpec], icons: Iterable[str]) -> None:
     """The config file, if there isn't one, and always the schema beside it, which is DocRepo's own."""
     path = data_root / CONFIG_FILE
@@ -602,7 +651,7 @@ def write_defaults(fs: SafeFS, data_root: Path, registry: Mapping[str, CommandSp
             text = path.read_bytes().decode("utf-8-sig")  # as bytes, so its line endings stay
         except (OSError, UnicodeDecodeError):
             text = ""  # loading it says what's wrong
-        upgraded = lookup_slot(discussion_slot(recent_slot(progress_slot(summary_slot(draw_at_once(text))))))
+        upgraded = mail_invite_slots(lookup_slot(discussion_slot(recent_slot(progress_slot(summary_slot(draw_at_once(text)))))))
         if upgraded != text:
             fs.write_text(path, upgraded)
     fs.write_text(data_root / SCHEMA_FILE, json.dumps(schema(registry, icons), indent=1) + "\n")

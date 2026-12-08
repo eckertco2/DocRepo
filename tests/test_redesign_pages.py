@@ -43,8 +43,8 @@ def setup(qapp, sample_root):
     w.show_browse()
     w.resize(1500, 900)
     yield w, work
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture.deleteLater()
     w.deleteLater()
 

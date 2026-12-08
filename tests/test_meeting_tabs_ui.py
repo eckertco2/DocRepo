@@ -81,6 +81,7 @@ def test_save_keeps_the_notes_summary_and_transcript_apart(window, ctx):
     """Only the notes are read for operators: the @ in the transcript makes no card and no task."""
     window.toggle_meeting()
     window.meet_name.setText("Seal kit call")
+    window.meet_name.textEdited.emit("Seal kit call")  # typed, so Save keeps it (release 5.253, decision 1159)
     window.content.setPlainText("Seal kit ships Friday.")
     window.summary.setPlainText("Agreed: Friday.")
     window.tabs.transcript.setPlainText(SAID)

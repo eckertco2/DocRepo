@@ -226,7 +226,7 @@ def test_a_tasks_strip_has_work_on_it_and_its_menu_done_and_remove(app, monkeypa
     assert {"Done", "Remove"} <= set(words) and words.count("Work on it") == 1
     assert words.index("Later…") < words.index("Done") == words.index("Remove") - 1 < words.index("Note…")  # Today's own, on top
     opened = []
-    monkeypatch.setattr(workspace_ui, "open_workspace", lambda b, task_id, from_today=None, origin=None: opened.append(task_id))
+    monkeypatch.setattr(workspace_ui, "open_workspace", lambda b, task_id: opened.append(task_id))
     work = next(a for a in item.data(0, ACTIONS_ROLE).actions if a[0] == "Work on it")
     work[1]()
     assert opened == ["T000008"] and current.get(app.ctx.conn, Model(app.ctx.conn)) == "T000008"

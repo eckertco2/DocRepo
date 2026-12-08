@@ -15,11 +15,15 @@ DocRepo deletes nothing, and the owner can empty that folder by hand. Drafts nev
 The draft files of releases 5.8 and 5.41, ``System\\capture-draft.json`` and ``System\\capture-draft-aside.json``, move
 in as drafts of their own on the first start (``move_old_drafts``). Their form is the one ``draft.json`` keeps, without
 the files.
+
+Since release 5.253 (decision 1158) up to four capture windows can be open, each with its own draft: every open one is
+left out of every Drafts list (``listed``'s ``but``).
 """
 from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -106,12 +110,14 @@ def holds_anything(data: dict[str, Any]) -> bool:
                 or data.get("file_names") or data.get("meeting") or data.get("from_capture"))
 
 
-def listed(data_root: Path, but: str | None = None) -> list[Draft]:
+def listed(data_root: Path, but: str | Collection[str] | None = None) -> list[Draft]:
     """The drafts, the most recently changed first: every folder in Drafts with a draft.json that holds something, but
-    ``but`` (the one open in the capture window) and Done."""
+    ``but`` and Done. ``but`` is the drafts open in a capture window: since release 5.253 (decision 1158) a set, every
+    window's, so none is listed while it's open; one draft's name is still taken."""
+    leave = {but} if isinstance(but, str) else set(but or ())
     base = data_root / DRAFTS_DIR
     try:
-        names = [p.name for p in base.iterdir() if p.is_dir() and p.name != DONE_DIR.name and p.name != but]
+        names = [p.name for p in base.iterdir() if p.is_dir() and p.name != DONE_DIR.name and p.name not in leave]
     except OSError:
         return []
     out = [Draft(n, d) for n in names if (d := read(data_root, n)) is not None]
