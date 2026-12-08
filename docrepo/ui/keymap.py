@@ -123,11 +123,16 @@ SEARCH_KEYS = (
     ("Ctrl+Shift+C (file search)", "Copies its path"),
     ("Tab (file search)", "Goes to its task's page"),
     ("Enter or Tab (recent captures)", "Opens the capture at its block on its notes page, to work on its words there; on no page, its capture page (release 5.158)"),
-    ("Type (glossary lookup)", "Searches every glossary; Down then Enter: one glossary (release 5.215)"),
-    ("Enter (glossary lookup)", "On a row, copies its tag and closes, for pasting where you were (release 5.172); on the list of glossaries, opens the one moved to"),
+    ("Type (glossary lookup)", "Searches people and the glossaries searched by default; @ first: people only; a glossary's name and a colon "
+                               "first (Plant tags: P-204): that glossary alone, even one searched only when named; Down then Enter: one "
+                               "glossary, or People (release 5.239)"),
+    ("Enter (glossary lookup)", "On a row, copies its tag, or a person's name, and closes, for pasting where you were; on the list, opens the one moved to"),
+    ("Ctrl+E (glossary lookup)", "On a person, copies their email and closes"),
+    ("Ctrl+Shift+C (glossary lookup)", "On a person, copies their name and email as Outlook's To box takes them, and closes"),
     ("Ctrl+C (glossary lookup)", "Copies the whole row, its cells separated by tabs, and closes"),
-    ("Ctrl+Enter (glossary lookup)", "Opens the tag's tagged label page in the browse tool"),
-    ("Backspace (glossary lookup)", "In an empty box, goes back from one glossary to every glossary"),
+    ("Ctrl+Enter (glossary lookup)", "Opens the tag's tagged label page, or the person's page, in the browse tool"),
+    ("Right-click (glossary lookup)", "Copy any one cell of the row; the Menu key or Shift+F10 opens it on the current row"),
+    ("Backspace (glossary lookup)", "In an empty box, goes back from one glossary to the whole search"),
     ("Esc", "Clears what's typed; again, closes it (recent captures and the glossary lookup: closes it)"),
 )
 

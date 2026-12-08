@@ -196,6 +196,10 @@ class Settings:
     summary_recent: list[str] = field(default_factory=list)
     #: The glossaries the lookup opened last, by ID, the latest first (release 5.172, decision 807).
     glossary_recent: list[str] = field(default_factory=list)
+    #: The glossaries the lookup searches only when they're named or picked, by ID (release 5.239, the design workspace's
+    #: docs/mods/group-b-2026-12-03-plan.md, decisions 1056 and 1057): every other glossary is searched by default. Set by
+    #: a glossary's page, and at Import… for one of more than 5,000 rows.
+    glossary_named_only: list[str] = field(default_factory=list)
     #: Saved sets (release 5.149, the design workspace's docs/mods/summary-sets-plan.md, decisions 649 and 650): a pinned
     #: combination's name, by its key in ``summary_pins`` ("person:P003 + agenda:T000010": "Morning meeting").
     summary_names: dict[str, str] = field(default_factory=dict)
@@ -266,7 +270,7 @@ class Settings:
                 never = []
             data["tagged_never"] = never
         # The quick summary's pins and recents (release 5.131): lists of words; anything else is left out.
-        for key in ("summary_pins", "summary_recent", "glossary_recent"):  # and the glossary lookup's (release 5.172)
+        for key in ("summary_pins", "summary_recent", "glossary_recent", "glossary_named_only"):  # and the glossary lookup's (releases 5.172 and 5.239)
             value = data.get(key)
             if value is not None and not (isinstance(value, list) and all(isinstance(x, str) for x in value)):
                 log.warning("Ignoring %s in %s: it isn't a list of words", key, file)
@@ -340,7 +344,8 @@ class Settings:
     def save(self, fs: SafeFS, data_root: Path) -> Path:
         data = asdict(self)
         for key in ("wheel_hotkeys", "today_panel_hotkey", "copilot_folder", "reference_links", "tagged_patterns", "tagged_never",
-                    "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172 and 5.177)
+                    "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey",
+                    "glossary_named_only"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177 and 5.239)
             if not data[key]:
                 del data[key]
         for key in ("progress_sends", "progress_category"):  # releases 5.139 and 5.237: written once turned off

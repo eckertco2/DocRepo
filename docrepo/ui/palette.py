@@ -33,7 +33,7 @@ MOST_ROWS = 13
 #: whether or not a wheel has its slot.
 RECENT_CAPTURES = "Recent captures: open one on its notes page"
 #: The glossary lookup's row in the same two palettes (release 5.172, decision 808), there whether or not a wheel has it.
-GLOSSARY_LOOKUP = "Glossary lookup: find a row, copy its tag"
+GLOSSARY_LOOKUP = "Glossary lookup: find a row or a person, copy it"
 
 
 @dataclass(frozen=True)
