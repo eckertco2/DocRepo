@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Train of 2026-12-08
 
-Built, not yet pushed: the heading takes its push's date.
+Releases 5.238, 5.239, 5.241 and 5.243, pushed to GitHub together on Tuesday 2026-12-08 at the owner's word ("Yes, ship all four"): the second wave of the memo of 2026-12-03's group B (the design workspace's `docs/mods/group-b-2026-12-03-plan.md`). Meetings already held left out of the agenda lists; people in the glossary lookup, and glossaries searched only when named; **Discussion or meeting…** from any tile, and **Stay wide while docked**; and files dragged out into other programs, as copies. A release goes out as soon as it's tested, committed and merged (decision 1041), so the four went out together once they were. The schema stays 32 and no package is new; one setting is new, `glossary_named_only`, and one `app_state` key, `today_panel_docked_wide`. The version stays 5.247, the highest already on GitHub: these were numbered when group B was planned, before 5.244 and 5.247 went out. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-08-test.md`.
 
 | Release | Date | What |
 |---|---|---|
