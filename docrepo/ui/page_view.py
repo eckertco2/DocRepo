@@ -12,6 +12,9 @@ page names its pictures and this view draws them:
 - ``lk:link``, ``lk:folder``, ``lk:note``, ``lk:ref`` and ``lk:pin``, the marks of the Links group's rows (release 5.67), and
   ``lk:decision``, a decision's in the Decisions section (release 5.124);
 - ``ft:pdf``, ``ft:sheet`` and the other file types, a file's mark in its type's colour, for the Files group (release 5.114).
+
+Since release 5.243 (decision 1081) a file's link drags out of the page into another program as a copy, when its owner
+says what the link carries (``drag_out``, through ``docrepo/ui/file_drag.py``).
 """
 from __future__ import annotations
 
@@ -19,13 +22,13 @@ from urllib.parse import unquote
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QUrl, Signal
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QTextDocument
-from PySide6.QtWidgets import QTextBrowser
+from PySide6.QtWidgets import QApplication, QTextBrowser
 
 from docrepo.detail import PROGRESS_WIDTH, SIDE_BY_SIDE, WIDE_PAGE
 from docrepo.file_rows import type_colour, type_icon
-from docrepo.ui import tokens
+from docrepo.ui import file_drag, tokens
 from docrepo.ui.icons import tinted
 from docrepo.ui.timing_chart import picture as timing_picture
 
@@ -299,6 +302,11 @@ class PageView(QTextBrowser):
         #: A right-click on a link (release 5.138, the task tile plan's decision 577): given its address and where, it shows a
         #: menu and says True, as the browse window does for a task's ``task:`` or ``state:`` link; else the page's own menu.
         self.link_menu: Callable[[str, QPoint], bool] | None = None
+        #: A file's link dragged out (release 5.243, decision 1081): given a link's address, the data its drag carries
+        #: (``file_drag``), or None when it doesn't drag, so the press selects text as before. None: no link drags.
+        self.drag_out: Callable[[str], QMimeData | None] | None = None
+        self._press: tuple[QPoint, str] | None = None  # a left press on a link: where, and its address
+        self._dragged = False  # a drag started: its release opens nothing
 
     def page_width(self) -> int:
         """The width the page's HTML has: the viewport's, less the document's margins."""
@@ -322,6 +330,38 @@ class PageView(QTextBrowser):
             event.accept()
             return
         super().contextMenuEvent(event)
+
+    # ---- a file's link dragged out (release 5.243, decision 1081) ----
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        self._press, self._dragged = None, False  # a release a drag left behind is never waited for past the next press
+        if event.button() == Qt.MouseButton.LeftButton and self.drag_out is not None:
+            pos = event.position().toPoint()
+            href = self.anchorAt(pos)
+            if href:
+                self._press = (pos, href)
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Past the drag distance from a press on a link that drags, a drag starts; a click still opens or shows."""
+        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            at, href = self._press
+            if (event.position().toPoint() - at).manhattanLength() >= QApplication.startDragDistance():
+                self._press = None
+                mime = self.drag_out(href) if self.drag_out is not None else None
+                if mime is not None:
+                    self._dragged = True
+                    event.accept()
+                    file_drag.start(self, mime)
+                    return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        self._press = None
+        if self._dragged:  # the drag's own release: no click on the link
+            self._dragged = False
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(event)
