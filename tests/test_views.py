@@ -131,8 +131,8 @@ def test_agenda_groups_and_markdown(m):
 
 
 def test_add_to_agenda_lists_meetings_with_items_first(m):
-    assert [t.id for t in views.meetings_for_menu(m, "T000008")] == ["T000010"]
-    assert views.meetings_for_menu(m, "T000010") == []
+    assert [t.id for t in views.meetings_for_menu(m, "T000008", TODAY)] == ["T000010"]
+    assert views.meetings_for_menu(m, "T000010", TODAY) == []
 
 
 def test_due_cells():

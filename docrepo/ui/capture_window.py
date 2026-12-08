@@ -1889,7 +1889,7 @@ class CaptureWindow(QWidget):
             t = items.typing(cursor.block().text()[:cursor.positionInBlock()], self.names())
             if t and self._pick_end == (id(box), cursor.blockNumber(), cursor.positionInBlock(), t.start):
                 t = None  # right after a pick, whose name and space are what's "typed" (round 7's decision 326)
-        options = items.options(t, self.names()) if t else []
+        options = items.options(t, self.names(), self.ctx.now().date()) if t else []  # the day: held meetings (release 5.238)
         if not options:
             popup.hide()
             self._typing = None
@@ -2663,7 +2663,8 @@ class CaptureWindow(QWidget):
         self.today_button.setChecked(self.today_on and shown)
         self.today_button.setToolTip(f"Put {what} on Today (Alt+D)" if shown else "With a task picked, check New task or Update to put something on Today")
         self.agenda.setEnabled(shown)
-        self.agenda.setToolTip(f"Put {what} on a meeting's, a task's or a person's agenda (Alt+A)" if shown else
+        self.agenda.setToolTip(f"Put {what} on a meeting's, a task's or a person's agenda (Alt+A). "
+                               "A meeting already held shows when you type its name." if shown else  # release 5.238, decision 1049
                                "With a task picked, check New task or Update to put something on an agenda")
         # Meeting notes keep their files in view while expanded (release 5.135, decision 547): they're the notes' own.
         files_folded = self.expanded and not self.meeting_on
@@ -2836,9 +2837,12 @@ class CaptureWindow(QWidget):
         return people_options(self.ctx.model(), self.ctx.settings.me, text, picked)
 
     def _agenda_options(self, text: str, picked: list[str]) -> list[Option]:
-        """Open meetings and people; typing also finds any open task. The task going on the agenda is left out. Today has
-        its own button beside the capture types (mods log round 2, M0037). Since release 5.103 a meeting or a task is found
-        as the `#` list finds it (``items.task_matches``), and a person still by any part of a name or alias."""
+        """The open meetings still to come and people; typing also finds any open task. The task going on the agenda is left
+        out. Today has its own button beside the capture types (mods log round 2, M0037). Since release 5.103 a meeting or a
+        task is found as the `#` list finds it (``items.task_matches``), and a person still by any part of a name or alias.
+        Since release 5.238 (decision 1049) a meeting already held (``Model.meeting_held``) shows only once something is
+        typed, after everything else found, with when it was held as its grey part; the nine-row cut comes after that order,
+        so it never pushes out a live one."""
         m = self.ctx.model()
         q = text.strip()
         subject = None if "new_task" in self.types else self.task
@@ -2847,11 +2851,15 @@ class CaptureWindow(QWidget):
         def found(tasks: list[Task]) -> list[Task]:
             return [m.task(x) for x in items.task_matches(q, [(t.id, t.title) for t in tasks], lambda i: items.ancestor_titles(m, i))] if q else tasks
 
-        options = [Option(t.id, t.title, f"Meeting, next {m.meeting_when(t.id, today)}" if t.recurrence else "Meeting", ) for t in found(m.open_meetings())]
+        meetings = m.open_meetings()
+        held = {t.id: words for t in meetings if (words := m.meeting_held(t, today))}
+        options = [Option(t.id, t.title, f"Meeting, next {m.meeting_when(t.id, today)}" if t.recurrence else "Meeting", )
+                   for t in found([t for t in meetings if t.id not in held])]
         options += [Option(p.id, p.name, " · ".join(["Person", *p.aliases])) for p in m.active_people()
                     if p.id != self.ctx.settings.me and (not q or any(q.lower() in n.lower() for n in (p.name, *p.aliases)))]
         if q:
             options += [Option(t.id, t.title, path_text(m, t.id) or "Top-level task") for t in found([t for t in m.tasks.values() if is_open(t) and not t.meeting])]
+            options += [Option(t.id, t.title, held[t.id]) for t in found([t for t in meetings if t.id in held])]
         return [o for o in options if o.value != subject and o.value not in picked][:9]
 
     # ================= content text and files =================
