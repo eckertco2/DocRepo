@@ -54,8 +54,9 @@ def test_the_meeting_each_task_decides(env):
     # A regular meeting's occurrence is named by its day first (release 5.216, decision 935; "Business team meeting 8 Oct" before).
     assert (meeting_case(m, "T000010"), meeting_name(m, "T000010", AT.date())) == ("regular", "2026-10-08 Business team meeting")
     assert meeting_name(m, "T000010", AT.date().replace(year=2027)) == "2027-10-08 Business team meeting"
-    assert meeting_case(m, "T000008") == "new" and meeting_name(m, "T000008", AT.date()) == ""
-    assert meeting_case(m, None) == "new"
+    # A new meeting under a task that isn't one is a discussion named by its day (release 5.241, decision 1070; "" before).
+    assert meeting_case(m, "T000008") == "new" and meeting_name(m, "T000008", AT.date()) == "2026-10-08 Discussion"
+    assert meeting_case(m, None) == "new" and meeting_name(m, None, AT.date()) == ""
     one_off = tasks.create_task(env[0], SETTINGS, title="Pump vendor call", at=AT, created_by="test", meeting=True)
     m = Model(env[0])
     assert (meeting_case(m, one_off), meeting_name(m, one_off, AT.date())) == ("oneoff", "Pump vendor call")  # the meeting itself
@@ -137,6 +138,42 @@ def test_a_new_meeting_needs_a_name(env):
     assert m.parents_of(r.meeting) == [] and m.task(r.meeting).meeting
     send = m.task(m.captures[r.items[0]].created_task)
     assert m.parents_of(send.id) == ["T000009"]  # its # task alone since release 5.142 (decision 610)
+
+
+def test_a_discussion_on_a_task_needs_no_name(env):
+    """Release 5.241 (decision 1070): notes of a discussion on Installation, with nothing typed in the name, make a meeting
+    under it named by the day, "2026-10-08 Discussion", as 5.170 made a named one: a meeting, In progress, its Start today."""
+    conn = env[0]
+    r = save(env, CaptureDraft(content="Crane booked for Tuesday.", task="T000008", meeting=True))
+    m = Model(conn)
+    meeting = m.task(r.meeting)
+    assert (meeting.title, meeting.meeting, meeting.state, meeting.start, meeting.due, m.parents_of(meeting.id)) == (
+        "2026-10-08 Discussion", True, "In progress", "2026-10-08", None, ["T000008"])
+    notes = m.captures[r.capture_id]
+    assert (notes.task, notes.item, notes.title) == (meeting.id, "notes", "Notes of 2026-10-08 Discussion")
+
+
+def test_a_second_discussion_the_same_day_is_numbered(env):
+    conn = env[0]
+    first = save(env, CaptureDraft(content="Crane booked for Tuesday.", task="T000008", meeting=True))
+    second = save(env, CaptureDraft(content="Rigging crew confirmed.", task="T000008", meeting=True))
+    m = Model(conn)
+    assert (m.task(first.meeting).title, m.task(second.meeting).title) == ("2026-10-08 Discussion", "2026-10-08 Discussion 2")
+    assert meeting_name(m, "T000008", AT.date()) == "2026-10-08 Discussion 3"
+    assert meeting_name(m, "T000008", AT.date().replace(day=9)) == "2026-10-09 Discussion"  # another day starts again
+
+
+def test_a_discarded_discussion_frees_its_name(env):
+    conn = env[0]
+    first = save(env, CaptureDraft(content="Crane booked for Tuesday.", task="T000008", meeting=True))
+    conn.execute("UPDATE tasks SET discarded = '2026-10-08T15:00:00' WHERE id = ?", (first.meeting,))
+    conn.commit()
+    assert meeting_name(Model(conn), "T000008", AT.date()) == "2026-10-08 Discussion"
+
+
+def test_a_typed_name_wins_over_the_days(env):
+    r = save(env, CaptureDraft(content="Crane booked for Tuesday.", task="T000008", meeting=True, meeting_name="Crane booking talk"))
+    assert Model(env[0]).task(r.meeting).title == "Crane booking talk"
 
 
 def test_items_in_an_ordinary_capture(env):

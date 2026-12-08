@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 Own = tuple[str, Callable[[], None], str]
 #: A menu's key column: a tab, so the key lines up at the menu's right (``task_menus.key_column`` in the new look).
 KEY = "	"
+#: Discussion or meeting…'s tooltips on a tile's menu (release 5.241, the design workspace's
+#: ``docs/mods/group-b-2026-12-03-plan.md``, decision 1069): on a meeting task, and on any other.
+DISCUSS_MEETING_TIP = "This meeting's notes, summary and transcript"
+DISCUSS_TASK_TIP = "A discussion under it, named by today's date: its notes, summary and transcript"
 
 # ---- sizes, shared with the painted rows in tree_view.py ----
 STATE = 16          # the state circle
@@ -127,6 +131,13 @@ def open_task(browse: BrowseWindow, task_id: str) -> None:
     bring_to_front(browse)
 
 
+def open_discussion(browse: BrowseWindow, task_id: str) -> None:
+    """Discussion or meeting… on a tile's menu, and M on the side panel (release 5.241, decision 1069): what the browse
+    window's M and the workspace's button do, a regular meeting's occurrence, a one-off meeting itself, or a new meeting
+    under any other task, named by today's date (decision 1070)."""
+    browse.open_capture(task=task_id, meeting=True)
+
+
 # ---- the right-click menu (decision 573) ----
 def others_on(browse: BrowseWindow, task_id: str) -> bool:
     """Whether someone besides the owner leads or is assigned the task, so Ask for an update has someone to ask."""
@@ -190,7 +201,7 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
     2. the view's ``own`` lines (Today's Done, Later and Remove; an agenda's Discussed; Reminders' Clear), with Ask for an
        update first in Waiting on others (``ask_first``);
     3. State, Add to, Ask for an update (on a task someone else is on);
-    4. Note, Update, New task under this one;
+    4. Note, Update, Discussion or meeting (since release 5.241, decision 1069), New task under this one;
     5. Edit (with Quick edit), Priority and Copy.
 
     Nothing for a gone or discarded task. ``after`` and ``tell`` are a tree move's, and ``state_pick`` a state's, for a
@@ -273,6 +284,8 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
     menu.addAction(icon("note"), f"Note…{k}N", lambda: browse.open_capture(task=task_id, mode="note")).setToolTip("A note on its notes page")
     menu.addAction(icon("update"), f"Update…{k}U", lambda: browse.open_capture(task=task_id, mode="update")).setToolTip(
         "Its state, latest update, dates and more")
+    menu.addAction(icon("people"), f"Discussion or meeting…{k}M", lambda: open_discussion(browse, task_id)).setToolTip(
+        DISCUSS_MEETING_TIP if t.meeting else DISCUSS_TASK_TIP)  # release 5.241, decision 1069
     menu.addAction(icon("add"), f"New task under this one…{k}T", lambda: browse.open_capture(task=task_id, mode="new_task"))
     menu.addSeparator()
     edit = task_menus.edit_menu(browse, task_id, menu, anchor, after, tell)
