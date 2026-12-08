@@ -194,8 +194,8 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
               work_first: bool | None = None) -> None:
     """A tile's right-click menu, the same on every tile (decision 573), after anything already in ``menu``:
 
-    1. Open, the default (Enter), then Work on it (W), the task's workspace (release 5.152, the workspace plan's decision
-       663); with ``work_first`` Work on it is first and the default, and Open says it's the page. Since release 5.174
+    1. Open, the default (Enter), then Work on it (W), the task's work window (release 5.152, the workspace plan's decision
+       663; a window of its own since release 5.227); with ``work_first`` Work on it is first and the default, and Open says it's the page. Since release 5.174
        (decision 815) ``work_first`` follows Settings' Open a task in (``task_open.opens_workspace``) unless it's given, so
        the first line is what a double-click does and the second the other;
     2. the view's ``own`` lines (Today's Done, Later and Remove; an agenda's Discussed; Reminders' Clear), with Ask for an

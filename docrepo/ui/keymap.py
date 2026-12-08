@@ -23,9 +23,9 @@ KEY_MAP = (
     ("M", "Discussion or meeting", "", "Notes of a discussion or meeting for the selected task: its meeting, or a new one under it, "
                                        "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
-    ("W", "Work on it", "", "The selected task's workspace: the chain of tasks above it, its notes and theirs, its dates and resources; "
-                            "it's first on Now. On Today, Enter and a double-click open it too; Esc goes back. Shift+W: Add to Now, "
-                            "at its bottom, opening nothing", ""),
+    ("W", "Work on it", "", "The selected task's work window, a window of its own: the chain of tasks above it, its notes and theirs, "
+                            "its dates and resources; it's first on Now. Enter and a double-click open it too, as Settings says; Esc "
+                            "closes it. Shift+W: Add to Now, at its bottom, opening nothing", ""),
 )
 OTHER_KEYS = (
     ("Ctrl+Shift+Space", "Opens the capture window (the main hotkey)"),
@@ -48,8 +48,7 @@ OTHER_KEYS = (
     ("Space", "In the task tree's Choose projects: ticks or unticks the current row, making it a project or taking the mark off "
               "(release 5.221)"),
     ("Alt+Right, Alt+Left", "In Review, from its list: the next step, or back, passing over empty ones. On a task page, Alt+Left "
-                            "goes back to the All notes it left, or to the workspace Edit there left; in the workspace, back to "
-                            "this task's notes"),
+                            "goes back to the All notes it left; in a work window, back to this task's notes"),
     ("F1", "This list, and the Syntax tab: every ** name, with examples"),
 )
 #: Find files' keys (releases 5.34 and 5.35, as the Task view). Since release 5.98 the task's letters aren't there: its
@@ -110,11 +109,25 @@ PANEL_KEYS = (
     ("Enter", "Shows the item's detail"),
     ("Space", "Done: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today"),
     ("Delete", "Removes it from Today"),
-    ("W", "Work on it: the task becomes the one you're working on, first under Now, and its workspace opens (release 5.199)"),
+    ("W", "Work on it: the task becomes the one you're working on, first under Now, and its work window opens (release 5.199)"),
     ("Shift+W", "Add to Now: the task at the bottom of Now, nothing opened (release 5.219)"),
     ("M", "Discussion or meeting: its notes, summary and transcript; on a task that isn't a meeting, a new discussion under it (release 5.241)"),
     ("N", "A quick task, or a note, typed into Today (release 5.189)"),
     ("Esc", "Back from the detail; then it contracts, unless it's docked to stay wide, and the keyboard goes back to the window you were in"),
+)
+#: A work window's keys (release 5.227, the design workspace's docs/mods/work-window-plan.md, decisions 967 and 968): its
+#: letters act on its own task, or the subtask being edited in it, never on the browse window's selection.
+WORK_WINDOW_KEYS = (
+    ("N, T, U, A, E, D, M, O", "As in the browse tool, on this window's task, or the subtask whose notes are being edited here"),
+    ("W", "Work on it: this task first on Now; on a subtask being edited here, that subtask's own work window"),
+    ("Shift+W", "Add to Now: this task at the bottom of Now"),
+    ("Ctrl+K", "The command palette, its Task commands on this window's task"),
+    ("Ctrl+F", "Searches its resources"),
+    ("Ctrl+Shift+F", "The browse tool, in front, with Search everything"),
+    ("F5", "Reads docs.db again"),
+    ("Alt+Left", "Back to this task's notes, from a parent, a subtask or a meeting picked"),
+    ("Esc", "Closes it. In the search box the first Esc clears it; in a day being typed, the first Esc leaves the day"),
+    ("Ctrl+W", "Closes it, as the title bar does; its notes are saved and its size and place kept"),
 )
 #: The wheels' task search and file search (release 5.42), Recent captures (release 5.158) and the glossary lookup (release 5.172).
 SEARCH_KEYS = (
@@ -150,6 +163,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
     task_view = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in TASK_VIEW_KEYS)
     wheels = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in (*WHEEL_KEYS, *SEARCH_KEYS))
     panel = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in PANEL_KEYS)
+    work = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in WORK_WINDOW_KEYS)
     return ("<p class='note'>One letter per topic. In the browse tool the letter alone acts on the selected task (not while you type in "
             "a box); in the capture window it's Alt and the letter; anywhere in Windows it's Ctrl+Shift and the letter, once you set "
             "it in Settings. While DocRepo runs, a global hotkey is taken from other programs, such as Outlook's Ctrl+Shift+N for a new note.</p>"
@@ -157,6 +171,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
             "<th align='left'>Global hotkey</th><th align='left'>Browse tool</th><th align='left'>Capture window</th></tr>"
             f"{rows}</table><p></p><table cellspacing='0' cellpadding='4'>{other}</table>"
             f"<p><b>In the content text</b>, as in OneNote</p><table cellspacing='0' cellpadding='4'>{editor}</table>"
+            f"<p><b>In a work window</b> (W)</p><table cellspacing='0' cellpadding='4'>{work}</table>"
             f"<p><b>In Find files</b> (O)</p><table cellspacing='0' cellpadding='4'>{task_view}</table>"
             f"<p><b>In a navigation wheel</b></p><table cellspacing='0' cellpadding='4'>{wheels}</table>"
             f"<p><b>In the Today side panel</b></p><table cellspacing='0' cellpadding='4'>{panel}</table>")

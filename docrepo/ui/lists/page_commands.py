@@ -82,7 +82,8 @@ class PageCommands:
         self._split_action(task_commands.EDIT, lambda: self.edit_task(task_id), "Edit task: every field on one page",
                            task_menus.edit_menu(self, task_id, self), "More ways to edit: Move…, Put under…, Also put under…, Remove from under… and Discard…",
                            icon_name="edit", key="E")
-        # Work on it (release 5.152, the workspace plan's decision 663): the task's workspace, for doing the work.
+        # Work on it (release 5.152, the workspace plan's decision 663): the task's work window, for doing the work (a window of
+        # its own since release 5.227).
         from docrepo.ui import workspace as workspace_ui
 
         from docrepo.ui import current_ui  # Work on it makes it the current task too (release 5.177, decision 826)

@@ -199,8 +199,8 @@ def test_the_workspace_drop_box_keeps_the_path(qapp, sample_root, tmp_path):
         for _ in range(6):
             QApplication.processEvents()
     finally:
-        for each in browse.workspaces():
-            each.pane.notes.save_now()
+        for win in list(browse.work_windows.values()):
+            win.close()  # its notes saved
         capture._items_timer.stop()
         capture.hide()
         if capture.pin_window is not None:

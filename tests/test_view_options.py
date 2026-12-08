@@ -403,9 +403,9 @@ def test_wide_then_narrow_the_header_holds_nothing(browse, how):
         assert browse.head.folded() or not browse.head.commands()
 
 
-def test_a_window_narrower_than_the_workspace_gets_its_size_back(browse):
-    """Leaving the workspace, the window has the size it had (decision 771), whatever the workspace's own least width: 950
-    px failed on `main` too, the layouts between the splitter and the window keeping the workspace's least width."""
+def test_a_window_narrower_than_the_workspace_keeps_its_size(browse):
+    """The work window is a window of its own (release 5.227, decision 965): the browse window, 950 px wide, is neither
+    maximised nor widened to the work's least width when it opens, nor when it closes (decision 771 retires)."""
     from docrepo.ui import workspace as workspace_ui
 
     browse.set_view("tasks")
@@ -414,6 +414,8 @@ def test_a_window_narrower_than_the_workspace_gets_its_size_back(browse):
         QApplication.processEvents()
     before = browse.geometry().size()
     workspace_ui.open_workspace(browse, "T000008")
-    assert workspace_ui.is_open(browse) and browse.isMaximized()
-    workspace_ui.leave(browse)
+    assert workspace_ui.opened(browse) is not None and not browse.isMaximized() and browse.geometry().size() == before
+    browse.work_windows["T000008"].close()
+    for _ in range(3):
+        QApplication.processEvents()
     assert browse.geometry().size() == before

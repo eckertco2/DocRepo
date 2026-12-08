@@ -1,6 +1,6 @@
 """A file's right-click lines, **Remove from this task…** and **Move to another task…** (release 5.242, the design workspace's
 ``docs/mods/group-b-2026-12-03-plan.md``, decisions 1076, 1079 and 1080): the question, the task picker and Undo, for the
-task page, the workspace's resources and Find files. The changes themselves are ``docrepo.file_edits``'s.
+task page, a work window's resources and Find files. The changes themselves are ``docrepo.file_edits``'s.
 
 Open notes are saved first, so a line typed a moment ago isn't lost when the page is changed under it. Undo is offered
 once, for ten seconds; when a file another program holds stops it (``file_edits.FileHeld``), it's offered again with
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import QMenu, QWidget
 from docrepo import file_edits
 from docrepo.edits import EditError, Outcome
 from docrepo.ui import confirm
-from docrepo.ui.work_host import BrowseHost
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -31,7 +30,7 @@ MOVE_TIP = "Move its saved file into another task's Files folder."
 
 @dataclass(frozen=True)
 class FileHost:
-    """Where a file's menu runs and speaks: the browse window's page, a workspace, or Find files."""
+    """Where a file's menu runs and speaks: the browse window's page, a work window, or Find files."""
 
     do: Callable[[Callable[[], object]], object | None]  # the change made, its words said, the windows drawn again
     say_undo: Callable[[str, Callable[[], None]], None]
@@ -41,14 +40,21 @@ class FileHost:
 
 
 def of_work_host(host: WorkHost) -> FileHost:
-    """A workspace's host as a file's menu needs it."""
+    """A work window's host as a file's menu needs it."""
     return FileHost(do=host.do, say_undo=host.say_undo, run_menu=host.run_menu, top=host.top(), say=host.say)
 
 
 def browse_host(browse: BrowseWindow) -> FileHost:
-    """The browse window's page, through its ``BrowseHost``: each method looked up when it's called, so what a test puts
-    in its place is what's used."""
-    return of_work_host(BrowseHost(browse))
+    """The browse window's page: each of its methods looked up when it's called, so what a test puts in its place is
+    what's used (through release 5.226's ``BrowseHost`` until that went with release 5.227)."""
+    def say(text: str, error: bool = False) -> None:
+        if error:
+            browse.say(text, error=True)
+        else:
+            browse.say(text)
+
+    return FileHost(do=lambda change: browse._do(change), say_undo=lambda text, undo: browse.say_undo(text, undo),
+                    run_menu=lambda menu, at: browse.run_menu(menu, at), top=browse, say=say)
 
 
 # ---- the task picker, which tests replace ----

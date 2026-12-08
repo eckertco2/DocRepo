@@ -2,7 +2,8 @@
 
 The list and the page sit on one white card with round corners, set into the window's grey frame at the right and the
 bottom, with one hairline between them. The card holds the browse window's one splitter (``browse.split``, read as one
-splitter of three or four panes by the workspace and the task tile) and paints behind it; it never wraps a pane.
+splitter of three panes by the task tile; the workspace's fourth went with release 5.227) and paints behind it; it never
+wraps a pane.
 
 Every pane stays opaque and square, ``CARD_PAD`` px in from the card's outer edge: a square set ``d`` px in from both
 edges of a corner of radius ``r`` lies wholly inside the curve when ``d >= r * (1 - 1/sqrt(2))``, 2.93 px for 10. So no
@@ -61,7 +62,7 @@ class ContentCard(QWidget):
 
     def hairlines(self) -> list[int]:
         """The x of each line between two panes on show: one between the list and the page, none while a view has no
-        page or the workspace is open alone. Never the handle between the sidebar and the card."""
+        page (or, until release 5.227, while the workspace was open alone). Never the handle between the sidebar and the card."""
         out: list[int] = []
         seen = False
         for i in range(1, self.split.count()):

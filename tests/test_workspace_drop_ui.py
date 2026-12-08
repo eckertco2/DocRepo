@@ -47,8 +47,8 @@ def setup(qapp, sample_root):
     w.resize(1500, 900)
     w.set_view("today")
     yield w, work
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     capture._items_timer.stop()
     capture.hide()
     if capture.pin_window is not None:
@@ -137,14 +137,14 @@ def test_a_file_on_save_opens_the_small_window_as_a_note_with_it_saved(setup, tm
     assert [(e.row.name, e.switch.saved()) for e in capture.files] == [("Lift plan.txt", True)]
     pin = capture.pin_window
     assert pin.desc.hasFocus() or pin.desc.isVisibleTo(pin)  # its description, one at a time, ready to type
-    assert "as a note on Crane for the fan lift" in browse.status.text()
-    assert workspace_ui.is_open(browse)
+    assert "as a note on Crane for the fan lift" in w.window().status.text()
+    assert workspace_ui.opened(browse) is not None
     pin.desc.setText("Lift plan, rev A")
     pin._described("Lift plan, rev A")
     capture.save()  # Ctrl+Enter
     settle()
     assert (browse.ctx.data_root / "Tasks" / work.crane / "Files" / "2026-11-12 Lift plan.txt").exists()
-    assert workspace_ui.is_open(browse) and not capture.pin_window.isVisible()
+    assert workspace_ui.opened(browse) is not None and not capture.pin_window.isVisible()
 
 
 def test_a_file_on_link_is_linked(setup, tmp_path):
@@ -208,7 +208,7 @@ def test_a_file_only_a_program_holds_says_why_and_opens_nothing(setup):
     mime.setData('application/x-qt-windows-mime;value="FileGroupDescriptorW"', b"\x01\x00\x00\x00")  # a zip folder's file
     send(w.drop_box, mime, w.drop_box.rect().center())
     assert not browse.capture.isVisible() and not (browse.capture.pin_window and browse.capture.pin_window.isVisible())
-    assert browse.status.text() == workspace_drop.HELD
+    assert w.window().status.text() == workspace_drop.HELD
 
 
 def test_a_capture_it_was_holding_goes_to_drafts_first(setup, tmp_path):
@@ -255,28 +255,28 @@ def test_a_key_date_by_fri_ends_friday_with_undo(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     asked: list[str] = []
-    browse.ask_text = lambda title, label, text: asked.append(title) or "Vendor visit by fri"
+    w.window().ask_text = lambda title, label, text: asked.append(title) or "Vendor visit by fri"
     pick(menu_of(browse, w), "Key date…")
     kd = browse.model().key_dates_of(work.crane)[-1]
     assert asked == ["Add a key date"] and (kd.start, kd.end, kd.description, kd.plant) == (None, "2026-11-13", "Vendor visit", False)
     assert any(r.kind == "Key date" and r.words == "Vendor visit" for r, _ in w.dates.shown.values())
-    assert browse.status.text().startswith("Key date on Crane for the fan lift: Vendor visit, by Fri 13 Nov")
-    browse._undo()
+    assert w.window().status.text().startswith("Key date on Crane for the fan lift: Vendor visit, by Fri 13 Nov")
+    w.window()._undo()
     assert [k.description for k in browse.model().key_dates_of(work.crane)] == ["Crane on site"]
-    assert workspace_ui.is_open(browse)
+    assert workspace_ui.opened(browse) is not None
 
 
 def test_a_plant_event_with_its_window(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     asked: list[str] = []
-    browse.ask_text = lambda title, label, text: asked.append(title) or "Turnaround plant activity from 7 dec to 18 dec"
+    w.window().ask_text = lambda title, label, text: asked.append(title) or "Turnaround plant activity from 7 dec to 18 dec"
     pick(menu_of(browse, w), "Plant event…")
     kd = browse.model().key_dates_of(work.crane)[-1]
     assert asked == ["Add a plant event"] and (kd.start, kd.end, kd.description, kd.plant) == ("2026-12-07", "2026-12-18", "Turnaround", True)
     row = next(r for r, _ in w.dates.shown.values() if r.words == "Turnaround")
     assert row.kind == "Plant event" and row.end is not None
-    browse.ask_text = lambda title, label, text: "Line 2 outage 30 nov"  # no "plant activity" typed: Plant event… ticks it
+    w.window().ask_text = lambda title, label, text: "Line 2 outage 30 nov"  # no "plant activity" typed: Plant event… ticks it
     pick(menu_of(browse, w), "Plant event…")
     assert browse.model().key_dates_of(work.crane)[-1].plant
 
@@ -284,10 +284,10 @@ def test_a_plant_event_with_its_window(setup):
 def test_a_key_date_with_no_day_says_so_and_adds_nothing(setup):
     browse, work = setup
     w = opened(browse, work.crane)
-    browse.ask_text = lambda title, label, text: "Vendor visit"
+    w.window().ask_text = lambda title, label, text: "Vendor visit"
     pick(menu_of(browse, w), "Key date…")
     assert [k.description for k in browse.model().key_dates_of(work.crane)] == ["Crane on site"]
-    assert '"Vendor visit" has no day in it' in browse.status.text()
+    assert '"Vendor visit" has no day in it' in w.window().status.text()
 
 
 def test_due_opens_quick_edit_at_due_and_reminder_edit_task_at_more_options(setup):

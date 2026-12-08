@@ -150,14 +150,23 @@ def test_hairlines_by_view(browse):
         _corners_clean(browse, inside=view != "settings")  # Settings paints its own ground (lane E's 5.193)
 
 
-def test_no_hairline_with_the_workspace_open(browse):
+def test_no_hairline_with_a_work_window_open(browse):
+    """Since release 5.227 the work is in a window of its own (decision 965): the browse window's card stays as it was, its
+    list and page showing, and the work window's card has no hairline either."""
     from docrepo.ui import workspace as workspace_ui
 
+    browse.set_view("tasks")
+    _settle(browse)
+    before = browse.card.hairlines()
     workspace_ui.open_row(browse, "T000012")
     _settle(browse)
-    if browse.middle.isHidden():  # the workspace opened in the window, alone in the card
-        assert browse.card.hairlines() == []
-        _corners_clean(browse, inside=False)  # the workspace's chain column has a ground of its own (lane C's 5.185)
+    try:
+        w = workspace_ui.opened(browse)
+        assert w is not None and not browse.middle.isHidden() and browse.card.hairlines() == before
+        assert w.window() is not browse and not w.window().findChildren(type(browse.card))
+    finally:
+        for win in list(browse.work_windows.values()):
+            win.close()
 
 
 def test_the_frame_reaches_this_window_alone(browse):

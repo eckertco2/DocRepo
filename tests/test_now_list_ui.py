@@ -47,8 +47,8 @@ def browse(qapp, sample_root, monkeypatch):
     w.show_browse()
     w.resize(1440, 900)
     yield w
-    for each in w.workspaces():
-        each.pane.notes.save_now()
+    for win in list(w.work_windows.values()):
+        win.close()  # its notes saved
     w.deleteLater()
 
 
@@ -65,7 +65,7 @@ def panel(browse, monkeypatch):
 @pytest.fixture
 def opened(monkeypatch) -> list:
     seen: list = []
-    monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id, from_today=None, origin=None: seen.append(task_id))
+    monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id: seen.append(task_id))
     return seen
 
 
@@ -128,7 +128,7 @@ def test_add_to_now_puts_it_at_the_bottom_and_opens_nothing(browse, panel, opene
     assert texts.index(current_ui.ADD) == 2 and "Work on it" in texts[:2]  # after Work on it and Open (decisions 815 and 949)
     assert next(a for a in menu.actions() if a.text().startswith(current_ui.ADD)).text().endswith("Shift+W")
     next(a for a in menu.actions() if a.text().startswith(current_ui.ADD)).trigger()
-    assert listed(browse) == [RIGGING, HOLIDAY] and opened == [] and not workspace_ui.is_open(browse)
+    assert listed(browse) == [RIGGING, HOLIDAY] and opened == [] and workspace_ui.opened(browse) is None
     assert "at the bottom" in browse.status.text()
     on_now = QMenu()
     tile_ui.fill_menu(browse, HOLIDAY, on_now)  # on Now already: Stop working on it first, and no Add to Now
@@ -176,7 +176,7 @@ def test_the_workspace_toggle_takes_a_second_task_off_now(browse):
     toggle.click()  # Work on this: first on Now, the one before second
     assert listed(browse) == [HOLIDAY, RIGGING] and toggle.isChecked()
     current.place(browse.conn, [RIGGING, HOLIDAY])
-    workspace_ui.render(browse)
+    browse.redraw_work()  # every work window drawn again (release 5.227)
     assert toggle.text() == current_ui.WORKING_ON_THIS and "lined up" in toggle.toolTip()  # on Now, second
     toggle.click()
     assert listed(browse) == [RIGGING] and toggle.text() == current_ui.WORK_ON_THIS

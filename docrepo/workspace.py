@@ -55,8 +55,8 @@ from docrepo.text import first_sentence
 from docrepo.schedule import due_of, held_on
 from docrepo.task_links import links_of
 
-#: The glossary's word, and what the status line and the bar say it is.
-NAME = "Workspace"
+#: The glossary's word, and what the status line and the bar say it is: the work window since release 5.227 (decision 970).
+NAME = "Work window"
 #: The key that opens it, on a selected task (decision 663).
 KEY = "W"
 
@@ -768,7 +768,7 @@ def resources_html(m: Model, found: dict[str, list[Row]], picked: str, query: st
 
 
 # ---- reading a parent's or a meeting's notes in place (decisions 668 and 685) ----
-EDIT_THERE_TIP = "Open its page at these lines, to edit them there; Alt+Left comes back to the workspace"
+EDIT_THERE_TIP = "Open its page at these lines in the browse window, to edit them there; this window stays open"
 
 
 @dataclass(frozen=True)

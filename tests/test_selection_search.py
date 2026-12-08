@@ -364,6 +364,9 @@ def test_reading_explorer_for_real_never_raises_with_no_window():
 
 # ---- task search ----
 def test_task_search_opens_and_enter_opens_the_page(app, monkeypatch):
+    # A task opens as Settings' Open a task in says (release 5.174): on its page here, as the browse window shows it; its
+    # work window is a window of its own since release 5.227, the browse window left as it was (``test_work_window_ui.py``)
+    monkeypatch.setattr(app.ctx.settings, "open_tasks_in", "page")
     app.wheels.task_search("page")
     s = app.wheels._task_search
     assert s.picker.isVisible() and "Enter opens its page" in s.picker.hint
@@ -391,6 +394,7 @@ def test_closing_task_search_gives_the_keyboard_back_and_a_pick_doesnt(app, monk
 
 def test_the_browse_wheels_task_search_opens_the_task_view_and_ctrl_its_page(app, monkeypatch):
     """Decision 213 as the owner changed it (release 5.43.1): not the task tree."""
+    monkeypatch.setattr(app.ctx.settings, "open_tasks_in", "page")  # Ctrl's task on its page (release 5.227, as above)
     slot = app.wheels.config.wheel("browse").slots["E"]
     app.wheels.run(slot.command, slot.args)
     s = app.wheels._task_search
@@ -537,7 +541,8 @@ def test_enter_opens_through_the_allow_list(app, files, qapp):
     assert started == [pdf.path]
 
 
-def test_tab_goes_to_its_task(app, files):
+def test_tab_goes_to_its_task(app, files, monkeypatch):
+    monkeypatch.setattr(app.ctx.settings, "open_tasks_in", "page")  # its page, in the browse window (release 5.227, as above)
     files.list.choose(next(i for i in files.list.choosable() if files.list.rows[i].record.task))  # an Unfiled row's is its capture
     r = files.current_record()
     files.act("task")
