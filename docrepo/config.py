@@ -146,6 +146,10 @@ class Settings:
     #: Back to the task you're working on (release 5.177, the design workspace's docs/mods/current-task-plan.md, decision 829):
     #: off until set.
     current_hotkey: str = ""
+    #: A new email and a meeting invite, each for a task picked (release 5.252, the design workspace's
+    #: docs/mods/group-c-2026-12-03-plan.md, decision 1152): off until set.
+    mail_hotkey: str = ""
+    invite_hotkey: str = ""
     #: Whether Log progress's Enter sends the draft in its own window (decision 590 A); off, Enter logs and brings the draft
     #: back to the front for the owner to send (590 B).
     progress_sends: bool = True
@@ -345,7 +349,7 @@ class Settings:
         data = asdict(self)
         for key in ("wheel_hotkeys", "today_panel_hotkey", "copilot_folder", "reference_links", "tagged_patterns", "tagged_never",
                     "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey",
-                    "glossary_named_only"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177 and 5.239)
+                    "glossary_named_only", "mail_hotkey", "invite_hotkey"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177, 5.239 and 5.252)
             if not data[key]:
                 del data[key]
         for key in ("progress_sends", "progress_category"):  # releases 5.139 and 5.237: written once turned off

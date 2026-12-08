@@ -780,6 +780,11 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                     Command("Task", "Edit task", lambda: self.edit_task(tid), "E")]
             # On any task, as M is (release 5.241, decision 1069): a new discussion under one that isn't a meeting.
             out.append(Command("Task", "Discussion or meeting", lambda: self.open_capture(task=tid, meeting=True), "M"))
+            # A new email and a meeting invite for it, with no picker (release 5.252, the group C plan's decision 1152).
+            from docrepo.ui import compose
+
+            out += [Command("Task", compose.T_MAIL, lambda: compose.email_for(self, tid, self.say)),
+                    Command("Task", compose.TITLE[compose.INVITE], lambda: compose.invite_for(self, tid, self.say))]
             out += [Command("Task", "Find files", lambda: self.open_task_view(tid), "O"),
                     Command("Task", "Copy prompt", lambda: self.copy_prompt(tid)),
                     Command("Task", "Save as template", lambda: self.templates.save_as(tid)),

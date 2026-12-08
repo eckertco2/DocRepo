@@ -12,6 +12,10 @@ Parked, closed and discarded tasks are left out of Recent's and the tree's rows;
 "(parked)", and, with ``closed_too`` (Task search), closed ones, marked "(closed)". ``keep``, a caller's own test of a task's
 ID, leaves out what it can't take, everywhere in the list.
 
+``first`` (release 5.252, the group C plan's decision 1147; a new email and a meeting invite from the Execution wheel) gives
+the tasks listed first, under **Now**, before anything is typed: Now's tasks in the owner's order, the first of them
+current, so Enter takes the current task; Recent then leaves them out. Without it, nothing changes.
+
 It replaces phase 3's cascading menus, where hovering a task showed its subtasks. What its callers use is as it was: the
 constructor, ``picked``, ``aboutToShow`` and ``aboutToHide``, ``popup``, ``pick``, ``closed_too``, ``hint`` and ``no_match``.
 """
@@ -31,6 +35,8 @@ from docrepo.ui.task_list import OTHER_TOPS, PROJECTS, Row, TaskList, Words, sub
 
 RECENT_COUNT = 5
 SEARCH_LIMIT = 12
+#: The heading over ``first``'s tasks (decision 1147): Now's, as Today names them (``current_ui.NOW``).
+NOW = "Now"
 #: The picker's list: as wide as its widest row, between these (or wider, to the caller's minimum), and this many rows in view
 #: before it scrolls.
 LIST_MIN_W, LIST_MAX_W, LIST_ROWS = 300, 560, 14
@@ -66,12 +72,13 @@ class TaskPicker(QFrame):
     aboutToHide = Signal()
 
     def __init__(self, parent: QWidget | None, model_fn: Callable[[], Model], none_entry: tuple[str, str] | None = ("None", "Keep it unfiled"),
-                 keep: Callable[[str], bool] | None = None) -> None:
+                 keep: Callable[[str], bool] | None = None, first: Callable[[], list[str]] | None = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("taskPicker")
         self._model_fn = model_fn
         self.none_entry = none_entry
         self.keep = keep
+        self.first = first  # the tasks listed first, under Now (release 5.252, decision 1147)
         # Task search (release 5.42, decision 213): it also finds closed tasks, says what Enter does, and offers Search
         # everything when nothing matches.
         self.closed_too = False
@@ -160,8 +167,8 @@ class TaskPicker(QFrame):
         return subtask_options(self.model, task_id, lambda k: is_open(k) and self._kept(k.id))
 
     def list_rows(self, query: str) -> list[Row]:
-        """The rows for what's typed: the matches; or, with nothing typed, Recent, None, the projects and the other top-level
-        tasks."""
+        """The rows for what's typed: the matches; or, with nothing typed, Now (with ``first``), Recent, None, the projects
+        and the other top-level tasks."""
         m = self.model
         self._none = self._everything = None
         if query:
@@ -175,7 +182,12 @@ class TaskPicker(QFrame):
                 rows = [Words("No open or parked task matches.", heading=False)]
             return rows
         rows = []
-        recent = [x for x in recent_tasks(m) if self._kept(x)]
+        # Now first, in the owner's order, its first row current (release 5.252, decision 1147); Recent without them.
+        now = [x for x in dict.fromkeys(self.first()) if x in m.tasks and self._findable(x)] if self.first is not None else []
+        if now:
+            rows.append(Words(NOW))
+            rows += [self._option(x) for x in now]
+        recent = [x for x in recent_tasks(m) if self._kept(x) and x not in now]
         if recent:
             rows.append(Words("Recent"))
             rows += [self._option(x) for x in recent]

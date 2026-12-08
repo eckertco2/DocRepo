@@ -62,6 +62,14 @@ def test_the_default_file_is_the_decided_wheels():
     # same for it, and since release 5.172 the Browse wheel's NE too: no default wheel is a cross now.
     assert execution["NE"].command == "progress.log"
     assert [w.id for w in config.wheels if w.eight_way] == ["capture", "browse", "execution"]
+    # Release 5.252 (the group C plan's decision 1146): A new email on SW and A meeting invite on NW. With the agent window's
+    # SE (its release B), the Execution wheel's eight places are taken.
+    assert {d: s.command for d, s in execution.items()} == {
+        "N": "browse.view", "E": "today.panel", "S": "summary.open", "W": "find_files.current", "NE": "progress.log",
+        "SW": "mail.new", "NW": "meeting.invite"}
+    assert (execution["SW"].label, execution["SW"].icon) == ("New email", "type-mail")
+    assert (execution["NW"].label, execution["NW"].icon) == ("Meeting invite", "calendar")
+    assert "such as the Browse wheel's \"NW\"" in wc.DEFAULT_TEXT and "SE" not in execution  # current.open's suggestion moved
     capture = config.wheel("capture").slots["NE"]
     assert (capture.label, capture.icon) == ("Recent captures", "activity")
     assert '// "NW": { "label": "Pinned", "icon": "pin", "command": "capture.pin" }' in wc.DEFAULT_TEXT  # the pin's suggestion moved
@@ -316,6 +324,78 @@ def test_the_meeting_slot_is_renamed_once_and_a_slot_you_changed_stays(data_root
         path.write_bytes(mine.encode("utf-8"))
         wc.write_defaults(fs, data_root, SPECS, ICONS)
         assert path.read_bytes().decode("utf-8") == mine
+
+
+#: The default as releases 5.177 to 5.251 wrote it: the Execution wheel ending with Log progress on NE, and current.open's
+#: suggestion on its NW (release 5.252, decision 1153).
+BEFORE_5_252 = (wc.DEFAULT_TEXT.replace(wc._MAIL_INVITE_END.replace("{nl}", "\n"), wc._OLD_EXECUTION_END.replace("{nl}", "\n"))
+                .replace(wc._CURRENT_COMMENT, wc._OLD_CURRENT_COMMENT))
+#: The agent window's SE as its release B plans it (decision 1133), the Execution wheel's last line once it's in: a constant
+#: here until B lands (decision 1153).
+AGENT_SE = '"SE": { "label": "Agent window", "icon": "wand", "command": "agent.open" }'
+AGENT_SPECS = {**SPECS, "agent.open": wc.CommandSpec("agent.open", "The agent window", (wc.Arg("agent", "", kind="text"),))}
+
+
+def test_a_file_from_before_gets_a_new_email_and_a_meeting_invite_once(data_root, fs):
+    """Release 5.252 (decisions 1146 and 1153): a file whose Execution wheel ends as the default wrote it gets SW and NW,
+    current.open's suggestion moves off NW, every other line stays, in the file's own line endings; once."""
+    assert "mail.new" not in BEFORE_5_252 and "meeting.invite" not in BEFORE_5_252 and wc._OLD_CURRENT_COMMENT in BEFORE_5_252
+    assert wc.mail_invite_slots(BEFORE_5_252) == wc.DEFAULT_TEXT
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    path = data_root / wc.CONFIG_FILE
+    path.write_bytes(("// mine\n" + BEFORE_5_252).encode("utf-8"))
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    assert path.read_bytes().decode("utf-8") == "// mine\n" + wc.DEFAULT_TEXT
+    slots = wc.load(data_root, SPECS, ICONS).wheel("execution").slots
+    assert (slots["SW"].command, slots["NW"].command) == ("mail.new", "meeting.invite")
+    path.write_bytes(BEFORE_5_252.replace("\n", "\r\n").encode("utf-8"))  # Windows' line endings stay
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    assert path.read_bytes().decode("utf-8") == wc.DEFAULT_TEXT.replace("\n", "\r\n")
+    wc.write_defaults(fs, data_root, SPECS, ICONS)  # once is enough
+    assert path.read_bytes().decode("utf-8") == wc.DEFAULT_TEXT.replace("\n", "\r\n")
+    assert wc.mail_invite_slots(wc.DEFAULT_TEXT) == wc.DEFAULT_TEXT
+
+
+def test_a_place_taken_or_a_command_named_is_left_and_the_other_still_comes(data_root, fs):
+    """Decision 1153: each only when its place is free and its command is named nowhere. NW taken (current.open there, as
+    its suggestion said, before Log progress): SW alone, and the suggestion stays. A command already named: the other alone."""
+    back_to_it = '"NW": { "label": "Back to it", "icon": "workspace", "command": "current.open" },\n        "N": { "label": "Today"'
+    taken = BEFORE_5_252.replace('"N": { "label": "Today"', back_to_it)
+    up = wc.mail_invite_slots(taken)
+    slots = wc.parse(up, SPECS, ICONS).wheel("execution").slots
+    assert (slots["SW"].command, slots["NW"].command) == ("mail.new", "current.open") and "meeting.invite" not in up
+    assert wc._OLD_CURRENT_COMMENT in up and wc.mail_invite_slots(up) == up
+    named = BEFORE_5_252.replace("// find_files.current:", "// mail.new is on my Capture wheel. find_files.current:")
+    up = wc.mail_invite_slots(named)
+    slots = wc.parse(up, SPECS, ICONS).wheel("execution").slots
+    assert "SW" not in slots and slots["NW"].command == "meeting.invite" and wc._CURRENT_COMMENT in up
+    # A wheel you changed stays yours: its end relabelled, or both places taken, or a file DocRepo can't read.
+    relabelled = BEFORE_5_252.replace('"label": "Log progress"', '"label": "Progress"')
+    both = taken.replace('"E": { "label": "Today panel"', '"SW": { "label": "Mine", "command": "capture.pin" },\n        "E": { "label": "Today panel"')
+    assert wc.parse(both, SPECS, ICONS).wheel("execution").slots["SW"].label == "Mine"
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    path = data_root / wc.CONFIG_FILE
+    for mine in (relabelled, both, "{ not json"):
+        assert wc.mail_invite_slots(mine) == mine
+        path.write_bytes(mine.encode("utf-8"))
+        wc.write_defaults(fs, data_root, SPECS, ICONS)
+        assert path.read_bytes().decode("utf-8") == mine
+
+
+def test_the_agent_window_s_se_is_taken_as_the_wheel_s_end(data_root, fs):
+    """Decision 1153: whichever of 5.252 and the agent window's release B lands second takes the other in; the anchor accepts
+    the wheel ending with B's SE line as it accepts Log progress's NE, in either line ending."""
+    with_se = BEFORE_5_252.replace(wc._OLD_EXECUTION_END.replace("{nl}", "\n"),
+                                   wc._LOG_PROGRESS_SLOT + ",\n        " + AGENT_SE + "\n      }")
+    assert wc.parse(with_se, AGENT_SPECS, ICONS).wheel("execution").slots["SE"].icon == "wand"
+    assert wc.mail_invite_slots(with_se) == with_se  # not one of the ends this release knows
+    up = wc.mail_invite_slots(with_se, (*wc._EXECUTION_ENDS, AGENT_SE))
+    slots = wc.parse(up, AGENT_SPECS, ICONS).wheel("execution").slots
+    assert (slots["SE"].command, slots["SW"].command, slots["NW"].command) == ("agent.open", "mail.new", "meeting.invite")
+    assert up.index(AGENT_SE) < up.index('"SW": { "label": "New email"') < up.index('"NW": { "label": "Meeting invite"')
+    assert up.count("      }\n    }\n  ],") == 1  # the wheel and the list close as they did
+    crlf = with_se.replace("\n", "\r\n")
+    assert wc.mail_invite_slots(crlf, (*wc._EXECUTION_ENDS, AGENT_SE)) == up.replace("\n", "\r\n")
 
 
 def test_a_config_with_a_byte_order_mark_loads(data_root, fs):
