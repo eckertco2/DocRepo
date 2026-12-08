@@ -60,6 +60,11 @@ to do it, and writes nothing to the calendar. ``try_calendar`` is ``python -m do
 calendar agendas plan's decision 979), for the corporate computer: the next 14 days read the same way, a day at a time and
 then all at once (``read_range``), each twice, for its counts and times only.
 
+Since release 5.251 (the design workspace's ``docs/mods/group-c-2026-12-03-plan.md``, decisions 1139 to 1145) it hears the
+default Inbox's ``ItemAdd`` (``watch_inbox``), and only the default Inbox, reading each new email's kind, conversation
+index, time received and place and nothing else, as the Inbox try-out reads them (``inbox_since``); ``docrepo.reply_watch``
+decides which replies get their task's category, through ``mark_filed``.
+
 Each field is read on its own, so a field Outlook refuses (its security guard
 can refuse the sender, the recipients or the body) leaves only that field out.
 Every problem is logged and kept for the troubleshooting report
@@ -757,13 +762,32 @@ def _inbox_field(item: object, name: str, refused: dict[str, str]) -> object:
         return None
 
 
+def _received(item: object, refused: dict[str, str]) -> datetime | None:
+    """When an Inbox email was received, as the local time Outlook gives; None when Outlook refused it or didn't say."""
+    raw = _inbox_field(item, "ReceivedTime", refused)
+    try:
+        return datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second) if raw is not None else None  # type: ignore[attr-defined]
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _inbox_email(item: object, refused: dict[str, str], received: datetime | None) -> InboxEmail:
+    """One Inbox email's conversation index and place, with when it was received (read already, by ``_received``): the
+    rest of ``INBOX_FIELDS``, and nothing else of it. The try-out (``inbox_since``) and the replies' watch (release 5.251,
+    ``watch_inbox``) read an email this one way. A field Outlook refuses is left empty."""
+    from docrepo import conversations
+
+    index = _inbox_field(item, "ConversationIndex", refused)
+    entry, store = _inbox_field(item, "EntryID", refused), _inbox_field(item, "StoreID", refused)
+    return InboxEmail(conversations.clean_hex(index) if index is not None else "", received,
+                      entry if isinstance(entry, str) else "", store if isinstance(store, str) else "")
+
+
 def inbox_since(folder: object, since: datetime | None, limit: int, refused: dict[str, str] | None = None) -> list[InboxEmail]:
     """The emails in the Inbox received since ``since`` (or any, with None), newest first, at most ``limit`` items looked
     at: each one's conversation index, time received and place only (``INBOX_FIELDS``), as ``sent_since`` reads Sent
     Items. What isn't an email is skipped. A field Outlook refuses is left empty, and its first refusal kept in
     ``refused`` as a code. Nothing is opened, changed or kept."""
-    from docrepo import conversations
-
     refused = {} if refused is None else refused
     items = folder.Items  # type: ignore[attr-defined]
     items.Sort("[ReceivedTime]", True)
@@ -772,19 +796,42 @@ def inbox_since(folder: object, since: datetime | None, limit: int, refused: dic
     while item is not None and seen < limit:
         seen += 1
         if getattr(item, "Class", None) == OL_MAIL:
-            raw = _inbox_field(item, "ReceivedTime", refused)
-            try:
-                when = datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second) if raw is not None else None  # type: ignore[attr-defined]
-            except (AttributeError, TypeError, ValueError):
-                when = None
+            when = _received(item, refused)
             if since is not None and when is not None and when < since:
                 break
-            index = _inbox_field(item, "ConversationIndex", refused)
-            entry, store = _inbox_field(item, "EntryID", refused), _inbox_field(item, "StoreID", refused)
-            out.append(InboxEmail(conversations.clean_hex(index) if index is not None else "", when,
-                                  entry if isinstance(entry, str) else "", store if isinstance(store, str) else ""))
+            out.append(_inbox_email(item, refused, when))
         item = items.GetNext()
     return out
+
+
+class _InboxHandler:
+    """pywin32's handler for the default Inbox's ``ItemAdd`` (release 5.251, the design workspace's
+    ``docs/mods/group-c-2026-12-03-plan.md``, decision 1141). It reads only the new email's kind, conversation index, time
+    received and place (``INBOX_FIELDS``), never its subject, sender, recipients, body or attachments, and hands them on;
+    the work is done after the event has returned (``on_new``, set by ``watch_inbox``). It never raises into Outlook."""
+
+    on_new = None  # set on the class watch_inbox makes
+
+    def OnItemAdd(self, item: object) -> None:  # noqa: N802 - Outlook's event name
+        try:
+            if getattr(item, "Class", None) != OL_MAIL:
+                return
+            refused: dict[str, str] = {}
+            email = _inbox_email(item, refused, _received(item, refused))
+            if self.on_new is not None:
+                self.on_new(email)
+        except Exception as e:  # noqa: BLE001 - an event must never raise into Outlook
+            record_problem("reading an email that arrived in the Inbox", e)
+
+
+def watch_inbox(app: object, on_new) -> object:
+    """Listen for emails arriving in the default Inbox, and only it: never another folder, nor the Inbox's subfolders
+    (release 5.251, decision 1141). Returns the watch, which must be kept for the events to keep coming; its ``close``
+    lets the Inbox go. ``on_new`` gets each one's ``InboxEmail``, inside the event: it should only schedule the work."""
+    import win32com.client
+
+    handler = type("InboxHandler", (_InboxHandler,), {"on_new": staticmethod(on_new)})
+    return win32com.client.WithEvents(inbox(app).Items, handler)
 
 
 def copy_sent(app: object, copy: SentCopy, scratch: Path | None) -> EmailItem:

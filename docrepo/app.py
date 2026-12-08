@@ -24,7 +24,7 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, QTime
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from docrepo import backup, capacity, db, diagnose, edits, hotkey, notes_page, people, prompts, search, sent_watch, tagged
+from docrepo import backup, capacity, db, diagnose, edits, hotkey, notes_page, people, prompts, reply_watch, search, sent_watch, tagged
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp
 from docrepo.model import Model
@@ -189,6 +189,10 @@ class CaptureApp(QObject):
         ctx.t_mail_opened = self.sent.started
         ctx.t_mail_sending = self.sent.listen  # release 5.237, decision 1043: Log progress's own send heard
         ctx.t_mail_report = self.sent.report
+        # Replies categorised as they arrive (release 5.251, decisions 1139 to 1145): the default Inbox watched while a
+        # conversation Log progress sent on is kept, the switch is on and Outlook's window is open.
+        self.replies = reply_watch.ReplyWatch(ctx.conn, ctx.settings, ctx.now, ctx.model, lambda work: QTimer.singleShot(0, work))
+        ctx.reply_report = self.replies.report
         self.timer = QTimer(self)
         self.timer.setInterval(60_000)
         self.timer.timeout.connect(self.tick)
@@ -258,6 +262,8 @@ class CaptureApp(QObject):
             self.ctx.today_changed()
         if "task_cards" in keys:
             self.browse.task_cards.hide()
+        if "reply_category" in keys:  # release 5.251 (decision 1143): the Inbox joined or let go at once
+            self.tick_replies()
         if any(k in ("links_keep", "links_drop", "other_links") for k in keys):
             self.host.each(lambda w: w.links_changed())  # every capture window's (release 5.253, decision 1159)
             self.browse.settings_view.show_link_lists()
@@ -461,6 +467,15 @@ class CaptureApp(QObject):
             self.sent.tick()  # T-mails: join Outlook while one waits, and sweep every 5 minutes (release 5.123)
         except Exception:  # noqa: BLE001
             log.exception("T-mail watch failed")
+        self.tick_replies()
+
+    def tick_replies(self) -> None:
+        """The replies' watch (release 5.251): join the Inbox when it may, look back every 15 minutes, and let it go when
+        the switch is off or Outlook has closed. Its failures never stop the app."""
+        try:
+            self.replies.tick()
+        except Exception:  # noqa: BLE001 - a background check must never stop the app
+            log.exception("reply watch failed")
 
     def give_back_strip(self) -> None:
         """A docked Today panel's strip given back to Windows (release 5.178, the today docked plan's decision 835); nothing
@@ -470,6 +485,7 @@ class CaptureApp(QObject):
 
     def quit(self) -> None:
         self.host.keep_all()  # each open capture waits in Drafts for the next start (release 5.77), every window's (5.253)
+        self.replies.stop("DocRepo quit")  # the Inbox let go (release 5.251)
         self.give_back_strip()
         self.unregister_hotkeys()
         self.tray.hide()

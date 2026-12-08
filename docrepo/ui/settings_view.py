@@ -790,6 +790,12 @@ class SettingsView(QWidget):
         # Release 5.237 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1046): its own switch.
         self.progress_category = QCheckBox("Log progress marks the email it sends with the task's name")
         self.progress_category.setToolTip("Its copy in Sent Items gets the task's name as a category, once DocRepo has captured it")
+        # Release 5.251 (the design workspace's docs/mods/group-c-2026-12-03-plan.md, decision 1143): replies as they arrive.
+        self.reply_category = QCheckBox("Replies to an email Log progress sent get its task's name too, as they arrive in the Inbox")
+        self.reply_category.setToolTip("While DocRepo and Outlook are both open, DocRepo looks at each new email in the Inbox (only its "
+                                       "conversation and when it came) and gives a reply to a conversation Log progress sent on its "
+                                       "task's name as a category. Emails that came while DocRepo was closed are marked when it next "
+                                       "starts, up to a week back.")
         # The email link filter (release 5.146, decisions 635 to 637 and 639): two lists of sites and Other links.
         self.links_keep = SiteList("Always keep", (), "Such as example.sharepoint.com\nor intranet.example.com")
         self.links_drop = SiteList("Never keep", layer0.DEFAULT_DROP, "Such as zoom.us")
@@ -811,6 +817,9 @@ class SettingsView(QWidget):
             ("Log progress's category", "With this on, the copy in Sent Items of an email Log progress sent gets its task's name as a "
                                         "category, in the colour above, whatever Categories says. It goes on the copy only after it's "
                                         "sent, so nobody on the email sees it.", self.progress_category),
+            ("Replies", "With this on, a reply in the Inbox to an email Log progress sent gets its task's name as a category too, "
+                        "in the colour above, while its task is open, whatever Categories says. DocRepo reads only each new "
+                        "email's conversation and when it came, and changes nothing else on it.", self.reply_category),
             ("Always keep", "When an email's links are pulled out, a link from one of these sites always gets its row, ticked. One "
                             "a line: a domain, which covers its subdomains, or a domain and the start of a path. Add your "
                             "SharePoint's and intranet's.", self.links_keep),
@@ -1020,6 +1029,7 @@ class SettingsView(QWidget):
         self.meeting_links.load()
         self.progress_sends.setChecked(s.progress_sends)
         self.progress_category.setChecked(s.progress_category)  # release 5.237
+        self.reply_category.setChecked(s.reply_category)  # release 5.251
         self.show_link_lists()
         self.other_links.setCurrentIndex(max(0, self.other_links.findData(s.other_links)))
         self.startup_status.setText(f"<b>Start when you sign in:</b> {startup.status()}")
@@ -1046,6 +1056,7 @@ class SettingsView(QWidget):
             "outlook_category_colour": self.colour.currentData(), "today_meetings": self.meetings_on.isChecked(),
             "task_cards": self.cards_on.isChecked(),
             "progress_sends": self.progress_sends.isChecked(), "progress_category": self.progress_category.isChecked(),
+            "reply_category": self.reply_category.isChecked(),
             "links_keep": self.links_keep.lines(), "links_drop": self.links_drop.lines(), "other_links": self.other_links.currentData(),
         }
 
@@ -1144,7 +1155,8 @@ class SettingsView(QWidget):
             scratch = outlook.copy_path(self.ctx.fs, self.ctx.data_root)
             reply_to = diagnose.newest_saved_email(self.ctx.data_root) if t_mail else None
             waits = self.ctx.t_mail_report() if self.ctx.t_mail_report is not None else None
-            text = diagnose.build_report(self.ctx.data_root, now, list(diagnose.DRAGS), drops=list(diagnose.DROPS), t_mails=waits,
+            replies = self.ctx.reply_report() if self.ctx.reply_report is not None else None  # release 5.251
+            text = diagnose.build_report(self.ctx.data_root, now, list(diagnose.DRAGS), drops=list(diagnose.DROPS), t_mails=waits, replies=replies,
                                          check_outlook=lambda: diagnose.outlook_check(try_category=trying, scratch=scratch, colour=colour,
                                                                                       try_t_mail=t_mail, reply_to=reply_to))
             try:

@@ -153,6 +153,11 @@ class Settings:
     #: ``outlook_categories`` says (release 5.237, the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision
     #: 1046). On by default: it goes on the copy only after it's sent, so nobody on the email sees it.
     progress_category: bool = True
+    #: Whether a reply to an email Log progress sent gets its task's name as a category as it arrives in the default
+    #: Inbox, while DocRepo and Outlook are both open (release 5.251, the design workspace's
+    #: docs/mods/group-c-2026-12-03-plan.md, decisions 1139 to 1143). On by default, whatever ``progress_category`` and
+    #: ``outlook_categories`` say.
+    reply_category: bool = True
     backup_dir: str | None = None
     backup_every_days: int = 7
     backup_keep: int = 8
@@ -348,7 +353,7 @@ class Settings:
                     "glossary_named_only"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177 and 5.239)
             if not data[key]:
                 del data[key]
-        for key in ("progress_sends", "progress_category"):  # releases 5.139 and 5.237: written once turned off
+        for key in ("progress_sends", "progress_category", "reply_category"):  # releases 5.139, 5.237 and 5.251: written once turned off
             if data[key]:
                 del data[key]
         if data["quiet_days"] == 21:  # release 5.131: written once it's changed from its default, as the optional ones are
