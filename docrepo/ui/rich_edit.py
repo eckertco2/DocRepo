@@ -25,6 +25,11 @@ above; Alt+Shift+- and Alt+Shift++ fold and unfold the section the caret is in, 
 holds, and the arrow keys pass over a folded section. Folds are only for the draft: everything folded is still saved.
 The notes page (``notes_edit``) has its own folding, with captions and tables.
 
+Copy and paste with Word and Outlook (release 5.249, the design workspace's ``docs/mods/notes-tasks-plan.md``, release J:
+decisions 1113 and 1114): a copy puts HTML written from the selection's lines on the clipboard (``clip_html``), headings,
+real lists, marks, links, tables, pictures and tiles with no font named; a paste keeps headings at levels 1 and 2 in a box
+that takes them, a deeper one as bold words, and Word's and Outlook's lists with their marks (``paste.mso_lists_to_html``).
+
 Tiles (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, release A), in a box that ``takes_tiles``
 (the capture window's and the notes page): Ctrl+T makes the line a tile to make, a task drawn on its line with a dashed
 circle; Enter, Tab and Shift+Tab type a list of them (``tile_edit``). Kept as item lines, ``- **task, Book the crane``,
@@ -65,6 +70,9 @@ GUTTER = 18
 
 NUMBERED = (QTextListFormat.Style.ListDecimal, QTextListFormat.Style.ListLowerAlpha, QTextListFormat.Style.ListUpperAlpha,
             QTextListFormat.Style.ListLowerRoman, QTextListFormat.Style.ListUpperRoman)
+#: A copy's token on the clipboard (release 5.249): the box it came from and which copy, so only that box pastes it back
+#: as the markup it copied.
+MARKUP_MIME = "application/x-docrepo-markup"
 _SOFT_BREAKS = "  "
 
 
@@ -112,34 +120,64 @@ def png_bytes(image) -> bytes:
     return bytes(data)
 
 
-def block_markup(block, headings: bool = True) -> tuple[str, bool]:
-    """One block (a line) as markup, and whether it's formatted: a list item, a heading or any mark. With ``headings``
-    off (pasted HTML), a heading's line is read as text, with its marks. A tile (release 5.245) is its item line."""
-    if tile_edit.is_tile(block):
-        line = tile_edit.line_of(block)
-        return line, bool(line)
-    level = block.blockFormat().headingLevel()
-    if level and headings and block.textList() is None:  # a heading's words, without marks (release 5.28)
-        words = " ".join(block.text().replace("￼", "").replace("\xa0", " ").split())
-        return (markup.heading_line(words, level), True) if words else ("", False)
+def _span_of(block, span: tuple[int, int] | None) -> tuple[int, int]:
+    """Where ``block``'s characters run, in its document, or the part of them ``span`` (a copy's selection) covers."""
+    start, end = block.position(), block.position() + block.length()
+    return (max(start, span[0]), min(end, span[1])) if span else (start, end)
+
+
+def _segments_of(block, span: tuple[int, int] | None = None, bold: bool = False,
+                 marked: bool = True) -> list[tuple[str, frozenset[str], str | None]]:
+    """A block's words as (text, marks, highlight) segments, or those ``span`` covers: a no-break space a space, spaces at
+    the end dropped. ``bold`` adds bold to every one (a heading read as words, decision 1095); ``marked`` off reads none."""
+    lo, hi = _span_of(block, span)
     segments = []
     only_break = block.text() in _SOFT_BREAKS and block.text() != ""
     it = block.begin()
     while not it.atEnd():
         frag = it.fragment()
         if frag.isValid():
-            text = "" if only_break else frag.text().replace("￼", "")
+            a, b = max(lo, frag.position()), min(hi, frag.position() + frag.length())
+            text = "" if only_break or b <= a else frag.text()[a - frag.position():b - frag.position()].replace("￼", "")
             for ch in _SOFT_BREAKS + "\xa0":  # and a no-break space is a space
                 text = text.replace(ch, " ")
-            marks, colour = _marks(frag.charFormat())
+            marks, colour = _marks(frag.charFormat()) if marked else (frozenset(), None)
             if text:
-                segments.append((text, marks, colour))
+                segments.append((text, marks | {"b"} if bold else marks, colour))
         it += 1
     # Spaces at a line's end are dropped: pasted HTML leaves them after list items and in "empty" paragraphs.
     while segments and not segments[-1][0].rstrip():
         segments.pop()
     if segments:
         segments[-1] = (segments[-1][0].rstrip(), *segments[-1][1:])
+    return segments
+
+
+def words_between(block, start: int, end: int, marks: bool = True) -> str:
+    """The words of ``block`` between ``start`` and ``end`` (positions in its document) as markup, for a copy of part of a
+    line (release 5.249): with their marks, or without them (a heading's, whose bold is its look; a link's)."""
+    segments = _segments_of(block, (start, end), marked=marks)
+    return markup.marks_text([(markup.escape_inline(text), m, colour) for text, m, colour in segments]).lstrip()
+
+
+def block_markup(block, headings: bool = True, deepest: int | None = None,
+                 span: tuple[int, int] | None = None) -> tuple[str, bool]:
+    """One block (a line) as markup, and whether it's formatted: a list item, a heading or any mark. With ``headings``
+    off (pasted HTML in a box without them), a heading's line is read as its words in bold, with their marks; so is a
+    heading deeper than ``deepest`` (release 5.249: a paste keeps levels 1 and 2, and a deeper one comes in as bold words
+    leading its line, decision 1095). ``span`` (a copy's selection, release 5.249) cuts the line to the part it covers. A
+    tile (release 5.245) is its item line, whole."""
+    if tile_edit.is_tile(block):
+        line = tile_edit.line_of(block)
+        return line, bool(line)
+    level = block.blockFormat().headingLevel()
+    kept = headings and (deepest is None or level <= deepest)
+    if level and kept and block.textList() is None:  # a heading's words, without marks (release 5.28)
+        lo, hi = _span_of(block, span)
+        text = block.text()[lo - block.position():hi - block.position()]
+        words = " ".join(text.replace("￼", "").replace("\xa0", " ").split())
+        return (markup.heading_line(words, level), True) if words else ("", False)
+    segments = _segments_of(block, span, bold=bool(level) and block.textList() is None)
     formatted = any(marks for _, marks, _ in segments)
     line = markup.marks_text([(markup.escape_inline(text), marks, colour) for text, marks, colour in segments])
     lst = block.textList()
@@ -154,15 +192,17 @@ def block_markup(block, headings: bool = True) -> tuple[str, bool]:
     return markup.escape_line_start(line), formatted
 
 
-def document_markup(doc: QTextDocument, headings: bool = True) -> tuple[str, bool]:
+def document_markup(doc: QTextDocument, headings: bool = True, deepest: int | None = None) -> tuple[str, bool]:
     """The document as markup, and whether anything in it is formatted. A line of text that would read as a heading
-    keeps a backslash before it (release 5.28)."""
+    keeps a backslash before it (release 5.28). A paste keeps headings at levels 1 and 2 (``deepest``, release 5.249,
+    decision 1114) in a box that takes them (``headings``), and reads any other heading as bold words leading its line."""
     lines: list[str] = []
     formatted = False
     block = doc.begin()
     while block.isValid():
-        line, marked = block_markup(block, headings)
-        if block.textList() is None and not (headings and block.blockFormat().headingLevel()):
+        line, marked = block_markup(block, headings, deepest)
+        level = block.blockFormat().headingLevel()
+        if block.textList() is None and not (headings and level and (deepest is None or level <= deepest)):
             line = markup.escape_heading(line)
         lines.append(line)
         formatted = formatted or marked
@@ -1372,29 +1412,116 @@ class RichEdit(QTextEdit):
                 return
         super().keyPressEvent(event)
 
+    # ---- copying (release 5.249, the design workspace's docs/mods/notes-tasks-plan.md, release J: decision 1113) ----
+    #: Something to tell the owner, for the window's message line: a paste's pictures it didn't keep (release 5.249). The
+    #: notes page's own ``message`` (release 5.25) is the same signal, and the browse window shows it.
+    message = Signal(str)
+    #: The box's last copy: its token on the clipboard (``MARKUP_MIME``) and its markup, which a paste of it puts back.
+    _copied: tuple[str, str] | None = None
+    _copies = 0
+
+    def createMimeDataFromSelection(self):  # noqa: N802 - Qt's name
+        """A copy: the selection's plain text as Qt gives it, and HTML written from its lines for Word and Outlook
+        (``copy_html``, decision 1113), never Qt's own, which carried the theme's colours and DocRepo's own addresses. Its
+        markup is kept with a token that's this box's alone, so pasting it here puts back what was copied, its tiles,
+        checklists and headings too."""
+        from PySide6.QtCore import QByteArray
+
+        lines = self.selection_lines()
+        # Qt's own data, made in C++, its formats put in place (``text`` reads them): a QMimeData made in Python is Python's
+        # own object, still the clipboard's as the app closes, after Python has gone, and the app crashed (``ui/clip.py``).
+        mime = super().createMimeDataFromSelection()
+        mime.text()
+        for kind in mime.formats():  # Qt's own HTML, Markdown and OpenDocument, its colours and addresses DocRepo's
+            if kind != "text/plain":
+                mime.removeFormat(kind)
+        mime.setHtml(self.copy_html(lines))
+        self._copies += 1
+        token = f"{id(self)}:{self._copies}"
+        self._copied = (token, "\n".join(lines))
+        mime.setData(MARKUP_MIME, QByteArray(token.encode()))
+        return mime
+
+    def copy_html(self, lines: list[str]) -> str:
+        """The HTML a copy of ``lines`` (the box's markup) puts on the clipboard (``clip_html.page_html``)."""
+        from docrepo import clip_html
+
+        # No details=: Task details are the notes page's switch (release 5.248), so a tile here is its circle and name.
+        return clip_html.page_html(clip_html.from_markup(lines))
+
+    def selection_lines(self) -> list[str]:
+        """The selection as the box's lines (release 5.249): each line's, the first and last cut to the selection, and a
+        selection inside one line as its words alone. Nothing selected, none."""
+        c = self.textCursor()
+        if not c.hasSelection():
+            return []
+        doc = self.document()
+        start, end = c.selectionStart(), c.selectionEnd()
+        first, last = doc.findBlock(start), doc.findBlock(end)
+        if first == last and (start > first.position() or end < first.position() + first.length() - 1):
+            return [self._words_line(first, start, end)]
+        if last != first and end == last.position():  # whole lines: the line the selection ends at the start of isn't in it
+            last = last.previous()
+        if first != last and first.length() > 1 and start == first.position() + first.length() - 1:
+            first = first.next()  # nor the line it starts at the end of
+        out: list[str] = []
+        seen: set[int] = set()
+        b = first
+        while b.isValid():
+            out += self._clip_block(b, start, end, seen)
+            if b == last:
+                break
+            b = b.next()
+        return out
+
+    def _clip_block(self, block, start: int, end: int, seen: set[int]) -> list[str]:
+        """A copied line's markup, cut to the selection (``seen``: the tables already written, on the notes page)."""
+        line, _ = block_markup(block, span=(start, end))
+        if block.textList() is None and not block.blockFormat().headingLevel():
+            line = markup.escape_heading(line)
+        return [line]
+
+    def _words_line(self, block, start: int, end: int) -> str:
+        """Part of one line, copied: its words as a line of text."""
+        heading = bool(block.blockFormat().headingLevel())
+        return markup.escape_heading(markup.escape_line_start(words_between(block, start, end, marks=not heading)))
+
     # ---- pasting ----
+    def _own_copy(self, source) -> str | None:
+        """The markup of this box's own last copy, when that's what's pasted; else None."""
+        if self._copied is None:
+            return None
+        token = bytes(source.data(MARKUP_MIME)).decode(errors="ignore")
+        return self._copied[1] if token and token == self._copied[0] else None
+
     def insertFromMimeData(self, source) -> None:  # noqa: N802 - Qt's name
         """Pasted text keeps bold, italic, underline, strikethrough, highlights and lists, and nothing else (no fonts,
-        sizes or colours). Word's and Outlook's lists, which aren't real lists in their HTML, come through as release
-        5.1 reads them (``paste.html_to_text``)."""
+        sizes or colours). Since release 5.249 (decision 1114) a box that takes headings keeps a heading at level 1 or 2,
+        and a deeper one comes in as bold words leading its line (1095); Word's and Outlook's lists, which aren't real
+        lists in their HTML, are made real ones first (``paste.mso_lists_to_html``), so their marks are kept too; and the
+        message says how many pictures among the words weren't kept. The box's own copy comes back as it was copied."""
         from docrepo import diagnose, paste
 
         if source.hasImage() and not source.text().strip():  # a picture alone: kept as a file, never inside the text
             if self.takes_pictures:
                 self.image_pasted.emit(source.imageData())
             return
+        own = self._own_copy(source)
+        if own is not None:
+            diagnose.note_drag("paste", list(source.formats()), 0, 0, "its own copy")
+            self._insert_pasted(own, own=True)
+            return
         if source.hasHtml():
             raw = source.html()
-            if paste.has_mso_list(raw):
-                text = markup.from_list_lines(paste.html_to_text(raw))
-                diagnose.note_drag("paste", list(source.formats()), 0, 0, "a Word or Outlook list, from its HTML")
-            else:
-                doc = QTextDocument()
-                doc.setHtml(raw)
-                spell_out_links(doc)  # release 5.66: a link's address isn't lost with its formatting
-                text, _ = document_markup(doc, headings=False)  # a pasted heading comes in as bold text, as before
-                diagnose.note_drag("paste", list(source.formats()), 0, 0, "formatted text, from its HTML")
-            self.insert_markup(text.strip("\n"))
+            lists = paste.has_mso_list(raw)
+            doc = QTextDocument()
+            doc.setHtml(paste.mso_lists_to_html(raw) if lists else raw)
+            spell_out_links(doc)  # release 5.66: a link's address isn't lost with its formatting
+            text, _ = document_markup(doc, headings=self.takes_headings, deepest=2)
+            diagnose.note_drag("paste", list(source.formats()), 0, 0,
+                               "formatted text, from its HTML" + (", with Word's or Outlook's lists" if lists else ""))
+            self._insert_pasted(text.strip("\n"))
+            self.say_pictures_left(paste.pictures_in(raw))
         elif source.hasText():
             diagnose.note_drag("paste", list(source.formats()), 0, 0, "text")
             self.insertPlainText(paste.bullets_to_dashes(source.text()))
@@ -1410,6 +1537,47 @@ class RichEdit(QTextEdit):
             cursor.insertHtml(markup.to_html(text))
         self.setTextCursor(cursor)
 
+    def _insert_pasted(self, text: str, own: bool = False) -> None:
+        """Pasted markup in at the caret, as one step of Ctrl+Z (release 5.249): a heading as a heading, given its look,
+        unless it leads the paste into a line that has words, where it comes in as bold words, as Qt would put its words
+        in that line all the same. ``own``: the box's own copy, whose tiles to make come back as tiles."""
+        c = self.textCursor()
+        doc = self.document()
+        start, end = c.selectionStart(), c.selectionEnd()
+        here, there = doc.findBlock(start), doc.findBlock(end)
+        left = here.text()[:start - here.position()] + there.text()[end - there.position():]
+        head, sep, rest = text.partition("\n")
+        h = markup.heading_of(head)
+        if h and left.strip():
+            text = markup.marks_text([(markup.escape_inline(h[1]), frozenset({"b"}), None)]) + sep + rest
+        c.beginEditBlock()
+        first = here.blockNumber()
+        if markup.heading_of(text) and "\n" not in text:  # one heading: a line of its own, not words in the line
+            cursor = self.textCursor()
+            cursor.insertHtml(markup.to_html(text))
+            self.setTextCursor(cursor)
+        else:
+            self.insert_markup(text)
+        self._style_pasted(first, self.textCursor().blockNumber())
+        if own and self.takes_tiles:  # a tile to make comes back from its item line (release 5.245)
+            self.tiles_from_lists()
+        c.endEditBlock()
+
+    def _style_pasted(self, first: int, last: int) -> None:
+        """The look of the lines a paste put in, ``first`` to ``last`` by number: a heading's size and weight."""
+        doc = self.document()
+        for n in range(first, last + 1):
+            b = doc.findBlockByNumber(n)
+            if b.isValid() and b.blockFormat().headingLevel():
+                self.style_heading(b)
+
+    def say_pictures_left(self, count: int) -> None:
+        """Say how many pictures a paste of words left out (release 5.249, decision 1114): each one's kept when it's
+        copied on its own. Release G is to take them in where they sat."""
+        if count == 1:
+            self.message.emit("The picture among the pasted words wasn't kept: copy it on its own to paste it.")
+        elif count > 1:
+            self.message.emit(f"{count} pictures among the pasted words weren't kept: copy each on its own to paste it.")
 
 
 def spell_out_links(doc: QTextDocument) -> None:

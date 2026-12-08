@@ -198,8 +198,11 @@ def test_the_format_bar_s_heading_menu(qapp):
     assert "heading" not in FormatBar(RichEdit()).buttons  # a box that doesn't take headings has no menu
 
 
-def test_a_pasted_heading_comes_in_as_bold_text(qapp):
+def test_a_pasted_heading_comes_in_as_a_heading(qapp):
+    # Release 5.249 (decision 1114): a paste keeps levels 1 and 2; a deeper heading, retired (1095), is bold words, and
+    # so is any heading in a box that takes none. Word's heading styles aren't bold: the words are made bold here.
     doc = QTextDocument()
-    doc.setHtml("<h1>Agenda</h1><p>Item</p>")
-    assert document_markup(doc, headings=False)[0] == "**Agenda**\nItem"
-    assert document_markup(doc)[0] == "# Agenda\nItem"
+    doc.setHtml("<style>h3 {font-weight:normal}</style><h1>Agenda</h1><h2>Pumps</h2><h3>Seal <i>kit</i></h3><h4>Spares</h4><p>Item</p>")
+    assert document_markup(doc, deepest=2)[0] == "# Agenda\n## Pumps\n**Seal *kit***\n**Spares**\nItem"
+    assert document_markup(doc, headings=False)[0] == "**Agenda**\n**Pumps**\n**Seal *kit***\n**Spares**\nItem"
+    assert document_markup(doc)[0] == "# Agenda\n## Pumps\n### Seal kit\n### Spares\nItem"  # a box's own levels, as before

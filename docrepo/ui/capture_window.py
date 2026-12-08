@@ -775,6 +775,7 @@ class CaptureWindow(QWidget):
         self.content = ContentEdit()
         self.content.takes_pictures = True  # a picture pasted becomes the capture's file (release 5.27, decision 129)
         self.content.image_pasted.connect(self._picture_pasted)
+        self.content.message.connect(self._say_paste)  # pictures a paste of words left out (release 5.249)
         self.content.setMinimumHeight(120)
         self.content.setPlaceholderText(CONTENT_PLACEHOLDER)
         self.content.textChanged.connect(self._content_changed)
@@ -2955,6 +2956,15 @@ class CaptureWindow(QWidget):
             return ""
         self._add_file(FileRow(name, original, found=False), src, line, focus=line is None)
         return name
+
+    def _say_paste(self, text: str) -> None:
+        """What a paste couldn't keep (release 5.249, decision 1114: pictures among pasted words): on the pinned window's
+        message line while pinned, the window's own message line otherwise, until the next thing it says."""
+        if self.pinned and self.pin_window is not None:
+            self.pin_window.show_message(text)
+            return
+        self.error.setText(text)
+        self.error.setVisible(bool(text))
 
     def _say_unfound(self, names: list[str]) -> None:
         """While pinned, where the rows aren't in view, the pinned window's message line says it once (decision 924)."""

@@ -7,9 +7,14 @@ items keep "1." and so on), indented two spaces a level. Word and Outlook mark
 their list paragraphs with ``mso-list`` and put the bullet in a hidden span,
 which is read the same way. Bullet characters at the start of plain-text lines
 ("•", "·", "▪" and so on) become "- " too.
+
+Since release 5.249 (the design workspace's ``docs/mods/notes-tasks-plan.md``, release J) the formatted content text
+reads Word's and Outlook's lists as HTML too: ``mso_lists_to_html`` makes their list paragraphs real nested lists first,
+so their marks are kept, and ``pictures_in`` counts the pictures a paste of words leaves out.
 """
 from __future__ import annotations
 
+import html
 import re
 from html.parser import HTMLParser
 
@@ -116,6 +121,124 @@ def html_to_text(html: str) -> str:
     parser.flush()
     text = "\n".join(parser.lines)
     return re.sub(r"\n{3,}", "\n\n", text).strip("\n")
+
+
+# ---- Word's and Outlook's lists as real lists (release 5.249, the design workspace's docs/mods/notes-tasks-plan.md,
+# release J: decision 1114) ----
+#: A paragraph of Word's or Outlook's HTML: its attributes and what's in it. Their paragraphs hold no paragraph.
+_PARAGRAPH = re.compile(r"<p\b([^>]*)>(.*?)</p\s*>", re.I | re.S)
+#: A list paragraph's list and level, in its style: ``mso-list:l0 level2 lfo1``.
+_MSO_LEVEL = re.compile(r"mso-list\s*:\s*(l\d+)\s+level(\d+)", re.I)
+#: The bullet or number Word writes before a list paragraph's words, for browsers that don't know its lists: between
+#: ``<![if !supportLists]>`` and ``<![endif]>``, or the same in comments, ``<!--[if !supportLists]-->``.
+_SUPPORT_LISTS = re.compile(r"<!(?:--)?\[if\s+!supportLists\]\s*(?:--)?>(.*?)<!(?:--)?\[endif\]\s*(?:--)?>", re.I | re.S)
+#: The same marker without the condition round it: a span Word tells its own reader to skip.
+_IGNORE_SPAN = re.compile(r"<span\b[^>]*mso-list\s*:\s*Ignore[^>]*>", re.I)
+_SPAN_TAG = re.compile(r"<(/?)span\b[^>]*>", re.I)
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+
+
+def _ignored_span(inner: str) -> tuple[str, str]:
+    """A list paragraph's words without the ``mso-list:Ignore`` span that holds its marker, and that span's HTML."""
+    m = _IGNORE_SPAN.search(inner)
+    if not m:
+        return inner, ""
+    depth, at = 1, len(inner)
+    for tag in _SPAN_TAG.finditer(inner, m.end()):
+        depth += -1 if tag.group(1) else 1
+        if depth == 0:
+            at = tag.end()
+            break
+    return inner[:m.start()] + inner[at:], inner[m.start():at]
+
+
+def _without_marker(inner: str) -> tuple[str, str]:
+    """A list paragraph's words as HTML, without the bullet or number Word wrote before them, and that marker's text
+    ("·", "o", "1.", "a)")."""
+    m = _SUPPORT_LISTS.search(inner)
+    if m:
+        inner, marker = inner[:m.start()] + inner[m.end():], m.group(1)
+    else:
+        inner, marker = _ignored_span(inner)
+    words = html.unescape(re.sub(r"<[^>]*>", "", _COMMENT.sub("", marker)))
+    return inner, _SPACES.sub("", words)
+
+
+def _nested(run: list[tuple[str, int, str, str]]) -> str:
+    """A run of list paragraphs, each (its list, its level, "ul" or "ol", its words as HTML), as nested HTML lists. A new
+    list at the left, or a change between bullets and numbers at a level, starts a new list there."""
+    out: list[str] = []
+    stack: list[list] = []  # the open lists: [kind, list, whether an item is open]
+
+    def close_to(depth: int) -> None:
+        while len(stack) > depth:
+            kind, _, open_item = stack.pop()
+            out.append(("</li>" if open_item else "") + f"</{kind}>")
+
+    for list_id, level, kind, inner in run:
+        level = max(1, level)
+        close_to(level)
+        if len(stack) == level and (stack[-1][0] != kind or (level == 1 and stack[-1][1] != list_id)):
+            close_to(level - 1)
+        if len(stack) == level and stack[-1][2]:
+            out.append("</li>")
+            stack[-1][2] = False
+        while len(stack) < level:
+            out.append(f"<{kind}>")
+            stack.append([kind, list_id, False])
+        out.append(f"<li>{inner}")
+        stack[-1][2] = True
+    close_to(0)
+    return "".join(out)
+
+
+def mso_lists_to_html(raw: str) -> str:
+    """Clipboard HTML with Word's and Outlook's list paragraphs (``mso-list``, their bullet in a hidden span) made real
+    nested lists, ``<ul>`` or ``<ol>`` by their marker, so they're read as any other HTML is, with their bold, italic,
+    highlights and links kept. Everything else is left as it was; HTML with no such paragraph comes back unchanged."""
+    if not has_mso_list(raw):
+        return raw
+    out: list[str] = []
+    run: list[tuple[str, int, str, str]] = []
+    at = run_start = run_end = 0
+    for m in _PARAGRAPH.finditer(raw):
+        level = _MSO_LEVEL.search(m.group(1))
+        if not level:
+            continue  # a paragraph that isn't a list's: left as it is, and it ends a run
+        if run and _COMMENT.sub("", raw[run_end:m.start()]).strip():
+            out += [raw[at:run_start], _nested(run)]
+            at, run = run_end, []
+        if not run:
+            run_start = m.start()
+        inner, marker = _without_marker(m.group(2))
+        run.append((level.group(1).lower(), int(level.group(2)), "ol" if _MARKER.fullmatch(marker) else "ul", inner))
+        run_end = m.end()
+    if run:
+        out += [raw[at:run_start], _nested(run)]
+        at = run_end
+    out.append(raw[at:])
+    return "".join(out)
+
+
+class _Pictures(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.count = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag == "img":
+            self.count += 1
+
+
+def pictures_in(raw: str) -> int:
+    """How many pictures clipboard HTML shows among its words (release 5.249, decision 1114): its ``<img>`` tags. Word's
+    second copy of each, for its own reader, is in a comment and isn't counted."""
+    if not raw or "<img" not in raw.lower():
+        return 0
+    reader = _Pictures()
+    reader.feed(raw)
+    reader.close()
+    return reader.count
 
 
 _BULLET_LINE = re.compile(r"^([ \t]*)(?:[•·▪◦‣§●○■□➢➤✓]|o(?=\t))[ \t ]+", re.M)

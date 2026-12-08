@@ -79,7 +79,7 @@ from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import tile_edit, tokens
 from docrepo.ui.icons import icon, tinted
-from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, NUMBERED, RichEdit, block_markup
+from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
 LEFT = 28   # the gutter beside the page, where the fold arrows and the captures' marks go
 MARK = 14
@@ -2243,7 +2243,13 @@ class NotesEdit(RichEdit):
 
     # ---- copy and paste: inside the page, lines stay what they are ----
     def createMimeDataFromSelection(self):  # noqa: N802 - Qt's name
+        """A copy (release 5.249): ``RichEdit``'s, its HTML written from the page's lines with its tiles' tasks and its
+        pictures' files (``copy_html``), and the page's own token, unique to this editor (its ``id`` with its count), so
+        only this page pastes it back as its lines: the task page's editor and the workspace's could each paste the
+        other's old copy when their counts met."""
         mime = super().createMimeDataFromSelection()
+        self._copied = None  # the page's own copy is its fragment, below, not RichEdit's markup
+        mime.removeFormat(MARKUP_MIME)
         c = self.textCursor()
         doc, start, end = self.document(), c.selectionStart(), c.selectionEnd()
 
@@ -2258,14 +2264,95 @@ class NotesEdit(RichEdit):
         lst = first.textList()
         self._clip_first = (QTextBlockFormat(first.blockFormat()),
                             (lst.format().indent(), lst.format().style() in NUMBERED) if lst is not None else None)
-        mime.setData(PAGE_MIME, QByteArray(str(self._clip_token).encode()))
+        mime.setData(PAGE_MIME, QByteArray(self._clip_id().encode()))
         return mime
+
+    def _clip_id(self) -> str:
+        """The page's last copy's token: this editor's own, and which copy (release 5.249)."""
+        return f"{id(self)}:{self._clip_token}"
+
+    def copy_html(self, lines: list[str]) -> str:
+        """The HTML a copy of the page's ``lines`` puts on the clipboard (``clip_html.page_html``), with each made tile's
+        task's title and state and each picture's own file."""
+        from docrepo import clip_html
+
+        # With Task details on, a copied tile says its who and due too (decision 1113, joined with release 5.248).
+        details = self._clip_details if self.task_details else None
+        return clip_html.page_html(lines, picture=self._clip_picture, tile=self._clip_tile, details=details)
+
+    def _clip_details(self, task_id: str, fields: tile_fields.Fields) -> str:
+        """A tile's Task details for a copy, "Tom · Fri 11 Dec", as its line's end shows them (release 5.248): a made tile's
+        from its task, a tile to make's from its fields."""
+        if task_id:
+            return tile_edit.task_details(self, task_id)[0]
+        return tile_fields.details(tile_fields.field_people(fields), fields.due, tile_edit.today_of(self))[0]
+
+    def _clip_tile(self, task_id: str) -> tuple[str, bool] | None:
+        """A made tile's task, for a copy: its title, and whether it's closed."""
+        t = self.tile(task_id)
+        return (t.title, t.closed) if t is not None else None
+
+    def _clip_picture(self, document_id: str) -> tuple[str, int, int] | None:
+        """A picture's own file, for a copy, at the size the page shows it; None when there's none to read."""
+        from PySide6.QtGui import QImageReader
+
+        path = self.picture_path(document_id) if self.picture_path else None
+        if path is None or not Path(path).is_file():
+            return None
+        size = QImageReader(str(path)).size()
+        if size.width() <= 0 or size.height() <= 0:
+            return None
+        w = min(size.width(), PICTURE_WIDTH)
+        return str(Path(path).resolve()), w, max(1, round(size.height() * w / size.width()))
+
+    def _clip_block(self, block, start: int, end: int, seen: set[int]) -> list[str]:
+        """A copied line as the page keeps it, a heading's or a line of text's cut to the selection; a table once, whole;
+        a line only the notes hide (release 5.201) left out."""
+        if self.hidden_here(block):
+            return []
+        kind = self.kind(block)
+        if kind == "cell":
+            table = QTextCursor(block).currentTable()
+            if table is None or table.firstPosition() in seen:
+                return []
+            seen.add(table.firstPosition())
+            return self.table_lines(table)
+        cut = start > block.position() or end < block.position() + block.length() - 1
+        if cut and kind == "heading":
+            words = " ".join(block_markup(block, span=(start, end))[0].partition(" ")[2].split())
+            return [notes_page.heading_line(words, block.blockFormat().headingLevel())]
+        if cut and kind == "text":
+            return [notes_page.text_line(block_markup(block, span=(start, end))[0])]
+        return [self._line_out(block, kind)]
+
+    def _words_line(self, block, start: int, end: int) -> str:
+        """Part of one line, copied: its words, with their marks on a line of text or a tile's name, as a line of text."""
+        from docrepo.ui.rich_edit import words_between
+
+        marked = self.kind(block) in ("text", "tile")
+        return notes_page.text_line(markup.escape_line_start(words_between(block, start, end, marks=marked)))
+
+    def _style_pasted(self, first: int, last: int) -> None:
+        """The lines a paste from elsewhere put in, ``first`` to ``last`` by number, given their kind's look (release
+        5.249): a heading's size, room and weight, a line's spacing."""
+        doc = self.document()
+        for n in range(first, last + 1):
+            b = doc.findBlockByNumber(n)
+            if b.isValid() and self.kind(b) != "cell":
+                self.style_block(b)
 
     def _paste_html_tables(self, html: str) -> None:
         """Pasted HTML with tables: each table as a table of the page's (one line of text a cell, merged cells split, no
-        colours or widths), and the rest as lines of DocRepo's markup, in after the caret's line."""
+        colours or widths), and the rest as lines of DocRepo's markup, in after the caret's line. Since release 5.249
+        (decision 1114) a heading at level 1 or 2 stays a heading and a deeper one is bold words; Word's and Outlook's
+        lists are real lists, their marks kept; a link's address is spelled out after its words, as ``RichEdit``'s paste
+        does (5.66); and the message says how many pictures among the words weren't kept."""
+        from docrepo import paste
+        from docrepo.ui.rich_edit import spell_out_links
+
         tmp = QTextDocument()
-        tmp.setHtml(html)
+        tmp.setHtml(paste.mso_lists_to_html(html))
+        spell_out_links(tmp)
         lines: list[Line] = []
         it = tmp.rootFrame().begin()
         while not it.atEnd():
@@ -2273,10 +2360,14 @@ class NotesEdit(RichEdit):
             if frame is not None and isinstance(frame, QTextTable):
                 lines += [Line("row", x) for x in self.table_lines(frame)]
             elif b.isValid():
-                words, _ = block_markup(b)
-                if words.strip():
+                words, _ = block_markup(b, deepest=2)
+                level = b.blockFormat().headingLevel()
+                if 0 < level <= 2 and b.textList() is None and words:
+                    lines.append(Line("heading", markup.heading_of(words)[1], level))
+                elif words.strip():
                     lines.append(Line("text", words))
             it += 1
+        self.say_pictures_left(paste.pictures_in(html))
         if not lines:
             return
         c = self.textCursor()
@@ -2300,7 +2391,7 @@ class NotesEdit(RichEdit):
 
     def insertFromMimeData(self, source) -> None:  # noqa: N802 - Qt's name
         # Read as data, not hasFormat: Qt's own copy lists only its own formats, as the clipboard hands it back here.
-        ours = self._clip is not None and bytes(source.data(PAGE_MIME)).decode(errors="ignore") == str(self._clip_token)
+        ours = self._clip is not None and bytes(source.data(PAGE_MIME)).decode(errors="ignore") == self._clip_id()
         if not ours:
             files = [u.toLocalFile() for u in source.urls() if u.isLocalFile() and Path(u.toLocalFile()).is_file()] if source.hasUrls() else []
             if files:  # files dropped on the page: captures of the page's (decision 126)

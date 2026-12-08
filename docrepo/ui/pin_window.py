@@ -159,6 +159,7 @@ class PinWindow(QWidget):
         self.text.show_text_of(capture.content)  # the capture window's own text
         self.text.setPlaceholderText("Type a note, or drop files, emails or links")
         self.text.dropped.connect(self._take)
+        self.text.message.connect(self.show_message)  # pictures a paste of words left out (release 5.249)
         self.text.drag_entered = capture._drag_entered
         self.text.zone_of = lambda point: zone_at(self.width(), self.mapFromGlobal(point).x())
         lay.addWidget(self.text, 1)
