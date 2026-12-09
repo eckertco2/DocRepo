@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Fifth train of 2026-12-08
 
-Release 5.254, built 2026-12-08 and not yet on GitHub: the agent map (the design workspace's `docs/mods/agent-map-plan.md`), pages printed from docs.db for an agent reading the data root. No schema change, no new package.
+Release 5.254 alone, pushed to GitHub on Tuesday 2026-12-08 at the owner's word ("Yes, ship it"), after the fourth train of 2026-12-08 (5.248 and 5.249): the agent map (the design workspace's `docs/mods/agent-map-plan.md`), pages printed from docs.db for an agent reading the data root. The daily work writes only the file cards that are missing; Rebuild writes every one. No schema change, no new package.
 
 | Release | Date | What |
 |---|---|---|
