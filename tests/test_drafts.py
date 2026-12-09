@@ -29,6 +29,7 @@ from msg_builder import FakeAttachment, FakeEmail, build  # noqa: E402
 NOW = datetime(2026, 11, 5, 10, 42)
 INSTALLATION = "T000008"
 RIGGING = "T000012"
+PICTURE = "Picture 2026-11-05 1042.png"
 
 
 @pytest.fixture(scope="module")
@@ -247,19 +248,21 @@ def test_a_restart_keeps_a_draft_whole(window, ctx, tmp_path):
     saved = json.loads((folder / drafts.DRAFT_JSON).read_text(encoding="utf-8"))
     assert saved["draft"] == drafts.FORMAT and saved["emails"][0]["entry_id"] == "ENTRY-made-up"
     assert kept.file_count() == 5  # the email (its parts with it), the dropped file, the picture, the path and the link
+    assert saved["text_pictures"] == [{"name": PICTURE, "stored": f"pictures/1 {PICTURE}"}]  # in the text (release 5.255)
 
     again = window.again()  # a restart
     again.show_capture()
     assert again.content.toPlainText() == ""
     again.open_draft(kept.id)
     rows = {e.row.name: e for e in again.files}
-    assert again.content.toPlainText() == "Crane booking, with the vendor's email" and again.task == INSTALLATION
+    assert again.content.plain().strip() == "Crane booking, with the vendor's email" and again.task == INSTALLATION
+    assert list(again.in_text) == [PICTURE] and again.content.value()[0].split("\n")[:2] == [  # where it was put: the caret's
+        f"![{PICTURE}](capimg:{PICTURE})", "Crane booking, with the vendor's email"]
     mail = next(e for e in again.files if e.row.email)
     assert mail.email_desc.text() == "Crane for the Tuesday lift" and mail.row.email.msg_bytes == data
     assert mail.row.email.entry_id == "ENTRY-made-up"
     assert rows["Lift plan.txt"].desc.text() == "The vendor's lift plan" and not rows["Load chart.pdf"].keep.isChecked()
     assert rows["Packing list.csv"].row.part.attachment.data == b"part,qty\nshackle,4\n"
-    picture = next(e for e in again.files if e.row.part and e.row.part.pasted)
     assert "Rigging sketch.txt" in rows and rows["Rigging sketch.txt"].row.path.endswith("Rigging sketch.txt")
     assert any(e.row.path == "https://example.com/crane-booking" for e in again.files)
     # It saves as it would have before the restart, and the draft goes to Done.
@@ -273,7 +276,7 @@ def test_a_restart_keeps_a_draft_whole(window, ctx, tmp_path):
     saved = {f.name for f in m.copies if f.from_capture == c.id}
     assert f"{c.saved[:10]} Packing list.csv" in saved
     assert (ctx.data_root / "Tasks" / c.task / "Files" / f"{c.saved[:10]} Packing list.csv").read_bytes() == b"part,qty\nshackle,4\n"
-    assert (capture_folder / "attachments" / picture.row.name).read_bytes()[:4] == b"\x89PNG"
+    assert (capture_folder / "attachments" / PICTURE).read_bytes()[:4] == b"\x89PNG"
     assert listed(ctx) == []
 
 

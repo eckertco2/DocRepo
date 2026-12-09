@@ -118,13 +118,19 @@ def test_a_capture_window_picture_reaches_its_capture_s_folder_and_the_page(root
     cw = CaptureWindow(ctx)
     cw.task = "T000012"
     cw.content.setPlainText("Photo of the lug")
+    c = cw.content.textCursor()
+    c.movePosition(QTextCursor.MoveOperation.End)
+    cw.content.setTextCursor(c)
     md = QMimeData()
     md.setImageData(picture("#2e9483"))
-    cw.content.insertFromMimeData(md)  # decision 129: a file of the capture's, not inside the text
-    assert [e.row.name for e in cw.files] == ["Picture 2026-10-08 1410.png"] and cw.content.toPlainText() == "Photo of the lug"
-    from docrepo.save import CaptureDraft, save_capture
+    cw.content.insertFromMimeData(md)  # decision 129: a file of the capture's; since release 5.255 (decision 1108) in the text
+    assert cw.files == [] and list(cw.in_text) == ["Picture 2026-10-08 1410.png"]
+    assert cw.content.plain().strip() == "Photo of the lug"
+    from docrepo.save import save_capture
 
-    r = save_capture(conn, data_root, fs, SETTINGS, CaptureDraft(content="Photo of the lug", task="T000012", files=[e.row for e in cw.files]), AT)
+    draft = cw.draft()
+    assert [r.name for r in draft.files] == ["Picture 2026-10-08 1410.png"]
+    r = save_capture(conn, data_root, fs, SETTINGS, draft, AT)
     m = Model(conn)
     d = m.documents[m.captures[r.capture_id].document_ids[0]]
     assert d.capture == r.capture_id and d.description == "Rigging plan – Pasted picture – Picture 2026-10-08 1410.png"

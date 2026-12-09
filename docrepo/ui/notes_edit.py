@@ -2393,7 +2393,10 @@ class NotesEdit(RichEdit):
         # Read as data, not hasFormat: Qt's own copy lists only its own formats, as the clipboard hands it back here.
         ours = self._clip is not None and bytes(source.data(PAGE_MIME)).decode(errors="ignore") == self._clip_id()
         if not ours:
-            files = [u.toLocalFile() for u in source.urls() if u.isLocalFile() and Path(u.toLocalFile()).is_file()] if source.hasUrls() else []
+            if self.takes_drawing(source):  # a drawing from PowerPoint or Visio: its picture (release 5.255, decision 1109)
+                self.image_pasted.emit(source.imageData())
+                return
+            files =[u.toLocalFile() for u in source.urls() if u.isLocalFile() and Path(u.toLocalFile()).is_file()] if source.hasUrls() else []
             if files:  # files dropped on the page: captures of the page's (decision 126)
                 self.files_dropped.emit(files)
                 return

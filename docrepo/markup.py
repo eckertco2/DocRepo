@@ -8,6 +8,11 @@ A formatted capture's content text is kept in its capture.md as a small, readabl
 - a checklist line (release 5.26, decision 86): a list item whose text starts with a box, ``- [ ] `` or ``- [x] ``;
 - a heading (release 5.28, mods log round 4): ``# ``, ``## `` or ``### `` and its words, at levels 1 to 3, as on a
   task's notes page. Its words are kept as typed, without marks;
+- a picture or a file put among the words (release 5.255, the design workspace's ``docs/mods/notes-tasks-plan.md``,
+  release G, decision 1108): a whole line, never inside words. While the capture window holds it,
+  ``![<name>](capimg:<name>)`` for a picture and ``[File: <name>](capfile:<key>)`` for a file dropped on the text; once
+  saved, each names its document, ``![<name>](document:D…)`` and ``[File: <name>](document:D…)`` (``placed_of``). Its
+  words are none (``to_plain`` gives an empty line), so titles, Parse and populate and search read the text as before;
 - any other line is a line of text, and an empty line stays empty.
 
 A backslash keeps a character as itself: ``\\*``, ``\\~``, ``\\<``, and ``\\-`` or ``1\\.`` at a line's start, so a line of
@@ -21,6 +26,9 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from urllib.parse import quote, unquote
 
 from docrepo import colours
 
@@ -107,6 +115,96 @@ def heading_of(line: str) -> tuple[int, str] | None:
 def text_of(line: str) -> str:
     """A line of text's markup, without the backslash that keeps it from reading as a heading."""
     return line[1:] if _ESCAPED_HEADING.match(line) else line
+
+
+# ---- pictures and files among the words (release 5.255, release G, decision 1108) ----
+#: A placed line: a picture's (``!``) or a file's link, whole, to the window's own picture or file, or to its document.
+_PLACED = re.compile(r"^(!?)\[((?:[^\]\\]|\\.)*)\]\((capimg|capfile|document):(.+)\)$")
+_DOCUMENT_ID = re.compile(r"D\d+")
+_LABEL_ESCAPE = re.compile(r"\\([\]\\])")
+#: The words a file's line starts with, as a page's file line does.
+FILE_WORDS = "File: "
+#: The scheme of a picture's and a file's resource in the capture window's text (``placed_url``).
+SCHEMES = {"picture": "capimg", "file": "capfile"}
+
+
+@dataclass(frozen=True)
+class Placed:
+    """A picture or a file put among the words: its ``kind`` ("picture" or "file") and ``name``, and while the capture
+    window holds it its ``key``, which is its name there (a file's is its name with a number when two dropped files
+    have one), or once saved its ``document``."""
+
+    kind: str
+    name: str
+    key: str = ""
+    document: str = ""
+
+
+def placed_of(line: str) -> Placed | None:
+    """A placed line's picture or file, or None for any other line. A line whose words aren't the window's key, or a
+    file's that doesn't start "File: ", is words."""
+    m = _PLACED.match(line)
+    if not m:
+        return None
+    bang, label, scheme, target = m.groups()
+    kind = "picture" if bang else "file"
+    name = _LABEL_ESCAPE.sub(r"\1", label)
+    if kind == "file":
+        if not name.startswith(FILE_WORDS):
+            return None
+        name = name[len(FILE_WORDS):]
+    if scheme == "document":
+        return Placed(kind, name, document=target) if _DOCUMENT_ID.fullmatch(target) else None
+    if scheme != SCHEMES[kind] or target != name:
+        return None
+    return Placed(kind, name, key=target)
+
+
+def placed_line(kind: str, name: str, document: str = "") -> str:
+    """A picture's or a file's line: to its ``document`` once saved, else to the window's own, ``name`` its key there."""
+    label = name.replace("\\", "\\\\").replace("]", "\\]").replace("\n", " ")
+    target = f"document:{document}" if document else f"{SCHEMES[kind]}:{name}"
+    return f"![{label}]({target})" if kind == "picture" else f"[{FILE_WORDS}{label}]({target})"
+
+
+def placed_url(kind: str, key: str) -> str:
+    """The name of a picture's or a file's resource in the capture window's text: its scheme, then its key, encoded so a
+    name with ``#`` or ``?`` in it stays one name."""
+    return f"{SCHEMES[kind]}:{quote(key, safe='')}"
+
+
+def placed_key(url: str) -> tuple[str, str] | None:
+    """A resource name's (kind, key), or None for one that isn't a picture's or a file's in the capture window's text."""
+    scheme, sep, rest = url.partition(":")
+    kind = next((k for k, s in SCHEMES.items() if s == scheme), None)
+    return (kind, unquote(rest)) if kind and sep and rest else None
+
+
+def has_placed(text: str) -> bool:
+    """Whether some markup has a picture or a file among its words."""
+    return "](" in text and any(placed_of(line) for line in text.split("\n"))
+
+
+def swap_placed(text: str, documents: Mapping[str, tuple[str, str]]) -> str:
+    """The markup with each of the window's own pictures and files (by its key) made a line naming its document, from
+    ``documents`` ({key: (document ID, its name)}), as Save keeps it in capture.md (release 5.255, step 3). One whose
+    key isn't there wasn't saved, so its line goes."""
+    if "](cap" not in text:
+        return text
+    out = []
+    for line in text.split("\n"):
+        p = placed_of(line)
+        if p is None or p.document:
+            out.append(line)
+        elif p.key in documents:
+            doc, name = documents[p.key]
+            out.append(placed_line(p.kind, name, document=doc))
+    return "\n".join(out)
+
+
+def placed_words(p: Placed) -> str:
+    """A placed picture or file in words, where it can't be shown: "Picture: <name>" or "File: <name>"."""
+    return f"{'Picture: ' if p.kind == 'picture' else FILE_WORDS}{p.name}"
 
 
 def escape(text: str) -> str:
@@ -231,6 +329,9 @@ def to_plain(markup: str) -> str:
         if h:
             lines.append(h[1])
             continue
+        if placed_of(line):  # a picture or a file among the words (release 5.255): no words, its line kept
+            lines.append("")
+            continue
         line = text_of(line)
         m = LIST_LINE.match(line)
         head, rest = (line[:m.end()], line[m.end():]) if m else ("", line)
@@ -248,8 +349,9 @@ def check_of(line: str) -> bool | None:
 
 
 def is_formatted(markup: str) -> bool:
-    """Whether the markup has any list, heading or mark, so it needs keeping as markup rather than as plain text."""
-    return any(LIST_LINE.match(line) or HEADING.match(line) or any(marks for _, marks, _ in _segments(text_of(line)))
+    """Whether the markup has any list, heading, mark, or picture or file among its words (release 5.255), so it needs
+    keeping as markup rather than as plain text."""
+    return any(LIST_LINE.match(line) or HEADING.match(line) or placed_of(line) or any(marks for _, marks, _ in _segments(text_of(line)))
                for line in markup.split("\n"))
 
 
@@ -284,6 +386,12 @@ def to_html(markup: str) -> str:
             level, words = h
             out.append(f'<h{level} style="margin-top:{8 if level == 1 else 6}px; margin-bottom:2px; font-size:{HEADING_SIZES[level]}; '
                        f'font-weight:600; white-space:pre-wrap">{html.escape(words, quote=False) or "<br>"}</h{level}>')
+            continue
+        p = placed_of(line)
+        if p:  # release 5.255: the window's own picture or file drawn, by its resource; a saved one in words
+            close_to(0)
+            inner = f'<img src="{esc(placed_url(p.kind, p.key))}">' if p.key else html.escape(placed_words(p), quote=False)
+            out.append(f'<p style="margin:0; white-space:pre-wrap">{inner}</p>')
             continue
         line = text_of(line)
         m = LIST_LINE.match(line)
@@ -322,6 +430,10 @@ def to_line_html(markup: str) -> str:
         h = heading_of(line)
         if h:
             out.append(f"<b>{html.escape(h[1], quote=False)}</b>")
+            continue
+        p = placed_of(line)
+        if p:  # a picture or a file among the words (release 5.255), in words
+            out.append(html.escape(placed_words(p), quote=False))
             continue
         line = text_of(line)
         m = LIST_LINE.match(line)

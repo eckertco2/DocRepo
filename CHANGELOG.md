@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.255 | 2026-12-09 | Pictures and files in the capture window's text (release G of the design workspace's `docs/mods/notes-tasks-plan.md`, decisions 1108, 1109 and 1114's second half): a pasted picture stays where it was put, among the words, at most 560 px wide, and a file dropped on the text shows there as its icon and name, keeping its row; Save writes each on the notes page where it sat. A drawing copied from PowerPoint or Visio pastes as a picture, and Ctrl+Shift+V (or Paste words on the right-click menu) pastes the words alone; the pictures among words pasted from Word or Outlook come in where they sat. Drafts, Clear's Undo and the pinned window keep them. No schema change, no new package |
+
 ## Second train of 2026-12-09
 
 Release 5.258 alone, pushed to GitHub on Wednesday 2026-12-09 at the owner's word ("Ship it"), after the train of 2026-12-09 (5.228, 5.229 and 5.230): Task search's Enter opens the task (the design workspace's `docs/mods/task-search-open-plan.md`), a fix the owner reported that day. No schema change, no new package.

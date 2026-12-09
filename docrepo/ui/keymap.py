@@ -100,6 +100,8 @@ EDITOR_KEYS = (
                                  "not the name"),
     ("Alt+Shift+T (notes page)", "Task details: each tile's people and due date in grey at its line's end, an overdue one "
                                  "in red; kept for each page, off at first (release 5.248)"),
+    ("Ctrl+Shift+V", "Pastes the words alone, with no picture: a drawing from PowerPoint or Visio pastes as a picture with Ctrl+V, "
+                     "and as its words with this; also Paste words on the right-click menu (release 5.255)"),
 )
 
 

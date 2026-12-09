@@ -108,7 +108,7 @@ from docrepo.save import (
 )
 from docrepo.schedule import is_open, length_of, start_of, week_of
 from docrepo.tasks import KeyDateRow, hours_values, stated
-from docrepo.ui import capture_facts, confirm, tokens
+from docrepo.ui import capture_facts, confirm, text_pictures, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
@@ -158,6 +158,8 @@ _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
 #: docs/mods/paths-glossaries-meetings-plan.md, decisions 923 and 924): its row's grey note, and its tooltip after the path.
 UNFOUND_NOTE = "Not found now: kept as a link to this path"
 UNFOUND_TIP = "DocRepo couldn't reach it when it was added, so its text isn't read: Open works once it can be reached"
+#: A file dropped on the content text (release 5.255, decision 1108): its row says its line is in the text too.
+PLACED_NOTE = "Also in the text, where it was dropped."
 
 
 def existing_file(path: str) -> str | None:
@@ -603,6 +605,8 @@ class CaptureWindow(QWidget):
         self._fit_timer.setSingleShot(True)
         self._fit_timer.setInterval(0)
         self._fit_timer.timeout.connect(self._fit)
+        self.in_text: dict[str, bytes] = {}  # the text's pictures (release 5.255), set again by reset_draft
+        self._place_at: int | None = None
         self._build()
         self.reset_draft()
         # Releases 5.8's and 5.41's draft files (decision 337) move in once, at start-up, as the host is made (release 5.253,
@@ -797,7 +801,7 @@ class CaptureWindow(QWidget):
         self.content.setMinimumHeight(120)
         self.content.setPlaceholderText(CONTENT_PLACEHOLDER)
         self.content.textChanged.connect(self._content_changed)
-        self.content.dropped.connect(self.dropped)
+        self.content.dropped.connect(self._dropped_on_text)
         self.content.drag_entered = self._drag_entered
         self.content.zone_of = lambda point: zone_at(self.width(), self.mapFromGlobal(point).x())
         self.content.cursorPositionChanged.connect(self._ref_list)
@@ -1829,7 +1833,7 @@ class CaptureWindow(QWidget):
         key = (content, formatted, tuple((id(e.row), e.row.section) for e in self.files))
         if key == getattr(self, "_split_key", None):  # refresh runs on each key pressed: the parts are read once per change
             return self._split_parts
-        draft = CaptureDraft(content=content, formatted=formatted, files=[e.row for e in self.files])
+        draft = CaptureDraft(content=content, formatted=formatted, files=self._all_rows())
         names, today = self.names(), self.ctx.now().date()
 
         def read(p: CaptureDraft) -> items.Reading:
@@ -2160,8 +2164,9 @@ class CaptureWindow(QWidget):
 
     def _restore_draft(self, draft_id: str, data: dict) -> list[str]:
         """A kept draft back in the window: its words, the rest of its form and its files. Returns what couldn't come back."""
+        lost = draft_ui.restore_pictures(self, draft_id, data)  # before the words that draw them (release 5.255)
         self._restore_state(data)
-        lost = draft_ui.restore_files(self, draft_id, data)
+        lost += draft_ui.restore_files(self, draft_id, data)
         draft_ui.restore_transcript(self, draft_id, data)  # release 5.170 (decision 800)
         if not data.get("files") and data.get("file_names"):  # a draft set aside before release 5.77 kept no files
             lost += [str(n) for n in data["file_names"]]
@@ -2273,12 +2278,14 @@ class CaptureWindow(QWidget):
                  "item_ov": self.item_ov, "agenda_ticks": {str(k): v for k, v in self.agenda_ticks.items()}, "agenda_from": self.agenda_from,
                  "from_capture": self.from_capture, "form": draft_ui.form_of(self)}
         rows = [(e.row, e.src, e.line) for e in self.files]
+        pictures = dict(self.in_text)  # the text's pictures (release 5.255)
         self.reset_draft()
         self.forget_draft()
         if state["content"].strip() or state["title"].strip() or rows:
 
             def undo() -> None:
                 self.reset_draft()
+                self._put_pictures(pictures)
                 self._restore_state(state)
                 for row, src, line in rows:
                     self._add_file(row, src, line=line, focus=False)
@@ -2441,8 +2448,35 @@ class CaptureWindow(QWidget):
                          link_labels(event.mimeData()) if kind == "links" else None)
 
     def zone_dropped(self, zone: str, paths: list[str]) -> None:
-        """Files dropped on one of the two zones (release 5.145): saved in DocRepo, or linked."""
-        self.dropped("files", paths, zone)
+        """Files dropped on one of the two zones (release 5.145): saved in DocRepo, or linked. Since release 5.255 (decision
+        1108) the zone says only that: a drop whose point is over the content text puts each file's line there too."""
+        self._place_at = self._text_spot(self.zones.dropped_at)
+        if self._place_at is not None:  # the cursor goes where it was dropped, as a drop on the text puts it (release 5.32)
+            c = self.content.textCursor()
+            c.setPosition(self._place_at)
+            self.content.setTextCursor(c)
+        try:
+            self.dropped("files", paths, zone)
+        finally:
+            self._place_at = None
+
+    def _dropped_on_text(self, kind: str, paths: list[str], zone: str = "", names: Mapping[str, str] | None = None) -> None:
+        """A drop that reached the content text itself, its cursor where it was dropped: files get their lines there
+        (release 5.255)."""
+        self._place_at = self.content.textCursor().position() if kind == "files" else None
+        try:
+            self.dropped(kind, paths, zone, names)
+        finally:
+            self._place_at = None
+
+    def _text_spot(self, point: QPoint | None) -> int | None:
+        """Where in the content text a drop at ``point`` (on the screen) lands, or None when it isn't over the text."""
+        if point is None or not self.content.isVisible():
+            return None
+        here = self.content.viewport().mapFromGlobal(point)
+        if not self.content.viewport().rect().contains(here):
+            return None
+        return self.content.cursorForPosition(here).position()
 
     def dropped(self, kind: str, paths: list[str], zone: str = "", names: Mapping[str, str] | None = None) -> None:
         """What a drop on the window, the content text or the pinned window brought: files, an Outlook email, web links,
@@ -2589,6 +2623,12 @@ class CaptureWindow(QWidget):
         # The agenda a new meeting's notes work through, brought by a Today meeting's row (release 5.223, decision 984):
         # a person's or a task's ID. Kept when Meeting is unticked or another task picked; a fresh window drops it.
         self.agenda_from: str | None = None
+        # The pictures pasted in the content text (release 5.255, the design workspace's docs/mods/notes-tasks-plan.md,
+        # release G, decision 1108): each one's PNG, by its name, the key of its line. Kept while the window's capture is,
+        # so Undo can bring a line back; only those whose line is in the text are saved.
+        self.in_text = {}
+        # Where files dropped on the content text go in it (release 5.255): a position in the text, while a drop is added.
+        self._place_at = None
         self._names = None
         self._meet_name_typed = False
         self.meet_name.clear()
@@ -2856,7 +2896,7 @@ class CaptureWindow(QWidget):
             meeting = f"<b>{esc(typed)}</b>" if typed else "the meeting (name it first)"
             target = self.notes_agenda(m)  # a new meeting's too, when its row brought one (release 5.223)
             done = sum(self._discussed(a) for a in m.open_items_for(target)) if target else 0
-            held = held_text([e.row for e in self.files])  # the notes' files go with them, on the meeting (release 5.135)
+            held = held_text(self._all_rows())  # the notes' files go with them, on the meeting (release 5.135)
             with_files = f", with {held}" if held else ""
             return (f"Save keeps these notes on {name}{with_files}." if case == "oneoff" else
                     f"Save makes {meeting}, a meeting {'under ' + name if t else 'at the top level'}, In progress until you close it, and keeps "
@@ -2892,7 +2932,7 @@ class CaptureWindow(QWidget):
             parts.append(f"updates {name}: " + (f"{n_changes} changed field{'s go' if n_changes > 1 else ' goes'} into its history" if n_changes
                                                    else "this goes into its history" if text else "nothing has changed yet"))
         targets = self._targets()
-        if note and not new and t and not upd and not self.files and not self.summary.toPlainText().strip():
+        if note and not new and t and not upd and not self._all_rows() and not self.summary.toPlainText().strip():
             # Text alone is no capture (release 5.69, the notes workspace plan's decision 345): it goes on the task's page.
             parts.append("adds this " + self._lands_where(m, name))
         elif note and not new:
@@ -3070,6 +3110,7 @@ class CaptureWindow(QWidget):
         file all the same, its row saying so (release 5.214, decisions 923 and 924)."""
         unfound: list[str] = []
         folders_linked = []
+        placed: list[FileEntry] = []  # files dropped on the content text, which get a line there too (release 5.255)
         for p in paths:
             path = Path(p)
             if path.suffix.lower() == ".msg":
@@ -3096,7 +3137,9 @@ class CaptureWindow(QWidget):
             elif not is_file:  # not there now, or can't be reached: kept, linked (release 5.214, decision 923)
                 unfound += [name] if (name := self._add_unfound(str(path), "dropped")) else []
             elif not any((e.row.path or "").lower() == to_unc(str(path)).lower() for e in self.files):
-                self._add_file(FileRow(path.name, to_unc(str(path)), save_a_copy=saved), "dropped")
+                self._add_file(FileRow(path.name, to_unc(str(path)), save_a_copy=saved), "dropped", focus=self._place_at is None)
+                placed.append(self.files[-1])
+        self._place_files(placed)
         if self.pinned and self.pin_window is not None and (unfound or folders_linked):  # its rows aren't in view: it says so
             said = [unfound_words(unfound)] * bool(unfound)
             said += [f"{and_list(folders_linked)}: a folder isn't copied, so it's linked."] * bool(folders_linked)
@@ -3241,6 +3284,8 @@ class CaptureWindow(QWidget):
                            else "A program handed it over, with no place on disk to link to, so it's saved in DocRepo.")
         if not row.found:  # release 5.214 (decision 924): the row says it, rather than an error line
             return UNFOUND_NOTE
+        if row.placed:  # dropped on the text (release 5.255): its line is there too
+            return (f"Already tracked as {doc_id}, so that record is reused. " if doc_id else "") + PLACED_NOTE
         if doc_id:
             return f"Already tracked as {doc_id}, so that record is reused."
         if link:
@@ -3255,21 +3300,91 @@ class CaptureWindow(QWidget):
         return ""  # a file stays where it is, as files do (decision 434): only what's different is said
 
     def _picture_pasted(self, image) -> None:
-        """A picture pasted in the content text (release 5.27, decision 129): a file of the capture's, as a dropped file is,
-        written as a PNG in the capture's attachments folder when it's saved, and shown on its task's notes page."""
-        from docrepo.layer0 import Part
-        from docrepo.save import Attachment
+        """A picture pasted in the content text (release 5.27, decision 129): a file of the capture's, written as a PNG in
+        the capture's attachments folder when it's saved, and shown on its task's notes page. Since release 5.255 (the
+        design workspace's docs/mods/notes-tasks-plan.md, release G, decision 1108) it stays in the text where it was put,
+        on a line of its own, with no row in the file list, and the page shows it there too. Taking its line out takes it
+        out of the capture; Undo brings it back."""
         from docrepo.ui.rich_edit import png_bytes
 
         data = png_bytes(image)
-        taken = {e.row.name for e in self.files}
+        taken = {e.row.name for e in self.files} | set(self.in_text)
         base = f"Picture {self.ctx.now():%Y-%m-%d %H%M}"
         name, n = f"{base}.png", 2
         while name in taken:
             name, n = f"{base} ({n}).png", n + 1
+        self.in_text[name] = data
+        text_pictures.put_picture(self.content, name, image if not hasattr(image, "toImage") else image.toImage())
+        text_pictures.insert(self.content, "picture", name)
+        self.content.setFocus()
+
+    def _put_pictures(self, pictures: Mapping[str, bytes]) -> list[str]:
+        """Pictures of the text back (a draft's, or Clear's Undo), each by its name, before or after its line: returns the
+        names whose PNG couldn't be read."""
+        from PySide6.QtGui import QImage
+
+        lost = []
+        for name, data in pictures.items():
+            image = QImage.fromData(data, "PNG")
+            if image.isNull():
+                lost.append(name)
+                continue
+            self.in_text[name] = data
+            text_pictures.put_picture(self.content, name, image)
+        text_pictures.refresh(self.content)
+        return lost
+
+    def _text_rows(self) -> list[FileRow]:
+        """The pictures whose lines are in the content text, as Save takes them (release 5.255): a row each, as a pasted
+        picture's was, with its line's key; with no task picked, it goes with the # section its line is in (decision 30)."""
+        from docrepo.save import Attachment
+
         fs = self.ctx.fs
-        attachment = Attachment(name, save=lambda target, data=data: fs.write_picture(target, data), size=len(data))
-        self._add_file(FileRow(name, None, part=Part("picture", name, attachment=attachment, size=len(data), pasted=True)), "pasted")
+        rows = []
+        reading = None
+        doc = self.content.document()
+        block = doc.begin()
+        while block.isValid():
+            for kind, name in text_pictures.placed_in(block):
+                data = self.in_text.get(name)
+                if kind != "picture" or data is None or any(r.name == name for r in rows):
+                    continue
+                attachment = Attachment(name, save=lambda target, data=data: fs.write_picture(target, data), size=len(data))
+                row = FileRow(name, None, part=Part("picture", name, attachment=attachment, size=len(data), pasted=True), placed=name)
+                if not self.task and not self.from_capture:
+                    if reading is None:
+                        reading = items.read(self.content.plain(), self.names(), self.ctx.now().date())
+                    row.section = " ".join(items.section_tasks_at(reading, block.blockNumber())) or None
+                rows.append(row)
+            block = block.next()
+        return rows
+
+    def _all_rows(self) -> list[FileRow]:
+        """Every file Save would keep: the rows, then the pictures in the text (release 5.255)."""
+        return [e.row for e in self.files] + (self._text_rows() if self.in_text else [])
+
+    def _place_files(self, entries: list[FileEntry]) -> None:
+        """Files dropped on the content text (release 5.255, decision 1108): each keeps its row, with its Save or link switch
+        and its description, and gets a line where it was dropped, its icon and its name. Taking the line out leaves the
+        row; removing the row takes its line out."""
+        if self._place_at is None or not entries:
+            return
+        c = self.content.textCursor()
+        c.setPosition(min(self._place_at, max(0, self.content.document().characterCount() - 1)))
+        self.content.setTextCursor(c)
+        taken = {e.row.placed for e in self.files if e.row.placed} | set(self.in_text)
+        for entry in entries:
+            key, n = entry.row.name, 2
+            stem, dot, ext = entry.row.name.rpartition(".")
+            while key in taken:
+                key, n = (f"{stem} ({n}).{ext}" if dot else f"{entry.row.name} ({n})"), n + 1
+            taken.add(key)
+            entry.row.placed = key
+            text_pictures.put_file(self.content, key, entry.row.name, entry.row.path)
+            text_pictures.insert(self.content, "file", key, entry.row.path or entry.row.name)
+            if entry.note is not None:
+                entry.note.setText(self._file_note(entry.row, entry.doc, False))
+        self._place_at = self.content.textCursor().position()
 
     def _add_file(self, row: FileRow, src: str, line: str | None = None, focus: bool = True) -> None:
         m = self.ctx.model()
@@ -3318,6 +3433,9 @@ class CaptureWindow(QWidget):
         name.setAccessibleName(f"{label} {row.name}")
         top.addWidget(name)
         entry.note = QLabel(self._file_note(row, doc.id if doc else None, link), objectName="hint")
+        if row.placed and not text_pictures.holds(self.content, "file", row.placed):
+            text_pictures.put_file(self.content, row.placed, row.name, row.path)  # a draft's, or Clear's Undo (release 5.255)
+            text_pictures.refresh(self.content)  # its line was laid out before it could be drawn
         if not row.found:
             entry.note.setToolTip(UNFOUND_TIP)
         top.addWidget(entry.note, 1)
@@ -3413,6 +3531,8 @@ class CaptureWindow(QWidget):
             self._setting = True
             self.content.remove_line(entry.line)  # the rest keeps its formatting
             self._setting = False
+        if from_content and entry.row.placed:  # a file dropped on the text: its line goes with its row (release 5.255)
+            text_pictures.remove(self.content, "file", entry.row.placed)
         if sum(e.desc is not None for e in self.files) < 2:
             self.same_all.setChecked(False)
         if entry.row.email is not None and self._follow_conversation():
@@ -3844,7 +3964,7 @@ class CaptureWindow(QWidget):
         summary_type = self._summary_types[self.prompt_type.currentIndex()].name if not self.summary_field.isHidden() and self._summary_types else None
         content, formatted = self.content.value()
         return CaptureDraft(
-            content=content, formatted=formatted, task=self.task, types=set(self.types), files=self._file_rows(),
+            content=content, formatted=formatted, task=self.task, types=set(self.types), files=self._file_rows() + self._text_rows(),
             agenda=self._targets(), summary=self.summary.toPlainText() if not self.summary_field.isHidden() else "",
             summary_type=summary_type, new_task=new, update=self.update_changes(t) if "update" in self.types else {},
             update_key_dates=self.update_key_dates() if "update" in self.types and t else None,

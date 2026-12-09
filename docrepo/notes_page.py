@@ -518,7 +518,7 @@ def block(model: Model, stories, c: Capture, task_id: str, content: str | None, 
         text = capture_markup(c, content, c.title if c.created_task == task_id else "", task_id, rw.lines)
     docs = [model.documents[d] for d in c.document_ids if d in model.documents]
     descriptions = {_plain_words(d.description) for d in docs if d.description and not made_up(d.description, d.name)}
-    words = [w for x in text if (w := _plain_words(x))]
+    words = [w for x in text if not _placed(x) and (w := _plain_words(x))]  # a picture's or a file's line isn't words (5.255)
     if words and all(w in descriptions for w in words):
         text = []
     text += list(rw.after)
@@ -534,21 +534,59 @@ def block(model: Model, stories, c: Capture, task_id: str, content: str | None, 
         if named:
             text = section_pointers(text, named, model)
     label = caption_label(stories, c, task_id)
-    out = [] if captionless(c, label, text, model) else [caption_line(caption_text(c, label), c.id)]
-    out += text
+    shown, placed, words = in_place(text, c, model)
+    if placed and not words:  # only its files, among no words of its own: a run of file lines, as before release 5.255
+        shown = [line for line in shown if line.strip()]
+    out = [] if captionless(c, label, words, model) else [caption_line(caption_text(c, label), c.id)]
+    out += shown
     for d in c.document_ids:
         doc = model.documents.get(d)
-        if doc is None:
-            continue
-        if c.page_made or is_picture(c, doc.name):
-            # A picture (or a file put on the page) as a list item, its description under it (decisions 124 to 126);
-            # a description DocRepo made up shows as an empty line, to be written.
-            kind = "picture" if doc.name.lower().endswith(PICTURES) else "attachment"
-            out.append(item_line(kind, doc.name if kind == "picture" else f"File: {doc.name}", d))
-            out.append("  - " + ("" if made_up(doc.description, doc.name) else markup.escape_inline(" ".join((doc.description or "").split()))))
-        else:
-            out.append(file_line(f"File: {doc.name}" + (f", {doc.description}" if doc.description else ""), d))
+        if doc is not None and d not in placed:
+            out += document_lines(c, doc)
     return out
+
+
+def document_lines(c: Capture, doc) -> list[str]:
+    """A capture's file on its block: a picture (or a file put on the page) as a list item, its description under it
+    (decisions 124 to 126), a description DocRepo made up an empty line, to be written; any other file as a file line,
+    its description after its name."""
+    if c.page_made or is_picture(c, doc.name):
+        kind = "picture" if doc.name.lower().endswith(PICTURES) else "attachment"
+        return [item_line(kind, doc.name if kind == "picture" else f"File: {doc.name}", doc.id),
+                "  - " + ("" if made_up(doc.description, doc.name) else markup.escape_inline(" ".join((doc.description or "").split())))]
+    return [file_line(f"File: {doc.name}" + (f", {doc.description}" if doc.description else ""), doc.id)]
+
+
+def _placed(line: str) -> markup.Placed | None:
+    """A page line of a capture's text that's a picture's or a file's line from the capture window (release 5.255)."""
+    if "](document:D" not in line:
+        return None
+    x = read_line(line)
+    return markup.placed_of(x.text) if x.kind == "text" else None
+
+
+def in_place(text: list[str], c: Capture, model: Model) -> tuple[list[str], set[str], list[str]]:
+    """A block's text with each picture and file put among its words in the capture window (release 5.255, the design
+    workspace's ``docs/mods/notes-tasks-plan.md``, release G, decision 1108) written where it sits, as its line after
+    the text would be (``document_lines``); the documents written so, which aren't written after the text again; and the
+    text's lines with words, without them, which decide its caption as before. A text with no such line (every capture
+    saved before) is as it was."""
+    if not any("](document:D" in line for line in text):
+        return text, set(), text
+    out: list[str] = []
+    words: list[str] = []
+    placed: set[str] = set()
+    for line in text:
+        p = _placed(line)
+        doc = model.documents.get(p.document) if p is not None and p.document else None
+        if doc is None or doc.id in placed:
+            out.append(line)
+            if line.strip():
+                words.append(line)
+            continue
+        placed.add(doc.id)
+        out += document_lines(c, doc)
+    return out, placed, words
 
 
 def is_picture(c: Capture, name: str) -> bool:

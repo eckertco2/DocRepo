@@ -42,13 +42,13 @@ import re
 from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSizeF, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontInfo, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QTextBlockFormat,
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontInfo, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QTextBlockFormat,
                            QTextCharFormat, QTextCursor, QTextDocument, QTextFormat, QTextListFormat)
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QTextEdit, QToolButton, QWidget
 
 from docrepo import markup
 from docrepo.ui.icons import icon
-from docrepo.ui import tile_bubbles, tile_edit, tokens
+from docrepo.ui import text_pictures, tile_bubbles, tile_edit, tokens
 
 #: The new look's icons on the format bar (decision 4): the highlight, the lists and the checklist.
 ICONS = {"mark": "highlight", "ul": "bullets", "ol": "numbers", "check": "checklist"}
@@ -166,7 +166,23 @@ def block_markup(block, headings: bool = True, deepest: int | None = None,
     off (pasted HTML in a box without them), a heading's line is read as its words in bold, with their marks; so is a
     heading deeper than ``deepest`` (release 5.249: a paste keeps levels 1 and 2, and a deeper one comes in as bold words
     leading its line, decision 1095). ``span`` (a copy's selection, release 5.249) cuts the line to the part it covers. A
-    tile (release 5.245) is its item line, whole."""
+    tile (release 5.245) is its item line, whole. A picture or a file line in the capture window's text (release 5.255,
+    decision 1108) is its own line, ``![<name>](capimg:<name>)``; one on a line with words (typed beside it) comes after
+    them, as a line of its own."""
+    placed = text_pictures.placed_lines(block)
+    if placed:
+        lo, hi = _span_of(block, span)
+        if not span or (lo <= block.position() and hi >= block.position() + block.length() - 1):
+            words = block.text().replace(text_pictures.OBJECT, "").strip()
+            line = _block_markup(block, headings, deepest, span)[0].replace(text_pictures.OBJECT, "") if words else ""
+            return "\n".join([line] * bool(words) + placed), True
+        text, formatted = _block_markup(block, headings, deepest, span)  # part of its words: without the picture
+        return text.replace(text_pictures.OBJECT, ""), formatted
+    return _block_markup(block, headings, deepest, span)
+
+
+def _block_markup(block, headings: bool = True, deepest: int | None = None,
+                  span: tuple[int, int] | None = None) -> tuple[str, bool]:
     if tile_edit.is_tile(block):
         line = tile_edit.line_of(block)
         return line, bool(line)
@@ -299,7 +315,9 @@ class RichEdit(QTextEdit):
             "Alt+Shift+Right": lambda: self.indent_item(1), "Alt+Shift+Left": lambda: self.indent_item(-1),
             "Ctrl+1": self.toggle_checklist,  # OneNote's to-do key (release 5.26, decision 86)
             # release 5.7's keys, kept (decision 56)
-            "Ctrl+Shift+X": self.toggle_strike, "Ctrl+Shift+H": self.toggle_highlight, "Ctrl+Shift+L": bullets, "Ctrl+Shift+O": numbers}
+            "Ctrl+Shift+X": self.toggle_strike, "Ctrl+Shift+H": self.toggle_highlight, "Ctrl+Shift+L": bullets, "Ctrl+Shift+O": numbers,
+            # The words alone, never a picture (release 5.255, the design workspace's notes plan, release G: decision 1109).
+            "Ctrl+Shift+V": self.paste_words}
         if self.takes_headings:  # OneNote's heading keys, as on the notes page (release 5.28)
             self._keys.update({f"Ctrl+Alt+{n}": (lambda n=n: self.set_heading(n)) for n in range(4)})
         if self.takes_tiles:  # a tile you type (release 5.245, decision 1084); Ctrl+T was free in both boxes
@@ -520,7 +538,13 @@ class RichEdit(QTextEdit):
         if self.bubbles is not None:
             self.bubbles.close()
         super().clear()
+        text_pictures.forget(self)  # its pictures went with the document's resources (release 5.255)
         self.setCurrentCharFormat(QTextCharFormat())
+
+    def loadResource(self, kind: int, url):  # noqa: N802 - Qt's name
+        """A picture or a file line in the text (release 5.255, ``text_pictures``) that Qt asks for again."""
+        found = text_pictures.load(self, url)
+        return found if found is not None else super().loadResource(kind, url)
 
     # ---- the value ----
     def value(self) -> tuple[str, bool]:
@@ -1431,7 +1455,8 @@ class RichEdit(QTextEdit):
         # Qt's own data, made in C++, its formats put in place (``text`` reads them): a QMimeData made in Python is Python's
         # own object, still the clipboard's as the app closes, after Python has gone, and the app crashed (``ui/clip.py``).
         mime = super().createMimeDataFromSelection()
-        mime.text()
+        if text_pictures.OBJECT in mime.text():  # a picture or a file line in the text (release 5.255) isn't a character
+            mime.setText(mime.text().replace(text_pictures.OBJECT, ""))
         for kind in mime.formats():  # Qt's own HTML, Markdown and OpenDocument, its colours and addresses DocRepo's
             if kind != "text/plain":
                 mime.removeFormat(kind)
@@ -1494,22 +1519,86 @@ class RichEdit(QTextEdit):
         token = bytes(source.data(MARKUP_MIME)).decode(errors="ignore")
         return self._copied[1] if token and token == self._copied[0] else None
 
+    #: Ctrl+Shift+V or Paste words is pasting (release 5.255, decision 1109): the clipboard's words alone, never a picture.
+    _words_only = False
+
+    def paste_words(self) -> None:
+        """Ctrl+Shift+V, and the right-click menu's Paste words (release 5.255, the design workspace's notes plan, release
+        G: decision 1109): what's on the clipboard, pasted as words, with no picture, from any program."""
+        if self.isReadOnly():
+            return
+        from PySide6.QtGui import QGuiApplication
+
+        source = QGuiApplication.clipboard().mimeData()
+        if source is not None:
+            self.insert_words(source)
+            self.ensureCursorVisible()
+
+    def insert_words(self, source) -> None:
+        """A paste of ``source``'s words alone: through the paste a box always makes, with its pictures left out."""
+        self._words_only = True
+        try:
+            self.insertFromMimeData(source)
+        finally:
+            self._words_only = False
+
+    def takes_drawing(self, source) -> bool:
+        """Whether a paste is a drawing this box takes as its picture (release 5.255, decision 1109): a shape copied from
+        PowerPoint or Visio, its HTML saying so, with its picture beside it. Word's, Outlook's and Excel's copies often
+        carry a picture beside their HTML too, and paste as their words: the HTML alone decides."""
+        from docrepo import paste
+
+        return (self.takes_pictures and not self._words_only and source.hasImage() and source.hasHtml()
+                and paste.is_drawing(source.html()))
+
+    def createStandardContextMenu(self, position=None):  # noqa: N802 - Qt's name
+        """The usual right-click menu, with Paste words (Ctrl+Shift+V, release 5.255) after Paste."""
+        menu = super().createStandardContextMenu() if position is None else super().createStandardContextMenu(position)
+        if not self.isReadOnly():
+            paste_action = next((a for a in menu.actions() if a.objectName() == "edit-paste"), None)
+            words = QAction("Paste words\tCtrl+Shift+V", menu)
+            words.setObjectName("edit-paste-words")
+            words.setEnabled(self.canPaste())
+            words.triggered.connect(lambda _=False: self.paste_words())
+            actions = menu.actions()
+            after = actions[actions.index(paste_action) + 1] if paste_action in actions and actions.index(paste_action) + 1 < len(actions) else None
+            if after is None:
+                menu.addAction(words)
+            else:
+                menu.insertAction(after, words)
+        return menu
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """The usual menu, with Paste words (release 5.255). Kept, so tests can reach it."""
+        self._menu = self.createStandardContextMenu(event.pos())
+        self._menu.popup(event.globalPos())
+
     def insertFromMimeData(self, source) -> None:  # noqa: N802 - Qt's name
         """Pasted text keeps bold, italic, underline, strikethrough, highlights and lists, and nothing else (no fonts,
         sizes or colours). Since release 5.249 (decision 1114) a box that takes headings keeps a heading at level 1 or 2,
         and a deeper one comes in as bold words leading its line (1095); Word's and Outlook's lists, which aren't real
-        lists in their HTML, are made real ones first (``paste.mso_lists_to_html``), so their marks are kept too; and the
-        message says how many pictures among the words weren't kept. The box's own copy comes back as it was copied."""
+        lists in their HTML, are made real ones first (``paste.mso_lists_to_html``), so their marks are kept too. The box's
+        own copy comes back as it was copied.
+
+        Since release 5.255 (the design workspace's notes plan, release G), in a box that takes pictures: a drawing from
+        PowerPoint or Visio comes in as its picture (``takes_drawing``, decision 1109), and each picture among pasted
+        words that's a file there to read (Word and Outlook put a copy's pictures in temporary files) comes in where it
+        sat (1114), each to ``image_pasted`` in turn. The message says how many pictures among the words weren't kept.
+        ``insert_words`` (Ctrl+Shift+V) takes no picture."""
         from docrepo import diagnose, paste
 
-        if source.hasImage() and not source.text().strip():  # a picture alone: kept as a file, never inside the text
-            if self.takes_pictures:
+        if source.hasImage() and not source.text().strip():  # a picture alone: the box's window keeps it
+            if self.takes_pictures and not self._words_only:
                 self.image_pasted.emit(source.imageData())
             return
         own = self._own_copy(source)
         if own is not None:
             diagnose.note_drag("paste", list(source.formats()), 0, 0, "its own copy")
-            self._insert_pasted(own, own=True)
+            self._insert_pasted(text_pictures.keep_held(self, own), own=True)
+            return
+        if self.takes_drawing(source):
+            diagnose.note_drag("paste", list(source.formats()), 0, 0, "a drawing, as its picture")
+            self.image_pasted.emit(source.imageData())
             return
         if source.hasHtml():
             raw = source.html()
@@ -1517,20 +1606,91 @@ class RichEdit(QTextEdit):
             doc = QTextDocument()
             doc.setHtml(paste.mso_lists_to_html(raw) if lists else raw)
             spell_out_links(doc)  # release 5.66: a link's address isn't lost with its formatting
+            found = text_pictures.take_files(doc) if self.takes_pictures and not self._words_only else []
             text, _ = document_markup(doc, headings=self.takes_headings, deepest=2)
             diagnose.note_drag("paste", list(source.formats()), 0, 0,
-                               "formatted text, from its HTML" + (", with Word's or Outlook's lists" if lists else ""))
-            self._insert_pasted(text.strip("\n"))
-            self.say_pictures_left(paste.pictures_in(raw))
+                               "formatted text, from its HTML" + (", with Word's or Outlook's lists" if lists else "")
+                               + (f", {len(found)} of its pictures in place" if found else ""))
+            self._insert_with_pictures(text.strip("\n"), found)
+            if not self._words_only:
+                self.say_pictures_left(max(0, paste.pictures_in(raw) - len(found)))
         elif source.hasText():
             diagnose.note_drag("paste", list(source.formats()), 0, 0, "text")
             self.insertPlainText(paste.bullets_to_dashes(source.text()))
         else:
             super().insertFromMimeData(source)
 
+    def _insert_with_pictures(self, text: str, pictures: list) -> None:
+        """Pasted markup with the pictures ``text_pictures.take_files`` found among its words: the words before each, then
+        the picture, to ``image_pasted`` for the box's window to put at the caret, then on; one step of Ctrl+Z."""
+        if not pictures:
+            self._insert_pasted(text)
+            return
+        c = self.textCursor()
+        c.beginEditBlock()
+        chunk: list[str] = []
+        after_picture = False
+
+        def flush() -> None:
+            nonlocal after_picture
+            words = "\n".join(chunk).strip("\n")
+            chunk.clear()
+            if words:
+                spare = self._after_picture() if after_picture else None
+                self._insert_pasted(words)
+                if spare is not None:
+                    self._drop_spare(spare)
+                after_picture = False
+
+        for line in text.split("\n"):
+            n = text_pictures.mark_of(line)
+            if n is None or n >= len(pictures):
+                chunk.append(line)
+                continue
+            flush()
+            self.image_pasted.emit(pictures[n])
+            after_picture = True
+        flush()
+        c.endEditBlock()
+
+    def _after_picture(self) -> int | None:
+        """After a picture a paste brought in, the words that follow go on a new line of text: on a notes page, after the
+        empty line under the picture for what it shows, where the caret was left. Returns that empty line's number, which
+        the words may leave behind them (``_drop_spare``), or None when the caret's line has words."""
+        c = self.textCursor()
+        b = c.block()
+        if b.text().strip():
+            return None
+        if b.textList() is not None:
+            c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            c.insertBlock(QTextBlockFormat(), QTextCharFormat())
+            self.setTextCursor(c)
+        return self.textCursor().blockNumber()
+
+    def _drop_spare(self, n: int) -> None:
+        """The empty line ``n`` a picture left for the words after it, when they came in as lines of their own below it (a
+        list does): it goes."""
+        b = self.document().findBlockByNumber(n)
+        if not b.isValid() or b.text() or b.textList() is not None or b == self.textCursor().block() or not b.next().isValid():
+            return
+        c = QTextCursor(b)
+        c.movePosition(QTextCursor.MoveOperation.NextBlock, QTextCursor.MoveMode.KeepAnchor)
+        keep_block, keep_char = b.next().blockFormat(), b.next().charFormat()
+        lst = b.next().textList()
+        c.removeSelectedText()
+        c.setBlockFormat(keep_block)
+        c.setBlockCharFormat(keep_char)
+        if lst is not None and c.block().textList() is None:
+            lst.add(c.block())
+
     def insert_markup(self, text: str) -> None:
-        """Put markup in at the cursor: one plain line goes into the line, anything more as its own lines."""
+        """Put markup in at the cursor: one plain line goes into the line, anything more as its own lines; a picture or
+        a file line (release 5.255) on a line of its own."""
         cursor = self.textCursor()
+        p = markup.placed_of(text) if "\n" not in text else None
+        if p is not None and p.key:
+            text_pictures.insert(self, p.kind, p.key)
+            return
         if "\n" not in text and not markup.LIST_LINE.match(text):
             cursor.insertHtml(f'<span style="white-space:pre-wrap">{markup.inline_html(text)}</span>')
         else:
@@ -1573,7 +1733,9 @@ class RichEdit(QTextEdit):
 
     def say_pictures_left(self, count: int) -> None:
         """Say how many pictures a paste of words left out (release 5.249, decision 1114): each one's kept when it's
-        copied on its own. Release G is to take them in where they sat."""
+        copied on its own. Since release 5.255 (release G) a box that takes pictures brings in those it can read where
+        they sat, so this says only the rest: a picture file that isn't there any more, or one on a web page, which
+        DocRepo never fetches, or any picture in a box that takes none."""
         if count == 1:
             self.message.emit("The picture among the pasted words wasn't kept: copy it on its own to paste it.")
         elif count > 1:

@@ -166,6 +166,10 @@ class FileRow:
     #: path DocRepo couldn't reach when it was added (a LAN drive or a synced folder that isn't there at that moment). It's
     #: kept as a linked file all the same: Save links it, reads nothing from it and asks nothing about it.
     found: bool = True
+    #: Release 5.255 (the design workspace's docs/mods/notes-tasks-plan.md, release G, decision 1108): the key of its line
+    #: in the content text, ``markup.placed_line``'s, for a picture pasted there (which has no row in the window) or a file
+    #: dropped there. Save makes that line name the file's document (``markup.swap_placed``). "" for any other.
+    placed: str = ""
 
     @property
     def described(self) -> bool:
@@ -634,7 +638,8 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     if draft.meeting and not meet_name:
         raise SaveError("Name the meeting first: Save makes it as a task.", "meeting")
     words = draft.words()
-    formatted = draft.formatted and bool(words)
+    # A picture or a file line among the words (release 5.255) is markup, with words or not.
+    formatted = draft.formatted and (bool(words) or markup.has_placed(draft.content))
     content = draft.content.strip() if formatted else words
     emails = [f.email for f in draft.files if f.email]
     # Items (release 5.8): read from the content text's words, never from an email. capture.md keeps each @ and # with
@@ -787,6 +792,13 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             # its Replace row alone, and any other row that reaches it is left out (the review of 2026-11-30, ruling 1).
             answers = _answers(model0, draft, data_root)
             being_replaced = {a.doc for a in answers.values() if a.place is not None}
+            # Each line of the content text a picture or a file holds (release 5.255): its document, and its name.
+            placed: dict[str, tuple[str, str]] = {}
+
+            def put_in_place(row: FileRow, doc: str) -> None:
+                if row.placed:
+                    placed[row.placed] = (doc, str(conn.execute("SELECT name FROM documents WHERE id = ?", (doc,)).fetchone()["name"]))
+
             for position, row in enumerate(draft.files):
                 if not row.described:
                     continue  # an email's own row is its text and its .msg file; an unticked part is left out
@@ -796,6 +808,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     doc = str(draft.shared[id(row)])
                     if not conn.execute("SELECT 1 FROM capture_documents WHERE capture = ? AND document = ?", (capture_id, doc)).fetchone():
                         captures.link_document(conn, capture_id, doc, save_a_copy=row.save_a_copy, extract=row.extract)
+                    put_in_place(row, doc)
                     continue
                 typed = row.description.strip()
                 desc = typed or default_description(row, holder_title)
@@ -822,6 +835,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     _link_answered(conn, capture_id, doc, saved=answered.place is not None, extract=row.extract)
                     if id(row) in draft.shared:
                         draft.shared[id(row)] = doc
+                    put_in_place(row, doc)
                     continue
                 if row.part and row.part.attachment:
                     # An email's attachment or picture (email layer 0), under a name no other attachment of the capture has
@@ -836,6 +850,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     documents.append((doc, row, a))
                     if id(row) in draft.shared:
                         draft.shared[id(row)] = doc
+                    put_in_place(row, doc)
                     continue
                 link = is_link(row.path)  # a link is matched exactly; a path in any case, as Windows does
                 same = "original = ?" if link else "lower(original) = lower(?)"
@@ -863,10 +878,17 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                         conn.execute("UPDATE documents SET text_status = 'error', text_note = ? WHERE id = ?", (UNFOUND_TEXT, doc))
                 if id(row) in draft.shared:
                     draft.shared[id(row)] = doc
+                put_in_place(row, doc)
                 if conn.execute("SELECT 1 FROM capture_documents WHERE capture = ? AND document = ?", (capture_id, doc)).fetchone():
                     continue
                 captures.link_document(conn, capture_id, doc, save_a_copy=row.save_a_copy, extract=row.extract)
                 documents.append((doc, row, None))
+            if markup.has_placed(content):
+                # Release 5.255 (the design workspace's notes plan, release G, step 3): each picture's and file's line in the
+                # text names its document now, as capture.md keeps it; one whose file wasn't saved goes.
+                content = markup.swap_placed(content, placed)
+                full_content = "\n\n".join([items.store(content, names, formatted)] * bool(content)
+                                           + [markup.escape(e.text()) if formatted else e.text() for e in emails])
             # A saved file goes into the task's Files folder now (decision 631), or into an unfiled capture's own folder,
             # and into its task's Files folder when it's filed.
             holder = created or t

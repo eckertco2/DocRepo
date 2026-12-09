@@ -103,8 +103,13 @@ def words_html(text: str) -> str:
 # ---- lines ----
 def from_markup(lines: Sequence[str]) -> list[str]:
     """The capture window's lines of markup (``docrepo.markup``) as a page's lines: a heading as it is, any other line a
-    page's line of text (``notes_page.text_line``), so words that look like a page's link stay words."""
-    return [line if markup.heading_of(line) else notes_page.text_line(line) for line in lines]
+    page's line of text (``notes_page.text_line``), so words that look like a page's link stay words. A picture or a file
+    in the text (release 5.255) is its name, as words: "Picture: <name>" or "File: <name>"."""
+    out = []
+    for line in lines:
+        p = markup.placed_of(line)
+        out.append(line if markup.heading_of(line) else notes_page.text_line(markup.escape_inline(markup.placed_words(p)) if p else line))
+    return out
 
 
 def _grey(text: str) -> str:
