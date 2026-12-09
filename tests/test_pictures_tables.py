@@ -310,7 +310,7 @@ def test_a_click_on_a_picture_puts_the_cursor_there_and_ctrl_click_opens_it(qapp
     QTest.mouseClick(n.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, at)
     assert links == ["openpic:D000031"] and refs == []
     QTest.mouseDClick(n.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
-    assert links[-1] == "openpic:D000031"
+    assert links[-1] == "markpic:D000031" and n.picture_asked[0] == "D000031"  # the markup window (release 5.256)
     # A "File:" line's link still opens its document on a click.
     file_line = next(b for b in n.blocks() if n.kind(b) == "attachment")
     fat = n.cursorRect(QTextCursor(file_line)).center()
@@ -340,6 +340,6 @@ def test_open_picture_starts_its_file_and_the_menu_has_its_two_choices(browse, m
     from PySide6.QtGui import QContextMenuEvent
 
     notes.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at, notes.viewport().mapToGlobal(at)))
-    names = [a.text() for a in notes._menu.actions()]
-    assert names[:2] == ["Open picture", "Go to its document"]
+    names = [a.text().partition("\t")[0] for a in notes._menu.actions()]
+    assert names[:3] == ["Mark up…", "Open picture", "Go to its document"]  # Mark up… first since release 5.256
     notes._menu.close()

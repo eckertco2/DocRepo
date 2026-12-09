@@ -102,6 +102,19 @@ EDITOR_KEYS = (
                                  "in red; kept for each page, off at first (release 5.248)"),
     ("Ctrl+Shift+V", "Pastes the words alone, with no picture: a drawing from PowerPoint or Visio pastes as a picture with Ctrl+V, "
                      "and as its words with this; also Paste words on the right-click menu (release 5.255)"),
+    ("Double-click (on a picture)", "Opens it in the markup window, to draw on a copy of it, on a notes page or in the capture "
+                                    "window's text; on a notes page Ctrl+click opens its file (release 5.256)"),
+)
+#: The markup window's keys (release 5.256), while it's open: a picture's double-click on a notes page or in the capture
+#: window's text.
+MARKUP_KEYS = (
+    ("V, A, B, T, H, C", "Pick, Arrow, Box, Text, Highlight, Crop"),
+    ("Delete", "Removes the marks picked; a picked mark moves with a drag, and a colour recolours it"),
+    ("Ctrl+Z, Ctrl+Y", "Undoes and redoes each mark, move, colour, words and crop"),
+    ("Esc (in a text box)", "Ends its words; a click elsewhere does too"),
+    ("Ctrl+S, Ctrl+Enter", "Saves the marked-up copy in the picture's place, a new file of the task (in the capture window, "
+                           "of the capture, with the original as a row); the original stays"),
+    ("Esc", "Closes it, asking first when there are marks"),
 )
 
 
@@ -184,6 +197,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
     wheels = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in (*WHEEL_KEYS, *SEARCH_KEYS))
     panel = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in PANEL_KEYS)
     work = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in WORK_WINDOW_KEYS)
+    markup = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in MARKUP_KEYS)
     return ("<p class='note'>One letter per topic. In the browse tool the letter alone acts on the selected task (not while you type in "
             "a box); in the capture window it's Alt and the letter; anywhere in Windows it's Ctrl+Shift and the letter, once you set "
             "it in Settings. While DocRepo runs, a global hotkey is taken from other programs, such as Outlook's Ctrl+Shift+N for a new note.</p>"
@@ -191,6 +205,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
             "<th align='left'>Global hotkey</th><th align='left'>Browse tool</th><th align='left'>Capture window</th></tr>"
             f"{rows}</table><p></p><table cellspacing='0' cellpadding='4'>{other}</table>"
             f"<p><b>In the content text</b>, as in OneNote</p><table cellspacing='0' cellpadding='4'>{editor}</table>"
+            f"<p><b>In the markup window</b> (a picture's double-click)</p><table cellspacing='0' cellpadding='4'>{markup}</table>"
             f"<p><b>In a work window</b> (W)</p><table cellspacing='0' cellpadding='4'>{work}</table>"
             f"<p><b>In Find files</b> (O)</p><table cellspacing='0' cellpadding='4'>{task_view}</table>"
             f"<p><b>In a navigation wheel</b></p><table cellspacing='0' cellpadding='4'>{wheels}</table>"

@@ -313,6 +313,10 @@ class PageCommands:
             self.open_document_link(rest)
         elif kind in ("openpic", "opensaved"):  # a notes page's picture (release 5.165), a meeting's transcript (5.170)
             open_picture(self, rest)
+        elif kind in ("markpic", "markorig"):  # a notes page's picture in the markup window, or its original (release 5.256)
+            from docrepo.ui import picture_marks
+
+            picture_marks.mark_up(self, rest, from_original=kind == "markorig")
         elif kind in ("addsummary", "addtranscript"):  # a meeting's Summary section (release 5.170, decision 798)
             from docrepo.ui import meeting_add
 

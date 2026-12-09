@@ -1078,9 +1078,44 @@ state on a soft square-cornered fill). From 540 px wide the two sit side by side
     capture (Captures then says it's not on the page; Ctrl+Z puts it back).
   - **Files** (126): files dropped on the page are each kept as a capture of the page's, shown at the caret as an
     attachment ("File: Pump curve.pdf", a picture as a picture), with its description under it. A click opens it.
-    Since release 5.165 (decision 770) a click on a picture puts the cursor there, nothing more; Ctrl+click or a
-    double-click opens its file in its own program, as a saved file opens (`page_commands.open_picture`, through
-    `opener.start`), and its right-click menu has **Open picture** and **Go to its document**.
+    Since release 5.165 (decision 770) a click on a picture puts the cursor there, nothing more; Ctrl+click opens its
+    file in its own program, as a saved file opens (`page_commands.open_picture`, through `opener.start`), and its
+    right-click menu has **Open picture** and **Go to its document**. Since release 5.256 a double-click opens it in the
+    markup window instead (below), and **Mark up…** is first on that menu.
+  - **The markup window** (release 5.256, the design workspace's `docs/mods/notes-tasks-plan.md`, release H, decisions
+    1110 and 1111; `docrepo/ui/picture_marks.py`): a picture's double-click, or **Mark up…**, opens it at its size, up
+    to 90% of the screen and fitted to the window, under a row of tools: **Pick** (V), **Arrow** (A), **Box** (B),
+    **Text** (T, words on a white ground), **Highlight** (H) and **Crop** (C), then four colours, red first, then yellow,
+    blue and black (`colours.MARKS`: drawn into the picture, so the same in every theme), then Undo and Redo. A drawing
+    tool draws by dragging, Text by a click and typing; a mark is picked with Pick, or by a press on it with any tool but
+    Crop (a highlight with Pick alone, so the others draw over it), and then moves with a drag, goes with Delete and
+    takes a colour clicked. Ctrl+Z and Ctrl+Y undo and redo each mark, move, colour, words and crop (`QUndoStack`). Marks are drawn bigger on a big picture, in proportion past
+    700 px, so they still read on the page. Esc or Cancel closes it, asking first when there are marks. Save (Ctrl+S,
+    Ctrl+Enter) draws the picture with its marks, cropped, into PNG bytes and closes; the window writes nothing.
+    `edits.add_marked_picture` writes them, through `SafeFS.write_picture`, as a new file in the task's Files folder,
+    **the marked-up copy**, named from the first picture ("Pump skid (marked up).png", numbered when taken), and keeps
+    it as a capture made on the page, as a pasted picture is (6.11), whose capture.md names the first picture in its
+    front matter's `marked_from`, a map from each marked-up copy among the capture's documents to the first picture it
+    was made from, by their IDs (`{"D000045":"D000031"}`), written in Save's one write of capture.md
+    (`FileRow.marked_from`; `captures.marked_from` reads it, and a later rewrite of capture.md keeps it). The picture's
+    line then points at the
+    copy (`NotesEdit.set_picture_ref`, one step of the page's Undo), its description kept, and the page is saved. The
+    original stays a file of the task, its document and file unchanged. Marked up again, a copy's marks are part of the
+    new copy; on a marked-up copy's menu **Start again from the original** opens the first picture instead, and its
+    Save makes a new copy too. A work window's page works the same way: the picture asks (`NotesEdit.picture_asked`),
+    so the copy goes in that page's picture's place. A read-only page's double-click still opens the file.
+  - **In the capture window** (release 5.256, the plan's step 5, after release 5.255's pictures in the text): a
+    double-click on a picture in the content text, or in the pinned window's, which shows the same text, or **Mark up…**
+    first on its right-click menu, opens the markup window on it (`CaptureWindow.mark_up_picture`). Save puts the copy in
+    the picture's place in the text, a picture of the text as a pasted one is, "<first picture> (marked up).png"; the
+    first picture goes with the capture as a row of its file list, "<name> (original).png", whose line says so
+    (`_sync_originals`). Nothing is written before the capture is saved, when both are its files, the copy in its line's
+    place on the page and the original after its words, as a pasted picture's row always is, and capture.md's
+    `marked_from` names one from the other. The markup is one step of the text's Undo: Ctrl+Z puts the picture back and
+    takes the original's row away, Ctrl+Y brings both back. A copy marked again keeps the one original's row; **Start
+    again from the original** on a copy's menu opens it. The original's row taken off by hand stays off, and the copy is
+    then kept alone. Each capture window keeps its own pictures (release 5.253's four). A draft keeps the copy and the
+    original's row, but not which was made from which, so a copy saved from a restored draft names no original.
   - **Tables** (128): the **Table** button's menu makes one (2 columns by 2 rows to 4 by 4), its first row the header.
     One copied from Excel, Word, Outlook or a web page comes in as a table, one line of text a cell, merged cells split,
     without colours or widths. Tab and Shift+Tab go between cells, Tab in the last cell adds a row, and Enter goes down a

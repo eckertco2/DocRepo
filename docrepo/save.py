@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -170,11 +170,28 @@ class FileRow:
     #: in the content text, ``markup.placed_line``'s, for a picture pasted there (which has no row in the window) or a file
     #: dropped there. Save makes that line name the file's document (``markup.swap_placed``). "" for any other.
     placed: str = ""
+    #: Release 5.256 (the design workspace's docs/mods/notes-tasks-plan.md, release H, decision 1111): for a marked-up copy,
+    #: the picture it was first made from: another row of the same capture (the capture window's "… (original).png") or a
+    #: document's ID (a notes page's picture). Save names it in capture.md's ``marked_from``. None for any other.
+    marked_from: FileRow | str | None = None
 
     @property
     def described(self) -> bool:
         """Whether the row needs a description and becomes a document: not an email's own row, nor an unticked part."""
         return self.email is None and self.keep
+
+
+def marked_from_of(rows: list[FileRow], docs: Mapping[int, str]) -> dict[str, str]:
+    """Each marked-up copy's document among a capture's rows, and the first picture's it was made from (release 5.256,
+    decision 1111): ``FileRow.marked_from``, a row of the same capture or a document's ID, its document from ``docs`` (by
+    the row). For capture.md's ``marked_from``."""
+    out: dict[str, str] = {}
+    for row in rows:
+        made, first = docs.get(id(row)), row.marked_from
+        first = docs.get(id(first)) if isinstance(first, FileRow) else first
+        if made and first and first != made:
+            out[made] = first
+    return out
 
 
 def default_description(row: FileRow, task_title: str | None) -> str:
@@ -697,6 +714,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     # moves them back before it goes on (the review of 2026-11-30, ruling 8).
     moved_old: list[tuple[Path, Path]] = []
     left_out: list[str] = []  # rows left out because another row replaces their document, said as problems
+    marked: dict[str, str] = {}  # each marked-up copy's document, and the first picture's it was made from (release 5.256)
     with _put_back_on_failure(fs, data_root, moved_old), transaction(conn):
         capture_id = next_id(conn, "C") if keep else None
         via = capture_id or draft.from_capture or "Capture window"
@@ -794,8 +812,10 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             being_replaced = {a.doc for a in answers.values() if a.place is not None}
             # Each line of the content text a picture or a file holds (release 5.255): its document, and its name.
             placed: dict[str, tuple[str, str]] = {}
+            row_docs: dict[int, str] = {}  # each row's document, by the row (release 5.256: a marked-up copy's marked_from)
 
             def put_in_place(row: FileRow, doc: str) -> None:
+                row_docs[id(row)] = doc
                 if row.placed:
                     placed[row.placed] = (doc, str(conn.execute("SELECT name FROM documents WHERE id = ?", (doc,)).fetchone()["name"]))
 
@@ -883,6 +903,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     continue
                 captures.link_document(conn, capture_id, doc, save_a_copy=row.save_a_copy, extract=row.extract)
                 documents.append((doc, row, None))
+            marked = marked_from_of(draft.files, row_docs)
             if markup.has_placed(content):
                 # Release 5.255 (the design workspace's notes plan, release G, step 3): each picture's and file's line in the
                 # text names its document now, as capture.md keeps it; one whose file wasn't saved goes.
@@ -976,7 +997,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             for cid, text in written:
                 try:
                     fs.makedirs(captures.capture_folder(data_root, cid, model.captures[cid].saved))
-                    captures.write_capture_md(fs, data_root, model, cid, text)
+                    captures.write_capture_md(fs, data_root, model, cid, text, marked_from=marked if cid == capture_id and marked else None)
                 except OSError as e:
                     log.warning("capture %s: capture.md not written (%s); the save is rolled back", cid, type(e).__name__)
                     raise SaveError(f"capture.md couldn't be written ({type(e).__name__}), so nothing was saved. Your capture is "

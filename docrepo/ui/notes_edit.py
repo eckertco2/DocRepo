@@ -184,6 +184,9 @@ class NotesEdit(RichEdit):
     tile_fields_of: Callable[[str], tile_fields.Fields] | None = None
     #: A made tile's Task details (release 5.248): given its task, (its people's names, its Due, whether it's closed).
     tile_people_of: Callable[[str], tuple[list[str], str, bool]] | None = None
+    #: The picture a marked-up copy was made from (release 5.256): given a picture's document, the first picture's, or None
+    #: when it isn't a marked-up copy. Set by the browse window; None, and the menu has no Start again from the original.
+    marked_from_of: Callable[[str], str | None] | None = None
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -197,6 +200,9 @@ class NotesEdit(RichEdit):
         self.viewport().setMouseTracking(True)
         self.setPlaceholderText("Notes for this task. Captures saved on it are added here; type anywhere.")
         self.saved_body = ""     # the page as docs.db holds it, as far as this editor knows
+        # The picture that last asked for the markup window (release 5.256): (its document, where its character is), so
+        # the marked-up copy goes in that picture's place, whichever page in which window asked.
+        self.picture_asked: tuple[str, int] | None = None
         self.day_headings = False
         #: Show what DocRepo added (release 5.201, decision 895): on, the page draws everything, as before; off, only the
         #: notes. On here, so a bare editor draws a page as it's kept; the browse window sets it from the owner's setting.
@@ -1148,14 +1154,25 @@ class NotesEdit(RichEdit):
             menu.addSeparator()
             menu.addAction("Remove row", lambda: table.removeRows(r, 1) if table.rows() > 1 else None)
             menu.addAction("Remove column", lambda: table.removeColumns(col, 1) if table.columns() > 1 else None)
-        pic = self.picture_at(event.pos())
-        if pic:  # a picture (release 5.165, decision 770): its file, or its document's page
+        hit = self.picture_hit(event.pos())
+        if hit:  # a picture (release 5.165, decision 770): its file, or its document's page
+            pic = hit[0]
             first = menu.actions()[0] if menu.actions() else None
+            ahead: list[QAction] = []
+            if not self.isReadOnly():  # the markup window (release 5.256, decision 1110), first, as the double-click is
+                mark = QAction("Mark up…\tDouble-click", menu)
+                mark.triggered.connect(lambda _=False, hit=hit: self.ask_markup("markpic", *hit))
+                ahead.append(mark)
+                if self.marked_from_of is not None and self.marked_from_of(pic):
+                    again = QAction("Start again from the original", menu)
+                    again.setToolTip("Mark up the picture this copy was made from: its Save makes a new copy")
+                    again.triggered.connect(lambda _=False, hit=hit: self.ask_markup("markorig", *hit))
+                    ahead.append(again)
             go = QAction("Go to its document", menu)
             go.triggered.connect(lambda _=False, pic=pic: self.open_ref.emit(pic))
-            opens = QAction("Open picture", menu)
+            opens = QAction("Open picture\tCtrl+click", menu)
             opens.triggered.connect(lambda _=False, pic=pic: self.open_link.emit(f"openpic:{pic}"))
-            menu.insertActions(first, [opens, go])
+            menu.insertActions(first, [*ahead, opens, go])
             if first is not None:
                 menu.insertSeparator(first)
         # Move to task (release 5.143, decision 613), and on a pointer line Bring the lines back.
@@ -2480,24 +2497,75 @@ class NotesEdit(RichEdit):
     def picture_at(self, pos: QPoint) -> str | None:
         """The document ID of the pasted picture under ``pos`` (its image's name is ``docimg:<id>``), or None: a "File:"
         line's link is a document too, but no picture."""
+        hit = self.picture_hit(pos)
+        return hit[0] if hit else None
+
+    def picture_hit(self, pos: QPoint) -> tuple[str, int] | None:
+        """The pasted picture under ``pos``: (its document ID, where its character is), or None."""
         if not self.anchorAt(pos).startswith("document:"):
             return None
         at = self.cursorForPosition(pos).position()
         for p in (at, at - 1):
-            if p < 0:
-                continue
-            c = QTextCursor(self.document())
-            c.setPosition(p)
-            c.setPosition(p + 1, QTextCursor.MoveMode.KeepAnchor)
-            f = c.charFormat()
-            if f.isImageFormat() and (name := f.toImageFormat().name()).startswith("docimg:"):
-                return name.partition(":")[2]
+            if p >= 0 and (doc := self._picture_id_at(p)):
+                return doc, p
         return None
 
+    def _picture_id_at(self, position: int) -> str:
+        """The document ID of the picture whose character is at ``position``, or ""."""
+        if position < 0 or position + 1 >= self.document().characterCount():
+            return ""
+        c = QTextCursor(self.document())
+        c.setPosition(position)
+        c.setPosition(position + 1, QTextCursor.MoveMode.KeepAnchor)
+        f = c.charFormat()
+        if f.isImageFormat() and (name := f.toImageFormat().name()).startswith("docimg:"):
+            return name.partition(":")[2]
+        return ""
+
+    def picture_char(self, document_id: str) -> int | None:
+        """Where the first picture of ``document_id`` on the page has its character, or None when it isn't on the page."""
+        for b in self.blocks():
+            it = b.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                f = frag.charFormat()
+                if f.isImageFormat() and f.toImageFormat().name() == f"docimg:{document_id}":
+                    return frag.position()
+                it += 1
+        return None
+
+    def ask_markup(self, kind: str, document_id: str, at: int) -> None:
+        """Ask for the markup window on the picture at ``at`` (release 5.256): ``markpic`` for the picture itself,
+        ``markorig`` for the one a marked-up copy was made from. The browse window answers through ``open_link``."""
+        self.picture_asked = (document_id, at)
+        self.open_link.emit(f"{kind}:{document_id}")
+
+    def set_picture_ref(self, old_id: str, new_id: str, name: str = "", at: int | None = None) -> bool:
+        """The picture of ``old_id`` shows ``new_id`` instead (release 5.256: its marked-up copy, in its place), named
+        ``name`` (its tooltip, and the page's line). The one at ``at`` when that's still it, else the first on the page.
+        Its description, the list item under it, stays as it is. One step of the page's Undo, saved with the page. False
+        when the picture isn't on the page any more. A new document, so Qt's cache of pictures can't show the old one."""
+        if at is None or self._picture_id_at(at) != old_id:
+            at = self.picture_char(old_id)
+        if at is None:
+            return False
+        c = QTextCursor(self.document())
+        c.setPosition(at)
+        c.setPosition(at + 1, QTextCursor.MoveMode.KeepAnchor)
+        old_name = c.charFormat().toolTip()
+        c.beginEditBlock()
+        c.setCharFormat(self._image_format(name or old_name or new_id, new_id))
+        c.endEditBlock()
+        return True
+
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        """A double-click on a picture opens its file, as a saved file opens (release 5.165, decision 770)."""
-        if event.button() == Qt.MouseButton.LeftButton and (pic := self.picture_at(event.position().toPoint())):
-            self.open_link.emit(f"openpic:{pic}")
+        """A double-click on a picture opens it in the markup window (release 5.256, decision 1110); until then it opened its
+        file (release 5.165, decision 770), which Ctrl+click still does. A read-only page's picture opens its file."""
+        if event.button() == Qt.MouseButton.LeftButton and (hit := self.picture_hit(event.position().toPoint())):
+            if self.isReadOnly():
+                self.open_link.emit(f"openpic:{hit[0]}")
+            else:
+                self.ask_markup("markpic", *hit)
             return
         super().mouseDoubleClickEvent(event)
 
@@ -2507,7 +2575,8 @@ class NotesEdit(RichEdit):
             return  # a tile's pill (release 5.248)
         if event.button() == Qt.MouseButton.LeftButton and (pic := self.picture_at(pos)):
             # A click on a picture stays where it is (release 5.165, decision 770): a plain click puts the cursor there,
-            # nothing more; Ctrl+click opens its file. Its document is Go to its document, on the right-click menu.
+            # nothing more; Ctrl+click opens its file. Its document is Go to its document, on the right-click menu. A
+            # double-click opens it in the markup window (release 5.256).
             if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
                 self.open_link.emit(f"openpic:{pic}")
                 return
