@@ -258,7 +258,8 @@ def test_the_view_folds_selects_and_opens(browse):
         view._set("weeks", weeks)
         chart.grab()  # paints without errors
         view.head.grab()
-    # Enter opens the selected task.
+    # Enter opens the selected task as Settings' Open a task in says (release 5.228, row 1): here its page.
+    w.ctx.settings.open_tasks_in = "page"
     view._pick("T000002")
     QTest.keyClick(chart, Qt.Key.Key_Return)
     assert (w.view, w.sel) == ("tasks", ("task", "T000002"))
@@ -360,16 +361,17 @@ def test_the_boxes_survive_a_redraw_and_the_calendar_picks(browse):
     assert (view.start, view.typed_days) == (date(2026, 9, 28), 95)
 
 
-def test_double_click_asks_for_edit_task_and_q_for_quick_edit(browse):
-    """Release 5.91: one double-click rule, Edit task, here as everywhere; Quick edit is Q."""
+def test_double_click_opens_the_task_and_q_is_quick_edit(browse):
+    """Release 5.228 (row 2): a double-click opens the task, as Settings' Open a task in says, as everywhere (it asked for
+    Edit task from release 5.91, which is on the row's menu now); Quick edit is Q."""
     view, chart = browse.timeline, browse.timeline.chart
-    asked, edits_asked = [], []
+    asked, opened = [], []
     view.quick_edit.disconnect()
     view.quick_edit.connect(lambda task_id, rect: asked.append((task_id, rect.width() > 0)))
-    view.edit_task.disconnect()
-    view.edit_task.connect(edits_asked.append)
+    view.opened.disconnect()
+    view.opened.connect(opened.append)
     QTest.mouseDClick(chart, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _row_point(chart, "T000002", 120))
-    assert edits_asked == ["T000002"] and asked == []
+    assert opened == ["T000002"] and asked == []
     QTest.keyClick(chart, Qt.Key.Key_Q)
     assert asked == [("T000002", True)]
 

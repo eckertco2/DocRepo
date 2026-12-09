@@ -25,7 +25,7 @@ from docrepo.kinds import is_work
 from docrepo.schedule import DueDate, is_open
 from docrepo.ui.lists import choose_projects
 from docrepo.ui.task_forms import BulkEditDialog
-from docrepo.ui.tree_view import KEY_ROLE, Line, group_ground, tint, with_actions
+from docrepo.ui.tree_view import KEY_ROLE, NOTE_ROLE, Line, group_ground, tint, with_actions
 from docrepo.ui.widgets import label_filter, people_filter
 from docrepo.views import (
     LIST_IDS,
@@ -378,12 +378,18 @@ class TaskLists:
 
     def _key_date_cells(self, d: key_dates.Due) -> list:
         """A key date's row (release 5.31): its task's title, the key date's words after it in quiet text, its plant and
-        deadline marks, a Key date icon, and its days until due, red when it's overdue."""
+        deadline marks, a Key date icon, and its days until due, red when it's overdue. A tile since release 5.228 (the
+        design workspace's ``docs/mods/views-standard-plan.md``, row 5): its task's card at rest, the key date's words its note
+        (``key_date_note``)."""
         today = self.today()
         marks = ((("⚑", "caution"),) if d.key_date.plant else ()) + ((("◆", "critical"),) if d.key_date.deadline else ())
-        line = Line(d.task.title, icon="calendar", icon_tip="Key date", chips=marks, context=d.text(today))
+        line = Line(d.task.title, icon="calendar", icon_tip="Key date", chips=marks, context=d.text(today), tile=True)
         # The same number as a task's tile, so the column reads one way (release 5.138, decision 568).
         return _shape([line, _row_word("Key date"), task_tile.days_html(task_tile.days_to(d.day, today, "Starts" if d.starts else "Due"))])
+
+    def key_date_note(self, item, d: key_dates.Due) -> None:
+        """A key date's row's card note (release 5.228, row 5): the key date's own words, whole, as the side panel's has."""
+        item.setData(0, NOTE_ROLE, key_dates.label(d.key_date, self.today()))
 
     def _key_date_actions(self, key_id: int) -> list[tuple[str, Callable[[], None], str]]:
         return [("Done", lambda: self.key_date_done(key_id, True), "Mark this key date done: off Today and this list, and in its task's history (decision 148)")]
@@ -399,6 +405,7 @@ class TaskLists:
         for d in dues:
             item = self.tree.add_row(head, ("task", d.task.id), self._key_date_cells(d),
                                      tip=f"A key date of {d.task.title}: {key_dates.label(d.key_date, self.today())}")
+            self.key_date_note(item, d)
             self.tree.set_actions(item, self._key_date_actions(d.key_date.id))
         head.setExpanded(True)
         return len(dues)

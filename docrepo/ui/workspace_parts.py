@@ -655,13 +655,18 @@ class ChainCard(QFrame):
     day it was written; this task's says so, with its waiting mark. A click picks it, a double-click works on it, the
     right-click is the tile's menu. Since release 5.218 (the design workspace's docs/mods/card-and-now-plan.md, decisions
     942 and 943) the pointer coming onto it and leaving it is ``hovered`` (the card, and whether it came on), for its
-    task's card; with ``previewed`` its tile has no tooltip of its own, the card saying it (944)."""
+    task's card; with ``previewed`` its tile has no tooltip of its own, the card saying it (944). Since release 5.228 (the
+    design workspace's ``docs/mods/views-standard-plan.md``, row 12) the keyboard reaches it: Tab comes into the chain at
+    one card (``ChainColumn.finish``), Up and Down go from card to card (``stepped``), and Enter does what a double-click
+    does, that task's own work window (684, 966). A card with the keyboard in it has the focus ring."""
 
     clicked = Signal(str)
     opened = Signal(str)
     menu = Signal(str, QPoint)
     state_clicked = Signal(str, QPoint)
     hovered = Signal(object, bool)
+    #: Up (-1) or Down (1) on a card with the keyboard in it (release 5.228): the column moves the keyboard on.
+    stepped = Signal(object, int)
 
     def __init__(self, tile: task_tile.Tile, *, status: str = "", this: bool = False, note: str = "", picked: bool = False,
                  compact: bool = False) -> None:
@@ -702,6 +707,39 @@ class ChainCard(QFrame):
     def contextMenuEvent(self, e) -> None:  # noqa: N802 - Qt's name
         e.accept()
         self.menu.emit(self.task_id, e.globalPos())
+
+    # ---- the keyboard (release 5.228, row 12) ----
+    def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and e.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+            e.accept()
+            self.opened.emit(self.task_id)  # as its double-click
+        elif e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and not e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            e.accept()
+            self.stepped.emit(self, -1 if e.key() == Qt.Key.Key_Up else 1)
+        elif e.key() == Qt.Key.Key_Menu:  # the menu key: its tile's menu, under it
+            e.accept()
+            self.menu.emit(self.task_id, self.mapToGlobal(self.rect().bottomLeft()))
+        else:
+            super().keyPressEvent(e)
+
+    def focusInEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        super().focusInEvent(e)
+        self.update()
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        super().focusOutEvent(e)
+        self.update()
+
+    def paintEvent(self, e) -> None:  # noqa: N802 - Qt's name: the keyboard's ring, as a list's row has it
+        super().paintEvent(e)
+        if self.hasFocus() and self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange):
+            from PySide6.QtGui import QPainter
+
+            from docrepo.ui.look import paint_focus_ring
+
+            p = QPainter(self)
+            paint_focus_ring(p, self.rect())
+            p.end()
 
     def enterEvent(self, e) -> None:  # noqa: N802 - Qt's name: its task's card (release 5.218, decision 943)
         super().enterEvent(e)
@@ -783,6 +821,7 @@ class ChainColumn(QScrollArea):
         card.menu.connect(self.menu)
         card.state_clicked.connect(self.state_clicked)
         card.hovered.connect(self.hovered)
+        card.stepped.connect(self.step)
         card.tile.set_previewed(self.previewed)
         if indent:
             box = QWidget()
@@ -801,7 +840,36 @@ class ChainColumn(QScrollArea):
         self.lay.addWidget(lb)
 
     def finish(self) -> None:
+        """The column's end. Tab comes into the chain at one card (release 5.228, row 12): the one picked, else this task's,
+        else the first; Up and Down go on from there."""
         self.lay.addStretch(1)
+        order = self.card_order()
+        stop = next((c for c in order if c.property("picked")), None) or next((c for c in order if c.property("this")), None)
+        if stop is None and order:
+            stop = order[0]
+        if stop is not None:
+            stop.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def card_order(self) -> list[ChainCard]:
+        """The cards as they're shown, top to bottom."""
+        inner = self.widget()
+        return [c for c in inner.findChildren(ChainCard) if not c.isHidden()] if inner is not None else []
+
+    def step(self, card: ChainCard, by: int) -> None:
+        """Up or Down from ``card``: the keyboard to the card above or below, which becomes the chain's one Tab stop, scrolled
+        into sight. Nothing past either end."""
+        order = self.card_order()
+        if card not in order:
+            return
+        i = order.index(card) + by
+        if not 0 <= i < len(order):
+            return
+        to = order[i]
+        to.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        to.setFocus(Qt.FocusReason.TabFocusReason)
+        card.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        card.update()
+        self.ensureWidgetVisible(to)
 
     def text(self) -> str:
         return "\n".join(c.text() for c in self.cards.values())

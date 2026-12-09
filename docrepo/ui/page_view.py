@@ -15,6 +15,11 @@ page names its pictures and this view draws them:
 
 Since release 5.243 (decision 1081) a file's link drags out of the page into another program as a copy, when its owner
 says what the link carries (``drag_out``, through ``docrepo/ui/file_drag.py``).
+
+Since release 5.228 (the design workspace's ``docs/mods/views-standard-plan.md``, 956's rule) the pointer resting on a task
+tile's title or a task's link shows the task's card, when its owner gives it the cards (``task_cards``, a
+``browse_cards.BrowseCards``): beside the link's line across the page, after Windows' hover time, gone when the pointer
+leaves the link. A click still goes to the task's page.
 """
 from __future__ import annotations
 
@@ -22,9 +27,9 @@ from urllib.parse import unquote
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, QRectF, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QTextDocument
-from PySide6.QtWidgets import QApplication, QTextBrowser
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QTextCursor, QTextDocument
+from PySide6.QtWidgets import QApplication, QTextBrowser, QToolTip
 
 from docrepo.detail import PROGRESS_WIDTH, SIDE_BY_SIDE, WIDE_PAGE
 from docrepo.file_rows import type_colour, type_icon
@@ -307,6 +312,10 @@ class PageView(QTextBrowser):
         self.drag_out: Callable[[str], QMimeData | None] | None = None
         self._press: tuple[QPoint, str] | None = None  # a left press on a link: where, and its address
         self._dragged = False  # a drag started: its release opens nothing
+        #: The task card (release 5.228, 956's rule): the window's ``browse_cards.BrowseCards``, armed by a ``task:`` link the
+        #: pointer rests on. None keeps the links' own tooltips only.
+        self.task_cards = None
+        self._carded = ""  # the task link the card was last armed for
 
     def page_width(self) -> int:
         """The width the page's HTML has: the viewport's, less the document's margins."""
@@ -342,7 +351,10 @@ class PageView(QTextBrowser):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        """Past the drag distance from a press on a link that drags, a drag starts; a click still opens or shows."""
+        """Past the drag distance from a press on a link that drags, a drag starts; a click still opens or shows. With no
+        button held, a task's link under the pointer arms its card (release 5.228)."""
+        if event.buttons() == Qt.MouseButton.NoButton:
+            self._card_at(event.position().toPoint())
         if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
             at, href = self._press
             if (event.position().toPoint() - at).manhattanLength() >= QApplication.startDragDistance():
@@ -362,6 +374,54 @@ class PageView(QTextBrowser):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    # ---- the task card on a task's link (release 5.228, 956's rule) ----
+    def _card_at(self, pos: QPoint) -> None:
+        """The pointer is at ``pos`` in the viewport: on a ``task:`` link, its task's card is armed; off it, what the page
+        armed goes."""
+        cards = self.task_cards
+        if cards is None:
+            return
+        href = self.anchorAt(pos)
+        task_id = href.removeprefix("task:") if href.startswith("task:") else ""
+        if not task_id or not cards.on():
+            self._card_left()
+            return
+        if href == self._carded and cards.source is self:
+            return
+        self._carded = href
+        where = self.cursorForPosition(pos).position()
+        cards.spot(self, lambda: self._link_line(where), task_id)
+
+    def _link_line(self, where: int) -> QRect | None:
+        """The line a link is on, across the page, on the screen: where the card goes beside it. None once the page is
+        hidden, or the line is scrolled out of sight."""
+        view, last = self.viewport(), self.document().characterCount() - 1
+        if not self.isVisible() or where > last:
+            return None
+        cur = QTextCursor(self.document())
+        cur.setPosition(max(0, where))
+        line = self.cursorRect(cur)
+        if not view.rect().intersects(line):
+            return None
+        return QRect(view.mapToGlobal(QPoint(0, line.top())), QSize(view.width(), line.height()))
+
+    def _card_left(self) -> None:
+        if self._carded and self.task_cards is not None:
+            self.task_cards.left(self)
+        self._carded = ""
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        self._card_left()
+        super().leaveEvent(event)
+
+    def viewportEvent(self, event) -> bool:  # noqa: N802 - Qt's name
+        """A task link's tooltip is the card's, while the cards are on, as a list's tile row's is."""
+        if (event.type() == QEvent.Type.ToolTip and self.task_cards is not None and self.task_cards.on()
+                and self.anchorAt(event.pos()).startswith("task:")):
+            QToolTip.hideText()
+            return True
+        return super().viewportEvent(event)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(event)

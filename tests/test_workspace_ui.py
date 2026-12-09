@@ -121,19 +121,24 @@ def test_w_opens_the_selected_tasks_work_window(setup):
 
 
 def test_every_tiles_menu_has_what_a_double_click_does_first(setup):
-    """Release 5.174 (decision 815): the first line follows Open a task in, and the second is the other one."""
+    """Release 5.174 (decision 815): the first line follows Open a task in, and the second is the other one. Since release
+    5.228 (decision 1011) the two are the opening lines alone, Open its work window and Open its page, and Work on it, which
+    puts the task on Now too, is the third."""
     browse, work = setup
+    from docrepo import current
     from docrepo.ui import task_tile as tile_ui
 
     menu = QMenu()
     tile_ui.fill_menu(browse, work.crane, menu)
-    assert labels(menu)[:2] == ["Work on it", "Open the task page"] and menu.defaultAction().text().startswith("Work on it")
+    assert labels(menu)[:4] == ["Open its work window", "Open its page", "Work on it", "Add to Now"]
+    assert menu.defaultAction() is menu.actions()[0] and menu.actions()[0].font().bold()
     browse.ctx.settings.open_tasks_in = "page"
     other = QMenu()
     tile_ui.fill_menu(browse, work.crane, other)
-    assert labels(other)[:2] == ["Open", "Work on it"] and other.defaultAction().text().startswith("Open")
-    menu.actions()[0].trigger()
-    assert is_open(browse, work.crane)
+    assert labels(other)[:3] == ["Open its page", "Open its work window", "Work on it"]
+    assert other.defaultAction().text().startswith("Open its page")
+    menu.actions()[0].trigger()  # it opens, and Now stays as it was: Work on it is what changes Now
+    assert is_open(browse, work.crane) and not current.is_on_now(browse.conn, work.crane, browse.model())
 
 
 def test_the_task_page_bar_has_work_on_it(setup):

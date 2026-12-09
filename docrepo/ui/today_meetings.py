@@ -34,7 +34,7 @@ from docrepo.model import Model, is_person
 from docrepo.ui.lists.common import _due_html, _row_word, _shape
 from docrepo.ui.task_list import Row, Words
 from docrepo.ui.task_picker import SEARCH_LIMIT, TaskPicker
-from docrepo.ui.tree_view import HTML_ROLE, LINE_ROLE, Line
+from docrepo.ui.tree_view import HTML_ROLE, LINE_ROLE, NOTE_ROLE, Line
 from docrepo.views import DueCell
 
 if TYPE_CHECKING:
@@ -128,7 +128,13 @@ def add_group(browse: BrowseWindow, grey) -> None:
 
 def _add_row(browse: BrowseWindow, parent: QTreeWidgetItem, m: Model, x: Meeting) -> None:
     cell = time_cell(x, browse.today())
-    item = browse.tree.add_row(parent, row_key(x), _shape([meeting_line(m, x), _row_word("Meeting"), _due_html(cell)]), tip=cell.tip)
+    key, line = row_key(x), meeting_line(m, x)
+    # A meeting linked to a task is that task's tile (release 5.228, the design workspace's docs/mods/views-standard-plan.md,
+    # row 5): its card at rest, the meeting's words and time its note.
+    line.tile = key is not None and key[0] == "task"
+    item = browse.tree.add_row(parent, key, _shape([line, _row_word("Meeting"), _due_html(cell)]), tip=cell.tip)
+    if line.tile:
+        item.setData(0, NOTE_ROLE, "\n".join(p for p in (f"Meeting: {x.appointment.title}", cell.tip) if p))
     strip, menu = commands(browse, x)
     browse.tree.set_actions(item, strip)
     if menu:

@@ -359,7 +359,9 @@ def NowRow(*args, first: bool = True, **kwargs):  # noqa: N802 - it makes the cl
     and, when the task isn't on Today, has no tick and the tile's own menu. The first (``first``), the current task, has the
     ``now`` ground and no links over it under the pointer (release 5.199, decision 882); the others are plain rows with a
     Today row's Later and Work on it (release 5.219, decision 951). Each is dragged as a Today row is, while the panel is
-    widened: within Now, or out onto the list (decision 952). Its menu has Move to top and Move to bottom of Now."""
+    widened: within Now, or out onto the list (decision 952). Its menu has Move to top and Move to bottom of Now. A row for a
+    task that isn't on Today takes no click (decision 1040): since release 5.228 (the design workspace's
+    ``docs/mods/views-standard-plan.md``, row 7) its menu has **Details**, the panel's detail, as a Due row's has."""
     global _NOW_ROW
     if _NOW_ROW is None:
         from docrepo.ui import today_panel as tp
@@ -395,8 +397,12 @@ def NowRow(*args, first: bool = True, **kwargs):  # noqa: N802 - it makes the cl
                     return
                 from docrepo.ui import task_tile as tile_ui
 
+                from docrepo.ui.today_panel import DETAILS_TIP
+
                 task_id = self.task_id
-                own = now_moves(panel.browse, task_id, [r.task_id for r in panel.now_rows])
+                # Details first of its own lines (release 5.228, row 7): no Enter, as a Now row isn't the keyboard's.
+                own = [("Details", lambda: panel.open_detail(None, task_id), DETAILS_TIP),
+                       *now_moves(panel.browse, task_id, [r.task_id for r in panel.now_rows])]
                 menu = tile_ui.tile_menu(panel.browse, task_id, panel, own,
                                          state_pick=lambda to, branch: panel.browse.set_state(task_id, to, branch, panel.refresh, panel.tell_state))
                 if menu is not None:

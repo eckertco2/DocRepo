@@ -16,7 +16,7 @@ from docrepo import activity, edits, kinds, task_tile
 from docrepo.dates import long_date, short, to_date
 from docrepo.detail import esc
 from docrepo.model import TODAY
-from docrepo.ui.tree_view import Line, state_icon
+from docrepo.ui.tree_view import NOTE_ROLE, Line, state_icon
 from docrepo.ui.widgets import DateField, label_filter, people_filter
 from docrepo.views import (
     VIEW_IDS,
@@ -62,8 +62,11 @@ class ActivityList:
                                            f'{f", and {loose} not filed yet" if loose else ""}. <span class="sub">{esc(" · ".join(kinds))}</span>'],
                               selectable=False, span=True)
         for t, first, last in act.plant_events(*span):
-            line = Line(t.title, chips=(("Plant event", "new"),), context=f"{long_date(first, today)} to {long_date(last, today)}")
-            self.tree.add_row(None, ("task", t.id), [line, ""], span=True)
+            # A tile (release 5.228, row 5): its card at rest, its days the note.
+            days = f"{long_date(first, today)} to {long_date(last, today)}"
+            line = Line(t.title, chips=(("Plant event", "new"),), context=days, tile=True)
+            item = self.tree.add_row(None, ("task", t.id), [line, ""], span=True)
+            item.setData(0, NOTE_ROLE, f"Plant event, {days}")
         for g in groups:
             self._activity_group(m, today, g)
 
@@ -166,7 +169,7 @@ class ActivityList:
                               chips=tuple(markers(m, t, routine=False)),
                               # a project's mark ahead of the kind's (release 5.221, decision 977)
                               kind=task_tile.PROJECT_ICON if m.is_project(t.id) else task_tile.KIND_ICONS.get(kind, ""),
-                              kind_tip=task_tile.kind_tip(m, t, kind, m.is_project(t.id))), ""]
+                              kind_tip=task_tile.kind_tip(m, t, kind, m.is_project(t.id)), tile=True), ""]  # its card (5.228)
                 parent = self.tree.add_row(top, ("task", t.id), cells)
                 if select:
                     self.tree.add_tick(parent, f"t:{t.id}" in self.act["picked"])

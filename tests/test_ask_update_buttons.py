@@ -117,10 +117,11 @@ def test_waiting_on_others_has_it_on_a_rows_menu_and_says_asked(browse, fake_out
     menu = browse.tree.row_menu(row(browse, RIGGING))
     # The tile's menu (release 5.138, decision 573): Open and Work on it (release 5.152), then this view's own, Ask for an
     # update first among them.
-    first, work, add, second = [a for a in menu.actions() if not a.isSeparator()][:4]
-    # Since release 5.174 (decision 815) the first line is what a double-click does: the workspace, as Settings start; since
-    # release 5.219 Add to Now after the two (decision 949).
-    assert first.text().startswith("Work on it") and work.text().startswith("Open the task page") and second.text() == "Ask for an update"
+    first, other, work, add, second = [a for a in menu.actions() if not a.isSeparator()][:5]
+    # Since release 5.174 (decision 815) the first line is what a double-click does: the work window, as Settings start, and
+    # since release 5.228 (decision 1011) it only opens, the page second, Work on it third; Add to Now after it (decision 949).
+    assert first.text().startswith("Open its work window") and other.text().startswith("Open its page")
+    assert work.text().startswith("Work on it") and second.text() == "Ask for an update"
     assert add.text().startswith("Add to Now")
     second.trigger()
     assert calls[-1][1] == ("mike.ortiz@example.com",)

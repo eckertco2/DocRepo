@@ -33,6 +33,10 @@ KEY = "	"
 #: ``docs/mods/group-b-2026-12-03-plan.md``, decision 1069): on a meeting task, and on any other.
 DISCUSS_MEETING_TIP = "This meeting's notes, summary and transcript"
 DISCUSS_TASK_TIP = "A discussion under it, named by today's date: its notes, summary and transcript"
+#: A tile's menu's two ways to open the task (release 5.228, the design workspace's ``docs/mods/views-standard-plan.md``,
+#: decision 1011): the first is what a double-click does, as Settings' Open a task in says; the second the other one.
+OPEN_WORK = "Open its work window"
+OPEN_PAGE = "Open its page"
 
 # ---- sizes, shared with the painted rows in tree_view.py ----
 STATE = 16          # the state circle
@@ -191,15 +195,23 @@ def _copy_menu(browse: BrowseWindow, task_id: str, parent: QMenu) -> QMenu:
 def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own] = (), *, anchor: QWidget | None = None,
               after: Callable[[], None] | None = None, tell: Callable[[str, Callable[[], None] | None], None] | None = None,
               ask_first: bool = False, open_it: bool = True, state_pick: Callable[[str, bool], None] | None = None,
-              work_first: bool | None = None) -> None:
+              work_first: bool | None = None, enter: bool = False, default: bool = True) -> None:
     """A tile's right-click menu, the same on every tile (decision 573), after anything already in ``menu``:
 
-    1. Open, the default (Enter), then Work on it (W), the task's work window (release 5.152, the workspace plan's decision
-       663; a window of its own since release 5.227); with ``work_first`` Work on it is first and the default, and Open says it's the page. Since release 5.174
-       (decision 815) ``work_first`` follows Settings' Open a task in (``task_open.opens_workspace``) unless it's given, so
-       the first line is what a double-click does and the second the other;
-    2. the view's ``own`` lines (Today's Done, Later and Remove; an agenda's Discussed; Reminders' Clear), with Ask for an
-       update first in Waiting on others (``ask_first``);
+    1. The two ways to open it, then Work on it, then Add to Now (release 5.228, the design workspace's
+       ``docs/mods/views-standard-plan.md``, decision 1011). The first line, bold and the menu's default, is what a
+       double-click does, as Windows has a menu's default: **Open its work window** or **Open its page**, as Settings'
+       Open a task in says (``task_open.opens_workspace``; ``work_first`` says it instead). The second is the other one,
+       as Shift and a double-click. **Work on it** (W), third, opens its work window and puts it first on Now
+       (``current_ui.work_on``), so Now changes only when the owner means it to; **Add to Now** (Shift+W) puts it last
+       there. With ``enter`` (a list's rows, the Priorities board, the Timeline, where Enter opens as a double-click
+       does), the first two say Enter and Shift+Enter in their key column; elsewhere (the side panel, whose Enter shows its
+       detail; Find files; a page; the work window's chain) they say no key. A collection opens only at its page, so it has
+       no second line. Without ``default`` (Find files, whose own Enter line is first and the menu's default), neither is
+       bold nor the default. A task on Now starts with Stop working on it (release 5.177, decision 827; any task on Now since
+       5.219, decision 950);
+    2. the view's ``own`` lines (Today's Done, Later and Remove; an agenda's Discussed; Reminders' Clear; Find files' Show
+       what's in it), with Ask for an update first in Waiting on others (``ask_first``);
     3. State, Add to, Ask for an update (on a task someone else is on);
     4. Note, Update, Discussion or meeting (since release 5.241, decision 1069), New task under this one;
     5. Edit (with Quick edit), Priority and Copy.
@@ -233,8 +245,27 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
             stop = menu.addAction(icon("close"), current_ui.STOP, lambda: current_ui.stop(browse, task_id))
             stop.setToolTip("Off Now: it's no longer one of the tasks you're working on; the next on Now comes up if it was first")
             menu.addSeparator()
-        # Work on it makes the task the current one too (release 5.177, decision 826), first on Now (5.219, decision 949);
-        # Enter and a double-click only open it.
+        # The two ways to open it (decision 1011): the first what a double-click does, the second Shift's, each only opening.
+        keys = ("Enter", "Shift+Enter") if enter else ("", "")
+        window = QAction(icon("workspace"), OPEN_WORK, menu)
+        window.setToolTip("Its work window, a window of its own, to do the work: Now stays as it is")
+        window.triggered.connect(lambda: workspace_ui.open_workspace(browse, task_id))
+        page = QAction(icon("open"), OPEN_PAGE, menu)
+        page.setToolTip("Its page in the browse tool, with the keyboard in it: Now stays as it is")
+        page.triggered.connect(lambda: open_task(browse, task_id))
+        # A collection opens only at its page, Shift too (``task_open.opens_workspace``): no second line for it.
+        first, second = (window, page) if work_first else (page, None if t.collection else window)
+        for a, key in zip((first, second), keys):
+            if a is None:
+                continue
+            if key:
+                a.setText(f"{a.text()}{k}{key}")
+        if default:
+            f = QFont(first.font())
+            f.setBold(True)
+            first.setFont(f)
+        # Work on it, a line of its own (decision 1011): it opens the work window and makes the task the current one too
+        # (release 5.177, decision 826), first on Now (5.219, decision 949).
         work = QAction(icon("workspace"), f"{workspace_ui.WORK_ON_IT}{k}W", menu)
         work.setToolTip(workspace_ui.WORK_TIP + "; it becomes the task you're working on, first on Today under Now")
         work.triggered.connect(lambda: current_ui.work_on(browse, task_id))
@@ -243,18 +274,11 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
             add = QAction(icon("add"), f"{current_ui.ADD}{k}{current_ui.ADD_KEY}", menu)
             add.setToolTip(current_ui.ADD_TIP)
             add.triggered.connect(lambda: current_ui.add_to_now(browse, task_id))
-        opened = QAction(icon("open"), f"Open the task page{k}" if work_first else f"Open{k}Enter", menu)
-        opened.setToolTip("Its page, beside the list" if work_first else "Its page, with the keyboard in it: a double-click does the same")
-        opened.triggered.connect(lambda: open_task(browse, task_id))
-        first = work if work_first else opened
-        f = QFont(first.font())
-        f.setBold(True)
-        first.setFont(f)
-        # The two ways to open first, as a double-click and Shift (decision 815), then Add to Now (decision 949).
-        for a in ((work, opened, add) if work_first else (opened, work, add)):
+        for a in (first, second, work, add):
             if a is not None:
                 menu.addAction(a)
-        menu.setDefaultAction(first)
+        if default:
+            menu.setDefaultAction(first)
     own = list(own)
     if own or ask_first:
         menu.addSeparator()

@@ -24,8 +24,9 @@ KEY_MAP = (
                                        "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
     ("W", "Work on it", "", "The selected task's work window, a window of its own: the chain of tasks above it, its notes and theirs, "
-                            "its dates and resources; it's first on Now. Enter and a double-click open it too, as Settings says; Esc "
-                            "closes it. Shift+W: Add to Now, at its bottom, opening nothing", ""),
+                            "its dates and resources; it's put first on Now. Enter and a double-click open its work window or its page, "
+                            "as Settings' Open a task in says, Shift the other way, and leave Now as it is; Esc closes it. Shift+W: Add "
+                            "to Now, at its bottom, opening nothing", ""),
 )
 OTHER_KEYS = (
     ("Ctrl+Shift+Space", "Opens the capture window (the main hotkey)"),
@@ -42,7 +43,8 @@ OTHER_KEYS = (
     ("Alt+Up, Alt+Down", "On the Priorities board: moves the selected card up or down in its bucket. The arrow keys move between cards; "
                          "Enter opens the task. In Templates: moves the selected row among those beside it. On Today: moves the selected "
                          "item up or down the list, which keeps that order (release 5.148), and a task under Now among Now's (release 5.219)"),
-    ("Q", "On the Timeline: Quick edit for the selected row (release 5.91; a double-click is Edit task, as everywhere)"),
+    ("Q", "On the Timeline: Quick edit for the selected row (release 5.91). Edit task is on its right-click menu; Enter and a "
+          "double-click open the task, as everywhere (release 5.228)"),
     ("R", "In Review's Projects step: marks the selected project reviewed (release 5.128)"),
     ("Ctrl+Down, Ctrl+Up", "In the task tree: the next or the previous project shown, its page beside (release 5.221)"),
     ("Space", "In the task tree's Choose projects: ticks or unticks the current row, making it a project or taking the mark off "

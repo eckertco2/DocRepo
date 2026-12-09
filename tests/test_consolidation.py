@@ -196,14 +196,20 @@ def test_find_files_has_one_task_page_button_and_no_task_letters(browse):
 
 
 def test_find_files_task_rows_have_add_to_and_edit(browse):
+    """Since release 5.228 (row 11) a task record's menu is the tile's one menu, after the window's own lines, whose Enter
+    line (Show what's in it) stays first and the default: Add to, Edit and State are among the tile's."""
     browse.open_task_view("T000001")
     view = browse.task_views["T000001"]
     view.set_kind("task")
     i = next(n for n, r in enumerate(view.list.rows) if r.record is not None and r.record.kind == "task")
     shown = []
-    browse.run_menu = lambda menu, at: shown.append([a.menu().title() for a in menu.actions() if a.menu() is not None])
+    browse.run_menu = lambda menu, at: shown.append(([a.menu().title() for a in menu.actions() if a.menu() is not None],
+                                                     [a.text().split(chr(9))[0] for a in menu.actions() if a.text()],
+                                                     menu.defaultAction().text() if menu.defaultAction() else ""))
     view._row_menu(i, None)
-    assert shown == [["Add to", "Edit", "State"]]
+    subs, lines, default = shown[0]
+    assert {"Add to", "Edit", "State"} <= set(subs)
+    assert lines[:4] == ["Show what's in it", "Find files", "Open its work window", "Open its page"] and default == "Show what's in it"
 
 
 # ================= release 5.99: the two ways to a quick task (decisions 393 and 394) =================

@@ -164,7 +164,7 @@ def test_a_task_link_keeps_the_tile_menu(browse, monkeypatch):
     browse.go_task(INSTALLATION)
     shown = showing(monkeypatch, browse)
     assert browse.page_link_menu(f"task:{RIGGING}", QPoint(0, 0))  # release 5.138's tile menu, as before
-    assert shown and shown[0][0] == "Work on it" and REMOVE not in shown[0]
+    assert shown and shown[0][0] == "Open its work window" and REMOVE not in shown[0]  # its first line since release 5.228 (1011)
 
 
 def test_a_capture_page_has_no_file_lines(browse, ctx, tmp_path, monkeypatch):
