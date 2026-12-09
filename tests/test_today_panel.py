@@ -402,12 +402,13 @@ def test_the_box_makes_a_quick_task_or_a_note(app, panel):
 
 
 def test_clicking_an_item_shows_its_page_to_read(app, panel):
+    """Since release 5.230 (decision 1015) the page is the task page, its notes to type in: ``detail_text`` reads it."""
     put_on_today(app)
     item = next(r for r in panel.rows if r.task_id == "T000008")
     panel.open_detail(item.item_id)
     assert panel.stack.currentIndex() == 1 and panel.target_width() == 420
     title = Model(app.ctx.conn).tasks["T000008"].title
-    assert title in panel.detail_page.toPlainText()
+    assert title in panel.detail_text()
     assert panel.detail_buttons["browse"].isVisibleTo(panel) and not panel.detail_buttons["make"].isVisibleTo(panel)
     assert panel._holding()
     panel.close_detail()
@@ -416,12 +417,16 @@ def test_clicking_an_item_shows_its_page_to_read(app, panel):
 
 def test_a_task_s_page_shows_its_change_lines(app, panel):
     """Release 5.150 (decision 654): a line whose operators did their work reads as its words and what it did, with 5.148's
-    one list."""
+    one list. Since release 5.230 (decision 1015) the detail is the task page, its notes as the page draws them: the words
+    alone while it shows only the notes (release 5.201, decision 894), what it did too with Show what DocRepo added."""
     save_capture(app.ctx.conn, app.ctx.data_root, app.ctx.fs, app.ctx.settings,
                  CaptureDraft(content="Ask about the hire rate **agenda, Tom", task="T000008"), NOW)
     put_on_today(app)
     panel.open_detail(next(r for r in panel.rows if r.task_id == "T000008").item_id)
-    shown = panel.detail_page.toPlainText()
+    shown = panel.detail_text()
+    assert "Ask about the hire rate" in shown and "on Tom Becker's agenda" not in shown and "**agenda" not in shown
+    app.browse.apply_show_added(True)
+    shown = panel.detail_text()
     assert "Ask about the hire rate · on Tom Becker's agenda" in shown and "**agenda" not in shown
 
 
@@ -429,7 +434,7 @@ def test_a_note_shows_its_text_with_make_it_a_task(app, panel):
     note_on_today(app)
     item = next(r for r in panel.rows if r.title == "Sign the sheets")
     panel.open_detail(item.item_id)
-    assert "Sign the sheets" in panel.detail_page.toPlainText()
+    assert "Sign the sheets" in panel.detail_text()
     assert panel.detail_buttons["make"].isVisibleTo(panel) and not panel.detail_buttons["browse"].isVisibleTo(panel)
     panel._make_task()
     assert any(r.title == "Sign the sheets" and r.task_id for r in panel.rows)

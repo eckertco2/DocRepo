@@ -166,6 +166,47 @@ def test_the_glossary_lookup_within_its_budgets(scale_root: Path):
         assert x.within, f"{x.budget.name} took {timings.duration(x.seconds)}, over its budget of {timings.duration(x.budget.seconds)} ({x.note})"
 
 
+#: Decision 473, for the side panel's task page below: missed on the day it was built, with what it took then.
+SIDE_PANEL_MISSED = ("378 to 394 ms on 2026-12-09: ``task_parts``, the page in parts the browse window has drawn since release "
+                     "5.84, 391 ms at its full width too (``page`` times ``task_page``, 222 ms); the history reads each of "
+                     "the task's captures twice (2,186 reads for 1,081 notes)")
+
+
+@pytest.mark.xfail(reason=SIDE_PANEL_MISSED, strict=False)
+def test_the_side_panels_task_page_within_its_budget(scale_root: Path):
+    """Release 5.230 (the design workspace's docs/mods/views-standard-plan.md, decision 1015): the Today side panel's detail
+    is the task page in its narrow form, drawn only when it opens. What it reads to draw, for the task with the most
+    captures, within the task page's budget (``page``), timed alone (``-k side_panels_task_page``): its parts at the panel's
+    width (the facts in one column), its folds kept in docs.db and its notes page's lines. Qt's drawing isn't timed, as no
+    budget times it. Expected to fail (``SIDE_PANEL_MISSED``): the parts cost what the browse window's page costs, at any
+    width; their fix is a release of its own, which takes the mark off."""
+    from docrepo import notes_page
+    from docrepo.captures import read_content
+    from docrepo.detail import SIDE_BY_SIDE, PageState, Pages
+    from docrepo.model import Model
+
+    settings = Settings.load(scale_root)
+    conn = timings.open_read_only(scale_root)
+    try:
+        m = Model(conn)
+        busiest, notes = timings.busiest_task(m)
+        assert busiest
+
+        def detail() -> int:
+            pages = Pages(m, SAMPLE_AS_OF.date(), lambda cid: read_content(scale_root, m.captures[cid]) or "" if cid in m.captures else "",
+                          settings.me, conn, hints=False, reference_links=settings.reference_links)
+            parts = pages.task_parts(busiest, PageState(), SIDE_BY_SIDE - 1)
+            folds = db.get_state(conn, f"page_folds:{busiest}") or ""
+            return sum(len(v) for v in parts.values()) + len(folds) + len(notes_page.lines_of(m.pages.get(busiest, "")))
+
+        seconds, _ = timings._clock(detail, 3)
+    finally:
+        conn.close()
+    budget = timings.BUDGET["page"]
+    print(f"side panel's task page: {timings.duration(seconds)} (its task has {notes:,} captures)")
+    assert seconds <= budget.seconds, f"{budget.name}, at the side panel's width, took {timings.duration(seconds)}, over {timings.duration(budget.seconds)}"
+
+
 def _budget_params() -> list:
     return [pytest.param(b.key, id=b.key, marks=[pytest.mark.xfail(reason=MISSED[b.key], strict=False)] if b.key in MISSED else [])
             for b in timings.BUDGETS]

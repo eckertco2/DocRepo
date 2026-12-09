@@ -142,8 +142,9 @@ class NotesPages:
         for ws in self.workspaces():  # release 5.226 (decision 1005): each open work window's, since release 5.227
             if ws.pane.all_mode:
                 ws.render()
-        if self.task_pane.all_mode and self.task_pane.task_id:
-            self.draw_all_notes(self.task_pane.task_id, keep_scroll=True)
+        for pane in (self.task_pane, getattr(self, "side_pane", None)):  # the side panel's detail too (release 5.230)
+            if pane is not None and pane.all_mode and pane.task_id:
+                self.draw_all_notes(pane.task_id, keep_scroll=True, pane=pane)
         self.say("The notes show what DocRepo added: days, captions, file lines, updates and what each change did." if on
                  else "The notes show only the notes. Notes ⋯ → Show what DocRepo added brings back the days, captions, files and updates.")
 
@@ -168,9 +169,11 @@ class NotesPages:
 
     def note_panes(self) -> list[TaskPane]:
         """Every notes page that's open: the task page's, and each open work window's (release 5.152 as the workspace's;
-        since release 5.226, decision 1005, each of ``workspaces``). Until release 5.98 each Task view's Notes page tab had
-        one too."""
-        return [self.task_pane] + [ws.pane for ws in self.workspaces()]
+        since release 5.226, decision 1005, each of ``workspaces``), and since release 5.230 (the design workspace's
+        ``docs/mods/views-standard-plan.md``, decision 1015) the Today side panel's detail, once it's been built
+        (``side_pane``, which the panel sets). Until release 5.98 each Task view's Notes page tab had one too."""
+        side = getattr(self, "side_pane", None)
+        return [self.task_pane] + [ws.pane for ws in self.workspaces()] + ([side] if side is not None else [])
 
     def save_open_notes(self) -> None:
         for pane in self.note_panes():
@@ -205,15 +208,16 @@ class NotesPages:
             QTimer.singleShot(0, lambda: pane.verticalScrollBar().setValue(scroll))
 
     # ---- All notes (release 5.140, the notes consolidation plan's decisions 602 to 605 and 609) ----
-    def _show_notes_mode(self, task_id: str, pages=None) -> None:
+    def _show_notes_mode(self, task_id: str, pages=None, pane: TaskPane | None = None) -> None:
         """The Notes heading's switch, shown when there's more than the page to read, and All notes in the frame when it's
-        on for this task (kept with the page's folds, decision 602)."""
-        pane = self.task_pane
+        on for this task (kept with the page's folds, decision 602). ``pane``: the task page's by default; the side panel's
+        detail's (release 5.230)."""
+        pane = pane or self.task_pane
         more = all_notes.has_more(self.model(), task_id)
         mode = "all" if more and self._page_folds(task_id).get("all_notes") else "page"
         pane.set_mode_switch(more, mode, self.notes_group_of(task_id))
         if mode == "all":
-            self.draw_all_notes(task_id, pages)
+            self.draw_all_notes(task_id, pages, pane=pane)
         elif pane.all_mode:
             pane.show_all_notes(None)
 
@@ -232,23 +236,26 @@ class NotesPages:
         folds = self._page_folds(task_id)
         folds["notes_group"] = group
         self.ctx.keep_state(f"page_folds:{task_id}", json.dumps(folds))
-        self.draw_all_notes(task_id)
+        self.draw_all_notes(task_id, pane=pane)
         pane.set_mode_switch(True, "all", group)
 
-    def draw_all_notes(self, task_id: str, pages=None, keep_scroll: bool = False) -> None:
+    def draw_all_notes(self, task_id: str, pages=None, keep_scroll: bool = False, pane: TaskPane | None = None) -> None:
         """All notes in the frame, with its outline: By day, its days, then the pages in it, each narrowing it to that
-        page; By meeting or By topic (release 5.157), each band's task with its occasions or its topics."""
-        pane, m = self.task_pane, self.model()
+        page; By meeting or By topic (release 5.157), each band's task with its occasions or its topics. ``pane``: the task
+        page's by default, on the window's state; the side panel's detail's on its own (release 5.230)."""
+        pane = pane or self.task_pane
+        m = self.model()
+        st = pane.page_state or self.state
         scroll = pane.verticalScrollBar().value()
-        self.state.notes_group = self.notes_group_of(task_id)
-        if self.state.notes_group != "day":
-            html, g = (pages or self.pages()).grouped_notes(task_id, self.state)
-            entries, targets, counts = grouped_outline(m, g, self.today(), self.state.notes_folded)
+        st.notes_group = self.notes_group_of(task_id)
+        if st.notes_group != "day":
+            html, g = (pages or self.pages()).grouped_notes(task_id, st)
+            entries, targets, counts = grouped_outline(m, g, self.today(), st.notes_folded)
             pane.show_all_notes(html, entries, targets, -1, counts)
             if keep_scroll:
                 QTimer.singleShot(0, lambda: pane.verticalScrollBar().setValue(scroll))
             return
-        html, an = (pages or self.pages()).all_notes(task_id, self.state)
+        html, an = (pages or self.pages()).all_notes(task_id, st)
         entries: list[tuple[int, int, bool, str]] = []
         targets: list[tuple[str, str]] = []
         for day, _blocks in an.days:
@@ -283,7 +290,7 @@ class NotesPages:
         self._save_page_fold("all_notes", mode == "all", pane)
         if mode == "all":
             pane.notes.save_now()  # the page's last words, before they're read with the others
-            self.draw_all_notes(task_id)
+            self.draw_all_notes(task_id, pane=pane)
         else:
             pane.show_all_notes(None)
             self.load_notes(task_id, pane)
@@ -534,7 +541,10 @@ class NotesPages:
 
     def _tile_hover(self, task_id: str, pane: TaskPane) -> None:
         """The pointer on a made tile's name: its task's card (release 5.218's, decision 942), beside its line; off it,
-        the card goes."""
+        the card goes. The side panel's detail has its own card, beside the panel (release 5.230)."""
+        if pane.own_cards is not None:
+            pane.own_cards.tile(pane.notes, task_id)
+            return
         cards = getattr(self, "task_cards", None)
         notes = pane.notes
         if cards is None:
@@ -612,10 +622,15 @@ class NotesPages:
         self._page_changed(task_id, pane)
 
     def _history_again(self, task_id: str) -> None:
-        """The task page's history drawn again (its Captures tab says what's on the page), the editor left as it is."""
+        """The task page's history drawn again (its Captures tab says what's on the page), the editor left as it is; the side
+        panel's detail's too, when it shows the task (release 5.230)."""
         if self.sel == ("task", task_id):
             parts = self.pages().task_parts(task_id, self.state, self.task_pane.page_width())
             self.task_pane.history.set_content(parts["history_summary"], parts["history"])
+        side = getattr(self, "side_pane", None)
+        if side is not None and side.task_id == task_id and side.page_state is not None:
+            parts = self.pages().task_parts(task_id, side.page_state, side.parts_width())
+            side.history.set_content(parts["history_summary"], parts["history"])
 
     def _picture_pasted(self, image, pane: TaskPane | None = None) -> None:
         """A picture pasted on the notes page (decisions 124, 125 and 127): a PNG in the task's Files folder, kept as a

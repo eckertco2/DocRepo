@@ -124,7 +124,9 @@ PANEL_KEYS = (
     ("Shift+W", "Add to Now: the task at the bottom of Now, nothing opened (release 5.219)"),
     ("M", "Discussion or meeting: its notes, summary and transcript; on a task that isn't a meeting, a new discussion under it (release 5.241)"),
     ("N", "A quick task, or a note, typed into Today (release 5.189)"),
-    ("Esc", "Back from the detail; then it contracts, unless it's docked to stay wide, and the keyboard goes back to the window you were in"),
+    ("Esc", "Back from the detail, to the task before after a task's link was followed there; then it contracts, unless it's "
+            "docked to stay wide, and the keyboard goes back to the window you were in. While you type in the detail's notes, "
+            "the first Esc saves them and gives these keys back (release 5.230)"),
 )
 #: A work window's keys (release 5.227, the design workspace's docs/mods/work-window-plan.md, decisions 967 and 968): its
 #: letters act on its own task, or the subtask being edited in it, never on the browse window's selection.

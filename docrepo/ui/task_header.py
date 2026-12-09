@@ -38,6 +38,10 @@ GROUPS = (("key_dates", "Key dates"), ("agenda", "Agenda"), ("summary", "Summary
 #: A meeting's Summary (release 5.170, decision 796) comes after its agenda, open, as what was said comes before what it made.
 #: Projects inside (release 5.222, the project plan's decision 986) comes after Subtasks, open.
 OPEN_BY_DEFAULT = frozenset({"key_dates", "agenda", "summary", "subtasks", "follow_ups", "projects_inside", "meetings", "decisions", "emails"})
+#: The narrow page's (the Today side panel's detail, release 5.230, the design workspace's docs/mods/views-standard-plan.md,
+#: decision 1015): every section folded at first but Key dates and Subtasks, and a meeting's Follow-ups in Subtasks' place.
+#: A fold the owner kept on the task, here or on its page, wins.
+NARROW_OPEN = frozenset({"key_dates", "subtasks", "follow_ups"})
 #: How far a section's chevron hangs into the margin, so its title starts on the page's left edge (decision 423).
 HANG = 22
 #: A section's head on its faint ground (release 5.225, the design workspace's docs/mods/views-standard-plan.md, decisions 962
@@ -153,14 +157,18 @@ class Expander(QWidget):
 class TaskHeader(QWidget):
     """The header: the head part (with the facts grid), the status block (``card``) and the sections. ``fold_changed``
     carries a group's key (or "status_log", the status block's History) and whether it's open now, for the browse window to
-    keep per task. The status block's links come out through its own ``link`` (release 5.229, decision 1014)."""
+    keep per task. The status block's links come out through its own ``link`` (release 5.229, decision 1014). ``narrow``
+    (the Today side panel's detail, release 5.230, decision 1015) opens only ``NARROW_OPEN``'s sections where the task has
+    no fold kept."""
 
     fold_changed = Signal(str, bool)
 
-    def __init__(self, css: str, margin: int) -> None:
+    def __init__(self, css: str, margin: int, narrow: bool = False) -> None:
         super().__init__()
         self.setObjectName("taskHeader")
         self.margin = margin
+        #: The sections open where the task has no fold kept: the page's, or the narrow page's (release 5.230).
+        self.open_by_default = NARROW_OPEN if narrow else OPEN_BY_DEFAULT
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -201,7 +209,7 @@ class TaskHeader(QWidget):
             g.present = bool(body)
             if body:
                 g.set_content(parts.get(key + "_summary", ""), body, parts.get(key + "_short"))
-                g.set_open(folds.get(key, key in OPEN_BY_DEFAULT))
+                g.set_open(folds.get(key, key in self.open_by_default))
             self._place(g)
 
     def set_log_open(self, is_open: bool, emit: bool = False) -> None:

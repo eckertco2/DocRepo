@@ -42,6 +42,14 @@ with **Stay wide while docked**, under Dock at this edge on the top line's menu,
 is pinned wide (``pin_wide``): it never narrows, and the grip sets that width and moves the strip. With the wheels config's
 ``"hover": false`` the pointer neither widens nor narrows it, and a second click on its top line narrows it. The two Resets
 move a docked strip, and the width widened is capped at two thirds of the whole screen, not of what a strip leaves of it.
+
+Release 5.230 (``docs/mods/views-standard-plan.md``, decisions 958 and 1015): a task's detail is its task page, the browse
+window's ``TaskPane`` in its narrow form (``panel_detail``), under the panel's own bar, its Open in the browse tool now
+**Open**: the facts in one column, the sections folded at first but Key dates and Subtasks with their folds shared with
+the page's, and the notes to type in. A task's link in it shows that task there and Back returns; its circle is the state
+menu and its right-click the tile's menu. A click in its notes takes the keyboard, and while the page has it the panel's
+keys are off but Esc, which saves the notes and gives the keyboard back to them. It's built when a task's detail first
+opens, never at rest. A note's detail is its words, as before.
 """
 from __future__ import annotations
 
@@ -77,8 +85,8 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo import current as now_list
-from docrepo import appbar, db, edits, key_dates, markup, meetings, notes_page, panel_rules, selection, task_tile, urgency, waits
-from docrepo.detail import Pages, PageState, esc
+from docrepo import appbar, db, edits, key_dates, meetings, panel_rules, selection, task_tile, urgency, waits
+from docrepo.detail import esc
 from docrepo.dates import WEEKDAYS
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model, Task, is_person
 from docrepo.panel_rules import OPEN_KEY, REST_WIDTH_KEY, WIDE_WIDTH_KEY, Hover, Monitor, Place, Rect
@@ -91,6 +99,7 @@ from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.page_view import PageView
 from docrepo.ui import current_ui, task_preview, today_bins, today_meetings
+from docrepo.ui.panel_detail import PanelDetail
 from docrepo.ui.task_preview import windows_hover_ms  # Windows' hover time, in the card's module since release 5.218
 from docrepo.ui.tree_view import PRIORITY_EDGES
 from docrepo.ui import task_tile as tile_ui
@@ -136,6 +145,9 @@ DONE_TIP = "Log progress on it, on Closed: Enter takes it off Today"
 CLEAR_TIP = "Takes closed tasks off Today, and puts today's done ones out of sight until tomorrow"
 #: Details on a task's right-click menu (release 5.235, decision 1040): the panel's detail, which a click no longer opens.
 DETAILS_TIP = "This task's page here in the panel"
+#: The detail's Back and Open (release 5.230, the design workspace's docs/mods/views-standard-plan.md, decision 1015).
+BACK_TIP = "Back to the task before, after a task's link was followed here; else back to the list (Esc)"
+OPEN_TIP = "Open it as Settings' Open a task in says: its work window, or its page. Shift opens the other"
 
 QSS = """
 QWidget#todayPanel {{ background: {content}; border: 1px solid {stroke_strong}; }}
@@ -819,7 +831,9 @@ class TodayPanel(QWidget):
         # Where a dragged row will land: a line between two rows (release 5.148, decision 643), outside the layout.
         self.row_line = QFrame(self.list_widget, objectName="tpDropLine")
         self.row_line.hide()
-        # The detail
+        # The detail: the panel's own bar, then a task's page (release 5.230, the design workspace's
+        # docs/mods/views-standard-plan.md, decision 1015: the task page's TaskPane in its narrow form, built when a task's
+        # detail first opens, ``panel_detail``), or a note's words.
         detail = QWidget()
         detail.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # its buttons mustn't widen the panel at rest
         dl = QVBoxLayout(detail)
@@ -829,25 +843,31 @@ class TodayPanel(QWidget):
         bar.setContentsMargins(6, 4, 6, 4)
         bar.setSpacing(4)
         self.detail_buttons = {}
-        for key, label, how in (("back", "Back", self.close_detail), ("done", "Done", lambda: self.done(self._detail_item())),
-                                ("remove", "Remove", lambda: self.remove(self._detail_item())),
-                                ("add", "Add to Today", self._add_detail),  # a task off Today's (release 5.200, decision 888)
-                                ("edit", "Edit", self._edit_detail),
-                                ("make", "Make it a task", self._make_task), ("browse", "Open in the browse tool", self._open_detail_in_browse)):
+        for key, label, how, tip in (("back", "Back", self.back, BACK_TIP), ("done", "Done", lambda: self.done(self._detail_item()), ""),
+                                     ("remove", "Remove", lambda: self.remove(self._detail_item()), ""),
+                                     ("add", "Add to Today", self._add_detail, ""),  # a task off Today's (release 5.200, decision 888)
+                                     ("edit", "Edit", self._edit_detail, ""),
+                                     ("make", "Make it a task", self._make_task, ""), ("browse", "Open", self._open_detail_in_browse, OPEN_TIP)):
             b = QPushButton(label, objectName="tpLink")
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setToolTip(tip)
             b.clicked.connect(lambda _=False, h=how: h())
             bar.addWidget(b)
             self.detail_buttons[key] = b
         bar.addStretch()
         dl.addLayout(bar)
-        self.detail_page = PageView()  # the browse tool's, which draws the small pictures a task page names
-        self.detail_page.setOpenLinks(False)
-        self.detail_page.setFrameShape(QFrame.Shape.NoFrame)
-        self.detail_page.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.detail_page.document().setDefaultStyleSheet(page_css())
-        self.detail_page.anchorClicked.connect(lambda _url: self._open_detail_in_browse())
-        dl.addWidget(self.detail_page, 1)
+        self.note_page = PageView()  # a note's words (a Today note with no task)
+        self.note_page.setOpenLinks(False)
+        self.note_page.setFrameShape(QFrame.Shape.NoFrame)
+        self.note_page.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.note_page.document().setDefaultStyleSheet(page_css())
+        self.note_page.document().setDocumentMargin(12)
+        dl.addWidget(self.note_page, 1)
+        self.detail_lay = dl
+        #: A task's page (``panel_detail.PanelDetail``), built the first time a task's detail opens (release 5.230).
+        self.side: PanelDetail | None = None
+        #: The details Back returns to, after a link to a task was followed in one (release 5.230): newest last.
+        self._back: list[tuple] = []
         self.stack.addWidget(detail)
         # Below the list: what a state picked from a row did (release 5.76, decision 363), or Done, Remove or Back on Today
         # (release 5.115, decision 420), with Undo, for ten seconds; then, when it's wide, the box.
@@ -990,10 +1010,15 @@ class TodayPanel(QWidget):
             self.refresh()
 
     def refresh(self) -> None:
-        """Read what's on Today and draw it again."""
+        """Read what's on Today and draw it again; and the detail, while it's open. A detail whose item left Today goes back
+        to the one before it (release 5.230), or to the list."""
         if self._detail and self._detail[1] is not None and not any(a.id == self._detail[1] for a in self._model().today_items()):
-            self._detail = None
-            self.stack.setCurrentIndex(0)
+            self._detail = self._pop_back()
+            if self._detail is None:
+                self._back = []
+                if self.side is not None:
+                    self.side.leave()
+                self.stack.setCurrentIndex(0)
         m, today = self._model(), self._today()
         self._built_for = today
         was = self.rows[self.cursor].item_id if 0 <= self.cursor < len(self.rows) else None
@@ -1085,7 +1110,7 @@ class TodayPanel(QWidget):
         self._mark_cursor()
         self._apply_wide()
         if self._detail:
-            self._draw_detail()
+            self._show_detail(keep_scroll=True)
         self.place_window()
 
     def _add(self, widget: QWidget) -> None:
@@ -1400,7 +1425,7 @@ class TodayPanel(QWidget):
             return
         self.browse.close_today_item(item_id, how, tell=self.tell_state, log=how == "Done")  # a tick opens Log progress (5.166)
         if self._detail and self._detail[1] == item_id:
-            self.close_detail()
+            self.back()  # the detail before it, after a task's link was followed (release 5.230); else the list
         self.refresh()
         self._update_state()
 
@@ -1827,8 +1852,10 @@ class TodayPanel(QWidget):
         self.box.setFocus()
 
     def _takes_keyboard(self, child: QWidget | None) -> bool:
-        """A click that takes the keyboard: on a box, or on "Add a task", which becomes the box."""
-        return isinstance(child, QLineEdit) or (child is not None and child is self.add_button)
+        """A click that takes the keyboard: on a box, or on "Add a task", which becomes the box; or since release 5.230 on the
+        detail's notes, to type in them."""
+        return (isinstance(child, QLineEdit) or (child is not None and child is self.add_button)
+                or (self.side is not None and self._detail is not None and self.side.takes_keyboard(child)))
 
     def add_from_box(self) -> None:
         text = self.box.text().strip()
@@ -1849,10 +1876,12 @@ class TodayPanel(QWidget):
         return self._detail[1] if self._detail else None
 
     def open_detail(self, item_id: int | None, task_id: str | None = None) -> None:
-        """The detail: the panel widens to show the task's page, to read. A note shows its text. Since release 5.200 (decision
-        888) a task with no Today item (``item_id`` None, from Due in the next 7 days) opens the same way, with Add to Today
-        in place of Done and Remove; one that's on Today after all opens as its Today row does. Since release 5.235 (decision
-        1040) a task's is Enter's and its right-click menu's Details; only a note's row opens it on a click."""
+        """The detail: the panel widens to show the task's page. A note shows its text. Since release 5.200 (decision 888) a
+        task with no Today item (``item_id`` None, from Due in the next 7 days) opens the same way, with Add to Today in place
+        of Done and Remove; one that's on Today after all opens as its Today row does. Since release 5.235 (decision 1040) a
+        task's is Enter's and its right-click menu's Details; only a note's row opens it on a click. Since release 5.230
+        (the design workspace's ``docs/mods/views-standard-plan.md``, decision 1015) a task's is its task page, in the
+        narrow form (``panel_detail``), with its notes to type in."""
         m = self._model()
         if item_id is None:
             if task_id not in m.tasks or m.tasks[task_id].discarded:
@@ -1865,31 +1894,99 @@ class TodayPanel(QWidget):
                 return
             task = item.subject if item.subject in m.tasks else None
             self._detail = ("task" if task else "note", item_id, task)
-        self._draw_detail()
+        self._back = []
         self.stack.setCurrentIndex(1)
         self.hover.open_wide()
-        self._update_state()
+        self._update_state()  # the panel at its detail's width first, so the page is drawn for it
+        self._show_detail()
+        # Qt moves the keyboard onto a page a stack switches in, and onto the first box it finds when the panel is
+        # activated with nowhere for it: the panel's keys stay the panel's (decision 1040) until a click in the notes.
+        self._keys_home()
 
-    def _draw_detail(self) -> None:
+    def _show_detail(self, keep_scroll: bool = False) -> None:
+        """The detail's bar and its page: a task's page (``panel_detail``), built the first time, or a note's words."""
         kind, item_id, task = self._detail
-        m = self._model()
         on_today = item_id is not None
         for key, button in self.detail_buttons.items():
             button.setVisible(key in {"back", "edit"} or (key in {"done", "remove"} and on_today) or (key == "add" and not on_today)
                               or (key == "browse" and kind == "task") or (key == "make" and kind == "note"))
         if kind == "task":
-            pages = Pages(m, self._today(), self.browse.content_of, self.ctx.settings.me, self.ctx.conn, reference_links=self.ctx.settings.reference_links)
-            width = self.settings.detail_width - 28
-            middle = notes_html(m.pages.get(task, ""))
-            self.detail_page.setHtml(pages.task_page(task, PageState(), width, "top") + middle + pages.task_page(task, PageState(), width, "bottom"))
+            self.note_page.hide()
+            if self.side is None:
+                self.side = PanelDetail(self, self.detail_lay)
+            self.side.show(task, keep_scroll)
         else:
-            note = next((a.note for a in m.today_items() if a.id == item_id), "")
-            self.detail_page.setHtml(f"<p>{esc(note)}</p>")
+            if self.side is not None:
+                self.side.leave()
+            note = next((a.note for a in self._model().today_items() if a.id == item_id), "")
+            self.note_page.setHtml(f"<p>{esc(note)}</p>")
+            self.note_page.show()
+
+    def detail_text(self) -> str:
+        """The detail's page in words: a task's page, or a note's words (what the tests read)."""
+        if not self._detail:
+            return ""
+        if self._detail[0] == "task" and self.side is not None:
+            return self.side.text()
+        return self.note_page.toPlainText()
+
+    def follow(self, task_id: str) -> None:
+        """A task's link in the detail (release 5.230, decision 1015): that task's page here, with Done and Remove while it's
+        on Today, else Add to Today; Back returns to the one before."""
+        m = self._model()
+        t = m.tasks.get(task_id)
+        if not self._detail or t is None or t.discarded or self._detail[2] == task_id:
+            return
+        item = next((a.id for a in m.today_items() if a.subject == task_id), None)
+        self._back.append(self._detail)
+        self._detail = ("task", item, task_id)
+        self._show_detail()
+
+    def back(self) -> None:
+        """Back (its button, or Esc): the detail before a task's link was followed in it; or, with none, the list."""
+        before = self._pop_back()
+        if before is None:
+            self.close_detail()
+            return
+        self._detail = before
+        self._show_detail()
+
+    def _pop_back(self) -> tuple | None:
+        """The newest detail on the Back stack that can still show, its item as Today has it now (a task's taken off Today
+        since shows with Add to Today); None when there's none."""
+        m = self._model()
+        items = m.today_items()
+        while self._back:
+            kind, item_id, task = self._back.pop()
+            if kind == "task" and task in m.tasks and not m.tasks[task].discarded:
+                return kind, next((a.id for a in items if a.subject == task), None), task
+            if kind == "note" and any(a.id == item_id for a in items):
+                return kind, item_id, task
+        return None
 
     def close_detail(self) -> None:
-        self._detail = None
+        """Back to the list: the detail's notes saved first, and the keyboard back to the panel's keys if the page had it."""
+        self._keys_home()
+        if self.side is not None:
+            self.side.leave()
+        self._detail, self._back = None, []
         self.stack.setCurrentIndex(0)
         self._update_state()
+
+    def _keys_home(self) -> None:
+        """The keyboard back on the panel, for its keys, if it was anywhere on the detail, or nowhere."""
+        w, detail = self.focusWidget(), self.stack.widget(1)
+        if w is None or w is detail or detail.isAncestorOf(w):
+            self.setFocus()
+
+    def page_has_keyboard(self) -> bool:
+        """Whether the detail's page has the keyboard in the panel for typing (release 5.230): its notes, or a box on it.
+        Its typing is its own then, and of the panel's keys only Esc acts."""
+        return self._detail is not None and self.side is not None and self.side.has_keyboard()
+
+    def card_side(self) -> str:
+        """The side of the panel a task's card goes on: its inner side."""
+        return "left" if self.place_.side == "right" else "right"
 
     def _edit_detail(self) -> None:
         if not self._detail:
@@ -1921,7 +2018,8 @@ class TodayPanel(QWidget):
             self.refresh()
 
     def _open_detail_in_browse(self) -> None:
-        """The detail's Open: the task as Settings' Open a task in says (release 5.174, decision 815)."""
+        """The detail's Open (Open in the browse tool until release 5.230): the task as Settings' Open a task in says, its
+        work window or its page, and the other with Shift (release 5.174, decision 815)."""
         if self._detail and self._detail[2]:
             from docrepo.ui import task_open
 
@@ -1970,10 +2068,12 @@ class TodayPanel(QWidget):
 
     def _sync_preview(self) -> None:
         """After the panel widens, shrinks, shows a page or takes a drag: the card goes when it can't show, and a row the
-        pointer already rests on is armed once it can (the pointer came onto it at rest)."""
+        pointer already rests on is armed once it can (the pointer came onto it at rest). A card a task's link or tile on
+        the detail's page armed (release 5.230) stays while the detail is open."""
         if not self.can_preview():
             self._previewed = None
-            self.preview.hide()
+            if not (self._detail is not None and self.side is not None and self.side.cards.source is not None):
+                self.preview.hide()
         elif self.preview.task_id is None:
             row = next((w for w in self.preview_rows() if w.underMouse()), None)
             if row is not None:
@@ -2493,10 +2593,19 @@ class TodayPanel(QWidget):
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Enter the detail, Space Done, Delete Remove, W Work on it, M a discussion, Esc back
         key = event.key()
+        if self.page_has_keyboard():
+            # Typing on the detail's page is its own (release 5.230, decision 1015): a key its notes didn't take never acts
+            # on Today's rows. Esc saves what's typed and gives the keyboard back to the panel's keys, the page staying;
+            # the next Esc goes back.
+            if key == Qt.Key.Key_Escape:
+                self.side.pane.notes.save_now()
+                self.setFocus()
+            event.accept()
+            return
         current = self.rows[self.cursor] if 0 <= self.cursor < len(self.rows) else None
         if key == Qt.Key.Key_Escape:
             if self._detail:
-                self.close_detail()
+                self.back()
             else:
                 self.box.clearFocus()
                 self.hover.contract()
@@ -2584,35 +2693,6 @@ class TodayPanel(QWidget):
             self.refresh()
         else:
             self._tick_meeting()
-
-
-def notes_html(page: str) -> str:
-    """A task's notes page, to read: its headings, its text with its formatting, its captions and its files in words. It's
-    edited in the browse tool, one button away."""
-    out: list[str] = []
-    text: list[str] = []
-
-    def flush() -> None:
-        if text:
-            out.append(markup.to_html(NEWLINE.join(text)))
-            text.clear()
-
-    for line in notes_page.lines_of(page):
-        if line.kind == "text":
-            text.append(line.text)
-            continue
-        flush()
-        if line.kind == "heading":
-            out.append(f"<h4>{esc(line.text)}</h4>")
-        elif line.kind == "caption":
-            out.append(f'<p class="sub">{esc(line.text)}</p>')
-        elif line.kind in ("change", "set"):  # its words, then what it did, quietly (release 5.150, decision 654)
-            did = f'<span class="sub">{" · " if line.text else ""}{esc(line.did)}</span>' if line.did else ""
-            out.append(f'<p{" class=sub" if line.kind == "set" else ""}>{esc(line.text)}{did}</p>')
-        else:  # a file, a picture, an attachment or a table's row
-            out.append(f"<p>{esc(line.text)}</p>")
-    flush()
-    return f"<h3>Notes</h3>{''.join(out)}" if out else ""
 
 
 def _rect(r: QRect) -> Rect:
