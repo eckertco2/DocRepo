@@ -114,6 +114,12 @@ DARK = {
 THEMES: dict[str, dict[str, str]] = {"light": LIGHT, "dark": DARK}
 _active = ["light"]
 
+#: The markup window's marks (release 5.256, the design workspace's docs/mods/notes-tasks-plan.md, decision 1111): red, the
+#: first, then yellow, blue and black, by name. They're drawn into a picture's marked-up copy, so they're the same in every
+#: theme, as ``brand`` is: marks on a picture, not the look. A text box's words sit on ``MARK_GROUND``.
+MARKS: dict[str, str] = {"Red": "#d92d20", "Yellow": "#f5c400", "Blue": "#1f6feb", "Black": "#18181b"}
+MARK_GROUND = "#ffffff"
+
 
 def use(theme_name: str) -> None:
     """Make ``theme_name`` ("light" or "dark") the active set of colours. Anything else is refused."""

@@ -241,6 +241,26 @@ def pictures_in(raw: str) -> int:
     return reader.count
 
 
+_META = re.compile(r"<meta\b[^>]*>", re.I)
+_ATTRIBUTE = re.compile(r"""\b(name|content)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
+#: The programs whose copy is a drawing, as their HTML's Generator names them (release 5.255, decision 1109).
+DRAWING_PROGRAMS = ("Microsoft PowerPoint", "Microsoft Visio")
+
+
+def is_drawing(raw: str) -> bool:
+    """Whether clipboard HTML is a drawing's (release 5.255, the design workspace's ``docs/mods/notes-tasks-plan.md``,
+    release G: decision 1109): a shape copied from PowerPoint or Visio, whose HTML has ``<meta name=Generator
+    content="Microsoft PowerPoint 15">`` or Visio's. Word's, Outlook's and Excel's copies name their own program, and
+    paste as words."""
+    if not raw or "generator" not in raw.lower():
+        return False
+    for tag in _META.findall(raw[:20000]):  # the head comes first
+        found = {m.group(1).lower(): next(v for v in m.groups()[1:] if v is not None) for m in _ATTRIBUTE.finditer(tag)}
+        if found.get("name", "").lower() == "generator" and found.get("content", "").strip().startswith(DRAWING_PROGRAMS):
+            return True
+    return False
+
+
 _BULLET_LINE = re.compile(r"^([ \t]*)(?:[•·▪◦‣§●○■□➢➤✓]|o(?=\t))[ \t ]+", re.M)
 
 

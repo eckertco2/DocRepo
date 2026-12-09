@@ -10,7 +10,8 @@ page shows the first ``SHOWN``, then a button to the Task view, whose Link type 
 Since release 5.204 (decisions 906 to 908) a link is named for what it is: a link document by ``links.link_lines``
 (its name read from its address unless it was given one, the owner's description under it), and an address in a note's
 words by the label it was written with on its line ("Pump spec <https://…>", or "Pump spec: https://…"), else by what
-its address says it is.
+its address says it is. Since release 5.257 (release I, decision 1112) a link shown as its words, ``<a href="…">Pump
+spec</a>``, is named by its words; a path linked that way isn't a web link, and stays out of the Links group.
 """
 from __future__ import annotations
 
@@ -70,15 +71,58 @@ def _label(words: str, address: str) -> str:
     return "" if not label or label == address or ADDRESS.fullmatch(label) else label
 
 
+def linked_words(line: str) -> list[tuple[str, str]]:
+    """The links shown as their words in a line of markup (release 5.257), each (address, its words), in order: a web
+    address or a path."""
+    out: list[list[str]] = []
+    last = ""
+    for part, marks, _ in markup._segments(line):
+        link = markup.link_of(marks)
+        if link and link == last:
+            out[-1][1] += part
+        elif link:
+            out.append([link, part])
+        last = link
+    return [(a, w) for a, w in out]
+
+
+def addresses_of(line: str) -> list[str]:
+    """The web addresses in a line of markup's words, in order: a link's shown as its words (release 5.257), and each one
+    written out, read from the line's words with their escapes undone."""
+    out: list[str] = []
+    for part, marks, _ in markup._segments(line):
+        link = markup.link_of(marks)
+        if link:
+            if markup.is_web(link):
+                out.append(link)
+            continue
+        out += ADDRESS.findall(part)
+    return out
+
+
+def _unlinked(line: str) -> str:
+    """A line of markup with each link's words a ``>``, so a label before an address in angle brackets starts after the
+    link, as it starts after an address."""
+    if "<a href=" not in line:
+        return line
+    return markup.marks_text([(">" if markup.link_of(m) else markup.escape_inline(t), frozenset(k for k in m if k in markup.MARKS), c)
+                              for t, m, c in markup._segments(line)])
+
+
 def labels_in(line: str) -> dict[str, str]:
-    """The labels a notes line gives its addresses (release 5.204, decision 908): the words before an address in angle
-    brackets ("Pump spec <https://…>"), back to the line's start or the address before; or, on a line that is a label, a
-    colon and an address, the words before the colon. Read from the line's plain text, without its list marker or box."""
-    plain = markup.to_plain(line)
+    """The labels a notes line gives its addresses (release 5.204, decision 908): a link's own words (release 5.257,
+    ``<a href="https://…">Pump spec</a>``); the words before an address in angle brackets ("Pump spec <https://…>"), back
+    to the line's start or the address before; or, on a line that is a label, a colon and an address, the words before
+    the colon. Read from the line's plain text, without its list marker or box."""
+    out: dict[str, str] = {}
+    for address, words in linked_words(line):
+        label = _label(words, address) if markup.is_web(address) else ""
+        if label and address not in out:
+            out[address] = label
+    plain = markup.to_plain(_unlinked(line))
     m = markup.LIST_LINE.match(plain)
     plain = plain[m.end():] if m else plain
     plain = markup.CHECK.sub("", plain, count=1) if markup.CHECK.match(plain) else plain
-    out: dict[str, str] = {}
     found = [(m.group(2), m.group(1)) for m in _BRACKETED.finditer(plain)]
     colon = _COLON.match(plain.strip())
     for raw, words in found or ([(colon.group(2), colon.group(1))] if colon else []):
@@ -98,7 +142,7 @@ def labelled_addresses(page: str) -> list[tuple[str, str]]:
         if line.kind not in ("text", "row") or is_file_line(line.text.strip()):
             continue
         labels = labels_in(line.text) if "http" in line.text else {}
-        for raw in ADDRESS.findall(line.text):
+        for raw in addresses_of(line.text):
             a = read_address(raw, one=False)
             if a.kind == "link" and not out.get(a.value):
                 out[a.value] = labels.get(a.value, "")

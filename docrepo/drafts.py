@@ -55,21 +55,26 @@ class Draft:
 
     def words(self, width: int = 60) -> str:
         """What the list shows first: its first line with words, else its title, its first file's name, or Meeting notes."""
-        content = str(self.data.get("content") or "")
-        line = next((x.strip() for x in content.split("\n") if x.strip()), "")
-        if line:
-            from docrepo.markup import text_of  # its marks off, when it's formatted
+        from docrepo.markup import placed_of, text_of  # its marks off, when it's formatted
 
-            line = text_of(line).strip() if self.data.get("formatted") else line
+        content = str(self.data.get("content") or "")
+        formatted = bool(self.data.get("formatted"))
+        # A picture's or a file's line in the text (release 5.255) has no words of its own.
+        line = next((x.strip() for x in content.split("\n") if x.strip() and not (formatted and placed_of(x.strip()))), "")
+        if line:
+            line = text_of(line).strip() if formatted else line
         files = [f.get("name") for f in self.data.get("files") or [] if isinstance(f, dict) and f.get("kind") != "part"]
-        words = (line or str(self.data.get("title") or "").strip() or next((str(n) for n in files if n), "")
+        files += [f.get("name") for f in self.data.get("text_pictures") or [] if isinstance(f, dict)]
+        words =(line or str(self.data.get("title") or "").strip() or next((str(n) for n in files if n), "")
                  or next((str(n) for n in self.data.get("file_names") or [] if n), "")
                  or ("Discussion or meeting notes" if self.data.get("meeting") else "Empty"))
         return words if len(words) <= width else words[:width - 1] + "…"
 
     def file_count(self) -> int:
-        """Its files: an email counts once, with its parts; an old draft counts the files a restart lost."""
+        """Its files: an email counts once, with its parts; a picture in the text (release 5.255) counts too; an old draft
+        counts the files a restart lost."""
         rows = [f for f in self.data.get("files") or [] if isinstance(f, dict) and f.get("kind") != "part"]
+        rows += [f for f in self.data.get("text_pictures") or [] if isinstance(f, dict)]
         return len(rows) or len(self.data.get("file_names") or [])
 
     def when(self, today: date) -> str:

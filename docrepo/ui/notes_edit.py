@@ -77,7 +77,7 @@ from docrepo.notes_page import Line
 from docrepo import task_tile
 from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import tile_edit, tokens
+from docrepo.ui import text_links, tile_edit, tokens
 from docrepo.ui.icons import icon, tinted
 from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
@@ -136,7 +136,8 @@ class NotesEdit(RichEdit):
     changed = Signal(str)
     open_ref = Signal(str)
     #: Ctrl+click on a link or folder line ("opendoc:D000001"), or on an address in the words ("openurl:" and the address,
-    #: quoted), for the browse window to open (release 5.67, round 6's decision 315).
+    #: quoted), for the browse window to open (release 5.67, round 6's decision 315). Since release 5.257 a link in the
+    #: words: "openurl:" for a web address, "openpath:" for a path, then the address, quoted.
     open_link = Signal(str)
     message = Signal(str)
     folds_changed = Signal()
@@ -184,6 +185,9 @@ class NotesEdit(RichEdit):
     tile_fields_of: Callable[[str], tile_fields.Fields] | None = None
     #: A made tile's Task details (release 5.248): given its task, (its people's names, its Due, whether it's closed).
     tile_people_of: Callable[[str], tuple[list[str], str, bool]] | None = None
+    #: The picture a marked-up copy was made from (release 5.256): given a picture's document, the first picture's, or None
+    #: when it isn't a marked-up copy. Set by the browse window; None, and the menu has no Start again from the original.
+    marked_from_of: Callable[[str], str | None] | None = None
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -197,6 +201,9 @@ class NotesEdit(RichEdit):
         self.viewport().setMouseTracking(True)
         self.setPlaceholderText("Notes for this task. Captures saved on it are added here; type anywhere.")
         self.saved_body = ""     # the page as docs.db holds it, as far as this editor knows
+        # The picture that last asked for the markup window (release 5.256): (its document, where its character is), so
+        # the marked-up copy goes in that picture's place, whichever page in which window asked.
+        self.picture_asked: tuple[str, int] | None = None
         self.day_headings = False
         #: Show what DocRepo added (release 5.201, decision 895): on, the page draws everything, as before; off, only the
         #: notes. On here, so a bare editor draws a page as it's kept; the browse window sets it from the owner's setting.
@@ -277,14 +284,19 @@ class NotesEdit(RichEdit):
             return "cell"
         it = block.begin()
         while not it.atEnd():
-            if it.fragment().charFormat().isImageFormat():
-                return "picture"
+            if it.fragment().charFormat().isImageFormat() and not text_links.is_icon(it.fragment().charFormat()):
+                return "picture"  # a path link's icon (release 5.257) is part of its words
             it += 1
         ref = self.ref_of(block)
         if ref:
             return {"capture": "caption", "task": "task", "moved": "pointer", "from": "lead", "change": "change", "set": "set"}.get(
                 ref[0], "attachment" if block.textList() is not None else "file")
         return "text"
+
+    def links_here(self, block) -> bool:
+        """Whether a line's words can be a link (release 5.257): a line of text's only, not a heading's, a caption's, a
+        file's, a tile's or a table's."""
+        return self.kind(block) == "text"
 
     # ---- only the notes (release 5.201, the notes history plan's decisions 890 to 896) ----
     @property
@@ -915,7 +927,9 @@ class NotesEdit(RichEdit):
 
     @staticmethod
     def _put_words(c: QTextCursor, words: str, done: bool = False) -> None:
-        """A line's words, from their markup, at ``c``: bold, italic, struck, underlined and highlighted; grey when ticked."""
+        """A line's words, from their markup, at ``c``: bold, italic, struck, underlined and highlighted; grey when ticked.
+        A link (release 5.257) in the link colour, a path's with its kind's icon before its words."""
+        link_now = ""
         for text, marks, colour in markup._segments(words):
             f = QTextCharFormat()
             if done:
@@ -930,6 +944,12 @@ class NotesEdit(RichEdit):
                 f.setFontUnderline(True)
             if "mark" in marks:
                 f.setBackground(QBrush(QColor(markup.HIGHLIGHTS.get(colour or "yellow", markup.HIGHLIGHTS["yellow"]))))
+            link = markup.link_of(marks)
+            if link:
+                text_links.as_link(f, link)
+                if link != link_now and not markup.is_web(link):
+                    c.insertImage(text_links.icon_format(link, f))
+            link_now = link
             c.insertText(text, f)
 
     @staticmethod
@@ -1061,6 +1081,8 @@ class NotesEdit(RichEdit):
             f.setFontUnderline(True)
         if "mark" in marks:
             f.setBackground(QBrush(QColor(markup.HIGHLIGHTS.get(colour or "yellow", markup.HIGHLIGHTS["yellow"]))))
+        if markup.link_of(marks):  # a link in a table's cell (release 5.257)
+            text_links.as_link(f, markup.link_of(marks))
         return f
 
     @staticmethod
@@ -1148,14 +1170,25 @@ class NotesEdit(RichEdit):
             menu.addSeparator()
             menu.addAction("Remove row", lambda: table.removeRows(r, 1) if table.rows() > 1 else None)
             menu.addAction("Remove column", lambda: table.removeColumns(col, 1) if table.columns() > 1 else None)
-        pic = self.picture_at(event.pos())
-        if pic:  # a picture (release 5.165, decision 770): its file, or its document's page
+        hit = self.picture_hit(event.pos())
+        if hit:  # a picture (release 5.165, decision 770): its file, or its document's page
+            pic = hit[0]
             first = menu.actions()[0] if menu.actions() else None
+            ahead: list[QAction] = []
+            if not self.isReadOnly():  # the markup window (release 5.256, decision 1110), first, as the double-click is
+                mark = QAction("Mark up…\tDouble-click", menu)
+                mark.triggered.connect(lambda _=False, hit=hit: self.ask_markup("markpic", *hit))
+                ahead.append(mark)
+                if self.marked_from_of is not None and self.marked_from_of(pic):
+                    again = QAction("Start again from the original", menu)
+                    again.setToolTip("Mark up the picture this copy was made from: its Save makes a new copy")
+                    again.triggered.connect(lambda _=False, hit=hit: self.ask_markup("markorig", *hit))
+                    ahead.append(again)
             go = QAction("Go to its document", menu)
             go.triggered.connect(lambda _=False, pic=pic: self.open_ref.emit(pic))
-            opens = QAction("Open picture", menu)
+            opens = QAction("Open picture\tCtrl+click", menu)
             opens.triggered.connect(lambda _=False, pic=pic: self.open_link.emit(f"openpic:{pic}"))
-            menu.insertActions(first, [opens, go])
+            menu.insertActions(first, [*ahead, opens, go])
             if first is not None:
                 menu.insertSeparator(first)
         # Move to task (release 5.143, decision 613), and on a pointer line Bring the lines back.
@@ -2345,14 +2378,14 @@ class NotesEdit(RichEdit):
         """Pasted HTML with tables: each table as a table of the page's (one line of text a cell, merged cells split, no
         colours or widths), and the rest as lines of DocRepo's markup, in after the caret's line. Since release 5.249
         (decision 1114) a heading at level 1 or 2 stays a heading and a deeper one is bold words; Word's and Outlook's
-        lists are real lists, their marks kept; a link's address is spelled out after its words, as ``RichEdit``'s paste
-        does (5.66); and the message says how many pictures among the words weren't kept."""
+        lists are real lists, their marks kept; a link stays a link, as ``RichEdit``'s paste keeps one (release 5.257, which
+        ended 5.66's address spelled out after its words); and the message says how many pictures among the words weren't
+        kept."""
         from docrepo import paste
-        from docrepo.ui.rich_edit import spell_out_links
 
         tmp = QTextDocument()
         tmp.setHtml(paste.mso_lists_to_html(html))
-        spell_out_links(tmp)
+        text_links.keep_links(tmp)
         lines: list[Line] = []
         it = tmp.rootFrame().begin()
         while not it.atEnd():
@@ -2393,7 +2426,10 @@ class NotesEdit(RichEdit):
         # Read as data, not hasFormat: Qt's own copy lists only its own formats, as the clipboard hands it back here.
         ours = self._clip is not None and bytes(source.data(PAGE_MIME)).decode(errors="ignore") == self._clip_id()
         if not ours:
-            files = [u.toLocalFile() for u in source.urls() if u.isLocalFile() and Path(u.toLocalFile()).is_file()] if source.hasUrls() else []
+            if self.takes_drawing(source):  # a drawing from PowerPoint or Visio: its picture (release 5.255, decision 1109)
+                self.image_pasted.emit(source.imageData())
+                return
+            files =[u.toLocalFile() for u in source.urls() if u.isLocalFile() and Path(u.toLocalFile()).is_file()] if source.hasUrls() else []
             if files:  # files dropped on the page: captures of the page's (decision 126)
                 self.files_dropped.emit(files)
                 return
@@ -2422,8 +2458,9 @@ class NotesEdit(RichEdit):
                 it = row.begin()
                 while not it.atEnd():
                     fmt = QTextCharFormat(it.fragment().charFormat())
-                    fmt.setAnchor(False)
-                    fmt.clearProperty(QTextFormat.Property.AnchorHref)
+                    if not text_links.target_of(fmt):  # a link in the words stays one (release 5.257); a line's link doesn't
+                        fmt.setAnchor(False)
+                        fmt.clearProperty(QTextFormat.Property.AnchorHref)
                     c.insertText(it.fragment().text(), fmt)
                     it += 1
             c.endEditBlock()
@@ -2477,24 +2514,75 @@ class NotesEdit(RichEdit):
     def picture_at(self, pos: QPoint) -> str | None:
         """The document ID of the pasted picture under ``pos`` (its image's name is ``docimg:<id>``), or None: a "File:"
         line's link is a document too, but no picture."""
+        hit = self.picture_hit(pos)
+        return hit[0] if hit else None
+
+    def picture_hit(self, pos: QPoint) -> tuple[str, int] | None:
+        """The pasted picture under ``pos``: (its document ID, where its character is), or None."""
         if not self.anchorAt(pos).startswith("document:"):
             return None
         at = self.cursorForPosition(pos).position()
         for p in (at, at - 1):
-            if p < 0:
-                continue
-            c = QTextCursor(self.document())
-            c.setPosition(p)
-            c.setPosition(p + 1, QTextCursor.MoveMode.KeepAnchor)
-            f = c.charFormat()
-            if f.isImageFormat() and (name := f.toImageFormat().name()).startswith("docimg:"):
-                return name.partition(":")[2]
+            if p >= 0 and (doc := self._picture_id_at(p)):
+                return doc, p
         return None
 
+    def _picture_id_at(self, position: int) -> str:
+        """The document ID of the picture whose character is at ``position``, or ""."""
+        if position < 0 or position + 1 >= self.document().characterCount():
+            return ""
+        c = QTextCursor(self.document())
+        c.setPosition(position)
+        c.setPosition(position + 1, QTextCursor.MoveMode.KeepAnchor)
+        f = c.charFormat()
+        if f.isImageFormat() and (name := f.toImageFormat().name()).startswith("docimg:"):
+            return name.partition(":")[2]
+        return ""
+
+    def picture_char(self, document_id: str) -> int | None:
+        """Where the first picture of ``document_id`` on the page has its character, or None when it isn't on the page."""
+        for b in self.blocks():
+            it = b.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                f = frag.charFormat()
+                if f.isImageFormat() and f.toImageFormat().name() == f"docimg:{document_id}":
+                    return frag.position()
+                it += 1
+        return None
+
+    def ask_markup(self, kind: str, document_id: str, at: int) -> None:
+        """Ask for the markup window on the picture at ``at`` (release 5.256): ``markpic`` for the picture itself,
+        ``markorig`` for the one a marked-up copy was made from. The browse window answers through ``open_link``."""
+        self.picture_asked = (document_id, at)
+        self.open_link.emit(f"{kind}:{document_id}")
+
+    def set_picture_ref(self, old_id: str, new_id: str, name: str = "", at: int | None = None) -> bool:
+        """The picture of ``old_id`` shows ``new_id`` instead (release 5.256: its marked-up copy, in its place), named
+        ``name`` (its tooltip, and the page's line). The one at ``at`` when that's still it, else the first on the page.
+        Its description, the list item under it, stays as it is. One step of the page's Undo, saved with the page. False
+        when the picture isn't on the page any more. A new document, so Qt's cache of pictures can't show the old one."""
+        if at is None or self._picture_id_at(at) != old_id:
+            at = self.picture_char(old_id)
+        if at is None:
+            return False
+        c = QTextCursor(self.document())
+        c.setPosition(at)
+        c.setPosition(at + 1, QTextCursor.MoveMode.KeepAnchor)
+        old_name = c.charFormat().toolTip()
+        c.beginEditBlock()
+        c.setCharFormat(self._image_format(name or old_name or new_id, new_id))
+        c.endEditBlock()
+        return True
+
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        """A double-click on a picture opens its file, as a saved file opens (release 5.165, decision 770)."""
-        if event.button() == Qt.MouseButton.LeftButton and (pic := self.picture_at(event.position().toPoint())):
-            self.open_link.emit(f"openpic:{pic}")
+        """A double-click on a picture opens it in the markup window (release 5.256, decision 1110); until then it opened its
+        file (release 5.165, decision 770), which Ctrl+click still does. A read-only page's picture opens its file."""
+        if event.button() == Qt.MouseButton.LeftButton and (hit := self.picture_hit(event.position().toPoint())):
+            if self.isReadOnly():
+                self.open_link.emit(f"openpic:{hit[0]}")
+            else:
+                self.ask_markup("markpic", *hit)
             return
         super().mouseDoubleClickEvent(event)
 
@@ -2504,11 +2592,17 @@ class NotesEdit(RichEdit):
             return  # a tile's pill (release 5.248)
         if event.button() == Qt.MouseButton.LeftButton and (pic := self.picture_at(pos)):
             # A click on a picture stays where it is (release 5.165, decision 770): a plain click puts the cursor there,
-            # nothing more; Ctrl+click opens its file. Its document is Go to its document, on the right-click menu.
+            # nothing more; Ctrl+click opens its file. Its document is Go to its document, on the right-click menu. A
+            # double-click opens it in the markup window (release 5.256).
             if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
                 self.open_link.emit(f"openpic:{pic}")
                 return
             super().mousePressEvent(event)
+            return
+        if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier \
+                and (link := text_links.link_under(self, pos)) is not None:
+            # A link in the words (release 5.257, decision 1112): a web address to the browser, a path to its program.
+            self.open_link.emit(markup.link_href(link[2]))
             return
         if event.button() == Qt.MouseButton.LeftButton:
             h = self.heading_row_at(pos) if pos.x() < LEFT else None
@@ -2600,6 +2694,7 @@ class NotesEdit(RichEdit):
             self._hover = hover
             self.viewport().update()
         scheme, _, target = self.anchorAt(pos).partition(":")
+        link_tip = text_links.hover(self, pos)  # a link in the words (release 5.257): underlined, its address
         address = self.address_at(pos) if not scheme else None
         mark = self.mark_at(pos)
         tile = self.tile_hit(pos)
@@ -2614,11 +2709,12 @@ class NotesEdit(RichEdit):
                 or (scheme in ("capture", "document", "task", "moved", "from") and (not picture or ctrl))
                 or (scheme in ("change", "set") and target != self.page_task) or (tile is not None and tile[0] == "circle")
                 or self.checkbox_at(pos) is not None or (address is not None and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-                or (bool(under) and ctrl))
+                or (bool(under) and ctrl) or (bool(link_tip) and ctrl))
         self.viewport().setToolTip(f"{mark.text()}. Click to open the capture." if mark is not None
                                    else files_text((n, x) for _d, n, x in self.clip_files(clip)) if clip is not None
                                    else tile[2] if tile is not None
                                    else tile_edit.TO_MAKE_TIP if to_make
+                                   else link_tip if link_tip
                                    else f"Ctrl+click opens it in your browser: {address}" if address else "")
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if hand else Qt.CursorShape.IBeamCursor)
         QTextEdit.mouseMoveEvent(self, event)  # the cursor's shape is set here, for the arrows and links too

@@ -11,6 +11,7 @@ and summary can be fixed in docs.db, and its words on its tasks' notes pages.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
@@ -547,6 +548,48 @@ def add_page_picture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, sett
     r = save_capture(conn, data_root, fs, settings, CaptureDraft(task=task_id, types={"note"}, files=[row], page_made=True), at)
     doc = Model(conn).captures[r.capture_id].document_ids[0]
     log.info("picture %s pasted on %s's notes page as %s", name, task_id, r.capture_id)
+    return r.capture_id, doc, name
+
+
+#: What a marked-up copy's name adds to its picture's (release 5.256): "Pump skid.png" gives "Pump skid (marked up).png".
+MARKED_UP = " (marked up)"
+
+
+def marked_up_name(name: str) -> str:
+    """A marked-up copy's file name from its picture's: always a PNG, as the markup window saves one, and never "(marked
+    up) (marked up)" for a copy marked again."""
+    stem = Path(name).stem
+    stem = re.sub(r" \(marked up\)(?: \(\d+\))?$", "", stem) or "Picture"
+    return f"{stem}{MARKED_UP}.png"
+
+
+def add_marked_picture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, png: bytes,
+                       original_id: str, at: datetime) -> tuple[str, str, str]:
+    """A marked-up copy (release 5.256, decisions 1110 and 1111): the markup window's PNG written as a new file in the
+    task's Files folder, named from the first picture ("Pump skid (marked up).png", numbered when taken), and kept as a
+    capture made on the page, as a pasted picture is (``add_page_picture``). Its capture.md names the first picture in
+    ``marked_from`` (``FileRow.marked_from``, in Save's one write): ``original_id``'s own, when it's a marked-up copy
+    itself, so Start again from the original always goes back to the first. The original's document and file aren't touched. The copy's description is the picture's own,
+    when it isn't the made-up one. The page isn't changed here. Returns (capture, document, file name)."""
+    from docrepo.save import CaptureDraft, FileRow, save_capture
+
+    model = Model(conn)
+    if task_id not in model.tasks:
+        raise EditError(f"There's no task {task_id}.")
+    if original_id not in model.documents:
+        raise EditError(f"There's no document {original_id}.")
+    first = captures.marked_from(data_root, model, original_id) or original_id
+    folder = data_root / "Tasks" / task_id / "Files"
+    name = unique_name(folder, marked_up_name(model.documents[first].name))
+    path = fs.write_picture(folder / name, png)
+    own = model.documents[original_id].description
+    if not own or notes_page.made_up(own, model.documents[original_id].name):
+        own = default_page_description(model.task(task_id).title, name)
+    description = own
+    row = FileRow(name, str(path), description, marked_from=first)
+    r = save_capture(conn, data_root, fs, settings, CaptureDraft(task=task_id, types={"note"}, files=[row], page_made=True), at)
+    doc = Model(conn).captures[r.capture_id].document_ids[0]
+    log.info("picture %s marked up on %s's notes page as %s, from %s", name, task_id, r.capture_id, first)
     return r.capture_id, doc, name
 
 

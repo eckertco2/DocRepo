@@ -65,6 +65,9 @@ class SaveLinkZones(QWidget):
         self.setAcceptDrops(True)
         self.dropped_to = dropped
         self.top = top
+        #: Where the last drop landed, on the screen, while ``dropped_to`` runs (release 5.255: a drop over the capture
+        #: window's text puts its files' lines there); None otherwise.
+        self.dropped_at: QPoint | None = None
         self.lit: str = ""
         self.folders = False
         pad = 4 if compact else 10
@@ -167,7 +170,11 @@ class SaveLinkZones(QWidget):
         self.uncover()
         if kind == "files":
             _accept_copy(event)
-            self.dropped_to(zone, paths)
+            self.dropped_at = self.mapToGlobal(event.position().toPoint())
+            try:
+                self.dropped_to(zone, paths)
+            finally:
+                self.dropped_at = None
 
 
 class SaveLinkSwitch(QWidget):

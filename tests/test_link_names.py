@@ -85,9 +85,22 @@ def test_the_owners_description_takes_the_hosts_place():
     ("Torque values are in https://example.com/torque, section 4.", {}),  # an address inside a sentence has no label
     ("Call at 10:30 https://example.com/x", {}),
     (r"\<https://example.com/x>", {}),
+    # A link shown as its words (release 5.257): its words are its label, a path's none, as it's no web link.
+    ('See <a href="https://example.com/pumps/p-204a">the **pump** spec</a> today', {"https://example.com/pumps/p-204a": "the pump spec"}),
+    (r'- [ ] <a href="https://example.com/view?id=7&amp;tab=2">Seal kit order</a> and Spec \<https://example.com/a.pdf>',
+     {"https://example.com/view?id=7&tab=2": "Seal kit order", "https://example.com/a.pdf": "and Spec"}),
+    (r'Trial plan: <a href="C:\Docs\Trial plan.xlsx">Trial plan.xlsx</a>', {}),
 ])
 def test_a_notes_line_gives_its_label(line, found):
     assert labels_in(line) == found
+
+
+def test_a_links_address_is_read_from_its_tag_not_its_escapes():
+    from docrepo.task_links import labelled_addresses
+
+    page = "\n".join(['See <a href="https://example.com/view?id=7&amp;tab=2">the order</a> and https://example.com/b.',
+                      r'Trial plan: <a href="C:\Docs\Trial plan.xlsx">Trial plan.xlsx</a>'])
+    assert labelled_addresses(page) == [("https://example.com/view?id=7&tab=2", "the order"), ("https://example.com/b", "")]
 
 
 # ---- over the sample data ----

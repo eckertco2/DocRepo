@@ -165,6 +165,9 @@ class PinWindow(QWidget):
         self.text.setPlaceholderText("Type a note, or drop files, emails or links")
         self.text.dropped.connect(self._take)
         self.text.message.connect(self.show_message)  # pictures a paste of words left out (release 5.249)
+        # A picture of the text it shows, double-clicked, opens the markup window over it (release 5.256, decision 1110).
+        self.text.marks_picture = capture.mark_up_picture
+        self.text.original_of = lambda name: capture.marked.get(name)
         self.text.drag_entered = capture._drag_entered
         self.text.zone_of = lambda point: zone_at(self.width(), self.mapFromGlobal(point).x())
         lay.addWidget(self.text, 1)

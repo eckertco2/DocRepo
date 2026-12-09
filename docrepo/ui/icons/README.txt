@@ -23,3 +23,6 @@ The workspace (release 5.152) is workspace, a panel in three columns: the chain,
 A project's mark (release 5.221) is kind-project, two stacked layers on a 1.6 px stroke as kind-parent and kind-routine are
 (a parent's branches and a routine task's loop, release 5.168): drawn in currentColor and tinted, so none of the three
 has a copy in dark/. It stands in a tile's kind slot, ahead of the parent's branches.
+The markup window (release 5.256) gives each tool an icon, as the mock's board 9 draws them: mark-pick (a pointer),
+mark-arrow, mark-box, mark-text (a T), highlight (the format bar's own) and crop (two corners crossing); and undo and redo,
+a hooked arrow each way. All in currentColor, tinted, so none has a copy in dark/.

@@ -282,8 +282,9 @@ def test_meeting_notes_take_files_as_any_capture_does(window, ctx, tmp_path, mon
     type_text(window, "\nThe vendor's drawings are in.")  # typing on after the picture keeps it (decision 548)
     window._sync_paths()
     QApplication.processEvents()  # a row added to a shown layout is shown on the next pass
-    assert [e.row.name for e in window.files][-1] == "Picture 2026-10-08 1410.png"
-    assert len(window.files) == 6 and window.task == "T000010"  # an email doesn't move meeting notes to its conversation's task
+    # The picture is in the notes, where it was put, with no row (release 5.255, decision 1108).
+    assert list(window.in_text) == ["Picture 2026-10-08 1410.png"] and "Picture" not in " ".join(e.row.name for e in window.files)
+    assert len(window.files) == 5 and window.task == "T000010"  # an email doesn't move meeting notes to its conversation's task
     assert window.files_area.isVisibleTo(window) and all(e.widget.isVisibleTo(window) for e in window.files)
     assert window.meeting_on and window.expanded and not window.lower.isVisibleTo(window)  # the rest stays folded away
     assert window.files[0].desc.placeholderText() == (
@@ -346,7 +347,7 @@ def test_a_meeting_notes_draft_keeps_its_files(window, ctx, tmp_path):
         again.show_capture()
         again.open_draft(kept.id)
         assert again.meeting_on and again.expanded and again.task == "T000010"
-        assert [e.row.name for e in again.files] == ["Pump curve.txt", "Picture 2026-10-08 1410.png"]
+        assert [e.row.name for e in again.files] == ["Pump curve.txt"] and list(again.in_text) == ["Picture 2026-10-08 1410.png"]
         QApplication.processEvents()
         assert all(e.widget.isVisibleTo(again) for e in again.files)
         again.save()

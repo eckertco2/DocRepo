@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from docrepo import items, markup
@@ -302,10 +302,57 @@ def file_of(data_root: Path, model: Model, document_id: str, skip: Iterable[tupl
     return None
 
 
-def write_capture_md(fs: SafeFS, data_root: Path, model: Model, capture_id: str, content: str) -> Path:
-    """Write a capture's capture.md in its folder."""
+def write_capture_md(fs: SafeFS, data_root: Path, model: Model, capture_id: str, content: str,
+                     marked_from: Mapping[str, str] | None = None) -> Path:
+    """Write a capture's capture.md in its folder. ``marked_from`` (release 5.256): each marked-up copy among its documents,
+    and the first picture it was made from; when it isn't given, a capture.md that has it keeps it, so filing or a fix
+    doesn't lose it."""
     c = model.captures[capture_id]
-    return fs.write_text(capture_folder(data_root, c.id, c.saved) / "capture.md", capture_md(model, capture_id, content))
+    path = capture_folder(data_root, c.id, c.saved) / "capture.md"
+    if marked_from is None:
+        marked_from = _marks(_front_value(path, "marked_from"))
+    return fs.write_text(path, capture_md(model, capture_id, content, marked_from))
+
+
+def _marks(value: object) -> dict[str, str]:
+    """A capture.md's ``marked_from``, read: each copy's document and its first picture's, both IDs; anything else left
+    out."""
+    if not isinstance(value, dict):
+        return {}
+    return {k: v for k, v in value.items() if isinstance(k, str) and isinstance(v, str) and k and v and k != v}
+
+
+def _front_value(path: Path, key: str) -> object | None:
+    """One value of a capture.md's front matter, as its JSON; None when the file, the key or its value can't be read."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    lines = text.splitlines()
+    if not lines or lines[0] != "---":
+        return None
+    for line in lines[1:]:
+        if line == "---":
+            break
+        name, sep, value = line.partition(": ")
+        if sep and name == key:
+            try:
+                return json.loads(value)
+            except ValueError:
+                return None
+    return None
+
+
+def marked_from(data_root: Path, model: Model, document_id: str) -> str | None:
+    """The picture a marked-up copy was made from (release 5.256, decision 1111): the copy's entry in ``marked_from`` in
+    the front matter of a capture holding it (made on a notes page, or saved from the capture window), when it names a
+    document DocRepo knows. None for any other picture."""
+    for c in model.captures.values():
+        if document_id in c.document_ids:
+            first = _marks(_front_value(capture_md_path(data_root, c), "marked_from")).get(document_id)
+            if first and first in model.documents:
+                return first
+    return None
 
 
 def _iso_t(stored: str) -> str:
@@ -313,8 +360,10 @@ def _iso_t(stored: str) -> str:
     return stored.replace(" ", "T")
 
 
-def capture_md(model: Model, capture_id: str, content: str) -> str:
-    """The text of a capture's capture.md: front matter (JSON values, also valid YAML), the content text, then any summary."""
+def capture_md(model: Model, capture_id: str, content: str, marked_from: Mapping[str, str] | None = None) -> str:
+    """The text of a capture's capture.md: front matter (JSON values, also valid YAML), the content text, then any summary.
+    ``marked_from`` (release 5.256): after its documents, each marked-up copy among them and the first picture it was made
+    from, by their IDs."""
     c = model.captures[capture_id]
     front: dict[str, object] = {
         "id": c.id,
@@ -340,6 +389,8 @@ def capture_md(model: Model, capture_id: str, content: str) -> str:
          "description": model.documents[d.document].description, "save_a_copy": d.save_a_copy, "extract": d.extract}
         for d in c.documents
     ]
+    if marked_from:
+        front["marked_from"] = dict(marked_from)
     if c.emails:  # each email, with the description typed on its row (round 7's item 93, release 5.74)
         front["emails"] = [{"file": e.file, "subject": e.subject, "sender": e.sender, "sent": e.sent, "description": e.description,
                             # and its conversation's key and Message-ID, when Outlook gave them (stage K8, release 5.101)

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from docrepo import all_notes, db, edits, notes_page, quiet_notes, task_tile, tile_fields, topics
+from docrepo import all_notes, captures, db, edits, notes_page, quiet_notes, task_tile, tile_fields, topics
 from docrepo.dates import long_date, to_date
 from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
@@ -65,6 +65,7 @@ class NotesPages:
         notes.folds_changed.connect(lambda: self._save_folds(pane))
         # Pictures pasted and files dropped on the page (release 5.27, decisions 124 to 126), and where a picture's file is.
         notes.picture_path = lambda doc: edits.source_of(self.ctx.data_root, self.model(), doc) if doc in self.model().documents else None
+        notes.marked_from_of = lambda doc: captures.marked_from(self.ctx.data_root, self.model(), doc)  # release 5.256
         notes.image_pasted.connect(lambda image: self._picture_pasted(image, pane))
         notes.files_dropped.connect(lambda paths: self._files_dropped(paths, pane))
         pane.notes_menu.connect(lambda which: self._notes_menu(which, pane))

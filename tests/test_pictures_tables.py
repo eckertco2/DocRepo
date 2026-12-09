@@ -118,13 +118,19 @@ def test_a_capture_window_picture_reaches_its_capture_s_folder_and_the_page(root
     cw = CaptureWindow(ctx)
     cw.task = "T000012"
     cw.content.setPlainText("Photo of the lug")
+    c = cw.content.textCursor()
+    c.movePosition(QTextCursor.MoveOperation.End)
+    cw.content.setTextCursor(c)
     md = QMimeData()
     md.setImageData(picture("#2e9483"))
-    cw.content.insertFromMimeData(md)  # decision 129: a file of the capture's, not inside the text
-    assert [e.row.name for e in cw.files] == ["Picture 2026-10-08 1410.png"] and cw.content.toPlainText() == "Photo of the lug"
-    from docrepo.save import CaptureDraft, save_capture
+    cw.content.insertFromMimeData(md)  # decision 129: a file of the capture's; since release 5.255 (decision 1108) in the text
+    assert cw.files == [] and list(cw.in_text) == ["Picture 2026-10-08 1410.png"]
+    assert cw.content.plain().strip() == "Photo of the lug"
+    from docrepo.save import save_capture
 
-    r = save_capture(conn, data_root, fs, SETTINGS, CaptureDraft(content="Photo of the lug", task="T000012", files=[e.row for e in cw.files]), AT)
+    draft = cw.draft()
+    assert [r.name for r in draft.files] == ["Picture 2026-10-08 1410.png"]
+    r = save_capture(conn, data_root, fs, SETTINGS, draft, AT)
     m = Model(conn)
     d = m.documents[m.captures[r.capture_id].document_ids[0]]
     assert d.capture == r.capture_id and d.description == "Rigging plan – Pasted picture – Picture 2026-10-08 1410.png"
@@ -304,7 +310,7 @@ def test_a_click_on_a_picture_puts_the_cursor_there_and_ctrl_click_opens_it(qapp
     QTest.mouseClick(n.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, at)
     assert links == ["openpic:D000031"] and refs == []
     QTest.mouseDClick(n.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
-    assert links[-1] == "openpic:D000031"
+    assert links[-1] == "markpic:D000031" and n.picture_asked[0] == "D000031"  # the markup window (release 5.256)
     # A "File:" line's link still opens its document on a click.
     file_line = next(b for b in n.blocks() if n.kind(b) == "attachment")
     fat = n.cursorRect(QTextCursor(file_line)).center()
@@ -334,6 +340,6 @@ def test_open_picture_starts_its_file_and_the_menu_has_its_two_choices(browse, m
     from PySide6.QtGui import QContextMenuEvent
 
     notes.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at, notes.viewport().mapToGlobal(at)))
-    names = [a.text() for a in notes._menu.actions()]
-    assert names[:2] == ["Open picture", "Go to its document"]
+    names = [a.text().partition("\t")[0] for a in notes._menu.actions()]
+    assert names[:3] == ["Mark up…", "Open picture", "Go to its document"]  # Mark up… first since release 5.256
     notes._menu.close()

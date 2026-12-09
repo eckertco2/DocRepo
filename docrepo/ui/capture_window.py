@@ -35,8 +35,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
+    QAction,
     QCursor,
     QDragEnterEvent,
     QDropEvent,
@@ -108,7 +109,7 @@ from docrepo.save import (
 )
 from docrepo.schedule import is_open, length_of, start_of, week_of
 from docrepo.tasks import KeyDateRow, hours_values, stated
-from docrepo.ui import capture_facts, confirm, tokens
+from docrepo.ui import capture_facts, confirm, text_pictures, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
@@ -158,6 +159,10 @@ _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
 #: docs/mods/paths-glossaries-meetings-plan.md, decisions 923 and 924): its row's grey note, and its tooltip after the path.
 UNFOUND_NOTE = "Not found now: kept as a link to this path"
 UNFOUND_TIP = "DocRepo couldn't reach it when it was added, so its text isn't read: Open works once it can be reached"
+#: A file dropped on the content text (release 5.255, decision 1108): its row says its line is in the text too.
+PLACED_NOTE = "Also in the text, where it was dropped."
+#: The row of a picture marked up in the text keeps the picture as it was (release 5.256, the notes plan's release H).
+ORIGINAL_NOTE = "As it was before it was marked up: kept with the capture, on its notes page."
 
 
 def existing_file(path: str) -> str | None:
@@ -370,6 +375,65 @@ class ContentEdit(RichEdit):
         if lone and self.link_pasted is not None and self.link_pasted(self, *lone):
             return
         super().insertFromMimeData(source)
+
+    # ---- a picture of the text into the markup window (release 5.256, the design workspace's notes plan, release H,
+    # step 5: decision 1110) ----
+    #: Given (the box, a picture's name, where its character is, whether from the original): its window opens the markup
+    #: window on it. None in a box whose pictures aren't marked up.
+    marks_picture: Callable[["ContentEdit", str, int | None, bool], None] | None = None
+    #: Given a picture's name, the picture it was first made from when it's a marked-up copy, else None.
+    original_of: Callable[[str], str | None] | None = None
+
+    def picture_hit(self, pos: QPoint) -> tuple[str, int] | None:
+        """The picture of the text under ``pos`` (on the box's viewport): (its name, where its character is), or None. A
+        file's line isn't one."""
+        from docrepo.ui.picture_marks import picture_named_at
+
+        at = self.cursorForPosition(pos).position()
+        for p in (at, at - 1):
+            name = picture_named_at(self, p)
+            if not name:
+                continue
+            c = QTextCursor(self.document())
+            c.setPosition(p)
+            left = self.cursorRect(c)
+            c.setPosition(p + 1)
+            right = self.cursorRect(c)
+            if QRect(QPoint(left.left(), left.top()), QPoint(right.left(), left.bottom())).contains(pos):
+                return name, p
+        return None
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """A double-click on a picture in the text opens it in the markup window (decision 1110)."""
+        if (event.button() == Qt.MouseButton.LeftButton and not self.isReadOnly() and self.marks_picture is not None
+                and (hit := self.picture_hit(event.position().toPoint()))):
+            event.accept()
+            self.marks_picture(self, hit[0], hit[1], False)
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def createStandardContextMenu(self, position=None):  # noqa: N802 - Qt's name
+        """The usual menu; on a picture of the text, Mark up… first, and Start again from the original on a marked-up copy
+        (decision 1110, as on a notes page)."""
+        menu = super().createStandardContextMenu(position)
+        hit = self.picture_hit(position) if position is not None and self.marks_picture is not None and not self.isReadOnly() else None
+        if hit is None:
+            return menu
+        name, at = hit
+        first = menu.actions()[0] if menu.actions() else None
+        mark = QAction("Mark up…\tDouble-click", menu)
+        mark.triggered.connect(lambda _=False: self.marks_picture(self, name, at, False))
+        ours = [mark]
+        if self.original_of is not None and self.original_of(name):
+            again = QAction("Start again from the original", menu)
+            again.triggered.connect(lambda _=False: self.marks_picture(self, name, at, True))
+            ours.append(again)
+        for action in ours:
+            menu.insertAction(first, action)
+        if first is not None:
+            menu.insertSeparator(first)
+        return menu
+
     #: Called when the box loses the keyboard, to close that list.
     left: Callable[[], None] | None = None
 
@@ -603,6 +667,13 @@ class CaptureWindow(QWidget):
         self._fit_timer.setSingleShot(True)
         self._fit_timer.setInterval(0)
         self._fit_timer.timeout.connect(self._fit)
+        self.in_text: dict[str, bytes] = {}  # the text's pictures (release 5.255), set again by reset_draft
+        self._place_at: int | None = None
+        # Release 5.256: each picture marked up in the text, and the first picture it was made from; set again by reset_draft.
+        self.marked: dict[str, str] = {}
+        self._originals_kept: dict[str, FileRow] = {}  # an original's row taken away by Ctrl+Z, for Ctrl+Y to bring back
+        #: Runs a window of its own (the markup window, release 5.256) and says whether it was accepted; tests replace it.
+        self.run_dialog: Callable[[QWidget], bool] = lambda dialog: bool(dialog.exec())
         self._build()
         self.reset_draft()
         # Releases 5.8's and 5.41's draft files (decision 337) move in once, at start-up, as the host is made (release 5.253,
@@ -793,11 +864,13 @@ class CaptureWindow(QWidget):
         self.content = ContentEdit()
         self.content.takes_pictures = True  # a picture pasted becomes the capture's file (release 5.27, decision 129)
         self.content.image_pasted.connect(self._picture_pasted)
+        self.content.marks_picture = self.mark_up_picture  # a picture's double-click (release 5.256, decision 1110)
+        self.content.original_of = lambda name: self.marked.get(name)
         self.content.message.connect(self._say_paste)  # pictures a paste of words left out (release 5.249)
         self.content.setMinimumHeight(120)
         self.content.setPlaceholderText(CONTENT_PLACEHOLDER)
         self.content.textChanged.connect(self._content_changed)
-        self.content.dropped.connect(self.dropped)
+        self.content.dropped.connect(self._dropped_on_text)
         self.content.drag_entered = self._drag_entered
         self.content.zone_of = lambda point: zone_at(self.width(), self.mapFromGlobal(point).x())
         self.content.cursorPositionChanged.connect(self._ref_list)
@@ -1829,7 +1902,7 @@ class CaptureWindow(QWidget):
         key = (content, formatted, tuple((id(e.row), e.row.section) for e in self.files))
         if key == getattr(self, "_split_key", None):  # refresh runs on each key pressed: the parts are read once per change
             return self._split_parts
-        draft = CaptureDraft(content=content, formatted=formatted, files=[e.row for e in self.files])
+        draft = CaptureDraft(content=content, formatted=formatted, files=self._all_rows())
         names, today = self.names(), self.ctx.now().date()
 
         def read(p: CaptureDraft) -> items.Reading:
@@ -2160,8 +2233,9 @@ class CaptureWindow(QWidget):
 
     def _restore_draft(self, draft_id: str, data: dict) -> list[str]:
         """A kept draft back in the window: its words, the rest of its form and its files. Returns what couldn't come back."""
+        lost = draft_ui.restore_pictures(self, draft_id, data)  # before the words that draw them (release 5.255)
         self._restore_state(data)
-        lost = draft_ui.restore_files(self, draft_id, data)
+        lost += draft_ui.restore_files(self, draft_id, data)
         draft_ui.restore_transcript(self, draft_id, data)  # release 5.170 (decision 800)
         if not data.get("files") and data.get("file_names"):  # a draft set aside before release 5.77 kept no files
             lost += [str(n) for n in data["file_names"]]
@@ -2273,13 +2347,17 @@ class CaptureWindow(QWidget):
                  "item_ov": self.item_ov, "agenda_ticks": {str(k): v for k, v in self.agenda_ticks.items()}, "agenda_from": self.agenda_from,
                  "from_capture": self.from_capture, "form": draft_ui.form_of(self)}
         rows = [(e.row, e.src, e.line) for e in self.files]
+        pictures = dict(self.in_text)  # the text's pictures (release 5.255)
+        marked = dict(self.marked)  # and those marked up, with their originals' rows (release 5.256)
         self.reset_draft()
         self.forget_draft()
         if state["content"].strip() or state["title"].strip() or rows:
 
             def undo() -> None:
                 self.reset_draft()
+                self._put_pictures(pictures)
                 self._restore_state(state)
+                self.marked = marked  # before the rows, so an original's says what it is
                 for row, src, line in rows:
                     self._add_file(row, src, line=line, focus=False)
                     draft_ui._fill(self, row)
@@ -2441,8 +2519,35 @@ class CaptureWindow(QWidget):
                          link_labels(event.mimeData()) if kind == "links" else None)
 
     def zone_dropped(self, zone: str, paths: list[str]) -> None:
-        """Files dropped on one of the two zones (release 5.145): saved in DocRepo, or linked."""
-        self.dropped("files", paths, zone)
+        """Files dropped on one of the two zones (release 5.145): saved in DocRepo, or linked. Since release 5.255 (decision
+        1108) the zone says only that: a drop whose point is over the content text puts each file's line there too."""
+        self._place_at = self._text_spot(self.zones.dropped_at)
+        if self._place_at is not None:  # the cursor goes where it was dropped, as a drop on the text puts it (release 5.32)
+            c = self.content.textCursor()
+            c.setPosition(self._place_at)
+            self.content.setTextCursor(c)
+        try:
+            self.dropped("files", paths, zone)
+        finally:
+            self._place_at = None
+
+    def _dropped_on_text(self, kind: str, paths: list[str], zone: str = "", names: Mapping[str, str] | None = None) -> None:
+        """A drop that reached the content text itself, its cursor where it was dropped: files get their lines there
+        (release 5.255)."""
+        self._place_at = self.content.textCursor().position() if kind == "files" else None
+        try:
+            self.dropped(kind, paths, zone, names)
+        finally:
+            self._place_at = None
+
+    def _text_spot(self, point: QPoint | None) -> int | None:
+        """Where in the content text a drop at ``point`` (on the screen) lands, or None when it isn't over the text."""
+        if point is None or not self.content.isVisible():
+            return None
+        here = self.content.viewport().mapFromGlobal(point)
+        if not self.content.viewport().rect().contains(here):
+            return None
+        return self.content.cursorForPosition(here).position()
 
     def dropped(self, kind: str, paths: list[str], zone: str = "", names: Mapping[str, str] | None = None) -> None:
         """What a drop on the window, the content text or the pinned window brought: files, an Outlook email, web links,
@@ -2589,6 +2694,17 @@ class CaptureWindow(QWidget):
         # The agenda a new meeting's notes work through, brought by a Today meeting's row (release 5.223, decision 984):
         # a person's or a task's ID. Kept when Meeting is unticked or another task picked; a fresh window drops it.
         self.agenda_from: str | None = None
+        # The pictures pasted in the content text (release 5.255, the design workspace's docs/mods/notes-tasks-plan.md,
+        # release G, decision 1108): each one's PNG, by its name, the key of its line. Kept while the window's capture is,
+        # so Undo can bring a line back; only those whose line is in the text are saved.
+        self.in_text = {}
+        # Where files dropped on the content text go in it (release 5.255): a position in the text, while a drop is added.
+        self._place_at = None
+        # The pictures marked up in the text (release 5.256, the notes plan's release H, step 5): each copy's name, and the
+        # first picture's it was made from, whose row "<name> (original).png" goes with the capture while the copy's line
+        # is in the text (``_sync_originals``).
+        self.marked = {}
+        self._originals_kept = {}
         self._names = None
         self._meet_name_typed = False
         self.meet_name.clear()
@@ -2856,7 +2972,7 @@ class CaptureWindow(QWidget):
             meeting = f"<b>{esc(typed)}</b>" if typed else "the meeting (name it first)"
             target = self.notes_agenda(m)  # a new meeting's too, when its row brought one (release 5.223)
             done = sum(self._discussed(a) for a in m.open_items_for(target)) if target else 0
-            held = held_text([e.row for e in self.files])  # the notes' files go with them, on the meeting (release 5.135)
+            held = held_text(self._all_rows())  # the notes' files go with them, on the meeting (release 5.135)
             with_files = f", with {held}" if held else ""
             return (f"Save keeps these notes on {name}{with_files}." if case == "oneoff" else
                     f"Save makes {meeting}, a meeting {'under ' + name if t else 'at the top level'}, In progress until you close it, and keeps "
@@ -2892,7 +3008,7 @@ class CaptureWindow(QWidget):
             parts.append(f"updates {name}: " + (f"{n_changes} changed field{'s go' if n_changes > 1 else ' goes'} into its history" if n_changes
                                                    else "this goes into its history" if text else "nothing has changed yet"))
         targets = self._targets()
-        if note and not new and t and not upd and not self.files and not self.summary.toPlainText().strip():
+        if note and not new and t and not upd and not self._all_rows() and not self.summary.toPlainText().strip():
             # Text alone is no capture (release 5.69, the notes workspace plan's decision 345): it goes on the task's page.
             parts.append("adds this " + self._lands_where(m, name))
         elif note and not new:
@@ -2976,6 +3092,7 @@ class CaptureWindow(QWidget):
         self._items_timer.start()
         if not self._setting:
             self.draft_dirty = True
+            self._sync_originals()  # a marked-up picture's Ctrl+Z or Ctrl+Y (release 5.256)
             self.refresh()
 
     def _sync_paths(self) -> None:
@@ -3070,6 +3187,7 @@ class CaptureWindow(QWidget):
         file all the same, its row saying so (release 5.214, decisions 923 and 924)."""
         unfound: list[str] = []
         folders_linked = []
+        placed: list[FileEntry] = []  # files dropped on the content text, which get a line there too (release 5.255)
         for p in paths:
             path = Path(p)
             if path.suffix.lower() == ".msg":
@@ -3096,7 +3214,9 @@ class CaptureWindow(QWidget):
             elif not is_file:  # not there now, or can't be reached: kept, linked (release 5.214, decision 923)
                 unfound += [name] if (name := self._add_unfound(str(path), "dropped")) else []
             elif not any((e.row.path or "").lower() == to_unc(str(path)).lower() for e in self.files):
-                self._add_file(FileRow(path.name, to_unc(str(path)), save_a_copy=saved), "dropped")
+                self._add_file(FileRow(path.name, to_unc(str(path)), save_a_copy=saved), "dropped", focus=self._place_at is None)
+                placed.append(self.files[-1])
+        self._place_files(placed)
         if self.pinned and self.pin_window is not None and (unfound or folders_linked):  # its rows aren't in view: it says so
             said = [unfound_words(unfound)] * bool(unfound)
             said += [f"{and_list(folders_linked)}: a folder isn't copied, so it's linked."] * bool(folders_linked)
@@ -3233,6 +3353,8 @@ class CaptureWindow(QWidget):
         if part and part.kind != "link":
             size = f"{size_text(part.size)}. " if part.size else ""
             if part.kind == "picture":  # it stays with the capture, on its notes page (release 5.145, decision 629)
+                if part.pasted and self._original_entry_name(row.name):  # release 5.256
+                    return size + ORIGINAL_NOTE
                 return size + ("Pasted: kept with the capture, on its notes page." if part.pasted else
                                "In the email's body. Small, so probably a logo or signature picture: unticked." if part.small
                                else "In the email's body. Kept with the capture, on its notes page.")
@@ -3241,6 +3363,8 @@ class CaptureWindow(QWidget):
                            else "A program handed it over, with no place on disk to link to, so it's saved in DocRepo.")
         if not row.found:  # release 5.214 (decision 924): the row says it, rather than an error line
             return UNFOUND_NOTE
+        if row.placed:  # dropped on the text (release 5.255): its line is there too
+            return (f"Already tracked as {doc_id}, so that record is reused. " if doc_id else "") + PLACED_NOTE
         if doc_id:
             return f"Already tracked as {doc_id}, so that record is reused."
         if link:
@@ -3255,21 +3379,189 @@ class CaptureWindow(QWidget):
         return ""  # a file stays where it is, as files do (decision 434): only what's different is said
 
     def _picture_pasted(self, image) -> None:
-        """A picture pasted in the content text (release 5.27, decision 129): a file of the capture's, as a dropped file is,
-        written as a PNG in the capture's attachments folder when it's saved, and shown on its task's notes page."""
-        from docrepo.layer0 import Part
-        from docrepo.save import Attachment
+        """A picture pasted in the content text (release 5.27, decision 129): a file of the capture's, written as a PNG in
+        the capture's attachments folder when it's saved, and shown on its task's notes page. Since release 5.255 (the
+        design workspace's docs/mods/notes-tasks-plan.md, release G, decision 1108) it stays in the text where it was put,
+        on a line of its own, with no row in the file list, and the page shows it there too. Taking its line out takes it
+        out of the capture; Undo brings it back."""
         from docrepo.ui.rich_edit import png_bytes
 
         data = png_bytes(image)
-        taken = {e.row.name for e in self.files}
+        taken = {e.row.name for e in self.files} | set(self.in_text)
         base = f"Picture {self.ctx.now():%Y-%m-%d %H%M}"
         name, n = f"{base}.png", 2
         while name in taken:
             name, n = f"{base} ({n}).png", n + 1
+        self.in_text[name] = data
+        text_pictures.put_picture(self.content, name, image if not hasattr(image, "toImage") else image.toImage())
+        text_pictures.insert(self.content, "picture", name)
+        self.content.setFocus()
+
+    def _put_pictures(self, pictures: Mapping[str, bytes]) -> list[str]:
+        """Pictures of the text back (a draft's, or Clear's Undo), each by its name, before or after its line: returns the
+        names whose PNG couldn't be read."""
+        from PySide6.QtGui import QImage
+
+        lost = []
+        for name, data in pictures.items():
+            image = QImage.fromData(data, "PNG")
+            if image.isNull():
+                lost.append(name)
+                continue
+            self.in_text[name] = data
+            text_pictures.put_picture(self.content, name, image)
+        text_pictures.refresh(self.content)
+        return lost
+
+    # ---- a picture of the text marked up (release 5.256, the design workspace's notes plan, release H, step 5) ----
+    def mark_up_picture(self, box: ContentEdit, name: str, at: int | None = None, from_original: bool = False) -> None:
+        """A picture of the content text, or of the pinned window's, which shows the same text, into the markup window
+        (decisions 1110 and 1111): on its double-click, or Mark up… on its menu; ``from_original``, Start again from the
+        original, opens the first picture a marked-up copy was made from. At Save the copy takes the picture's place in
+        the text, a picture of the text as a pasted one is, named "<first picture> (marked up).png", and the first picture
+        goes with the capture as a row of its file list, "<name> (original).png" (``_sync_originals``). Nothing is written
+        before the capture is saved. One step of the text's Undo: Ctrl+Z puts the picture back and takes the original's row
+        away, Ctrl+Y brings both back."""
+        from PySide6.QtGui import QImage
+
+        from docrepo.ui import picture_marks
+
+        source = self.marked.get(name, name) if from_original else name
+        data = self.in_text.get(source)
+        picture = QImage.fromData(data, "PNG") if data else QImage()
+        if picture.isNull():
+            self._say_paste("That picture can't be read now, so it can't be marked up.")
+            return
+        window = picture_marks.MarkupWindow(box.window(), picture, source)
+        try:
+            if not self.run_dialog(window) or window.png is None:
+                return
+            png = window.png
+        finally:
+            window.deleteLater()  # not kept as a child of the window it opened over
+        copy_image = QImage.fromData(png, "PNG")
+        first = self.marked.get(source, source)
+        copy = self._free_name(edits.marked_up_name(first))
+        self.in_text[copy] = png
+        text_pictures.put_picture(self.content, copy, copy_image)
+        self.marked[copy] = first  # before the swap, whose change keeps the original's row (_content_changed)
+        if not picture_marks.swap_in_text(box, name, at, copy):
+            del self.marked[copy]
+            self._say_paste("That picture isn't in the text any more, so its marked-up copy wasn't put in.")
+            return
+        self._sync_originals()
+        box.setFocus()
+
+    def _free_name(self, name: str) -> str:
+        """``name``, or with a number after it when a row or a picture of the text has it already (release 5.256)."""
+        taken = {e.row.name for e in self.files} | set(self.in_text)
+        stem, dot, ext = name.rpartition(".")
+        out, n = name, 2
+        while out in taken:
+            out, n = (f"{stem} ({n}).{ext}" if dot else f"{name} ({n})"), n + 1
+        return out
+
+    def _original_entry_name(self, name: str) -> bool:
+        """Whether a row's name is that of the original of a picture marked up in the text."""
+        from docrepo.ui.picture_marks import original_name
+
+        return any(original_name(first) == name for first in self.marked.values())
+
+    def _original_entry(self, first: str) -> FileEntry | None:
+        """The row of the original of a picture marked up in the text, when it's in the file list."""
+        from docrepo.ui.picture_marks import original_name
+
+        name = original_name(first)
+        return next((e for e in self.files if e.row.name == name and e.row.part is not None and e.row.part.pasted), None)
+
+    def _sync_originals(self) -> None:
+        """The originals of the pictures marked up in the text (release 5.256): each goes with the capture as a row of its
+        file list while a copy made from it has its line in the text and it hasn't; so Ctrl+Z on a markup takes the row
+        away as the picture comes back, and Ctrl+Y brings it back as the copy does. A row taken off by hand stays off
+        (``_remove_file``)."""
+        if not self.marked:
+            return
+        from docrepo.layer0 import Part
+        from docrepo.save import Attachment
+        from docrepo.ui.picture_marks import original_name
+
         fs = self.ctx.fs
-        attachment = Attachment(name, save=lambda target, data=data: fs.write_picture(target, data), size=len(data))
-        self._add_file(FileRow(name, None, part=Part("picture", name, attachment=attachment, size=len(data), pasted=True)), "pasted")
+        held = {key for kind, key in text_pictures.all_placed(self.content.document()) if kind == "picture"}
+        wanted = {first for copy, first in self.marked.items() if copy in held and first not in held}
+        for first in dict.fromkeys(self.marked.values()):
+            entry = self._original_entry(first)
+            if first in wanted and entry is None and first in self.in_text:
+                row = self._originals_kept.pop(first, None)
+                if row is None:
+                    data, name = self.in_text[first], original_name(first)
+                    attachment = Attachment(name, save=lambda target, data=data: fs.write_picture(target, data), size=len(data))
+                    row = FileRow(name, None, part=Part("picture", name, attachment=attachment, size=len(data), pasted=True))
+                self._add_file(row, "pasted", focus=False)
+            elif first not in wanted and entry is not None:
+                self._originals_kept[first] = entry.row
+                self._remove_file(entry, from_content=False)
+
+    def _text_rows(self) -> list[FileRow]:
+        """The pictures whose lines are in the content text, as Save takes them (release 5.255): a row each, as a pasted
+        picture's was, with its line's key; with no task picked, it goes with the # section its line is in (decision 30)."""
+        from docrepo.save import Attachment
+
+        fs = self.ctx.fs
+        rows = []
+        reading = None
+        doc = self.content.document()
+        block = doc.begin()
+        while block.isValid():
+            for kind, name in text_pictures.placed_in(block):
+                data = self.in_text.get(name)
+                if kind != "picture" or data is None or any(r.name == name for r in rows):
+                    continue
+                attachment = Attachment(name, save=lambda target, data=data: fs.write_picture(target, data), size=len(data))
+                row = FileRow(name, None, part=Part("picture", name, attachment=attachment, size=len(data), pasted=True), placed=name)
+                if not self.task and not self.from_capture:
+                    if reading is None:
+                        reading = items.read(self.content.plain(), self.names(), self.ctx.now().date())
+                    row.section = " ".join(items.section_tasks_at(reading, block.blockNumber())) or None
+                rows.append(row)
+            block = block.next()
+        if self.marked:  # a marked-up copy names the first picture it was made from, in capture.md (release 5.256)
+            by_name = {r.name: r for r in rows}
+            for row in rows:
+                first = self.marked.get(row.name)
+                entry = self._original_entry(first) if first else None
+                row.marked_from = by_name.get(first) if first else None
+                if entry is not None:
+                    row.marked_from = entry.row
+                    if row.section is not None:  # the original goes with its copy's # section
+                        entry.row.section = row.section
+        return rows
+
+    def _all_rows(self) -> list[FileRow]:
+        """Every file Save would keep: the rows, then the pictures in the text (release 5.255)."""
+        return [e.row for e in self.files] + (self._text_rows() if self.in_text else [])
+
+    def _place_files(self, entries: list[FileEntry]) -> None:
+        """Files dropped on the content text (release 5.255, decision 1108): each keeps its row, with its Save or link switch
+        and its description, and gets a line where it was dropped, its icon and its name. Taking the line out leaves the
+        row; removing the row takes its line out."""
+        if self._place_at is None or not entries:
+            return
+        c = self.content.textCursor()
+        c.setPosition(min(self._place_at, max(0, self.content.document().characterCount() - 1)))
+        self.content.setTextCursor(c)
+        taken = {e.row.placed for e in self.files if e.row.placed} | set(self.in_text)
+        for entry in entries:
+            key, n = entry.row.name, 2
+            stem, dot, ext = entry.row.name.rpartition(".")
+            while key in taken:
+                key, n = (f"{stem} ({n}).{ext}" if dot else f"{entry.row.name} ({n})"), n + 1
+            taken.add(key)
+            entry.row.placed = key
+            text_pictures.put_file(self.content, key, entry.row.name, entry.row.path)
+            text_pictures.insert(self.content, "file", key, entry.row.path or entry.row.name)
+            if entry.note is not None:
+                entry.note.setText(self._file_note(entry.row, entry.doc, False))
+        self._place_at = self.content.textCursor().position()
 
     def _add_file(self, row: FileRow, src: str, line: str | None = None, focus: bool = True) -> None:
         m = self.ctx.model()
@@ -3318,6 +3610,9 @@ class CaptureWindow(QWidget):
         name.setAccessibleName(f"{label} {row.name}")
         top.addWidget(name)
         entry.note = QLabel(self._file_note(row, doc.id if doc else None, link), objectName="hint")
+        if row.placed and not text_pictures.holds(self.content, "file", row.placed):
+            text_pictures.put_file(self.content, row.placed, row.name, row.path)  # a draft's, or Clear's Undo (release 5.255)
+            text_pictures.refresh(self.content)  # its line was laid out before it could be drawn
         if not row.found:
             entry.note.setToolTip(UNFOUND_TIP)
         top.addWidget(entry.note, 1)
@@ -3413,6 +3708,12 @@ class CaptureWindow(QWidget):
             self._setting = True
             self.content.remove_line(entry.line)  # the rest keeps its formatting
             self._setting = False
+        if from_content and entry.row.placed:  # a file dropped on the text: its line goes with its row (release 5.255)
+            text_pictures.remove(self.content, "file", entry.row.placed)
+        if from_content and self.marked:  # a marked-up picture's original, taken off by hand, stays off (release 5.256)
+            from docrepo.ui.picture_marks import original_name
+
+            self.marked = {c: f for c, f in self.marked.items() if original_name(f) != entry.row.name}
         if sum(e.desc is not None for e in self.files) < 2:
             self.same_all.setChecked(False)
         if entry.row.email is not None and self._follow_conversation():
@@ -3844,7 +4145,7 @@ class CaptureWindow(QWidget):
         summary_type = self._summary_types[self.prompt_type.currentIndex()].name if not self.summary_field.isHidden() and self._summary_types else None
         content, formatted = self.content.value()
         return CaptureDraft(
-            content=content, formatted=formatted, task=self.task, types=set(self.types), files=self._file_rows(),
+            content=content, formatted=formatted, task=self.task, types=set(self.types), files=self._file_rows() + self._text_rows(),
             agenda=self._targets(), summary=self.summary.toPlainText() if not self.summary_field.isHidden() else "",
             summary_type=summary_type, new_task=new, update=self.update_changes(t) if "update" in self.types else {},
             update_key_dates=self.update_key_dates() if "update" in self.types and t else None,

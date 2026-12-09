@@ -1867,6 +1867,9 @@ def store(text: str, names: Names, formatted: bool = False) -> str:
                 at = x.end
             out.append(f"{'#' * level} {''.join(parts)}{words[at:]}")
             continue
+        if formatted and markup.placed_of(line):  # a picture or a file among the words (release 5.255): as it is
+            out.append(line)
+            continue
         if formatted:
             m = markup.LIST_LINE.match(line)
             head, rest = (line[:m.end()], line[m.end():]) if m else ("", markup.text_of(line))

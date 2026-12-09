@@ -3,7 +3,8 @@ draft's folder and back out of it, and the footer's Drafts list. ``docrepo.draft
 
 A draft holds the whole form, as the Capture wheel's draft set aside did (release 5.41, which this replaces), and its
 files: an email as its .msg file, with the description and Keep of each of its parts; a file a program handed over as
-its bytes; a pasted picture as its PNG; a path or a link as text. Each row keeps the owner's answer when Save asked about
+its bytes; a pasted picture as its PNG; a path or a link as text. Since release 5.255 a picture in the text is kept as
+its PNG too, and the text's line names it, so it comes back where it was; a file dropped on the text keeps its line's key. Each row keeps the owner's answer when Save asked about
 a file DocRepo holds already (release 5.206, decision 916): brought back, it's only that question's default, as Save asks again.
 """
 from __future__ import annotations
@@ -123,6 +124,8 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
         record: dict[str, Any] = {"kind": "file", "name": row.name, "path": row.path, "description": row.description,
                                   "save_a_copy": row.save_a_copy, "extract": row.extract, "keep": row.keep, "section": row.section,
                                   "src": e.src, "line": e.line, "stored": None, "part": None, **_answer_of(row)}
+        if row.placed:  # a file dropped on the text (release 5.255): its line's key
+            record["placed"] = row.placed
         if not row.found:  # a path DocRepo couldn't reach (release 5.214): it comes back as it was, not looked for again
             record["found"] = False
         part = row.part
@@ -153,6 +156,14 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
             writes.append((record["stored"], lambda target, s=email.save_msg: s(fs.checked_path(target))))
         data["emails"].append(record)
     data["files"] = rows
+    # The pictures in the text (release 5.255, decision 1108): each one whose line is there, as its PNG, by its name.
+    data["text_pictures"] = []
+    for n, row in enumerate(c._text_rows(), 1):
+        stored = f"pictures/{n} {_safe(row.name)}"
+        if not stored.lower().endswith(".png"):
+            stored += ".png"
+        data["text_pictures"].append({"name": row.name, "stored": stored})
+        writes.append((stored, row.part.attachment.save))  # through SafeFS.write_picture, as the capture's own save does
     # The transcript (release 5.170, decision 800): a file beside draft.json, not inside it, named by its text, as a file
     # already in the folder isn't written again.
     said = c.tabs.transcript.toPlainText()
@@ -257,12 +268,30 @@ def restore_files(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list
             part = Part(str(p.get("kind") or "attachment"), str(p.get("name") or record.get("name")), attachment=a, size=len(raw), pasted=bool(p.get("pasted")))
         row = FileRow(str(record.get("name") or ""), record.get("path"), description=str(record.get("description") or ""),
                       save_a_copy=bool(record.get("save_a_copy")), extract=bool(record.get("extract")), part=part,
-                      keep=bool(record.get("keep", True)), section=record.get("section"), found=record.get("found") is not False)
+                      keep=bool(record.get("keep", True)), section=record.get("section"), found=record.get("found") is not False,
+                      placed=str(record.get("placed") or ""))
         _answer_back(row, record)
         c._add_file(row, str(record.get("src") or "dropped"), line=record.get("line"), focus=False)
         _fill(c, row)
     c._show_layer0()  # each email's line, once its parts' rows are back (release 5.146)
     return lost
+
+
+def restore_pictures(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list[str]:
+    """A draft's pictures in the text (release 5.255) back in the window, before its words, which draw them where they
+    were. Returns the names of those that couldn't come back."""
+    found: dict[str, bytes] = {}
+    lost: list[str] = []
+    for record in data.get("text_pictures") or []:
+        if not isinstance(record, dict) or not record.get("name"):
+            continue
+        stored = record.get("stored")
+        raw = drafts.file_bytes(c.ctx.data_root, draft_id, stored) if isinstance(stored, str) and stored else None
+        if raw is None:
+            lost.append(str(record["name"]))
+        else:
+            found[str(record["name"])] = raw
+    return lost + c._put_pictures(found)
 
 
 def _answer_of(row: FileRow) -> dict[str, Any]:

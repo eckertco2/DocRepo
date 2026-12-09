@@ -313,12 +313,20 @@ class PageCommands:
             self.open_document_link(rest)
         elif kind in ("openpic", "opensaved"):  # a notes page's picture (release 5.165), a meeting's transcript (5.170)
             open_picture(self, rest)
+        elif kind in ("markpic", "markorig"):  # a notes page's picture in the markup window, or its original (release 5.256)
+            from docrepo.ui import picture_marks
+
+            picture_marks.mark_up(self, rest, from_original=kind == "markorig")
         elif kind in ("addsummary", "addtranscript"):  # a meeting's Summary section (release 5.170, decision 798)
             from docrepo.ui import meeting_add
 
             (meeting_add.add_summary if kind == "addsummary" else meeting_add.add_transcript)(self, rest)
         elif kind == "openurl":
             self.open_address(unquote(rest))
+        elif kind == "openpath":  # a path linked in a note's words (release 5.257): opener's allow-list, or File Explorer
+            from docrepo.ui import text_links
+
+            text_links.open_path(self, unquote(rest))
         elif kind == "copyaddr":
             QGuiApplication.clipboard().setText(unquote(rest))
             self.say("Copied the path." if is_folder(unquote(rest)) else "Copied the link.")
