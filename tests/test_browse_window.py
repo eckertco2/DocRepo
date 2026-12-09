@@ -1133,16 +1133,16 @@ def test_the_header_s_groups_open_fold_and_are_remembered(browse):
     assert "Lead Me 20 h" in grid and "State In progress" in grid  # the grid
     g["details"].toggle()
     assert g["details"].is_open and g["details"].head.parentWidget() is g["details"] and "Folder" in header.text()
-    assert not header.log_open and "Imported from the Excel tracker" not in header.text()
-    header.status_fold.click()
-    assert header.log_open and "Imported from the Excel tracker" in header.text()
+    assert not header.card.log_open and "Imported from the Excel tracker" not in header.text()
+    header.card.fold.click()
+    assert header.card.log_open and "Imported from the Excel tracker" in header.text()
     assert not pane.history.is_open and pane.history.label.text() == "16 captures"
     pane.history.toggle()
     assert pane.history.is_open and "On the notes page" in pane.bottom.toPlainText()
     browse.go_task("T000008")
-    assert not g["details"].is_open and not pane.history.is_open and not header.log_open
+    assert not g["details"].is_open and not pane.history.is_open and not header.card.log_open
     browse.go_task("T000001")
-    assert g["details"].is_open and header.log_open and pane.history.is_open  # remembered per task
+    assert g["details"].is_open and header.card.log_open and pane.history.is_open  # remembered per task
     assert json.loads(db.get_state(browse.conn, "page_folds:T000001")) == {"details": True, "status_log": True, "history": True}
     browse.on_link(QUrl("tab:files"))
     assert g["files"].is_open and "Find files" in header.text()

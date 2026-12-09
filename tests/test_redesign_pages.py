@@ -72,15 +72,15 @@ def rule(sheet: str, selector: str) -> str:
 def test_the_status_cards_commands_are_buttons(setup):
     w, work = setup
     header = task_page(w, "T000008").header
-    assert [b.text() for b in header.actions.buttons] == ["Log progress…"] and header.actions.isVisibleTo(header)
-    assert "Log progress…" in header.text() and "Log progress…" not in header.status_body.toPlainText()
+    assert [b.text() for b in header.card.actions.buttons] == ["Log progress…"] and header.card.actions.isVisibleTo(header)
+    assert "Log progress…" in header.text() and "Log progress…" not in header.card.body.toPlainText()
     asked: list[str] = []
-    header.status_body.anchorClicked.connect(lambda url: asked.append(url.toString()))
+    header.card.link.connect(asked.append)  # the status block's one signal (release 5.229, decision 1014)
     w.ctx.log_progress = lambda task_id, *a, **k: None  # what the address opens is test_log_progress_ui's
-    header.actions.buttons[0].click()
+    header.card.actions.buttons[0].click()
     assert asked == ["progress:T000008"]
     waiting = task_page(w, work.crane).header  # it waits on Mike: Got it first
-    assert [b.text() for b in waiting.actions.buttons] == ["Got it", "Log progress…"]
+    assert [b.text() for b in waiting.card.actions.buttons] == ["Got it", "Log progress…"]
 
 
 def test_subtask_rows_are_flat(setup):

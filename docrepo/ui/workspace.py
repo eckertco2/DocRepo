@@ -50,9 +50,9 @@ from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
 from docrepo.ui.page_view import PageView
 from docrepo.ui.progress_form import ProgressForm, guarded, said_after
+from docrepo.ui.status_block import StatusBlock, StatusFacts
 from docrepo.ui.style import page_css
-from docrepo.ui.workspace_parts import (RESOURCES_WIDTH, CardFacts, ChainCard, ChainColumn, DatesView, StatusCard,
-                                        WorkPane, search_box, status_line)
+from docrepo.ui.workspace_parts import RESOURCES_WIDTH, ChainCard, ChainColumn, DatesView, WorkPane, search_box, status_line
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -255,8 +255,11 @@ class Workspace(QWidget):
         self.pane.all_view.anchorClicked.connect(lambda url: self.on_link(url.toString()))
         self.pane.place_picked.connect(self.go_place)
         self.pane.banner_link.connect(self.on_link)
-        self.card = StatusCard(css)
+        # The status block with its quick entry bar: the task page's block (release 5.229, decision 1014), its History kept
+        # per task with the page's.
+        self.card = StatusBlock(css, entry=True)
         self.card.link.connect(self.on_link)
+        self.card.log_toggled.connect(self._history_folded)
         self.card.entered.connect(self.quick_entry)
         self.card.state_clicked.connect(lambda at: self.host.state_menu(self.acting, at))
         self.card.later_clicked.connect(self._later)
@@ -449,7 +452,9 @@ class Workspace(QWidget):
             col.add_link(command("wsclosed:", "Hide closed" if self.show_closed else f"Show {len(closed)} closed"))
         col.finish()
 
-    def _card_facts(self, m, pages, task_id: str, today) -> CardFacts:
+    def _card_facts(self, m, pages, task_id: str, today) -> StatusFacts:
+        """The status block's facts for the task picked: the task page's (decision 1014), its History open or folded as its
+        page keeps it, and the quick entry bar's, for the task being edited."""
         t = m.task(task_id)
         name, when, age, body = pages.status_parts(t, acts=False)  # its commands are the card's buttons (release 5.185)
         wait, wait_tip, late = pages.wait_parts(t)
@@ -461,11 +466,19 @@ class Workspace(QWidget):
         editable = task_id == self.acting and not t.discarded
         on_today = ws.today_item(m, task_id) is not None
         done = ws.done_today(m, task_id, today)
-        return CardFacts(whose=whose, name=name, when=when, when_tip=f"The latest update was written {age}" if age else "",
-                         wait=wait, wait_tip=wait_tip, late=bool(late),
-                         body=body, actions=pages.status_actions(t) if editable else [],
-                         log=log_html, changes=changes, work=work,
-                         entry=editable, title=t.title, state=t.state, later=on_today and not done, add=not on_today and not done)
+        return StatusFacts(whose=whose, name=name, when=when, when_tip=f"The latest update was written {age}" if age else "",
+                           wait=wait, wait_tip=wait_tip, late=bool(late),
+                           body=body, actions=pages.status_actions(t) if editable else [],
+                           history=True, log=log_html, changes=changes, work=work,
+                           log_open=bool(self.browse._page_folds(task_id).get("status_log")),  # kept with its page's (decision 1014)
+                           entry=editable, title=t.title, state=t.state, later=on_today and not done, add=not on_today and not done)
+
+    def _history_folded(self, on: bool) -> None:
+        """The History opened or folded in this window's status block: kept for the task it shows, with its page's folds
+        (decision 1014: the task page's rule), so the block opens as the owner left it there and here."""
+        folds = self.browse._page_folds(self.picked)
+        folds["status_log"] = on
+        self.browse.ctx.keep_state(f"page_folds:{self.picked}", json.dumps(folds))
 
     def _draw_middle(self, m, pages, today) -> None:
         pane = self.pane
@@ -476,9 +489,9 @@ class Workspace(QWidget):
             said = ws.meeting_words(pages, self.meeting, self.picked) or ws.meeting_words(pages, self.meeting, self.here)
             day = meeting_rows.rows(m, self.picked)
             when = next((r.day for r in day if r.meeting == self.meeting), "")
-            self.card.show_facts(CardFacts(whose=f"{esc(meetings.name_without_day(mt.title, when))} ·", name="Meeting",  # its day once (5.216)
-                                           when=short(to_date(when), today) if when else "",
-                                           body=f'<p class="stext">{esc(said) or "Its notes, read here."}</p>'))
+            self.card.show_facts(StatusFacts(whose=f"{esc(meetings.name_without_day(mt.title, when))} ·", name="Meeting",  # its day once (5.216)
+                                             when=short(to_date(when), today) if when else "",
+                                             body=f'<p class="stext">{esc(said) or "Its notes, read here."}</p>'))  # no History
         else:
             self.card.show_facts(self._card_facts(m, pages, self.picked, today))
             self._card_follows(m)
@@ -1223,7 +1236,7 @@ class Workspace(QWidget):
 
     def text(self) -> str:
         """What it shows, as words, for the tests."""
-        parts = [self.title.text(), self.facts.text(), self.chain.text(), self.card.name.text(), self.card.body.toPlainText(), self.card.actions.text(),
+        parts = [self.title.text(), self.facts.text(), self.chain.text(), self.card.text(),
                  self.pane.of_label.text(), self.pane.banner.text(), self.pane.text(), self.resources.toPlainText()]
         parts += [f"{r.day} {r.kind} {r.words}" for r, _ in self.dates.shown.values()]
         return "\n".join(x for x in parts if x)

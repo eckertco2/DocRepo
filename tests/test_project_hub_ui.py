@@ -112,14 +112,14 @@ def test_a_projects_history_reads_in_its_work_as_its_fold_opens(setup, monkeypat
     browse.go_task(o.outage)
     settle()
     header = browse.task_pane.header
-    assert header.status_fold.text() == "History · 3 in its work" and read == []  # not read with the page
-    header.status_fold.click()
+    assert header.card.fold.text() == "History · 3 in its work" and read == []  # not read with the page
+    header.card.fold.click()
     settle()
-    log = header.status_log.toPlainText()
+    log = header.card.log.toPlainText()
     assert read == [o.outage] and "In its work" in log
     assert log.index("Scaffold drawings sent") < log.index("Fill media ordered") < log.index("Hot work permit form sent")
-    header.status_fold.click()
-    header.status_fold.click()
+    header.card.fold.click()
+    header.card.fold.click()
     assert read == [o.outage]  # once per drawing
 
 
@@ -177,8 +177,8 @@ def test_the_workspaces_resources_and_card(setup):
     words = w.resources.toPlainText()
     assert "Permit office hours" in words and "Crane booking" not in words
     assert "Not the project inside it" in w.scope.text()
-    assert w.card.log_button.text() == "History · 3 in its work"
-    w.card.log_button.click()
+    assert w.card.fold.text() == "History · 3 in its work"
+    w.card.fold.click()
     settle()
     assert "In its work" in w.card.log.toPlainText()
     w.pane.inner_box.click()
@@ -199,7 +199,7 @@ def test_the_fold_words_shorten_on_a_narrow_card(qapp):
     narrow for them, the whole in the tip, so the narrowest task pane holds the card as it did (``FoldButton``)."""
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-    from docrepo.ui.task_header import FoldButton
+    from docrepo.ui.status_block import FoldButton
 
     box = QWidget()
     row = QHBoxLayout(box)
@@ -276,7 +276,7 @@ def test_copy_in_the_workspace_copies_the_decisions_it_lists(setup):
 def _fold_in_a_box(width: int):
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-    from docrepo.ui.task_header import FoldButton
+    from docrepo.ui.status_block import FoldButton
 
     box = QWidget()
     row = QHBoxLayout(box)

@@ -102,13 +102,13 @@ def test_the_arrow_asks_for_an_update_and_keeps_it_on_the_task(browse, fake_outl
     assert not browse.status.property("error")
     # The status card says the task waits on Mike (release 5.139, decision 593), until Got it, or his answer is captured.
     header = browse.task_pane.header
-    assert header.status_wait.isVisibleTo(header) and header.status_wait.text().startswith("· waiting on Mike since today · follow up ")
-    assert header.status_wait.toolTip().startswith("Waiting on Mike Ortiz since Thu 8 Oct: Asked Mike for an update.")
+    assert header.card.wait.isVisibleTo(header) and header.card.wait.text().startswith("· waiting on Mike since today · follow up ")
+    assert header.card.wait.toolTip().startswith("Waiting on Mike Ortiz since Thu 8 Oct: Asked Mike for an update.")
     captures.add_capture(browse.conn, saved="2026-10-08 15:00:00", source="typed", types=["note"], title="My own note", task=RIGGING)
     browse.refresh()
-    assert header.status_wait.isVisibleTo(header)  # a note of the owner's own isn't the answer
+    assert header.card.wait.isVisibleTo(header)  # a note of the owner's own isn't the answer
     browse.got_it(RIGGING)
-    assert not header.status_wait.isVisibleTo(header) and "isn't waiting any more" in browse.status.text()
+    assert not header.card.wait.isVisibleTo(header) and "isn't waiting any more" in browse.status.text()
 
 
 def test_waiting_on_others_has_it_on_a_rows_menu_and_says_asked(browse, fake_outlook):

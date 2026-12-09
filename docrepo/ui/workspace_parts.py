@@ -2,39 +2,28 @@
 ``docrepo.ui.workspace`` lays out. What they show is ``docrepo.workspace``'s; they draw it and say what was clicked.
 
 - ``ChainOutline``: the notes' outline with the chain's pages round the page being edited (decision 683).
-- ``WorkPane``: the task page's ``TaskPane`` as the workspace's middle column: the status card, the notes and Dates in
-  one scroll, without the facts and the history (664).
-- ``StatusCard``: the status card with its quick entry bar (678, 701 and 702).
+- ``WorkPane``: the task page's ``TaskPane`` as the workspace's middle column: the status block, the notes and Dates in
+  one scroll, without the facts and the history (664). The status block with its quick entry bar (678, 701 and 702) is
+  ``docrepo.ui.status_block``'s since release 5.229 (decision 1014), the task page's too.
 - ``DatesView``: Dates under the notes (681, 698 and 699).
 - ``ChainColumn``: the chain's tiles and this task's subtasks (664, 684 and 686).
 """
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStyle,
-                               QStyleOptionButton, QStylePainter, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
+                               QToolButton, QVBoxLayout, QWidget)
 
 from docrepo import task_tile, topics
 from docrepo import workspace as ws
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.notes_outline import NotesOutline
-from docrepo.ui.task_header import CardActions, FoldButton, fit_view, set_late
 from docrepo.ui.task_pane import TaskPane
-from docrepo.ui.task_tile import STATE_ICONS, TileWidget
-from docrepo.ui.widgets import DropButton, ElidedLabel
+from docrepo.ui.task_tile import TileWidget
 
-#: The status card's quick entry, closed and opened into Log progress's form (release 5.175, decision 764).
-HINT = "Enter update · Shift+Enter note"
-MORE_HINT = "Enter logs it all · Shift+Enter note"
-MORE_TIP = "More (Alt+Down): State, Waiting on and Today under the line, as Log progress has them"
-LESS_TIP = "Less (Alt+Down): the line alone, Enter keeping an update"
-#: Below this width the card's hint goes, so the line keeps its room.
-HINT_ROOM = 640
 #: The chain's column's width, and the resources'.
 CHAIN_WIDTH = 270
 RESOURCES_WIDTH = 300
@@ -218,270 +207,6 @@ class WorkPane(TaskPane):
         """Scroll so ``w``'s top is at the view's top: Dates, or the notes' heading."""
         y = w.mapTo(self.widget(), QPoint(0, 0)).y()
         self.verticalScrollBar().setValue(max(0, y - 8))
-
-
-# ---- the status card with its quick entry bar (decisions 678, 701 and 702) ----
-class EntryBox(QLineEdit):
-    """The quick entry's line: Enter keeps an Update, Shift+Enter a note (701); ``entered`` says which."""
-
-    entered = Signal(str, bool)
-    #: Esc with nothing typed, before it goes back: True when it did something (the card's form closed, release 5.175).
-    on_escape: Callable[[], bool] | None = None
-
-    def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt's name
-        if e.key() == Qt.Key.Key_Escape and not self.text() and self.on_escape is not None and self.on_escape():
-            e.accept()
-            return
-        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            e.accept()
-            self.entered.emit(self.text(), bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier))
-            return
-        if e.key() == Qt.Key.Key_Escape and self.text():  # Esc clears what's typed first, then goes back
-            e.accept()
-            self.clear()
-            return
-        super().keyPressEvent(e)
-
-
-@dataclass
-class CardFacts:
-    """What the status card shows: whose it is (empty for this task's), its name ("Latest update"), when it was written,
-    the waiting mark, its body and log as HTML, how many changes, and the quick entry bar's state: whether it's there (a
-    task being edited), the task's state, and which of Later… or Add to Today shows (702)."""
-
-    whose: str = ""
-    name: str = "Latest update"
-    when: str = ""
-    when_tip: str = ""
-    wait: str = ""
-    wait_tip: str = ""
-    late: bool = False
-    body: str = ""
-    log: str = ""
-    changes: str = ""
-    entry: bool = False
-    title: str = ""
-    state: str = ""
-    later: bool = False
-    add: bool = False
-    #: The card's commands as buttons (release 5.185): (address, words, tooltip), as ``Pages.status_actions`` gives them.
-    actions: list[tuple[str, str, str]] = field(default_factory=list)
-    #: A project's In its work (release 5.222, decision 987), read when the History opens (``Pages.work_history``).
-    work: Callable[[], str] | None = None
-
-
-class StateButton(DropButton):
-    """The quick entry bar's state dropdown: the state's circle, its name and the icons' chevron (no typed arrow)."""
-
-    def __init__(self, objectName: str = "") -> None:  # noqa: N803 - Qt's keyword
-        super().__init__()
-        self.setObjectName(objectName)
-
-    def sizeHint(self) -> QSize:  # noqa: N802 - Qt's name
-        hint = super().sizeHint()
-        return QSize(hint.width() + (self.iconSize().width() + 6 if not self.icon().isNull() else 0), hint.height())
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt's name
-        return self.sizeHint()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt's name
-        from docrepo.ui.icons import tinted
-
-        p = QStylePainter(self)
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        words, option.text, option.icon = option.text, "", QIcon()
-        p.drawControl(QStyle.ControlElement.CE_PushButton, option)
-        room = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self)
-        left = room.left()
-        if not self.icon().isNull():
-            size = self.iconSize()
-            p.drawPixmap(left, (self.height() - size.height()) // 2, self.icon().pixmap(size))
-            left += size.width() + 6
-        wide = self.fontMetrics().horizontalAdvance(words)
-        self.style().drawItemText(p, QRect(left, room.top(), wide + 2, room.height()),
-                                  int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), option.palette, self.isEnabled(), words,
-                                  self.foregroundRole())
-        p.drawPixmap(left + wide + 6, (self.height() - 14) // 2, tinted(self.arrow, tokens.colour("text2"), 14, max(1.0, self.devicePixelRatioF())))
-
-
-class StatusCard(QFrame):
-    """The status card at the middle column's top (664): whose it is when another task is picked, its status with its log
-    behind "4 changes", Got it and Log progress… (buttons since release 5.185, as the task page's card has them), then the
-    quick entry bar (678): the line to type in, the state's dropdown, and Later… while the task is on Today or Add to Today
-    while it isn't (702)."""
-
-    link = Signal(str)
-    entered = Signal(str, bool)
-    state_clicked = Signal(QPoint)
-    later_clicked = Signal(QPoint)
-    add_clicked = Signal()
-    #: More (release 5.175, decision 764): the card opened into Log progress's form, or closed again.
-    more_toggled = Signal(bool)
-
-    def __init__(self, css: str) -> None:
-        super().__init__(objectName="statusCard")
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 10, 12)  # the task page's card's (release 5.185)
-        lay.setSpacing(0)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
-        self.whose = QLabel(objectName="wsWhose")
-        self.whose.setFont(tokens.ui_font(tokens.CAPTION, semibold=True))
-        self.whose.setTextFormat(Qt.TextFormat.RichText)
-        self.whose.linkActivated.connect(self.link)
-        self.name = QLabel("Latest update", objectName="statusName")
-        self.name.setFont(tokens.ui_font(tokens.CAPTION, semibold=True))
-        self.when = QLabel("", objectName="statusWhen")
-        self.when.setFont(tokens.ui_font(tokens.CAPTION))
-        self.wait = QLabel("", objectName="wsWait")  # in the second grey, the caution colour when late (release 5.185)
-        self.wait.setFont(tokens.ui_font(tokens.CAPTION))
-        self.log_button = FoldButton()
-        self.log_button.setIcon(icon("chevron-right"))
-        self.log_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.log_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.log_button.setFont(tokens.ui_font(tokens.CAPTION))
-        self.log_button.setAutoRaise(True)
-        self.log_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.log_button.clicked.connect(lambda: self.set_log_open(not self.log_open))
-        for w in (self.whose, self.name, self.when, self.wait):
-            row.addWidget(w)
-        row.addStretch()
-        row.addWidget(self.log_button)
-        self.body = fit_view(css, (0, 4, 0, 0))
-        self.body.anchorClicked.connect(lambda url: self.link.emit(url.toString()))
-        self.log = fit_view(css, (0, 8, 0, 0))
-        self.log.anchorClicked.connect(lambda url: self.link.emit(url.toString()))
-        self.log.hide()
-        self.log_open = False
-        self._log_html = ""
-        self._work: Callable[[], str] | None = None  # a project's In its work, once per drawing (release 5.222)
-        self.actions = CardActions()
-        self.actions.link.connect(self.link)
-        self.actions.hide()
-        lay.addLayout(row)
-        lay.addWidget(self.body)
-        lay.addWidget(self.log)
-        lay.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignRight)
-        self.entry_row = QWidget(objectName="wsEntryRow")
-        el = QHBoxLayout(self.entry_row)
-        el.setContentsMargins(0, 8, 4, 0)
-        el.setSpacing(6)
-        self.box = EntryBox(objectName="wsEntry")
-        self.box.setMinimumWidth(140)
-        self.box.setAccessibleName("Quick entry: Enter keeps an update, Shift+Enter a note")
-        self.box.setToolTip("Enter keeps an update, Shift+Enter a note; More (Alt+Down) for State, Waiting on and Today")
-        self.box.entered.connect(self.entered)
-        self.box.addAction(icon("update"), QLineEdit.ActionPosition.LeadingPosition)
-        # More (release 5.175, decision 764): the card grows to show Log progress's form under the line. The arrow is in
-        # the line, at its end, so it takes no room from the line.
-        self.more_action = self.box.addAction(icon("chevron-right"), QLineEdit.ActionPosition.TrailingPosition)
-        self.more_action.setToolTip(MORE_TIP)
-        self.more_action.setText("More: State, Waiting on and Today")
-        self.more_action.triggered.connect(lambda: self.set_more(not self.more_open))
-        QShortcut(QKeySequence("Alt+Down"), self.box, lambda: self.set_more(not self.more_open),
-                  context=Qt.ShortcutContext.WidgetShortcut)
-        self.more_open = False
-        self.box.on_escape = lambda: self.more_open and (self.set_more(False) or True)
-        self.hint = ElidedLabel(HINT, objectName="hint")  # it gives way first when the card is narrow, ending in "…" (5.175)
-        self.hint.setToolTip("Enter keeps an update: its words become the latest update. Shift+Enter keeps a note under today's day.")
-        self.state_button = StateButton(objectName="wsState")
-        self.state_button.setToolTip("Change the state")
-        self.state_button.clicked.connect(lambda: self.state_clicked.emit(self.state_button.mapToGlobal(self.state_button.rect().bottomLeft())))
-        self.later_button = QPushButton("Later…", objectName="wsLater")
-        self.later_button.setIcon(icon("reminders"))
-        self.later_button.setToolTip("Off Today until a day you pick: Tomorrow, 3 days, 1 week, 2 weeks, 1 month or Other…")
-        self.later_button.clicked.connect(lambda: self.later_clicked.emit(self.later_button.mapToGlobal(self.later_button.rect().bottomLeft())))
-        self.add_button = QPushButton("Add to Today", objectName="wsAdd")
-        self.add_button.setIcon(icon("sun"))
-        self.add_button.setToolTip("Put it on Today (D)")
-        self.add_button.clicked.connect(self.add_clicked)
-        el.addWidget(self.box, 1)
-        el.addWidget(self.hint)
-        for w in (self.state_button, self.later_button, self.add_button):
-            el.addWidget(w)
-        lay.addWidget(self.entry_row)
-        self.form_box = QWidget(objectName="wsForm")  # Log progress's form, placed here by the workspace (place_form)
-        self.form_grid = QGridLayout(self.form_box)
-        self.form_grid.setContentsMargins(0, 8, 4, 0)
-        self.form_grid.setHorizontalSpacing(12)
-        self.form_grid.setVerticalSpacing(8)
-        self.form_grid.setColumnStretch(1, 1)
-        self.form_box.hide()
-        lay.addWidget(self.form_box)
-        self._buttons_shown = (False, False)
-
-    def resizeEvent(self, e) -> None:  # noqa: N802 - Qt's name
-        """A narrow card gives the line the hint's room (release 5.175): the hint goes, its words in the line's tooltip."""
-        super().resizeEvent(e)
-        self.hint.setVisible(self.width() >= HINT_ROOM)
-
-    def place_form(self, form) -> None:
-        """Put Log progress's form (``ui.progress_form.ProgressForm``, its line this card's box) under the entry row."""
-        form.place(self.form_grid, 0)
-
-    def set_more(self, on: bool) -> None:
-        """Open the card into the form, or close it (decision 764). Open, the form has State and Today, so the card's own
-        State button and Later… or Add to Today step aside; Enter then logs it all at once."""
-        if on == self.more_open:
-            return
-        self.more_open = on
-        self.more_action.setIcon(icon("chevron-down" if on else "chevron-right"))
-        self.more_action.setToolTip(LESS_TIP if on else MORE_TIP)
-        self.form_box.setVisible(on)
-        self.hint.setText(MORE_HINT if on else HINT)
-        self.state_button.setVisible(not on)
-        later, add = self._buttons_shown
-        self.later_button.setVisible(later and not on)
-        self.add_button.setVisible(add and not on)
-        self.box.setFocus()
-        self.more_toggled.emit(on)
-
-    def set_log_open(self, on: bool) -> None:
-        self.log_open = on
-        if on and self._work is not None:  # a project's In its work, read when its History opens (decision 987)
-            work, self._work = self._work, None
-            self.log.setHtml(self._log_html + work())
-        self.log.setVisible(on)
-        self.log_button.setIcon(icon("chevron-down" if on else "chevron-right"))
-
-    def show_facts(self, f: CardFacts) -> None:
-        self.whose.setText(f.whose)
-        self.whose.setVisible(bool(f.whose))
-        self.name.setText(f.name)
-        self.when.setText(f"· {f.when}" if f.when else "")
-        self.when.setToolTip(f.when_tip)
-        self.wait.setText(f"· {f.wait}" if f.wait else "")
-        self.wait.setToolTip(f.wait_tip)
-        set_late(self.wait, f.late)
-        self.wait.setVisible(bool(f.wait))
-        self.body.setHtml(f.body)
-        self.actions.set_actions(f.actions)
-        self._log_html = f.log or ("" if f.work else '<p class="note">No changes yet.</p>')
-        self._work = f.work
-        self.log.setHtml(self._log_html)
-        self.log_button.setText(f.changes)
-        self.log_button.setVisible(bool(f.changes))
-        if not f.changes:
-            self.set_log_open(False)
-        elif self.log_open:
-            self.set_log_open(True)
-        self.setProperty("empty", not f.when)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self.entry_row.setVisible(f.entry)
-        if not f.entry:
-            self.set_more(False)
-        if f.entry:
-            self.box.setPlaceholderText(f"Type an update, or a note, for {f.title}")
-            name, colour = STATE_ICONS.get(f.state, STATE_ICONS["Not started"])
-            self.state_button.setIcon(icon(name, tokens.colour(colour)))
-            self.state_button.setText(f.state)
-            self._buttons_shown = (f.later, f.add)
-            self.later_button.setVisible(f.later and not self.more_open)
-            self.add_button.setVisible(f.add and not self.more_open)
-            self.state_button.setVisible(not self.more_open)
 
 
 # ---- Dates (decisions 681, 698 and 699) ----
