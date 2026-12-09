@@ -77,7 +77,7 @@ from docrepo.notes_page import Line
 from docrepo import task_tile
 from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import tile_edit, tokens
+from docrepo.ui import text_links, tile_edit, tokens
 from docrepo.ui.icons import icon, tinted
 from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
@@ -136,7 +136,8 @@ class NotesEdit(RichEdit):
     changed = Signal(str)
     open_ref = Signal(str)
     #: Ctrl+click on a link or folder line ("opendoc:D000001"), or on an address in the words ("openurl:" and the address,
-    #: quoted), for the browse window to open (release 5.67, round 6's decision 315).
+    #: quoted), for the browse window to open (release 5.67, round 6's decision 315). Since release 5.257 a link in the
+    #: words: "openurl:" for a web address, "openpath:" for a path, then the address, quoted.
     open_link = Signal(str)
     message = Signal(str)
     folds_changed = Signal()
@@ -283,14 +284,19 @@ class NotesEdit(RichEdit):
             return "cell"
         it = block.begin()
         while not it.atEnd():
-            if it.fragment().charFormat().isImageFormat():
-                return "picture"
+            if it.fragment().charFormat().isImageFormat() and not text_links.is_icon(it.fragment().charFormat()):
+                return "picture"  # a path link's icon (release 5.257) is part of its words
             it += 1
         ref = self.ref_of(block)
         if ref:
             return {"capture": "caption", "task": "task", "moved": "pointer", "from": "lead", "change": "change", "set": "set"}.get(
                 ref[0], "attachment" if block.textList() is not None else "file")
         return "text"
+
+    def links_here(self, block) -> bool:
+        """Whether a line's words can be a link (release 5.257): a line of text's only, not a heading's, a caption's, a
+        file's, a tile's or a table's."""
+        return self.kind(block) == "text"
 
     # ---- only the notes (release 5.201, the notes history plan's decisions 890 to 896) ----
     @property
@@ -921,7 +927,9 @@ class NotesEdit(RichEdit):
 
     @staticmethod
     def _put_words(c: QTextCursor, words: str, done: bool = False) -> None:
-        """A line's words, from their markup, at ``c``: bold, italic, struck, underlined and highlighted; grey when ticked."""
+        """A line's words, from their markup, at ``c``: bold, italic, struck, underlined and highlighted; grey when ticked.
+        A link (release 5.257) in the link colour, a path's with its kind's icon before its words."""
+        link_now = ""
         for text, marks, colour in markup._segments(words):
             f = QTextCharFormat()
             if done:
@@ -936,6 +944,12 @@ class NotesEdit(RichEdit):
                 f.setFontUnderline(True)
             if "mark" in marks:
                 f.setBackground(QBrush(QColor(markup.HIGHLIGHTS.get(colour or "yellow", markup.HIGHLIGHTS["yellow"]))))
+            link = markup.link_of(marks)
+            if link:
+                text_links.as_link(f, link)
+                if link != link_now and not markup.is_web(link):
+                    c.insertImage(text_links.icon_format(link, f))
+            link_now = link
             c.insertText(text, f)
 
     @staticmethod
@@ -1067,6 +1081,8 @@ class NotesEdit(RichEdit):
             f.setFontUnderline(True)
         if "mark" in marks:
             f.setBackground(QBrush(QColor(markup.HIGHLIGHTS.get(colour or "yellow", markup.HIGHLIGHTS["yellow"]))))
+        if markup.link_of(marks):  # a link in a table's cell (release 5.257)
+            text_links.as_link(f, markup.link_of(marks))
         return f
 
     @staticmethod
@@ -2362,14 +2378,14 @@ class NotesEdit(RichEdit):
         """Pasted HTML with tables: each table as a table of the page's (one line of text a cell, merged cells split, no
         colours or widths), and the rest as lines of DocRepo's markup, in after the caret's line. Since release 5.249
         (decision 1114) a heading at level 1 or 2 stays a heading and a deeper one is bold words; Word's and Outlook's
-        lists are real lists, their marks kept; a link's address is spelled out after its words, as ``RichEdit``'s paste
-        does (5.66); and the message says how many pictures among the words weren't kept."""
+        lists are real lists, their marks kept; a link stays a link, as ``RichEdit``'s paste keeps one (release 5.257, which
+        ended 5.66's address spelled out after its words); and the message says how many pictures among the words weren't
+        kept."""
         from docrepo import paste
-        from docrepo.ui.rich_edit import spell_out_links
 
         tmp = QTextDocument()
         tmp.setHtml(paste.mso_lists_to_html(html))
-        spell_out_links(tmp)
+        text_links.keep_links(tmp)
         lines: list[Line] = []
         it = tmp.rootFrame().begin()
         while not it.atEnd():
@@ -2442,8 +2458,9 @@ class NotesEdit(RichEdit):
                 it = row.begin()
                 while not it.atEnd():
                     fmt = QTextCharFormat(it.fragment().charFormat())
-                    fmt.setAnchor(False)
-                    fmt.clearProperty(QTextFormat.Property.AnchorHref)
+                    if not text_links.target_of(fmt):  # a link in the words stays one (release 5.257); a line's link doesn't
+                        fmt.setAnchor(False)
+                        fmt.clearProperty(QTextFormat.Property.AnchorHref)
                     c.insertText(it.fragment().text(), fmt)
                     it += 1
             c.endEditBlock()
@@ -2582,6 +2599,11 @@ class NotesEdit(RichEdit):
                 return
             super().mousePressEvent(event)
             return
+        if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier \
+                and (link := text_links.link_under(self, pos)) is not None:
+            # A link in the words (release 5.257, decision 1112): a web address to the browser, a path to its program.
+            self.open_link.emit(markup.link_href(link[2]))
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             h = self.heading_row_at(pos) if pos.x() < LEFT else None
             if h is not None:
@@ -2672,6 +2694,7 @@ class NotesEdit(RichEdit):
             self._hover = hover
             self.viewport().update()
         scheme, _, target = self.anchorAt(pos).partition(":")
+        link_tip = text_links.hover(self, pos)  # a link in the words (release 5.257): underlined, its address
         address = self.address_at(pos) if not scheme else None
         mark = self.mark_at(pos)
         tile = self.tile_hit(pos)
@@ -2686,11 +2709,12 @@ class NotesEdit(RichEdit):
                 or (scheme in ("capture", "document", "task", "moved", "from") and (not picture or ctrl))
                 or (scheme in ("change", "set") and target != self.page_task) or (tile is not None and tile[0] == "circle")
                 or self.checkbox_at(pos) is not None or (address is not None and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-                or (bool(under) and ctrl))
+                or (bool(under) and ctrl) or (bool(link_tip) and ctrl))
         self.viewport().setToolTip(f"{mark.text()}. Click to open the capture." if mark is not None
                                    else files_text((n, x) for _d, n, x in self.clip_files(clip)) if clip is not None
                                    else tile[2] if tile is not None
                                    else tile_edit.TO_MAKE_TIP if to_make
+                                   else link_tip if link_tip
                                    else f"Ctrl+click opens it in your browser: {address}" if address else "")
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if hand else Qt.CursorShape.IBeamCursor)
         QTextEdit.mouseMoveEvent(self, event)  # the cursor's shape is set here, for the arrows and links too

@@ -194,9 +194,9 @@ def test_a_copy_with_task_details_on_says_each_tile_s_who_and_due(qapp):
 WORD = ("# Pump skid\nWalked the skid with Tom Becker on Friday.\n## Crane\n- **Book the crane** for Tuesday\n"
         "  - Ring the rigging crew\n- Order the *seal kit*\n**Spares**\nTwo of each.")
 OUTLOOK = ("Hi Tom,\n## Pump skid lift\n- **Book the crane**\n  - **Fifty tonne**, Tuesday morning\n- **Order the seal kit**\n\n"
-           "The plan is on the project page \\<https://example.com/pump-skid>.\n\nThanks,")
+           'The plan is on <a href="https://example.com/pump-skid">the project page</a>.\n\nThanks,')  # a link (release 5.257)
 WEB = ("## Pump skid checklist\nBefore the lift, **confirm the crane** and the *rigging plan*.\n- **Book the crane**\n"
-       "  - Ring the crane hire\n- Order the seal kit\n**Spares**\nSee the spares list \\<https://example.com/spares>.")
+       "  - Ring the crane hire\n- Order the seal kit\n**Spares**\nSee <a href=\"https://example.com/spares\">the spares list</a>.")
 
 
 @pytest.mark.parametrize("name, expected", [("word", WORD), ("outlook", OUTLOOK), ("web", WEB)])

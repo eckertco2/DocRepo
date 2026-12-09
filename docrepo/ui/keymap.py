@@ -36,7 +36,8 @@ OTHER_KEYS = (
     ("F12", "Pins the capture window at the bottom right, to drop files, emails and links on; the main hotkey brings it back"),
     ("Ctrl+B", "Hides the views on the left of the browse tool"),
     ("F5", "Reads docs.db again"),
-    ("Ctrl+K", "The command palette: every action and view, narrowed as you type"),
+    ("Ctrl+K", "The command palette: every action and view, narrowed as you type. In a box's text, with words selected or "
+               "the caret on a link, it's the link's key instead (release 5.257)"),
     ("Alt, held", "Shows each control's letter key in the window"),
     ("Ctrl, held", "Shows the Ctrl shortcuts in the window, after half a second"),
     ("1 to 4, 0", "On the Priorities board: puts the selected card in Critical, High, Medium or Parking lot, or takes it out (0)"),
@@ -102,6 +103,11 @@ EDITOR_KEYS = (
                                  "in red; kept for each page, off at first (release 5.248)"),
     ("Ctrl+Shift+V", "Pastes the words alone, with no picture: a drawing from PowerPoint or Visio pastes as a picture with Ctrl+V, "
                      "and as its words with this; also Paste words on the right-click menu (release 5.255)"),
+    ("Ctrl+K", "With words selected: makes them a link, to a web address or a file's or folder's path (Browse… finds a file). "
+               "With the caret on a link: changes its address, or Remove link. Anywhere else it's the window's command palette "
+               "(release 5.257)"),
+    ("Ctrl+click (on a link)", "Opens it: a web address in your browser, a file in its own program, a folder in File Explorer. "
+                               "A link is drawn as its words, a file's with its kind's icon; its address is in its tooltip"),
     ("Double-click (on a picture)", "Opens it in the markup window, to draw on a copy of it, on a notes page or in the capture "
                                     "window's text; on a notes page Ctrl+click opens its file (release 5.256)"),
 )

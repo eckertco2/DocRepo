@@ -102,6 +102,15 @@ def test_web_addresses_are_links_and_a_spelled_out_link_keeps_its_words():
     assert 'the plan &lt;<a href="https://example.com/plan">https://example.com/plan</a>&gt;' in out
 
 
+def test_a_link_shown_as_its_words_is_a_link_on_them():
+    """Release 5.257 (release I, decision 1112): the markup's link is the copy's, a path's as a file: address."""
+    out = words_html('See <a href="https://example.com/view?id=7&amp;tab=2">the **seal kit** order</a> and '
+                     r'<a href="C:\Docs\Trial plan.xlsx">the trial plan</a>.')
+    assert '<a href="https://example.com/view?id=7&amp;tab=2">the <b>seal kit</b> order</a>' not in out  # one anchor a segment
+    assert out.count('<a href="https://example.com/view?id=7&amp;tab=2">') == 3 and "<b>seal kit</b></a>" in out
+    assert '<a href="file:///C:/Docs/Trial%20plan.xlsx">the trial plan</a>.' in out
+
+
 def test_one_line_of_words_is_only_its_words():
     assert body(page_html(["**Book** the crane"])) == "<b>Book</b> the crane"
     assert body(page_html(["- Book the crane"])).startswith("<ul")

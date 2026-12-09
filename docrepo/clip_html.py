@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import html
 from collections.abc import Callable, Sequence
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from docrepo import colours, markup, notes_page, tile_fields
 from docrepo.links import ADDRESS, read_address
@@ -83,12 +83,19 @@ def _linked(text: str) -> str:
     return "".join(out)
 
 
+def link_address(target: str) -> str:
+    """A link's address as a copy gives it (release 5.257): a web address as it is, a path as a ``file:`` address, which
+    Word and Outlook open as a link to the file."""
+    return target if markup.is_web(target) else PureWindowsPath(target).as_uri()
+
+
 def words_html(text: str) -> str:
     """One line's words, as markup, as HTML: bold, italic, struck and underlined as tags, a highlight as a background in
-    the light theme's colour, and each web address a link."""
+    the light theme's colour, and each web address a link. A link shown as its words (release 5.257) is a link on them."""
     out = []
     for part, marks, colour in markup._segments(text):
-        piece = _linked(part)
+        link = markup.link_of(marks)
+        piece = _esc(part) if link else _linked(part)
         for k in reversed(markup.MARKS):  # the highlight innermost, bold outermost, as ``markup.inline_html``
             if k not in marks:
                 continue
@@ -96,6 +103,8 @@ def words_html(text: str) -> str:
                 piece = f'<span style="background-color:{_light("mark_" + (colour or "yellow"))}">{piece}</span>'
             else:
                 piece = f"<{k}>{piece}</{k}>"
+        if link:
+            piece = f'<a href="{_attr(link_address(link))}">{piece}</a>'
         out.append(piece)
     return "".join(out)
 

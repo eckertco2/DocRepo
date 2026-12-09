@@ -303,3 +303,65 @@ def test_alt_shift_up_and_down_move_a_line_with_its_items(edit):
     assert edit.value() == ("two\none", False)  # plain text stays plain
     _press(edit, "Alt+Shift+Up")
     assert edit.value() == ("two\none", False)  # nothing above the first line
+
+
+# ---- links shown as their words (release 5.257, release I, decision 1112) ----
+LINKED = [
+    'See <a href="https://example.com/pumps/p-204a">the pump spec</a> before Friday.',
+    'Trial plan: <a href="C:\\Docs\\Coating trial plan.xlsx">Coating trial plan.xlsx</a>',
+    '<a href="https://example.com/view?id=7&amp;tab=2">**Seal kit** order</a> and <a href="\\\\server\\share\\Lift plan.pdf">the lift plan</a>',
+    '- [ ] Read <a href="https://example.com/spec.pdf"><u>the spec</u></a>, then <u>sign</u>',
+]
+
+
+@pytest.mark.parametrize("line", LINKED)
+def test_a_link_round_trips(line):
+    segments = markup._segments(line)
+    assert any(markup.link_of(m) for _, m, _ in segments) and markup.is_formatted(line)
+    assert markup.marks_text([(markup.escape_inline(t), m, c) for t, m, c in segments]) == line
+
+
+def test_a_links_address_its_words_and_its_html():
+    line = LINKED[2]
+    assert markup.to_plain(line) == "Seal kit order and the lift plan"
+    seal = markup._segments(line)[0]
+    assert seal == ("Seal kit", frozenset({"b", "a:https://example.com/view?id=7&tab=2"}), None)  # &amp; read as &
+    out = markup.inline_html(line)
+    assert 'href="openurl:https%3A%2F%2Fexample.com%2Fview%3Fid%3D7%26tab%3D2"' in out and "<b>Seal kit</b>" in out
+    assert 'href="openpath:%5C%5Cserver%5Cshare%5CLift%20plan.pdf"' in out and out.count("text-decoration:none") == 3
+    assert markup.link_target("openpath:%5C%5Cserver%5Cshare%5CLift%20plan.pdf") == "\\\\server\\share\\Lift plan.pdf"
+    assert markup.link_tag('C:\\a "b".pdf') == '<a href="C:\\a &quot;b&quot;.pdf">'  # a quote can't end the href
+
+
+def test_only_a_web_address_or_a_path_is_a_link():
+    for href in ("task:T000008", "document:D000001", "capimg:Crane.png", "mailto:dana@example.com", "javascript:alert(1)", "#top", ""):
+        line = f'<a href="{href}">words</a> and </a>'
+        assert markup.to_plain(line) == line and not markup.is_formatted(line), href  # words, as they were
+        assert markup.link_target(href) == ""
+    assert markup.link_target("www.example.com/a") == "https://www.example.com/a"
+    assert markup.link_target("openurl:https%3A%2F%2Fexample.com%2Fa") == "https://example.com/a"
+    assert markup.link_target("file:///C:/Docs/Plan.docx") == "C:\\Docs\\Plan.docx"
+
+
+def test_a_typed_angle_bracket_is_still_escaped():
+    typed = 'See <a href="https://example.com/x">here</a>'
+    kept = markup.escape(typed)
+    assert kept.startswith("See \\<a href=") and markup.to_plain(kept) == typed and not markup.is_formatted(kept)
+
+
+def test_a_page_written_before_reads_and_saves_unchanged():
+    old = "Crane chart \\<https://cranes.example.com/50t-chart>"
+    assert markup.to_plain(old) == "Crane chart <https://cranes.example.com/50t-chart>" and not markup.is_formatted(old)
+    segments = markup._segments(old)
+    assert markup.marks_text([(markup.escape_inline(t), m, c) for t, m, c in segments]) == old
+    assert "<a " not in markup.inline_html(old) and "&lt;https://cranes.example.com/50t-chart&gt;" in markup.inline_html(old)
+
+
+def test_marks_close_and_open_round_a_link():
+    segments = [("a ", frozenset({"u"}), None), ("b", frozenset({"u", "a:https://example.com/"}), None), (" c", frozenset({"u"}), None)]
+    out = markup.marks_text(segments)
+    assert out == '<u>a </u><a href="https://example.com/"><u>b</u></a><u> c</u>'
+    assert markup._segments(out) == segments
+    two = [("x", frozenset({"a:https://example.com/1"}), None), ("y", frozenset({"a:https://example.com/2"}), None)]
+    assert markup.marks_text(two) == '<a href="https://example.com/1">x</a><a href="https://example.com/2">y</a>'
+    assert markup.replace_spans(LINKED[0], [(4, 7, "a")]) == 'See <a href="https://example.com/pumps/p-204a">a pump spec</a> before Friday.'

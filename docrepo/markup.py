@@ -13,6 +13,11 @@ A formatted capture's content text is kept in its capture.md as a small, readabl
   ``![<name>](capimg:<name>)`` for a picture and ``[File: <name>](capfile:<key>)`` for a file dropped on the text; once
   saved, each names its document, ``![<name>](document:D…)`` and ``[File: <name>](document:D…)`` (``placed_of``). Its
   words are none (``to_plain`` gives an empty line), so titles, Parse and populate and search read the text as before;
+- a link among the words (release 5.257, the design workspace's ``docs/mods/notes-tasks-plan.md``, release I, decision
+  1112): ``<a href="https://…">its words</a>``, or a path in the href, ``<a href="C:\\Docs\\Trial plan.xlsx">``. Only a
+  web address or a path is kept as a link (``link_target``), never one of DocRepo's own schemes; the href's ``&`` and
+  ``"`` are written ``&amp;`` and ``&quot;``. Its words are its plain text. A page written before keeps "Pump spec
+  \\<https://…>" as it was: a typed ``<`` is still escaped, so it never reads as a tag;
 - any other line is a line of text, and an empty line stays empty.
 
 A backslash keeps a character as itself: ``\\*``, ``\\~``, ``\\<``, and ``\\-`` or ``1\\.`` at a line's start, so a line of
@@ -31,6 +36,7 @@ from dataclasses import dataclass
 from urllib.parse import quote, unquote
 
 from docrepo import colours
+from docrepo.links import read_address
 
 #: The highlight colours, by name, as pages and the editor show them: tokens, read from the active theme (release 5.180).
 HIGHLIGHTS = colours.LiveMap({"yellow": "mark_yellow", "green": "mark_green", "pink": "mark_pink"})
@@ -47,10 +53,12 @@ _ESCAPED_HEADING = re.compile(r"^\\+#{1,3} ")
 #: A checklist line's box, at the start of a list item's text: "[ ] " or "[x] " (release 5.26).
 CHECK = re.compile(r"\[([ xX])\] ")
 _LIKE_LIST = re.compile(r"^(\s*)(-|\d+\.)(?=\s|\Z)")
-_TAG = re.compile(r'<u>|</u>|<mark(?: class="(\w+)")?>|</mark>')
-#: The marks, in the order they're written and nested.
+_TAG = re.compile(r'<u>|</u>|<mark(?: class="(\w+)")?>|</mark>|<a href="([^"]*)">|</a>')
+#: The marks, in the order they're written and nested. A link (release 5.257) is outside them all (``LINK``).
 MARKS = ("b", "i", "s", "u", "mark")
 _PAIRS = {"b": "**", "i": "*", "s": "~~"}
+#: The marks written as tags, closed and opened again where a link starts or ends, so the tags stay nested.
+_TAG_MARKS = ("u", "mark")
 
 
 #: A page's title (release 5.181, the redesign's decision 849): a paragraph of class ``ptitle``, which the pages' styles set at
@@ -115,6 +123,50 @@ def heading_of(line: str) -> tuple[int, str] | None:
 def text_of(line: str) -> str:
     """A line of text's markup, without the backslash that keeps it from reading as a heading."""
     return line[1:] if _ESCAPED_HEADING.match(line) else line
+
+
+# ---- links shown as their words (release 5.257, release I, decision 1112) ----
+#: A link's mark among a segment's marks: this, then its address, a web address or a path.
+LINK = "a:"
+#: The scheme a link's anchor has in the editor and on the pages, so a click knows a web address from a path. DocRepo's
+#: own: the markup keeps the address itself.
+OPEN_SCHEMES = {"link": "openurl", "path": "openpath"}
+_WEB_ADDRESS = re.compile(r"^https?://", re.IGNORECASE)
+
+
+def link_of(marks: frozenset[str] | set[str]) -> str:
+    """The address a segment's link mark names, or "" for words that aren't a link."""
+    return next((m[len(LINK):] for m in marks if m.startswith(LINK)), "")
+
+
+def link_target(href: str) -> str:
+    """The web address or path an anchor's ``href`` names, tidied by ``links.read_address``: the address itself, as the
+    markup and pasted HTML have it, or as the editor and the pages give it (``openurl:`` or ``openpath:``, then the address
+    encoded). "" for anything else, so DocRepo's own schemes (``document:``, ``task:``, ``capimg:`` and the rest), and
+    ``mailto:`` and the like, are never kept as a link."""
+    scheme, sep, rest = (href or "").partition(":")
+    if sep and scheme in OPEN_SCHEMES.values():
+        href = unquote(rest)
+    if not (href or "").strip():
+        return ""
+    a = read_address(href)
+    return a.value if a.kind in ("link", "path") else ""
+
+
+def is_web(target: str) -> bool:
+    """Whether a link's address is a web address (http or https), not a path."""
+    return bool(_WEB_ADDRESS.match(target or ""))
+
+
+def link_href(target: str) -> str:
+    """A link's anchor in the editor and on the pages: ``openurl:`` for a web address, ``openpath:`` for a path, then the
+    address, encoded, which a click hands to ``opener.start_link`` or ``opener.start``."""
+    return f"{OPEN_SCHEMES['link' if is_web(target) else 'path']}:{quote(target, safe='')}"
+
+
+def link_tag(target: str) -> str:
+    """A link's opening tag in the markup: its address, with ``&``, ``<``, ``>`` and the quotes escaped."""
+    return f'<a href="{esc(target)}">'
 
 
 # ---- pictures and files among the words (release 5.255, release G, decision 1108) ----
@@ -225,19 +277,27 @@ def from_list_lines(text: str) -> str:
 def marks_text(segments: list[tuple[str, frozenset[str], str | None]]) -> str:
     """One line's text from (text, marks, highlight colour) segments, already escaped. Each change writes only the marks
     that change: a mark is a switch, on then off, so a run of stars never reads back as other marks ("****" would read as
-    bold twice, where "close italic, close bold, open italic" meant something else)."""
+    bold twice, where "close italic, close bold, open italic" meant something else). A link (release 5.257) is outside
+    the marks: where one starts or ends, the underline and the highlight, which are tags too, close and open again."""
     out: list[str] = []
     now: set[str] = set()
     colour_now: str | None = None
+    link_now = ""
     for text, marks, colour in [*segments, ("", frozenset(), None)]:
         recolour = "mark" in marks and "mark" in now and colour != colour_now
+        link = link_of(marks)
+        relink = link != link_now
         for k in reversed(MARKS):  # closing innermost first, then opening outermost first, keeps them nested
-            if k in now and (k not in marks or (k == "mark" and recolour)):
+            if k in now and (k not in marks or (k == "mark" and recolour) or (relink and k in _TAG_MARKS)):
                 out.append(_close(k))
+        if relink and link_now:
+            out.append("</a>")
+        if relink and link:
+            out.append(link_tag(link))
         for k in MARKS:
-            if k in marks and (k not in now or (k == "mark" and recolour)):
+            if k in marks and (k not in now or (k == "mark" and recolour) or (relink and k in _TAG_MARKS)):
                 out.append(_open(k, colour))
-        now, colour_now = set(marks), colour
+        now, colour_now, link_now = set(marks), colour, link
         out.append(text)
     return "".join(out)
 
@@ -278,6 +338,21 @@ def _segments(text: str) -> list[tuple[str, frozenset[str], str | None]]:
             continue
         if ch == "<":
             m = _TAG.match(text, i)
+            if m and m.group(0).startswith("<a "):  # a link (release 5.257): only a web address or a path is one
+                target = link_target(html.unescape(m.group(2)))
+                if target:
+                    flush()
+                    marks = {k for k in marks if not k.startswith(LINK)} | {LINK + target}
+                    i = m.end()
+                    continue
+                m = None
+            elif m and m.group(0) == "</a>":
+                if link_of(marks):
+                    flush()
+                    marks = {k for k in marks if not k.startswith(LINK)}
+                    i = m.end()
+                    continue
+                m = None
             if m:
                 flush()
                 tag = m.group(0)
@@ -349,14 +424,15 @@ def check_of(line: str) -> bool | None:
 
 
 def is_formatted(markup: str) -> bool:
-    """Whether the markup has any list, heading, mark, or picture or file among its words (release 5.255), so it needs
-    keeping as markup rather than as plain text."""
+    """Whether the markup has any list, heading, mark, link (release 5.257), or picture or file among its words (release
+    5.255), so it needs keeping as markup rather than as plain text."""
     return any(LIST_LINE.match(line) or HEADING.match(line) or placed_of(line) or any(marks for _, marks, _ in _segments(text_of(line)))
                for line in markup.split("\n"))
 
 
 def inline_html(text: str) -> str:
-    """One line's text as HTML: its marks as tags, the rest escaped."""
+    """One line's text as HTML: its marks as tags, the rest escaped. A link (release 5.257) is an anchor in the link
+    colour, its href DocRepo's own (``link_href``), so a click on a page opens it and the editor reads it back."""
     out = []
     for part, marks, colour in _segments(text):
         piece = html.escape(part, quote=False)
@@ -365,6 +441,9 @@ def inline_html(text: str) -> str:
                 tag = {"b": "b", "i": "i", "s": "s", "u": "u"}.get(k)
                 piece = (f"<{tag}>{piece}</{tag}>" if tag else
                          f'<span style="background-color:{HIGHLIGHTS.get(colour or "yellow", HIGHLIGHTS["yellow"])}">{piece}</span>')
+        link = link_of(marks)
+        if link:
+            piece = f'<a href="{esc(link_href(link))}" style="color:{colours.colour("accent")}; text-decoration:none">{piece}</a>'
         out.append(piece)
     return "".join(out)
 

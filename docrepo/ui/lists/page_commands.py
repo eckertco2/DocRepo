@@ -323,6 +323,10 @@ class PageCommands:
             (meeting_add.add_summary if kind == "addsummary" else meeting_add.add_transcript)(self, rest)
         elif kind == "openurl":
             self.open_address(unquote(rest))
+        elif kind == "openpath":  # a path linked in a note's words (release 5.257): opener's allow-list, or File Explorer
+            from docrepo.ui import text_links
+
+            text_links.open_path(self, unquote(rest))
         elif kind == "copyaddr":
             QGuiApplication.clipboard().setText(unquote(rest))
             self.say("Copied the path." if is_folder(unquote(rest)) else "Copied the link.")

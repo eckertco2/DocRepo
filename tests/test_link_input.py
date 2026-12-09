@@ -201,10 +201,14 @@ def test_a_named_link_keeps_its_name_over_the_addresss(window):
 
 
 def test_a_link_inside_pasted_words_keeps_its_address(window):
+    """Since release 5.257 (release I, decision 1112) it stays a link on its words, rather than its address spelled out
+    after them (5.66)."""
     window.content.setFocus()
     _paste(window.content, f'<p>See <a href="{SP}">the pump spec</a> before Friday.</p>', "See the pump spec before Friday.")
-    assert window.content.toPlainText() == f"See the pump spec <{SP}> before Friday."
-    assert window.files == []  # words with an address in them aren't a link on its own line
+    assert window.content.toPlainText() == "See the pump spec before Friday."
+    kept = SP.replace("&", "&amp;")  # the markup's href, escaped as HTML's is
+    assert window.content.value() == (f'See <a href="{kept}">the pump spec</a> before Friday.', True)
+    assert window.files == []  # words with a link in them aren't a link on its own line
 
 
 def test_a_safe_links_address_is_unwrapped_when_pasted(window):

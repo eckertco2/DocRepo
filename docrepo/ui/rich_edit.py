@@ -35,6 +35,12 @@ Tiles (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, 
 circle; Enter, Tab and Shift+Tab type a list of them (``tile_edit``). Kept as item lines, ``- **task, Book the crane``,
 which Save makes as items always were. Since release 5.248 (release B) the caret's tile has its Who, Due and ⋯ bubbles
 after its name, Ctrl+Tab stepping through them (``tile_bubbles``), and its fields are kept on its item line too.
+
+Links (release 5.257, the design workspace's ``docs/mods/notes-tasks-plan.md``, release I, decision 1112): a link is drawn as
+its words in the link colour, underlined on hover, its address in a tooltip, a path's with its kind's icon before them
+(``text_links``); Ctrl+click opens it. Ctrl+K makes one on selected words, or changes or removes the link the caret is
+on (``link_box``); with no words selected and the caret on no link it's left to the window, whose command palette it
+opens. A paste keeps its links, Outlook's Safe Links unwrapped. They're kept as ``<a href="…">`` (``docrepo.markup``).
 """
 from __future__ import annotations
 
@@ -48,7 +54,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QTextEdit, QToolButton, QWidge
 
 from docrepo import markup
 from docrepo.ui.icons import icon
-from docrepo.ui import text_pictures, tile_bubbles, tile_edit, tokens
+from docrepo.ui import text_links, text_pictures, tile_bubbles, tile_edit, tokens
 
 #: The new look's icons on the format bar (decision 4): the highlight, the lists and the checklist.
 ICONS = {"mark": "highlight", "ul": "bullets", "ol": "numbers", "check": "checklist"}
@@ -98,6 +104,10 @@ def _marks(fmt: QTextCharFormat) -> tuple[frozenset[str], str | None]:
         marks.add("s")
     if fmt.fontUnderline() and not fmt.isAnchor():
         marks.add("u")
+    if fmt.isAnchor():  # a link (release 5.257): a web address or a path only, never DocRepo's own
+        target = markup.link_target(fmt.anchorHref())
+        if target:
+            marks.add(markup.LINK + target)
     colour = None
     if fmt.background().style() != Qt.BrushStyle.NoBrush:
         colour = highlight_name(fmt.background().color())
@@ -294,6 +304,9 @@ class RichEdit(QTextEdit):
     tile_today: Callable[[], object] | None = None
     #: Task details (release 5.248, decision 1091): every tile's people and Due at its line's end. The notes page's switch.
     task_details = False
+    #: The box's own extra selections, and the hovered link's underline drawn with them (release 5.257).
+    _own_extras: tuple = ()
+    _link_hover: tuple = ()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -375,7 +388,8 @@ class RichEdit(QTextEdit):
                 self.bubbles.step(event.key() == Qt.Key.Key_Backtab or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             event.accept()
             return True
-        if event.type() == QEvent.Type.ShortcutOverride and (self._key_action(event) or self._heading_keys(event)):
+        if event.type() == QEvent.Type.ShortcutOverride and (self._key_action(event) or self._heading_keys(event)
+                                                             or self._link_key(event)):
             event.accept()  # the key comes to keyPressEvent, not to a shortcut
             return True
         if event.type() == QEvent.Type.KeyPress and self.heading_options is not None:
@@ -542,8 +556,11 @@ class RichEdit(QTextEdit):
         self.setCurrentCharFormat(QTextCharFormat())
 
     def loadResource(self, kind: int, url):  # noqa: N802 - Qt's name
-        """A picture or a file line in the text (release 5.255, ``text_pictures``) that Qt asks for again."""
+        """A picture or a file line in the text (release 5.255, ``text_pictures``) that Qt asks for again, or a path
+        link's icon (release 5.257, ``text_links``)."""
         found = text_pictures.load(self, url)
+        if found is None:
+            found = text_links.icon_image(url)
         return found if found is not None else super().loadResource(kind, url)
 
     # ---- the value ----
@@ -566,6 +583,8 @@ class RichEdit(QTextEdit):
             self.style_headings()
             if self.takes_tiles:  # a draft's tiles to make, from their item lines (release 5.245)
                 self.tiles_from_lists()
+            if text_links.dress(self.document()):  # a path link's icon (release 5.257), shown, not something to undo
+                self.document().clearUndoRedoStacks()
         else:
             self.setPlainText(text)
         cursor = self.textCursor()
@@ -1181,6 +1200,11 @@ class RichEdit(QTextEdit):
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         if self.bubbles is not None and not self.isReadOnly() and self.bubbles.press(event):
             return  # a tile's pill (release 5.248)
+        if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            run = text_links.link_under(self, event.position().toPoint())
+            if run is not None:  # Ctrl+click opens a link (release 5.257)
+                self.open_link_target(run[2])
+                return
         if event.button() == Qt.MouseButton.LeftButton and not self.isReadOnly():
             box = self.checkbox_at(event.position().toPoint())
             if box is not None:
@@ -1189,15 +1213,82 @@ class RichEdit(QTextEdit):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        pos = event.position().toPoint()
+        link_tip = text_links.hover(self, pos)  # a link's underline and address (release 5.257)
+        ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if link_tip or self.viewport().toolTip().startswith("Ctrl+click opens it"):
+            self.viewport().setToolTip(link_tip)
         if not self.isReadOnly():
-            on_box = self.checkbox_at(event.position().toPoint()) is not None
-            if on_box or self.viewport().cursor().shape() == Qt.CursorShape.PointingHandCursor:
-                self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if on_box else Qt.CursorShape.IBeamCursor)
+            on_box = self.checkbox_at(pos) is not None
+            if on_box or (link_tip and ctrl) or self.viewport().cursor().shape() == Qt.CursorShape.PointingHandCursor:
+                self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if on_box or (link_tip and ctrl) else Qt.CursorShape.IBeamCursor)
             if self.takes_tiles:  # a tile to make's dashed circle says what it is (release 5.245)
-                on_tile = tile_edit.to_make_at(self, event.position().toPoint()) is not None
+                on_tile = tile_edit.to_make_at(self, pos) is not None
                 if on_tile or self.viewport().toolTip() == tile_edit.TO_MAKE_TIP:
-                    self.viewport().setToolTip(tile_edit.TO_MAKE_TIP if on_tile else "")
+                    self.viewport().setToolTip(tile_edit.TO_MAKE_TIP if on_tile else link_tip)
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        text_links.hover(self, None)
+        super().leaveEvent(event)
+
+    # ---- links (release 5.257, release I, decision 1112) ----
+    def setExtraSelections(self, selections) -> None:  # noqa: N802 - Qt's name
+        """The box's own extra selections (a notes page's addresses), with the hovered link's underline kept beside them."""
+        self._own_extras = tuple(selections)
+        super().setExtraSelections([*self._own_extras, *self._link_hover])
+
+    def set_link_hover(self, selections) -> None:
+        """The hovered link's underline, beside the box's own extra selections."""
+        self._link_hover = tuple(selections)
+        super().setExtraSelections([*self._own_extras, *self._link_hover])
+
+    def links_here(self, block) -> bool:
+        """Whether a line's words can be a link: a tile's name and a heading's words are kept without marks, so not
+        theirs. The notes page takes lines of text only."""
+        return not tile_edit.is_tile(block) and not block.blockFormat().headingLevel()
+
+    def link_key_applies(self) -> bool:
+        """Whether Ctrl+K is the link's key here: words selected, or the caret on a link, in a box that can be typed in.
+        Otherwise it's the window's, the command palette's."""
+        if self.isReadOnly():
+            return False
+        c = self.textCursor()
+        if c.hasSelection():
+            return bool(text_links.words_of(self.document(), c.selectionStart(), c.selectionEnd()))
+        return text_links.run_at(self.document(), c.position(), edges=False) is not None
+
+    def _link_key(self, event) -> bool:
+        return (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+                and QKeySequence(event.keyCombination()).toString() == "Ctrl+K" and self.link_key_applies())
+
+    def edit_link(self) -> None:
+        """Ctrl+K (decision 1112): the link box, for the selected words or the link the caret is on. OK makes them a
+        link to the address, Remove link takes the link off; one step of Ctrl+Z either way."""
+        from docrepo.ui import link_box
+
+        c = self.textCursor()
+        doc = self.document()
+        if c.hasSelection():
+            start, end = c.selectionStart(), c.selectionEnd()
+            run = text_links.run_at(doc, start)
+            run = run if run is not None and run[1] > start else None
+        else:
+            run = text_links.run_at(doc, c.position(), edges=False)
+            if run is None:
+                return
+            start, end = run[0], run[1]
+        answer = link_box.ask(self, text_links.words_of(doc, start, end), run[2] if run else "")
+        if answer is None:
+            return
+        if not answer and run is not None and not c.hasSelection():
+            start, end = run[0], run[1]
+        text_links.apply(self, start, end, answer or None)
+        self.setFocus()
+
+    def open_link_target(self, target: str) -> None:
+        """Open a link the owner Ctrl+clicked (``text_links.open_target``), saying only what went wrong."""
+        text_links.open_target(target, lambda text, error: self.message.emit(text) if error else None, self)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
         """The new look's tick box over Qt's (a box with an X): an outline, or the accent with a white tick; and in a box
@@ -1363,6 +1454,12 @@ class RichEdit(QTextEdit):
         self.setTextCursor(here)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if self._link_key(event):  # Ctrl+K on words or a link (release 5.257); elsewhere the window's palette
+            self.edit_link()
+            return
+        if event.text() and event.text().isprintable() and not event.modifiers() & (Qt.KeyboardModifier.ControlModifier
+                                                                                    | Qt.KeyboardModifier.AltModifier):
+            text_links.before_typing(self)  # what's typed at a link's end isn't part of it (release 5.257)
         action = self._key_action(event)
         if action:
             action()
@@ -1605,7 +1702,7 @@ class RichEdit(QTextEdit):
             lists = paste.has_mso_list(raw)
             doc = QTextDocument()
             doc.setHtml(paste.mso_lists_to_html(raw) if lists else raw)
-            spell_out_links(doc)  # release 5.66: a link's address isn't lost with its formatting
+            text_links.keep_links(doc)  # release 5.257: links stay links, Safe Links unwrapped (5.66 spelled them out)
             found = text_pictures.take_files(doc) if self.takes_pictures and not self._words_only else []
             text, _ = document_markup(doc, headings=self.takes_headings, deepest=2)
             diagnose.note_drag("paste", list(source.formats()), 0, 0,
@@ -1616,6 +1713,7 @@ class RichEdit(QTextEdit):
                 self.say_pictures_left(max(0, paste.pictures_in(raw) - len(found)))
         elif source.hasText():
             diagnose.note_drag("paste", list(source.formats()), 0, 0, "text")
+            text_links.before_typing(self)  # at a link's end, the words aren't part of it (release 5.257)
             self.insertPlainText(paste.bullets_to_dashes(source.text()))
         else:
             super().insertFromMimeData(source)
@@ -1691,10 +1789,13 @@ class RichEdit(QTextEdit):
         if p is not None and p.key:
             text_pictures.insert(self, p.kind, p.key)
             return
+        start = cursor.selectionStart()
         if "\n" not in text and not markup.LIST_LINE.match(text):
             cursor.insertHtml(f'<span style="white-space:pre-wrap">{markup.inline_html(text)}</span>')
         else:
             cursor.insertHtml(markup.to_html(text))
+        if "<a href=" in text:  # a path link's icon (release 5.257); the cursor moves on past what it puts in
+            text_links.dress(self.document(), start, cursor.position())
         self.setTextCursor(cursor)
 
     def _insert_pasted(self, text: str, own: bool = False) -> None:
@@ -1740,40 +1841,6 @@ class RichEdit(QTextEdit):
             self.message.emit("The picture among the pasted words wasn't kept: copy it on its own to paste it.")
         elif count > 1:
             self.message.emit(f"{count} pictures among the pasted words weren't kept: copy each on its own to paste it.")
-
-
-def spell_out_links(doc: QTextDocument) -> None:
-    """A web link inside pasted words keeps its address after them, "Pump spec <https://…>", as Outlook's plain text
-    writes one (release 5.66, round 6's decision 319): a paste keeps bold, lists and so on, but not links, so the address
-    was lost. Safe Links are unwrapped. Words that are the address already stay as they are."""
-    from docrepo.layer0 import unwrap
-    from docrepo.links import read_address
-
-    runs: list[tuple[int, str, str]] = []  # (where a link's words end, its address, its words)
-    block = doc.begin()
-    while block.isValid():
-        it = block.begin()
-        href, words, end = "", "", -1
-        while not it.atEnd():
-            frag = it.fragment()
-            here = frag.charFormat().anchorHref() if frag.charFormat().isAnchor() else ""
-            if here and here == href:
-                words, end = words + frag.text(), frag.position() + frag.length()
-            else:
-                if href:
-                    runs.append((end, href, words))
-                href, words, end = here, frag.text(), frag.position() + frag.length()
-            it += 1
-        if href:
-            runs.append((end, href, words))
-        block = block.next()
-    for end, href, words in reversed(runs):
-        address = read_address(unwrap(href)[0])
-        if address.kind != "link" or words.strip() in (address.value, href.strip()):
-            continue
-        cursor = QTextCursor(doc)
-        cursor.setPosition(end)
-        cursor.insertText(f" <{address.value}>", QTextCharFormat())
 
 
 class FormatBar(QWidget):
