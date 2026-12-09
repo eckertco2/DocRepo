@@ -108,7 +108,7 @@ def test_the_board_the_side_panel_and_task_search_open_it_so(browse, monkeypatch
     today_panel.TodayPanel.open_in_browse(panel, RIGGING)
     assert opened(browse) == f"workspace:{RIGGING}"
     back(browse)
-    search = SimpleNamespace(then="page", app=SimpleNamespace(browse=browse))
+    search = SimpleNamespace(then="task", app=SimpleNamespace(browse=browse))
     task_search.TaskSearch.open_task(search, HOLIDAY)
     assert opened(browse) == f"workspace:{HOLIDAY}"
     back(browse)

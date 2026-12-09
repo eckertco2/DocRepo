@@ -144,7 +144,7 @@ WORK_WINDOW_KEYS = (
 )
 #: The wheels' task search and file search (release 5.42), Recent captures (release 5.158) and the glossary lookup (release 5.172).
 SEARCH_KEYS = (
-    ("Enter (task search)", "Opens the task's page in the browse tool"),
+    ("Enter (task search)", "Opens the task as Settings' Open a task in says (its work window, to start); Shift+Enter the other"),
     ("Ctrl+Enter (task search)", "Opens its Find files"),
     ("Enter (file search)", "Opens the file in its own program (an attachment is shown in File Explorer; a link is copied)"),
     ("Ctrl+Enter (file search)", "Shows it in File Explorer"),

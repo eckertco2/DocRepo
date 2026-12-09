@@ -367,7 +367,7 @@ def test_task_search_opens_and_enter_opens_the_page(app, monkeypatch):
     # A task opens as Settings' Open a task in says (release 5.174): on its page here, as the browse window shows it; its
     # work window is a window of its own since release 5.227, the browse window left as it was (``test_work_window_ui.py``)
     monkeypatch.setattr(app.ctx.settings, "open_tasks_in", "page")
-    app.wheels.task_search("page")
+    app.wheels.task_search("task")
     s = app.wheels._task_search
     assert s.picker.isVisible() and "Enter opens its page" in s.picker.hint
     s.picker.search.setText("impeller")
@@ -392,27 +392,33 @@ def test_closing_task_search_gives_the_keyboard_back_and_a_pick_doesnt(app, monk
     assert given == [True] and not s.isVisible()
 
 
-def test_the_browse_wheels_task_search_opens_the_task_view_and_ctrl_its_page(app, monkeypatch):
-    """Decision 213 as the owner changed it (release 5.43.1): not the task tree."""
-    monkeypatch.setattr(app.ctx.settings, "open_tasks_in", "page")  # Ctrl's task on its page (release 5.227, as above)
+def test_the_browse_wheels_task_search_opens_the_task_and_ctrl_its_find_files(app, monkeypatch):
+    """Decision 1163 (release 5.258), which supersedes 213 as release 5.43.1 changed it: Enter on the Browse wheel's Task
+    search opens the task as Settings' Open a task in says, its work window to start, not its Find files; Ctrl+Enter opens
+    its Find files."""
+    from docrepo.ui import workspace as workspace_ui
+
+    opened = []
+    monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id: opened.append(task_id))
     slot = app.wheels.config.wheel("browse").slots["E"]
+    assert slot.args == {"then": "task"}
     app.wheels.run(slot.command, slot.args)
     s = app.wheels._task_search
-    assert "Enter opens its Find files" in s.picker.hint
+    assert "Enter opens its work window; Ctrl+Enter its Find files" in s.picker.hint
     s.picker.pick("T000008")
     QApplication.processEvents()
-    view = app.browse.task_views["T000008"]
-    assert view.isVisible() and not app.browse.isVisible() and not s.isVisible()
-    view.hide()
+    assert opened == ["T000008"] and "T000008" not in app.browse.task_views and not s.isVisible()
     app.wheels.run(slot.command, slot.args)
     monkeypatch.setattr(QGuiApplication, "keyboardModifiers", staticmethod(lambda: Qt.KeyboardModifier.ControlModifier))
     s.picker.pick("T000002")
-    assert app.browse.isVisible() and app.browse.sel == ("task", "T000002")
-    assert "T000002" not in app.browse.task_views
+    QApplication.processEvents()
+    view = app.browse.task_views["T000002"]
+    assert view.isVisible() and opened == ["T000008"] and not s.isVisible()
+    view.hide()
 
 
 def test_ctrl_enter_opens_the_task_view(app, monkeypatch):
-    app.wheels.task_search("page")
+    app.wheels.task_search("task")
     s = app.wheels._task_search
     monkeypatch.setattr(QGuiApplication, "keyboardModifiers", staticmethod(lambda: Qt.KeyboardModifier.ControlModifier))
     s.picker.pick("T000008")
