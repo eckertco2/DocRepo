@@ -22,6 +22,18 @@ when the glossary changes. ``Contents.md`` points to each.
 Since release 5.169 the stock headings have one, ``Views\\Stock headings.md`` (``write_stock_page``; the design
 workspace's ``docs/mods/stock-headings-plan.md``, decision 792): each, its level and what belongs under it, so an agent
 reading a task's notes knows what "Path forward" is meant to hold. ``Contents.md`` points to it.
+
+Since release 5.254 (the agent map; the design workspace's ``docs/mods/agent-map-plan.md``, decisions 1180 to 1187) an
+agent finds its way with more pages, each printed by a module of its own and written here, beside Task.md:
+
+- a project's ``Project.md`` and ``Project files.md``, and ``Views\\Projects.md`` (``docrepo.project_page``, decisions
+  1182 and 1184; a page that's no longer a project's is retired, never deleted);
+- a long task page's notes by month, ``Tasks\\<ID>\\Notes\\<YYYY-MM>.md`` (``docrepo.notes_months``, decision 1183):
+  Task.md then shows the newest notes and the newest 40 captures, naming each month;
+- a card for every file, ``Documents\\<document ID>\\card.md`` (``docrepo.file_cards``, decision 1187);
+- a meeting's ``Meeting.md``, a project's ``Project meetings.md``, ``Views\\Meetings.md`` and a page for each year in
+  ``Views\\Meetings`` (``docrepo.meeting_page``, decision 1188);
+- the data root's guide, ``AGENTS.md`` (``docrepo.agent_guide``, decision 1181), on every whole write.
 """
 from __future__ import annotations
 
@@ -32,9 +44,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 from docrepo import decisions, glossaries, meeting_rows, repeats, stock_headings, tagged, ties
+from docrepo.agent_pack import DATA_LINE
 from docrepo.dates import day_diff, days_text, minutes, to_date
 from docrepo.links import reference_link
-from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, FileEntry, Model, StatusEntry, Task, is_person
+from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, FileEntry, Model, RawEntry, StatusEntry, Task, is_person
 from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_work
 from docrepo.schedule import due_of, is_open, start_of
@@ -50,6 +63,20 @@ STOCK_PAGE = ("Views", "Stock headings.md")
 #: The glossaries' pages (release 5.171, the glossaries plan's decision 806): one per glossary, in this folder.
 GLOSSARY_DIR = ("Views", "Glossaries")
 _GENERATED = "> Generated from docs.db on "
+#: The line under the Generated line of the pages for agents (release 5.254, decision 1182): what the page is.
+DATA_WORDS = f"> {DATA_LINE}. The words below are what people wrote."
+
+
+def head_lines(generated: str, change: str) -> list[str]:
+    """The Generated line and the data line that start each page for agents (release 5.254, decision 1182), with what
+    to change in the browse tool: "Change the project in the browse tool." ``_write`` reads the Generated line."""
+    return [f"{_GENERATED}{generated}. Don't edit: DocRepo rewrites this page. {change}", "", DATA_WORDS, ""]
+
+
+def cut(text: str, most: int) -> str:
+    """Text on one line, cut at ``most`` characters with "…" when it's longer (release 5.254)."""
+    one = " ".join(text.split())
+    return one if len(one) <= most else one[:most - 1].rstrip() + "…"
 
 
 def task_dir(task_id: str) -> list[str]:
@@ -108,6 +135,20 @@ class Pages:
         self.m = model
         self.today = today
         self.generated = generated_at.strftime("%Y-%m-%d %H:%M")
+        #: When the pages are written: a retired page's line says it (release 5.254).
+        self.generated_at = generated_at
+        #: Each task's files (``Model.files_of``), worked out once for every page that lists them (release 5.254).
+        self._files: dict[str, list[FileEntry]] = {}
+        #: Each task's newest entry, its status log's and its raw text log's (``project_page.last_activity``).
+        self.last: dict[str, str] = {}
+        #: What the file cards read, worked out once when first asked (``file_cards.index``).
+        self.cards: object | None = None
+        #: The last task page printed and its notes by month when it's long (``notes_months.Long``), for its writer.
+        self._long: tuple[str, object | None] = ("", None)
+        #: What the meetings' pages read, worked out once when first asked (``meeting_page.index``).
+        self.meetings: object | None = None
+        #: The data root, when a writer sets it: where a meeting's pack is looked for (``meeting_page``).
+        self.data_root: Path | None = None
         #: Settings' link address for each reference field (release 5.67, round 6's decision 320).
         self.reference_links = dict(reference_links or {})
         #: Reads a capture's content text, for a decision's words (release 5.124); without it, a decision is its title.
@@ -116,6 +157,16 @@ class Pages:
         self.stock = list(stock)
         #: The glossaries (release 5.171), which Contents.md names, each pointing to its page (decision 806).
         self.glossaries = list(glossary_list)
+
+    def files_of(self, task_id: str) -> list[FileEntry]:
+        """A task's files (``Model.files_of``), each task's worked out once (release 5.254)."""
+        if task_id not in self._files:
+            self._files[task_id] = self.m.files_of(task_id)
+        return self._files[task_id]
+
+    def long_of(self, task_id: str) -> object | None:
+        """The notes by month of the task page printed last, when it's long (``notes_months.Long``), else None."""
+        return self._long[1] if self._long[0] == task_id else None
 
     # ---- links ----
     def _task_link(self, from_dir: list[str], task_id: str) -> str:
@@ -181,9 +232,12 @@ class Pages:
         if origin:  # release 5.44: the template it came from
             rows.append(("From template", origin.words()))
         # Its project (release 5.220, the design workspace's docs/mods/project-plan.md, decision 974): Yes on a project,
-        # else the projects above it, "A and B" under two; no row when there's none.
+        # else the projects above it, "A and B" under two; no row when there's none. Since release 5.254 (decision 1182) a
+        # project's row links its project page.
         if self.m.is_project(t.id):
-            rows.append(("Project", "Yes"))
+            from docrepo.project_page import PROJECT_FILE
+
+            rows.append(("Project", f"Yes · [Project page]({rel_link(here, [*here, PROJECT_FILE])})"))
         elif self.m.projects_of(t.id):
             rows.append(("Project", listed(link(x) for x in self.m.projects_of(t.id))))
         rows += [
@@ -233,38 +287,18 @@ class Pages:
         out += ["## Description", "", t.description or "_None._", ""]
         if not t.collection:  # a collection isn't work, so it has no status (release 5.167)
             out += ["## Latest update", "", t.current_status or "_No update yet._", ""]
-        # The notes page (release 5.25): its headings two levels down, each caption a link to its capture.
-        from docrepo import notes_page
+        # The notes page (release 5.25): its headings two levels down, each caption a link to its capture. A long page
+        # (release 5.254, decision 1183) shows its newest notes, and names each month's file in its Notes folder.
+        from docrepo import notes_months, notes_page
 
         page = self.m.pages.get(t.id, "")
-
-        def capture_link(capture_id: str) -> str | None:
-            c = self.m.captures.get(capture_id)
-            return rel_link(here, [*capture_dir(c), "capture.md"]) if c else None
-
-        def document_link(document_id: str) -> str | None:
-            """A picture's or attachment's file, when it's DocRepo's: its saved file in a Files folder (release 5.145,
-            decision 629), in the task's Files folder (pasted there), or in its capture's attachments folder."""
-            d = self.m.documents.get(document_id)
-            if d is None:
-                return None
-            saved = self.m.saved_of(document_id)
-            if saved:
-                return rel_link(here, ["Tasks", saved[0].task, "Files", saved[0].name])
-            if d.capture and d.capture in self.m.captures:
-                return rel_link(here, [*capture_dir(self.m.captures[d.capture]), "attachments", d.name])
-            parts = Path(d.original or "").parts
-            if len(parts) >= 3 and parts[-2] == "Files" and parts[-3] == t.id:
-                return rel_link(here, [*here, "Files", d.name])
-            return None
-
-        def task_link(task_id: str) -> str | None:
-            """The path to a task's Task.md, which ``task_md`` makes a link of (a whole link here, from release 5.83 to
-            5.142, printed task lines as a link inside a link)."""
-            return rel_link(here, [*task_dir(task_id), TASK_FILE]) if task_id in self.m.tasks else None
-
-        out += ["## Notes", "", *(notes_page.task_md(page, capture_link, document_link, task_link, t.id) or ["_No notes yet._"]), ""]
+        notes = notes_page.task_md(page, *self._note_links(t, here), t.id)
         on_page = notes_page.on_page(self.m, t.id, page)
+        entries = self.m.raw_log_of(t.id)
+        raw = [self._raw_line(here, e, on_page) for e in reversed(entries)]
+        long = notes_months.build(self, t, page, entries, on_page) if notes_months.is_long(notes, len(raw)) else None
+        self._long = (t.id, long)
+        out += ["## Notes", "", *(long.head if long else notes or ["_No notes yet._"]), ""]
         kids = self.m.children_of(t.id)
         if kids:
             out += ["## Subtasks", "", "| ID | Title | State | Assignees | Due |", "|---|---|---|---|---|"]
@@ -286,19 +320,14 @@ class Pages:
         summaries = list(reversed(self.m.summaries_of(t.id)))
         out += ["## Summary log", ""]
         out += [line for s in summaries for line in (f"### {minutes(s.at)} · {s.type} · {self._ref_link(here, s.via)}", "", s.text, "")] or ["_No summaries yet._", ""]
-        raw = []
-        for e in reversed(self.m.raw_log_of(t.id)):
-            if e.capture:
-                types = ", ".join(TYPE_NAMES[k] for k in e.capture.types) or "None"
-                raw.append(f"- {minutes(e.at)} · {self._ref_link(here, e.capture.id)} · {types} · {e.capture.title}"
-                           + ("" if e.capture.id in on_page else " · not on the notes page"))
-            else:
-                raw.append(f"- {minutes(e.at)} · {self._ref_link(here, e.version.document)} · Document version · {self.m.documents[e.version.document].name} changed")
+        if long and len(raw) > notes_months.CAPTURES_LIMIT:  # release 5.254 (decision 1183): the newest, each month's in its file
+            raw = [*raw[:notes_months.CAPTURES_LIMIT], "",
+                   f"_Showing the newest {notes_months.CAPTURES_LIMIT} of {len(raw):,}. Each month's are at the end of its notes file._"]
         out += ["## Captures", "", *(raw or ["_None._"]), ""]
         # The Task view's pinned files (release 5.35, decision 160): its key documents, first under Files.
         pinned = [self.m.documents[d].name for d in self.m.pins.get(t.id, []) if d in self.m.documents]
         key_docs = [f"Key documents: {', '.join(pinned)}", ""] if pinned else []
-        out += ["## Files", "", *key_docs, *([self._file_line(here, f) for f in self.m.files_of(t.id)] or ["_None._"]), ""]
+        out += ["## Files", "", *key_docs, *([self._file_line(here, f) for f in self.files_of(t.id)] or ["_None._"]), ""]
         # Its links in one place (release 5.67, decision 316), each a Markdown link, when it has any.
         found = links_of(self.m, t.id, self.reference_links)
         if found:
@@ -324,13 +353,59 @@ class Pages:
         found = decisions.of_tasks(self.m, [t.id, *self.m.descendants_of(t.id)], self.content_of)
         if not found:
             return []
-        out = ["## Decisions", "", "| " + " | ".join(decisions.COLUMNS) + " |", "|" + "---|" * len(decisions.COLUMNS)]
+        return ["## Decisions", "", *self._decision_table(here, found), ""]
+
+    def _decision_table(self, here: list[str], found: Iterable[decisions.Decision]) -> list[str]:
+        """The decision register as a table (decision 479): Date, Decision (a link to its capture.md), Task and Where. Task.md's
+        Decisions and, since release 5.254 (decision 1182), Project.md's print it."""
+        out = ["| " + " | ".join(decisions.COLUMNS) + " |", "|" + "---|" * len(decisions.COLUMNS)]
         for d in found:
             words = " ".join(d.words.split())
             c = self.m.captures[d.capture]
             decided = f"[{_text(words)}]({rel_link(here, [*capture_dir(c), 'capture.md'])})"
             out.append(f"| {d.day} | {_cell(decided)} | {_cell(self._task_link(here, d.task))} | {_cell(d.where(self.today))} |")
-        return [*out, ""]
+        return out
+
+    def _note_links(self, t: Task, here: list[str]) -> tuple[Callable[[str], str | None], Callable[[str], str | None],
+                                                          Callable[[str], str | None]]:
+        """The three links ``notes_page.task_md`` makes of a task's notes, from the folder ``here``: a capture's capture.md,
+        a picture's or attachment's file, and a task's Task.md. Task.md's, and since release 5.254 a month's notes file's
+        (decision 1183), from the task's ``Notes`` folder."""
+        def capture_link(capture_id: str) -> str | None:
+            c = self.m.captures.get(capture_id)
+            return rel_link(here, [*capture_dir(c), "capture.md"]) if c else None
+
+        def document_link(document_id: str) -> str | None:
+            """A picture's or attachment's file, when it's DocRepo's: its saved file in a Files folder (release 5.145,
+            decision 629), in the task's Files folder (pasted there), or in its capture's attachments folder."""
+            d = self.m.documents.get(document_id)
+            if d is None:
+                return None
+            saved = self.m.saved_of(document_id)
+            if saved:
+                return rel_link(here, ["Tasks", saved[0].task, "Files", saved[0].name])
+            if d.capture and d.capture in self.m.captures:
+                return rel_link(here, [*capture_dir(self.m.captures[d.capture]), "attachments", d.name])
+            parts = Path(d.original or "").parts
+            if len(parts) >= 3 and parts[-2] == "Files" and parts[-3] == t.id:
+                return rel_link(here, [*task_dir(t.id), "Files", d.name])
+            return None
+
+        def task_link(task_id: str) -> str | None:
+            """The path to a task's Task.md, which ``task_md`` makes a link of (a whole link here, from release 5.83 to
+            5.142, printed task lines as a link inside a link)."""
+            return rel_link(here, [*task_dir(task_id), TASK_FILE]) if task_id in self.m.tasks else None
+
+        return capture_link, document_link, task_link
+
+    def _raw_line(self, here: list[str], e: RawEntry, on_page: set[str]) -> str:
+        """One raw text log entry as Task.md's Captures lists it: a capture, its types and title, and whether its block is
+        on the notes page; or a document's version."""
+        if e.capture:
+            types = ", ".join(TYPE_NAMES[k] for k in e.capture.types) or "None"
+            return (f"- {minutes(e.at)} · {self._ref_link(here, e.capture.id)} · {types} · {e.capture.title}"
+                    + ("" if e.capture.id in on_page else " · not on the notes page"))
+        return f"- {minutes(e.at)} · {self._ref_link(here, e.version.document)} · Document version · {self.m.documents[e.version.document].name} changed"
 
     def _target(self, here: list[str], target: str) -> str:
         if target == TODAY:
@@ -477,9 +552,30 @@ def reference_links_of(data_root: Path) -> dict[str, str]:
 
 
 def write_task_page(model: Model, data_root: Path, fs: SafeFS, task_id: str, today: date, generated_at: datetime) -> bool:
-    """Write one task's Task.md, as an edit of its notes page does (release 5.25). Says whether it was written."""
+    """Write one task's Task.md, as an edit of its notes page does (release 5.25). Says whether it was written. Since
+    release 5.254 its other pages are written with it: its notes by month when it's long, its project page when it's a
+    project, its meeting page when it's a meeting (each retired when it no longer is), and its files' cards. The pages
+    that list it (a regular meeting's, the views) follow at the next ``write_pages``."""
+    from docrepo import file_cards
+
     pages = Pages(model, today, generated_at, reference_links_of(data_root), _reader(model, data_root))
-    return _write(fs, data_root.joinpath(*task_dir(task_id), TASK_FILE), pages.task_page(model.task(task_id)))
+    pages.data_root = data_root
+    wrote, _ = _write_task_files(pages, data_root, fs, model.task(task_id))
+    file_cards.write_cards(pages, data_root, fs, [task_id])
+    return wrote
+
+
+def _write_task_files(pages: Pages, data_root: Path, fs: SafeFS, t: Task) -> tuple[bool, int]:
+    """Write a task's Task.md and, since release 5.254, the pages beside it: a long page's notes by month (decision 1183),
+    a project's page, its files and its meetings (decisions 1182, 1187 and 1188), and a meeting's page (decision 1188),
+    each retired when it's no longer used. Returns whether Task.md was written, and how many files were written in all."""
+    from docrepo import meeting_page, notes_months, project_page
+
+    wrote = _write(fs, data_root.joinpath(*task_dir(t.id), TASK_FILE), pages.task_page(t))
+    more = notes_months.write(pages, data_root, fs, t, pages.long_of(t.id))
+    more += project_page.write(pages, data_root, fs, t)
+    more += meeting_page.write(pages, data_root, fs, t)
+    return wrote, int(wrote) + more
 
 
 def _reader(model: Model, data_root: Path) -> Callable[[str], str | None]:
@@ -694,21 +790,42 @@ def write_gone_page(data_root: Path, fs: SafeFS, file_name: str, name: str, why:
 
 
 def write_pages(
-    model: Model, data_root: Path, fs: SafeFS, today: date, generated_at: datetime, task_ids: Iterable[str] | None = None
+    model: Model, data_root: Path, fs: SafeFS, today: date, generated_at: datetime, task_ids: Iterable[str] | None = None,
+    all_cards: bool = False,
 ) -> int:
     """Write Task.md for every task (or only ``task_ids``) and Contents.md. Returns how many files were written. Contents.md
     is one page listing every task: it's made each time, and written only when its text changed, as every page is. So are
-    the agents' pages beside it: the tagged labels' (release 5.153) and the stock headings' (release 5.169)."""
+    the agents' pages beside it: the tagged labels' (release 5.153) and the stock headings' (release 5.169).
+
+    Since release 5.254 (the agent map, decisions 1181 to 1188): with each Task.md, a long page's notes by month, a
+    project's page, its files and its meetings, and a meeting's page; on a write with ids, the pages of the regular
+    meetings above and the meetings whose notes made something on them (``meeting_page.write_more``);
+    ``Views\\Projects.md`` and ``Views\\Meetings.md`` on every call, after Contents.md, and the years' meeting pages; the
+    cards of the files of each task written; and on a whole write (``task_ids`` None: the daily work, ``rebuild``,
+    Settings and the others) the data root's guide, ``AGENTS.md``.
+
+    The cards on a whole write (amended at the build, under decision 1187's fallback): with ``all_cards`` (``rebuild`` and
+    Settings' Rebuild everything) every card, those whose file has no place any more retired; without it (the daily work)
+    only the cards that aren't there yet, by a check that the file exists, so a first start writes them all once and the
+    daily work after that leaves them alone."""
+    from docrepo import agent_guide, file_cards, meeting_page, project_page
+
     stock = stock_of_root(data_root)
     pages = Pages(model, today, generated_at, reference_links_of(data_root), _reader(model, data_root), stock,
                   glossaries.summaries(getattr(model, "conn", None)))
+    pages.data_root = data_root
     ids = list(model.tasks) if task_ids is None else [i for i in task_ids if i in model.tasks]
     if task_ids is None:  # release 5.160 (decision 734): every page's tagged labels, read in one pass rather than task by task
         model.tagged.read_all()
     written = 0
     for task_id in ids:
-        written += _write(fs, data_root.joinpath(*task_dir(task_id), TASK_FILE), pages.task_page(model.task(task_id)))
+        written += _write_task_files(pages, data_root, fs, model.task(task_id))[1]
     written += _write(fs, data_root / CONTENTS_FILE, pages.contents_page())
+    written += _write(fs, data_root.joinpath(*project_page.PROJECTS_PAGE), project_page.projects_page(pages))
+    written += meeting_page.write_more(pages, data_root, fs, None if task_ids is None else ids)
+    written += file_cards.write_cards(pages, data_root, fs, None if task_ids is None else ids, all_cards)
     written += write_tagged_page(model, data_root, fs, generated_at)
     written += write_stock_page(data_root, fs, stock)
+    if task_ids is None:
+        written += agent_guide.write(fs, data_root)
     return written

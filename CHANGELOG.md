@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.254, built 2026-12-08 and not yet on GitHub: the agent map (the design workspace's `docs/mods/agent-map-plan.md`), pages printed from docs.db for an agent reading the data root. No schema change, no new package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.254 | 2026-12-08 | A project's page, its files and its meetings, a card for every file, a page for every meeting, `Views\Projects.md` and `Views\Meetings.md`, the data root's `AGENTS.md`, and a long task page's notes by month, for agents reading the data root (the design workspace's `docs/mods/agent-map-plan.md`, decisions 1180 to 1188) |
+
 ## Fourth train of 2026-12-08
 
 Releases 5.248 and 5.249, pushed to GitHub together on Tuesday 2026-12-08 at the owner's word ("Yes, ship both"), after the third train of 2026-12-08 (5.227, 5.251, 5.252 and 5.253): releases B and J of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`). A tile's fields: while the caret is on a tile, its Who, Due and ⋯ bubbles, reached with Ctrl+Tab; a tile collapsed to its circle and name once the caret leaves; and Task details (Alt+Shift+T), each tile's who and due at its line's end. And copy and paste that keep their formatting with Word and Outlook: a copy's headings, lists, bold, highlights, tables, pictures and tiles come across in the document's own font and heading styles, and a paste from Word, Outlook or a web page keeps its headings and its lists' bold; with it, DocRepo no longer crashes as it closes after a Copy of the decision register or the quick summary. A release goes out as soon as it's tested, committed and merged (decision 1041), so the two went out together once both were. The schema stays 32 and no package is new; one glossary term is new, **Task details**. The version stays 5.253, the highest already on GitHub: these two were built before group C and merged after it. Their corporate test is the design workspace's `handoff/docrepo/train-2026-12-08-fourth-test.md`, which gathers `release-5-248-test.md` and `release-5-249-test.md`.
