@@ -86,11 +86,22 @@ def test_timing_defaults_match_the_research_and_the_wheel_draws_at_once():
     assert wc.Timing() == t
 
 
-def test_task_search_opens_the_task_view_unless_a_slot_says_otherwise():
-    """Decision 213 as the owner changed it (release 5.43.1)."""
-    assert wc.parse(wc.DEFAULT_TEXT, SPECS, ICONS).wheel("browse").slots["E"].args == {"then": "find_files"}
-    slot = wc.check(wheel({"E": {"label": "A", "command": "search.tasks", "args": {"then": "page"}}}), SPECS, ICONS).wheels[0].slots["E"]
-    assert slot.args == {"then": "page"}
+def test_task_search_opens_the_task_unless_a_slot_says_find_files():
+    """Decision 1163 (release 5.258), which supersedes 213 as release 5.43.1 changed it: Enter opens the task as Settings'
+    Open a task in says. "page", which opened it so since release 5.174, is read as "task"."""
+    assert wc.parse(wc.DEFAULT_TEXT, SPECS, ICONS).wheel("browse").slots["E"].args == {"then": "task"}
+    for then, now in (("page", "task"), ("task", "task"), ("find_files", "find_files"), ("task_view", "find_files")):
+        slot = wc.check(wheel({"E": {"label": "A", "command": "search.tasks", "args": {"then": then}}}), SPECS, ICONS).wheels[0].slots["E"]
+        assert slot.args == {"then": now}
+
+
+def test_task_search_s_old_comment_is_brought_up_to_date():
+    """Release 5.258: each comment an earlier default wrote above Task search's slot becomes the new one, once; your own
+    words there stay."""
+    for old in wc._OLD_TASK_SEARCH_COMMENTS:
+        assert wc.task_search_comment(wc.DEFAULT_TEXT.replace(wc._TASK_SEARCH_COMMENT, old)) == wc.DEFAULT_TEXT
+    mine = wc.DEFAULT_TEXT.replace(wc._TASK_SEARCH_COMMENT, "// Task search: Enter opens Find files, as I set it.")
+    assert wc.task_search_comment(mine) == mine
 
 
 def test_a_diagonal_item_makes_a_wheel_eight_way():

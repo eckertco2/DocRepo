@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.258, built 2026-12-09 and not yet on GitHub: Task search's Enter opens the task (the design workspace's `docs/mods/task-search-open-plan.md`). No schema change, no new package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.258 | 2026-12-09 | Task search opens the task: Enter on a task in Task search opens it as Settings' Open a task in says, its work window to start (Shift+Enter the other way), and Ctrl+Enter its Find files, which Enter opened before; the line under its box says so. A wheel slot's `then` of `find_files` swaps them back, and the wheel file's comment above the slot is brought up to date (the design workspace's `docs/mods/task-search-open-plan.md`, decision 1163, which supersedes 213 as release 5.43.1 changed it) |
+
 ## Train of 2026-12-09
 
 Releases 5.228, 5.229 and 5.230, pushed to GitHub together on Wednesday 2026-12-09 at the owner's word ("Ship all three"), after the fifth train of 2026-12-08 (5.254): the views' standard (the design workspace's `docs/mods/views-standard-plan.md`), a task reached the same way in every view, one status block, and the Today side panel's detail as the task page. No schema change, no new package.

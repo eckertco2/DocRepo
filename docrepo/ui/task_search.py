@@ -4,8 +4,11 @@ release 5.103 that's the `#` list's rows, matching and levels: Right goes into a
 
 A popup opened from no window can't take the keyboard, because Windows gives it to the active window of the program. So a
 tiny window of DocRepo's own is shown and activated first, and the picker opens from that: it's a host and nothing else.
-Enter opens the task's Find files (the Task view until release 5.98), and Ctrl+Enter its page in the browse tool (decision
-213 as the owner changed it, release 5.43.1). Unlike when picking a parent, it also finds closed tasks, marked as closed, since you browse those too.
+Enter opens the task as Settings' Open a task in says, its work window to start, or its page (Shift the other), and
+Ctrl+Enter its Find files (release 5.258, the design workspace's docs/mods/task-search-open-plan.md, decision 1163, which
+supersedes decision 213 as release 5.43.1 changed it: Enter opened Find files, the Task view until release 5.98). A wheel
+slot's ``then`` of ``find_files`` swaps them. Unlike when picking a parent, it also finds closed tasks, marked as closed,
+since you browse those too.
 """
 from __future__ import annotations
 
@@ -22,7 +25,16 @@ if TYPE_CHECKING:
     from docrepo.app import CaptureApp
 
 WIDTH = 460
-HINT = {"page": "Enter opens its page; Ctrl+Enter its Find files", "find_files": "Enter opens its Find files; Ctrl+Enter its page"}
+#: A slot's ``then`` by its old names: the Task view became Find files (release 5.98), and "page" opened the task as
+#: Settings says since release 5.174, so it's "task" (release 5.258).
+OLD_THEN = {"task_view": "find_files", "page": "task"}
+
+
+def hint(then: str, open_tasks_in: str) -> str:
+    """The line under the box: what Enter does and what Ctrl+Enter does, the task named as Settings' Open a task in opens it."""
+    task = "its page" if open_tasks_in == "page" else "its work window"
+    return (f"Enter opens its Find files; Ctrl+Enter {task}" if then == "find_files"
+            else f"Enter opens {task}; Ctrl+Enter its Find files")
 
 
 class TaskSearch(QWidget):
@@ -31,7 +43,7 @@ class TaskSearch(QWidget):
     def __init__(self, app: CaptureApp) -> None:
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.app = app
-        self.then = "find_files"
+        self.then = "task"
         self.setFixedSize(1, 1)
         self.setObjectName("capture")
         self.setStyleSheet(style_sheet())
@@ -44,8 +56,8 @@ class TaskSearch(QWidget):
         self._chose = False
 
     def open_it(self, then: str, screen) -> None:
-        self.then = "find_files" if then == "task_view" else then  # its old name (release 5.98)
-        self.picker.hint = HINT.get(self.then, HINT["find_files"])
+        self.then = OLD_THEN.get(then, then)
+        self.picker.hint = hint(self.then, self.app.ctx.settings.open_tasks_in)
         self._chose = False
         area = screen.availableGeometry()
         at = QPoint(area.x() + (area.width() - WIDTH) // 2, area.y() + area.height() // 6)
@@ -70,8 +82,9 @@ class TaskSearch(QWidget):
         self.open_task(task_id, bool(held & Qt.KeyboardModifier.ControlModifier), bool(held & Qt.KeyboardModifier.ShiftModifier))
 
     def open_task(self, task_id: str, other: bool = False, shift: bool = False) -> None:
-        """The chosen task: as the wheel's slot says, or the other way with Ctrl. A task opened (not its files) opens as
-        Settings' Open a task in says, or the other way with Shift (release 5.174, decision 815)."""
+        """The chosen task: as the wheel's slot says, its task to start (release 5.258, decision 1163), or the other way with
+        Ctrl. A task opened (not its files) opens as Settings' Open a task in says, or the other way with Shift (release 5.174,
+        decision 815)."""
         if (self.then == "find_files") != other:
             self.app.browse.open_task_view(task_id)
         else:

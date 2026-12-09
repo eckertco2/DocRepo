@@ -25,6 +25,7 @@ from docrepo.ui.context import AppContext  # noqa: E402
 from docrepo.ui.items_panel import RefPopup  # noqa: E402
 from docrepo.ui.task_list import TaskList, TaskRowDelegate, Words  # noqa: E402
 from docrepo.ui.task_picker import TaskPicker, recent_tasks  # noqa: E402
+from docrepo.ui import task_search  # noqa: E402
 from docrepo.ui.task_search import TaskSearch  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
@@ -376,7 +377,7 @@ def test_a_callers_keep_leaves_tasks_out_everywhere(env):
 def search(env):
     ctx, _, _ = env
     s = TaskSearch(FakeApp(ctx))
-    s.open_it("page", QGuiApplication.primaryScreen())
+    s.open_it("task", QGuiApplication.primaryScreen())
     yield s
     s.picker.close()
     s.hide()
@@ -389,7 +390,8 @@ def test_task_search_walks_the_tree_with_right_and_left(search, monkeypatch):
     # A task opened opens as Settings' Open a task in says (release 5.174, decision 815), through the one helper.
     monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False, **_: search.app.opened.append(("open", task_id, other)))
     p = search.picker
-    assert "Enter opens its page" in p.note.text() and p.note.isVisible()
+    # Release 5.258 (decision 1163): Enter opens the task, named as Settings' Open a task in opens it.
+    assert "Enter opens its work window; Ctrl+Enter its Find files" in p.note.text() and p.note.isVisible()
     p.search.setText("verif")
     key(p, Qt.Key.Key_Right)
     assert labels(p) == ["Verification walkthrough readiness", "Rails need to be painted red", "Update area 3 guard drawings"]
@@ -407,6 +409,18 @@ def test_task_search_ctrl_enter_does_the_other(search):
     p.search.setText("rigging")
     key(p, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
     assert search.app.opened == [("task_view", RIGGING)]
+
+
+def test_task_search_reads_a_slots_old_names_and_says_where_enter_goes(search):
+    """Release 5.258 (decision 1163): "page" opened the task as Settings says, so it's "task"; "task_view" is Find files
+    (release 5.98). The line under the box names the task as Settings' Open a task in opens it, its page or its work window."""
+    screen = QGuiApplication.primaryScreen()
+    for then, now in (("page", "task"), ("task_view", "find_files"), ("find_files", "find_files"), ("task", "task")):
+        search.open_it(then, screen)
+        assert search.then == now
+    assert task_search.hint("task", "page") == "Enter opens its page; Ctrl+Enter its Find files"
+    assert task_search.hint("task", "workspace") == "Enter opens its work window; Ctrl+Enter its Find files"
+    assert task_search.hint("find_files", "workspace") == "Enter opens its Find files; Ctrl+Enter its work window"
 
 
 def test_task_search_finds_closed_tasks_marked_as_closed(search, env):

@@ -153,7 +153,10 @@ _ROWS = (
     Registered(CommandSpec("today.panel", "The Today side panel", (Arg("do", "toggle", ("toggle", "open", "close")),)), _today_panel, gives_back=True),
     # A view that's gone (release 5.97: urgent) is still allowed, and leads where it went: the task tree, Urgent only.
     Registered(CommandSpec("browse.view", "The browse tool on a view", (Arg("view", "tasks", (*(v.id for v in VIEWS), *RETIRED_VIEWS)),)), _browse_view),
-    Registered(CommandSpec("search.tasks", "Task search", (Arg("then", "find_files", ("find_files", "page"), renamed=(("task_view", "find_files"),)),)),
+    # Task search's Enter opens the task, as Settings' Open a task in says, and Ctrl+Enter its Find files (release 5.258,
+    # decision 1163, which supersedes 213 as release 5.43.1 changed it); "page", its old name, opened the task that way too.
+    Registered(CommandSpec("search.tasks", "Task search", (Arg("then", "task", ("task", "find_files"),
+                                                               renamed=(("task_view", "find_files"), ("page", "task"))),)),
                _search_tasks),
     Registered(CommandSpec("search.files", "File search"), _search_files),
     Registered(CommandSpec("search.everything", "Search everything"), _search_everything),

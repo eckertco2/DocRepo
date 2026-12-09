@@ -2,7 +2,9 @@
 
 ``Config/wheels.jsonc`` in the data root: JSON with ``//`` comments, since comments are the point of a file you edit by
 hand and no YAML package is approved. DocRepo strips them itself, minding strings, and writes the file only when it isn't
-there, so your comments stay. (One exception, ``draw_at_once``: release 5.43.1 changes one old value and its comment.)
+there, so your comments stay. (The exceptions are the upgrades ``write_defaults`` runs: release 5.43.1's ``draw_at_once``
+changes one old value and its comment, later ones add a slot where the default's place is free, and release 5.258's
+``task_search_comment`` brings Task search's comment up to date.)
 Beside it, ``wheels.schema.json`` lets VS Code check it as you type.
 
 A slot can name only a command in the registry (``docrepo/ui/wheel_commands.py``), so a config can't start a program, and
@@ -413,7 +415,7 @@ DEFAULT_TEXT = """\
       "slots": {
         // browse.view: the browse tool on a view. "view" is any of its views: today, tasks, agenda, activity, priorities and so on.
         "N": { "label": "Task tree", "icon": "tasks", "command": "browse.view", "args": { "view": "tasks" } },
-        // search.tasks: task search. "then" is what Enter opens: find_files, or page (the task's page in the browse tool); Ctrl+Enter opens the other.
+        // search.tasks: task search. "then" is what Enter opens: task (as Settings' Open a task in says, its work window to start), or find_files; Ctrl+Enter opens the other.
         "E": { "label": "Task search", "icon": "task", "command": "search.tasks" },
         // search.files: file search, across every task's files and saved emails.
         "S": { "label": "File search", "icon": "file", "command": "search.files" },
@@ -641,6 +643,30 @@ def mail_invite_slots(text: str, ends: Sequence[str] = _EXECUTION_ENDS) -> str:
     return upgraded
 
 
+#: Task search's comment on the Browse wheel as releases 5.41, 5.43.1 and 5.98 to 5.257 wrote it, each saying Enter opens
+#: what ``then`` names, with no word of the task as Settings opens it; and what release 5.258 (decision 1163) says instead.
+_OLD_TASK_SEARCH_COMMENTS = (
+    "// search.tasks: task search. \"then\" is what Enter opens: page (the task's page) or task_view; Ctrl+Enter opens the other.",
+    "// search.tasks: task search. \"then\" is what Enter opens: task_view, or page (the task's page in the browse tool); Ctrl+Enter "
+    "opens the other.",
+    "// search.tasks: task search. \"then\" is what Enter opens: find_files, or page (the task's page in the browse tool); Ctrl+Enter "
+    "opens the other.",
+)
+_TASK_SEARCH_COMMENT = ("// search.tasks: task search. \"then\" is what Enter opens: task (as Settings' Open a task in says, its work window "
+                        "to start), or find_files; Ctrl+Enter opens the other.")
+
+
+def task_search_comment(text: str) -> str:
+    """Release 5.258 (the design workspace's docs/mods/task-search-open-plan.md, decision 1163): Task search's Enter opens the
+    task, as Settings' Open a task in says, unless its slot's ``then`` is ``find_files``. A file with one of the comments an
+    earlier default wrote above the slot, once, gets the new one in its place; the slot and every other line stay as they
+    were, and a "then" you set still decides."""
+    for old in _OLD_TASK_SEARCH_COMMENTS:
+        if text.count(old) == 1:
+            return text.replace(old, _TASK_SEARCH_COMMENT)
+    return text
+
+
 def write_defaults(fs: SafeFS, data_root: Path, registry: Mapping[str, CommandSpec], icons: Iterable[str]) -> None:
     """The config file, if there isn't one, and always the schema beside it, which is DocRepo's own."""
     path = data_root / CONFIG_FILE
@@ -651,7 +677,8 @@ def write_defaults(fs: SafeFS, data_root: Path, registry: Mapping[str, CommandSp
             text = path.read_bytes().decode("utf-8-sig")  # as bytes, so its line endings stay
         except (OSError, UnicodeDecodeError):
             text = ""  # loading it says what's wrong
-        upgraded = mail_invite_slots(lookup_slot(discussion_slot(recent_slot(progress_slot(summary_slot(draw_at_once(text)))))))
+        upgraded = task_search_comment(mail_invite_slots(lookup_slot(discussion_slot(recent_slot(progress_slot(summary_slot(
+            draw_at_once(text))))))))
         if upgraded != text:
             fs.write_text(path, upgraded)
     fs.write_text(data_root / SCHEMA_FILE, json.dumps(schema(registry, icons), indent=1) + "\n")
