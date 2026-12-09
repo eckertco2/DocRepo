@@ -545,7 +545,10 @@ class Pages:
         Who and Details move into a rail on the right, and narrower than SIDE_BY_SIDE, When and Who stack.
 
         Since the notes page (release 5.25), the browse tool draws it in two ``part``s with the page's editor between
-        them: "top", all but the history, and "bottom", the history. "all" is both, for anything that reads the page."""
+        them: "top", all but the history, and "bottom", the history. "all" is both, for anything that reads the page. The
+        browse tool has drawn its page from ``task_parts`` since release 5.84, and the Today side panel's detail, the last
+        to draw the two parts, has since release 5.230; the parts stay for the tests that read the page without its
+        history (its links and Details, ``tests/test_open_links.py`` and ``tests/test_link_names.py``)."""
         if part == "bottom":
             t = self.m.task(task_id)
             history = self.history(t, state)

@@ -5,6 +5,10 @@ the facts (``detail.task_page`` "top": where it sits, its status, When, Who, its
 Notes heading with the format bar and its menu, the Checklist summary (release 5.26, ``checklist_summary``), the notes
 page's editor (``NotesEdit``), as tall as its text, and the history ("bottom": Captures, Status log, Summaries, Files). The two HTML parts are ``PageView``s as tall as their pages, so the pane has the one scroll bar. A wheel notch
 glides there, and the scroll keeps the caret in view as you type (the Qt sample's findings).
+
+Since release 5.230 (the design workspace's ``docs/mods/views-standard-plan.md``, decisions 958 and 1015) the Today side
+panel's detail is this pane too, in its narrow form (``TaskPane(narrow=True)``): the facts grid in one column and the sections
+folded at first but Key dates and Subtasks, their folds shared with the task page's.
 """
 from __future__ import annotations
 
@@ -21,7 +25,7 @@ from docrepo.ui.icons import icon
 from docrepo.ui.checklist_summary import ChecklistSummary
 from docrepo.ui.notes_edit import LEFT, NotesEdit
 from docrepo.ui.notes_outline import OUTLINE_MIN_TEXT, OUTLINE_WIDTH, NotesOutline, OutlineSlot
-from docrepo.detail import RAIL
+from docrepo.detail import RAIL, SIDE_BY_SIDE
 from docrepo.ui.page_view import FitPageView, layout_of
 from docrepo.ui.task_header import GROUND_IN, GROUND_PAD, Expander, TaskHeader
 from docrepo.ui.rich_edit import FormatBar
@@ -163,13 +167,23 @@ class TaskPane(QScrollArea):
     #: The outline beside the notes: the page's headings; the workspace's lists the chain's pages round them (release 5.152).
     OUTLINE = NotesOutline
 
-    def __init__(self, css: str, margin: int) -> None:
+    def __init__(self, css: str, margin: int, narrow: bool = False) -> None:
         super().__init__()
         margin = max(margin, PAGE_EDGE)  # one left edge for every page (release 5.185)
         self.setObjectName("taskPane")
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.task_id: str | None = None
+        #: The narrow form (the Today side panel's detail, release 5.230, the design workspace's
+        #: ``docs/mods/views-standard-plan.md``, decision 1015), for widths under about 560 px: the facts grid in one column
+        #: (``parts_width``) and the sections folded at first but Key dates and Subtasks (``TaskHeader``'s ``NARROW_OPEN``).
+        self.narrow = narrow
+        #: The page's own state (a meeting's row unfolded, All notes' window and its grouping) when it isn't the browse
+        #: window's task page, whose state is the window's: the side panel's detail keeps its own (release 5.230).
+        self.page_state = None
+        #: The task card for a made tile's name on its notes, when its window has its own (the side panel's, release 5.230;
+        #: ``NotesPages._tile_hover``); None for the browse window's.
+        self.own_cards = None
         #: Where its messages go: the window it's in says them (``BrowseWindow.wire_notes``).
         self.say = lambda text, error=False: None
         self.setVerticalScrollBar(LandmarkBar(self))  # with landmarks for the page's headings (release 5.86)
@@ -188,7 +202,7 @@ class TaskPane(QScrollArea):
             view.document().setDocumentMargin(margin)
         # Release 5.84 (the task pane review's T2): the facts are a header of widgets (the head, the status card and the
         # groups as expanders), with ``top`` as the rail beside it on a wide pane, and the history an expander after the notes.
-        self.header = TaskHeader(css, margin)
+        self.header = TaskHeader(css, margin, narrow)
         self.top.setFixedWidth(RAIL + 2 * margin)
         self.top.hide()
         self.facts = QWidget(objectName="factsRow")
@@ -1046,6 +1060,12 @@ class TaskPane(QScrollArea):
     def page_width(self) -> int:
         """The width a page's HTML has in this pane: the viewport's, less the document margins."""
         return self.viewport().width() - 2 * self._margin
+
+    def parts_width(self) -> int:
+        """The width the page's parts are drawn for (``Pages.task_parts``): the page's; in the narrow form (release 5.230)
+        never as wide as ``SIDE_BY_SIDE``, so the facts grid is one column whatever the panel's width."""
+        width = self.page_width()
+        return min(width, SIDE_BY_SIDE - 1) if self.narrow else width
 
     def text(self) -> str:
         """Everything the pane shows, as words: what the tests read. The history's words are included whether it's open or
