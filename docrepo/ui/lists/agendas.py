@@ -87,8 +87,9 @@ class AgendaList:
             head = self.tree.add_row(None, None, ["<b>Closed recently</b>"], grey, selectable=False, span=True)
             for a in closed:
                 t = m.tasks.get(a.subject) if a.subject else None
+                # A task's row is a tile (release 5.228, row 5): its card at rest, its second line ("Discussed Tue") the note.
                 line = Line(t.title if t else a.note, icon="state-cl", icon_colour="success", icon_tip=a.how, closed=True,
-                            second=f"{a.how} {long_date(date.fromisoformat(a.closed[:10]), self.today())}")
+                            second=f"{a.how} {long_date(date.fromisoformat(a.closed[:10]), self.today())}", tile=t is not None)
                 self.tree.add_row(head, ("task", t.id) if t else None,
                                   _shape([line, _row_state(t.state) if t else _row_word("Note"),
                                           f'<p align="right">{esc(short(date.fromisoformat(a.closed[:10]), self.today()))}</p>']))

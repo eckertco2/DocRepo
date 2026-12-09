@@ -49,8 +49,8 @@ from docrepo.ui.look import LOOK
 from docrepo.ui.page_view import PageView
 from docrepo.ui.result_list import ResultList, Row
 from docrepo.ui.save_link import SaveLinkZones
-from docrepo.ui.state_menu import UndoButton, can_change, state_menu
-from docrepo.ui import file_drag, file_menu, t_mails, task_menus
+from docrepo.ui.state_menu import UndoButton
+from docrepo.ui import file_drag, file_menu, t_mails
 from docrepo.ui.style import page_css
 
 log = logging.getLogger(__name__)
@@ -1280,8 +1280,10 @@ class TaskView(QWidget):
         self.foot_undo.offer(undo, "Put it back as it was. The history keeps both changes.")
 
     def _row_menu(self, i: int, at) -> None:
-        """A row's right-click menu: what its buttons do, a task row's Add to and Edit, the task page's own (release 5.98,
-        decision 392), and its State submenu (decision 361)."""
+        """A row's right-click menu: what its buttons do; a task row's then the task tile's one menu (release 5.228, the
+        design workspace's ``docs/mods/views-standard-plan.md``, row 11, in place of 5.98's Add to and Edit and 5.76's State
+        submenu): its two ways to open it and Work on it, State, Add to, Note, Update, Edit and the rest. The window's own
+        Enter line (Show what's in it) stays first and the menu's default, as Enter and a double-click do it here."""
         row = self.list.rows[i] if 0 <= i < len(self.list.rows) else None
         if row is None or row.record is None:
             return
@@ -1289,17 +1291,19 @@ class TaskView(QWidget):
         r = row.record
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
-        for label, name, _primary, tip in self._actions_for(r):
+        for label, name, primary, tip in self._actions_for(r):
             action = menu.addAction(label, lambda n=name, k=i: self.act(n, k))
             if tip:
                 action.setToolTip(tip)
+            if primary and r.kind == "task":
+                menu.setDefaultAction(action)
         if r.kind == "task":
-            task_menus.add_row_menus(self.browse, r.id, menu, anchor=self.list, after=lambda: self.refresh(keep=True), tell=self._tell_move)
-        if r.kind == "task" and can_change(self.browse.model(), r.id):
-            sub = state_menu(menu, self.browse.model(), r.id, lambda to, branch, t=r.id: self.browse.set_state(
-                t, to, branch, after=lambda: self.refresh(keep=True), tell=self._tell_state), wait=self.browse.wait_on(r.id))
-            menu.addSeparator()
-            menu.addMenu(sub)
+            from docrepo.ui import task_tile as tile_ui
+
+            tile_ui.fill_menu(self.browse, r.id, menu, anchor=self.list, after=lambda: self.refresh(keep=True), tell=self._tell_move,
+                              state_pick=lambda to, branch, t=r.id: self.browse.set_state(
+                                  t, to, branch, after=lambda: self.refresh(keep=True), tell=self._tell_state),
+                              default=False)
         if r.kind == "file":  # Remove from this task… and Move to another task… (release 5.242, decision 1076)
             m = self.browse.model()
             targets = file_edits.targets(m, r.id, overview.family(m, self.task_id))

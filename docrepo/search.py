@@ -343,6 +343,10 @@ class Result:
     title: str
     sub: str
     snippet: str = ""  # the text around the first word found, when it's in the item's body
+    #: What a double-click or Enter opens when it isn't what ``kind`` names (release 5.228, the design workspace's
+    #: docs/mods/views-standard-plan.md, decision 1012): a Saved file's own ID (its file), a Notes page's words searched (the
+    #: notes' first block holding them). Empty for every other result.
+    found: str = ""
 
 
 # ---- the index ----
@@ -629,7 +633,8 @@ def search(conn: sqlite3.Connection, model: Model, query: str, today: date | Non
     pages = list(dict(pages).items()) if lists("Notes") else []
     for tid, body in pages[:limit]:
         t = m.tasks[tid]
-        out.append(Result("Notes", "task", t.id, f"Notes of {t.title}", f"{t.id} · its notes page", snippet(_after_title(body), words)))
+        out.append(Result("Notes", "task", t.id, f"Notes of {t.title}", f"{t.id} · its notes page", snippet(_after_title(body), words),
+                          found=" ".join(words)))
     as_group = "Decision" if scope is not None and scope.decisions else "Capture"
     for cid, body in sorted(found, key=lambda x: m.captures[x[0]].saved, reverse=True)[:limit]:
         c = m.captures[cid]
@@ -651,7 +656,7 @@ def search(conn: sqlite3.Connection, model: Model, query: str, today: date | Non
     copies = [f for f in m.copies if not m.task(f.task).discarded and _has_all(words, f.name) and typed(f.name) and here(f.task)
               and (keep is None or keep.copy(f))] if lists("Saved file") else []
     for f in copies[:limit]:
-        out.append(Result("Saved file", "task", f.task, f.name, f"In {m.task(f.task).title}"))
+        out.append(Result("Saved file", "task", f.task, f.name, f"In {m.task(f.task).title}", found=str(f.id)))
     # People by their email, group and role too (release 5.9, M0031, M0033, M0038).
     people = [p for p in m.people.values() if _has_all(words, p.id, p.name, *p.aliases, p.email, p.group, p.role)] if lists("Person") else []
     for p in people[:limit]:

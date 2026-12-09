@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Built, not yet on GitHub: the views' standard (the design workspace's `docs/mods/views-standard-plan.md`), each release committed, merged and pushed at the owner's word.
+
+| Release | Date | What |
+|---|---|---|
+| 5.228 | 2026-12-08 | A task reached the same way in every view (standard 956): the pointer at rest shows its card, a double-click or Enter opens it as Settings' Open a task in says (Shift the other way), the right-click is the tile's menu. The Timeline's double-click and Enter open the task (Edit task is on its new right-click menu, and Q is Quick edit), and its rows show the card; key dates' rows, Done today, Closed recently, Activity's task rows and Today's meetings linked to a task are tiles; the side panel's Done today rows open on a double-click and have the tile's menu, and a task on Now but not on Today has Details on its menu; a quick summary agenda item opens its task; Find files' task record has the tile's menu; a work window's chain cards take the keyboard (Tab, Up, Down, Enter); a task's link on a page shows its card; a discarded task's row opens nothing on Enter. The tile menu starts with Open its work window and Open its page, in Settings' order, then Work on it (decision 1011). A Saved file search result opens the file, a Notes result the words in the notes (1012). |
+
 ## Fifth train of 2026-12-08
 
 Release 5.254 alone, pushed to GitHub on Tuesday 2026-12-08 at the owner's word ("Yes, ship it"), after the fourth train of 2026-12-08 (5.248 and 5.249): the agent map (the design workspace's `docs/mods/agent-map-plan.md`), pages printed from docs.db for an agent reading the data root. The daily work writes only the file cards that are missing; Rebuild writes every one. No schema change, no new package.

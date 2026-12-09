@@ -125,7 +125,8 @@ def test_add_to_now_puts_it_at_the_bottom_and_opens_nothing(browse, panel, opene
     menu = QMenu()
     tile_ui.fill_menu(browse, HOLIDAY, menu)
     texts = [a.text().split("\t")[0] for a in menu.actions() if not a.isSeparator()]
-    assert texts.index(current_ui.ADD) == 2 and "Work on it" in texts[:2]  # after Work on it and Open (decisions 815 and 949)
+    # After the two ways to open it and Work on it (decisions 815 and 949; Work on it third since release 5.228, decision 1011).
+    assert texts.index(current_ui.ADD) == 3 and texts[2] == "Work on it"
     assert next(a for a in menu.actions() if a.text().startswith(current_ui.ADD)).text().endswith("Shift+W")
     next(a for a in menu.actions() if a.text().startswith(current_ui.ADD)).trigger()
     assert listed(browse) == [RIGGING, HOLIDAY] and opened == [] and workspace_ui.opened(browse) is None

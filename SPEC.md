@@ -1174,8 +1174,8 @@ list or the Today panel's detail; and its **work window**, the task laid out for
 about. The right-click is the tile's menu at every depth. The panel preview and the work window are made of the same
 parts, a **status block** (the update card) and a **notes block** (the notes, docked in the panel preview, working in
 the work window). Release 5.228 (`docs/mods/views-standard-plan.md`) makes every view reach the four the same way: the
-pointer rests for the card, a click for the panel preview, a double-click or Enter for the work window (or the panel
-preview, as Settings' Open a task in says, Shift the other); a view that can't says why here.
+pointer rests for the card, a click for the panel preview, a double-click or Enter for the work window (or the task's
+page, as Settings' Open a task in says, Shift the other); section 8.12 has the rule, and why a view that can't doesn't.
 
 - **The current task** (release 5.177, the design workspace's `docs/mods/current-task-plan.md`, decisions 825 to 832;
   `docrepo/current.py` without Qt, `docrepo/ui/current_ui.py`): since release 5.219 (its `docs/mods/card-and-now-plan.md`,
@@ -1357,6 +1357,57 @@ their workspaces through `workspaces()`.
   description in its host's place; Files lists files and folders.
 - Nothing is stored for it but what the task page keeps, since release 5.202 its own Project, All notes or This page
   per task (`workspace_notes:<task>` in `app_state`), and since release 5.227 its size and place (`work_window_geometry`).
+
+### 8.12 Reaching a task (release 5.228)
+Every place a task is shown reaches its four depths (section 8.11) the same way (the design workspace's
+`docs/mods/views-standard-plan.md`, standard 956, decisions 1011 to 1013):
+
+- **The pointer resting on its tile** shows its **task card** (section 12.5), after Windows' hover time, while Settings'
+  "Show a task's card when the pointer rests on it" is on; the tile's own words that the card doesn't say are its note.
+- **A click** shows its **panel preview**: the task page beside the list, or the Today panel's detail.
+- **A double-click or Enter** opens its **work window** or its page, as Settings' **Open a task in** says, and the other
+  with Shift. A discarded task's row opens nothing, by either.
+- **The right-click** shows the tile's one menu (`task_tile.fill_menu`). Its first line, bold and the default, is what a
+  double-click does: **Open its work window** or **Open its page**, in Settings' order, the other second; then **Work on
+  it**, which opens the work window and puts the task first on Now, and **Add to Now** (decision 1011). Opening leaves
+  Now as it is; only Work on it, W and Add to Now change it. A task on Now has **Stop working on it** first. Where Enter
+  opens (the lists, the Priorities board, the Timeline) the two opening lines say Enter and Shift+Enter. A work window's
+  chain card's menu has Open its work window first, whatever Settings says, as its double-click does; a collection's has
+  no Open its work window, as it opens its page either way.
+
+The places that follow it since release 5.228: the browse window's lists, now with key dates' rows, Done today, Agendas'
+Closed recently, Activity's task and plant event rows and Today's meetings linked to a task as tiles (a key date's card
+has the key date as its note, a meeting's the meeting's name and time); the Timeline's rows (a double-click or Enter
+opens, the right-click is the tile's menu, the card at rest; Edit task is on the menu, Q is Quick edit; in a what-if the
+right-click says why there's no menu, as Q does); the Today panel's Done today rows; the quick summary's agenda items
+linked to a task (their words a link to it, the right-click its tile's menu); Find files' task records (its own lines
+first, Show what's in it the default, then the tile's menu); the work window's chain (Tab comes to one card, Up and
+Down go from card to card, Enter does what a double-click does, the Menu key shows its menu); and a task's link on a page,
+whose card shows at rest. Search results that aren't a task open what was found (decision 1012): a **Saved file**'s
+double-click or Enter opens the file, as File search's Enter does (a type DocRepo doesn't open is shown in File Explorer);
+a **Notes** result's goes to the first block of the task's notes that holds the words searched. A click on either is its
+task's page, as before, and their tooltips say so.
+
+**Where a place can't follow, and why** (decision 1013, and 961):
+- **The Timeline's bars:** a press is a drag in Plan mode and in what-ifs, and the view takes both panes, so a click picks
+  the row into the foot line (decision 292). Rest, a double-click, Enter and the right-click follow.
+- **The Priorities board's click:** the board takes both panes, and a press starts a card's drag. The strip above the board
+  stands in for the page.
+- **Links in pages and in the notes:** a link acts on the first click, so there's no double-click depth: a task's link
+  goes to its page (decision 815's rule). In the notes, Enter types and a double-click selects words, and no card shows on
+  a notes line, since that's where the owner types.
+- **The quick summary:** a window of its own with no page beside it, so a click opens the task, as Settings says.
+- **The work window's chain:** the work window is already the deepest depth. A click picks a task's notes in it
+  (decision 664); a double-click or Enter opens that task's own work window (684, 966).
+- **The Today panel:** the card shows only while the panel is widened. A click on a task's row does nothing (decision
+  1040), so its Enter shows the panel preview (the detail), its Space is Done and Esc goes back; opening is a
+  double-click's, W's (Work on it) and the preview's own. Details is on a task row's right-click menu, on Today's rows,
+  Due rows, Done today's and a task on Now that isn't on Today. The keyboard reaches only Today's rows.
+- **Find files' outline:** it chooses which files the window shows (decision 390); it isn't a list of tasks to open.
+  Find files itself stays as it is: the work window's resources are a task's files to work from, Find files searches a
+  whole family's.
+- **961's other places:** the capture window, the pages of things other than tasks, Log progress, Quick edit, the glossary
+  lookup and Recent captures show no task tiles to reach.
 
 ## 9. First everyday version (phase 5, built)
 

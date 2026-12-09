@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
@@ -189,18 +189,21 @@ def test_a_whole_parent_drags_in_whole_weeks_with_everything_under_it(browse):
     assert view.showing().actions[0].kind == "parent" and view.showing().actions[0].weeks == 2
 
 
-def test_neither_edit_nor_quick_edit_opens_in_a_what_if(browse):
+def test_neither_the_menu_nor_quick_edit_opens_in_a_what_if(browse):
+    """Release 5.228 (row 3): a row's right-click is the tile's menu, whose lines change the real task, so in a what-if it
+    says why and shows nothing, as Quick edit does (a double-click was Edit task, refused the same way, until 5.228)."""
     top, a, b = trial(browse)
     view = browse.timeline
     asked = []
     view.quick_edit.connect(lambda *x: asked.append(x))
-    view.edit_task.connect(lambda *x: asked.append(x))
+    view.card_menu.connect(lambda *x: asked.append(x))
     view._new_whatif("x")
     QApplication.processEvents()
     bar = view.chart.bar_rect(next(r for r in view.chart.rows if r.task == a), row_top(view, a))
-    QTest.mouseDClick(view.chart, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, bar.center().toPoint())
+    at = bar.center().toPoint()
+    QApplication.sendEvent(view.chart, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at, view.chart.mapToGlobal(at)))
     QApplication.processEvents()
-    assert not asked and "Edit task changes the task itself, so it isn't offered in a what-if" in browse.status.text()
+    assert not asked and "The task's menu changes the task itself, so it isn't offered in a what-if" in browse.status.text()
     QTest.keyClick(view.chart, Qt.Key.Key_Q)
     QApplication.processEvents()
     assert not asked and "Quick edit changes the task itself" in browse.status.text()

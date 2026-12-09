@@ -557,6 +557,27 @@ class _DueRow(_EdgeFrame):
             self.panel.due_menu(self, event.globalPos())
 
 
+class _DoneRow(_EdgeFrame):
+    """A row of Done today (release 5.115, decision 420), with its Back on Today link. Since release 5.228 (the design
+    workspace's ``docs/mods/views-standard-plan.md``, row 8) a task's row is reached as a Today row is: a click does nothing
+    (decision 1040); a double-click opens it as Settings' Open a task in says (its work window, to start); a right-click is
+    the tile's menu, with Back on Today and Details as its own lines, under the two that open it; its card shows while the
+    panel is widened. A note's row has a menu of Back on Today alone. It takes no drop (``drop_targets``): it's done."""
+
+    #: The Today item it was, for Back on Today.
+    item_id: int | None = None
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        event.accept()
+        if self.task_id and self.panel is not None:
+            self.panel.open_in_browse(self.task_id)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        event.accept()
+        if self.panel is not None and self.item_id is not None:
+            self.panel.done_menu(self, event.globalPos())
+
+
 class _Grip(QWidget):
     """The panel's inner edge (decision 406): at rest, drag it to set the width at rest, and the pointer on it doesn't widen
     the panel, so it can be dragged narrow; since release 5.154 (decision 694), while widened, drag it to set the width it
@@ -1205,22 +1226,31 @@ class TodayPanel(QWidget):
 
     def _add_done_section(self, m: Model, today: date) -> None:
         """Done today, each row with Back on Today (release 5.115, decision 420). Since release 5.235 (decision 1039) what
-        was done before Clear finished, that day, is left out; with nothing left, the fold isn't drawn."""
+        was done before Clear finished, that day, is left out; with nothing left, the fold isn't drawn. Since release 5.228
+        (row 8) each is a ``_DoneRow``: a task's has its double-click, its tile's menu and its card, "Done at 14:05" the
+        card's note. No priority edge: it's done."""
         done = m.done_on(today, edits.cleared_at(self.ctx.conn, today))
         if not done or not self._fold(DONE_OPEN_KEY, f"Done today · {len(done)}"):
             return
         for a in done:
             t = m.tasks.get(a.subject) if a.subject else None
-            line = QFrame(objectName="tpRow")
+            at = (a.closed or "")[11:16]
+            line = _DoneRow(objectName="tpRow")
+            line.panel, line.item_id = self, a.id
+            line.task_id, line.title = (t.id, t.title) if t else (None, a.note)
             lay = QHBoxLayout(line)
             lay.setContentsMargins(4, 2, 4, 2)
             lay.setSpacing(4)
-            lay.addWidget(_Elided(f"{t.title if t else a.note}  ({(a.closed or '')[11:16]})", "tpDone"), 1)
+            words = _Elided(f"{t.title if t else a.note}  ({at})", "tpDone")
+            lay.addWidget(words, 1)
             back = QPushButton("Back on Today", objectName="tpLink")
             back.setToolTip("Put it back on Today, as it was")
             back.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             back.clicked.connect(lambda _=False, i=a.id: self.put_back(i))
             lay.addWidget(back)
+            if t is not None and self.cards_on():  # its card while widened, its title's tooltip the card's (decision 887)
+                line.preview_task, line.preview_note = t.id, f"Done at {at}"
+                words.setToolTip("")
             self.extras.append(line)
             self._add(line)
 
@@ -1261,6 +1291,34 @@ class TodayPanel(QWidget):
                    (details, lambda: self.open_detail(item_id), DETAILS_TIP), *moves]
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                      state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
+        if menu is None:
+            return
+        self._menu_open = True
+        try:
+            self.run_menu(menu, at)
+        finally:
+            self._menu_open = False
+            menu.deleteLater()
+        self.refresh()
+        self._hover_timer.start()
+
+    def done_menu(self, row: _DoneRow, at: QPoint) -> None:
+        """A Done today row's right-click (release 5.228, row 8): the tile's menu for its task, with Back on Today and
+        Details as its own lines, under the two that open it (no Enter: it isn't the keyboard's row); a note's row, Back on
+        Today alone. The panel stays open while it is."""
+        item_id, task_id = row.item_id, row.task_id
+        if item_id is None:
+            return
+        own = [("Back on Today", lambda: self.put_back(item_id), "Put it back on Today, as it was")]
+        if task_id:
+            own.append(("Details", lambda: self.open_detail(None, task_id), DETAILS_TIP))
+            menu = tile_ui.tile_menu(self.browse, task_id, self, own,
+                                     state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
+        else:
+            menu = QMenu(self)
+            menu.setToolTipsVisible(True)
+            for label, do, tip in own:
+                menu.addAction(label, do).setToolTip(tip)
         if menu is None:
             return
         self._menu_open = True
@@ -2089,9 +2147,9 @@ class TodayPanel(QWidget):
         """The rows a drop can go to: Today's tasks, and the tasks under Reminders and Due in the next 7 days, as shown; the
         meeting line's task, once it's linked to one (release 5.127); and the current task's row under Now, on Today or
         off it (release 5.197, decision 873), which stays out of ``rows`` and ``extras``: it isn't a keyboard row. Since release
-        5.219 each task's row under Now (decision 951)."""
+        5.219 each task's row under Now (decision 951). Not Done today's, a row since release 5.228: it's done."""
         rows = [*self.rows, *self.now_rows, *getattr(self, "extras", []), getattr(self, "meeting_line", None)]
-        return [w for w in rows if isinstance(w, _EdgeFrame) and w.task_id and w.isVisibleTo(self)]
+        return [w for w in rows if isinstance(w, _EdgeFrame) and not isinstance(w, _DoneRow) and w.task_id and w.isVisibleTo(self)]
 
     def target_at(self, at: QPoint) -> _EdgeFrame | None:
         """The task row under ``at``, a point on the screen, in the list as it shows. Now's heading is its first task's

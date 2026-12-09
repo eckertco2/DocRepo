@@ -81,7 +81,7 @@ from docrepo.ui.task_picker import TaskPicker
 from docrepo.ui.timeline_view import TimelineView
 from docrepo.ui.state_menu import MAKE_TASK as STATE_MAKE_TASK
 from docrepo.ui.state_menu import UNDO_MS, can_change, open_below, picked_line, state_menu
-from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, RowTree
+from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, OPENS_ROLE, RowTree
 from docrepo.ui import conversation_page, people_import, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings
 from docrepo.ui import workspace as workspace_ui
 from docrepo.ui import task_tile as tile_ui
@@ -376,20 +376,14 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.tree.itemExpanded.connect(lambda item: self._expanded(item, True))
         self.tree.itemCollapsed.connect(lambda item: self._expanded(item, False))
         self.tree.itemDoubleClicked.connect(lambda item, _col: self.double_click(item))
-        # A task's state from its row (release 5.76, round 7's item 101): a State cell opens the state menu, and a task row's
-        # right-click menu has it as a submenu.
+        # A task's state from its row (release 5.76, round 7's item 101): a State cell opens the state menu.
         self.tree.state_clicked = self.popup_state_menu
-        self.tree.state_menu = lambda task_id, parent: self.state_menu_for(task_id, parent)
-        # One Edit and one Add to (release 5.98, decision 392): a task row's menu has them too, from the task page's own lists;
-        # in Waiting on others, Ask for an update first (release 5.125, the cold-eyes plan's decision 481).
-        # The weekly review's Waiting step too (release 5.128).
-        self.tree.task_menus = lambda task_id, menu: task_menus.add_row_menus(self, task_id, menu, anchor=self.tree, ask=self._asks())
-        # The task tile's one menu (release 5.138, the task tile plan's decision 573): Open, the row's own lines, State, Add to,
-        # Ask for an update, Log progress, Note, Update, New task under, Edit, Priority and Copy, in every view of tasks; Ask
-        # for an update first among a waiting list's own (Waiting on others, the review's Waiting step).
-        # Work on it on every tile's menu, first where Enter and a double-click open the workspace: as Settings' Open a task in
-        # says since release 5.174 (decision 815; on Today only until then, the workspace plan's decisions 663 and 667).
-        self.tree.tile_menu = lambda task_id, menu, own: tile_ui.fill_menu(self, task_id, menu, own, anchor=self.tree, ask_first=self._asks())
+        # The task tile's one menu (release 5.138, the task tile plan's decision 573), in every view of tasks: the two ways to
+        # open it, Enter's first, as Settings' Open a task in says, then Work on it (release 5.228, decision 1011), the row's
+        # own lines, State, Add to, Ask for an update, Note, Update, New task under, Edit, Priority and Copy; Ask for an update
+        # first among a waiting list's own (Waiting on others, the review's Waiting step; release 5.125, decision 481).
+        self.tree.tile_menu = lambda task_id, menu, own: tile_ui.fill_menu(self, task_id, menu, own, anchor=self.tree,
+                                                                            ask_first=self._asks(), enter=True)
         self.tree.task_opened = lambda task_id: workspace_ui.open_row(self, task_id)  # Enter, as a double-click; Shift the other way
         # A task's card on every task tile here (release 5.218, the design workspace's docs/mods/card-and-now-plan.md,
         # decisions 942 to 946): one controller, armed by the lists' tile rows, Priorities' cards and the workspace's chain.
@@ -402,7 +396,9 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.middle.addWidget(self.settings_view)
         self.timeline = TimelineView()  # mods log round 1, M0019; round 4, M0067 (releases 5.29 and 5.30)
         self.timeline.open_ids = set(filter(None, (db.get_state(self.ctx.conn, TIMELINE_OPEN_KEY) or "").split(",")))
-        self.timeline.open_task.connect(lambda task_id: self.go_task(task_id))
+        self.timeline.open_task.connect(lambda task_id: self.go_task(task_id))  # an undated task's link: its page
+        # Enter, a double-click and Open task (release 5.228, rows 1 and 2): as Settings' Open a task in says, Shift the other way.
+        self.timeline.opened.connect(lambda task_id: task_open.open_task(self, task_id, other=task_open.shift_held()))
         self.timeline.update_task.connect(lambda task_id: self.open_capture(task=task_id, mode="update"))
         self.timeline.folds_changed.connect(lambda ids: self.ctx.keep_state(TIMELINE_OPEN_KEY, ",".join(ids)))
         try:  # its range, Order by, the bars' colour, Hours and Show routine, as left last time
@@ -413,7 +409,6 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.timeline.set_dates.connect(self.set_timeline_dates)
         self.timeline.set_key_date.connect(self.set_timeline_key_date)
         self.timeline.quick_edit.connect(self.quick_edit)
-        self.timeline.edit_task.connect(self.edit_task)  # a double-click (release 5.91)
         self.timeline.load_cells = lambda weeks: capacity.week_cells(self.ctx.conn, weeks)
         self.timeline.load_unplaced = lambda m, today: capacity.unplaced(m, today, self.ctx.settings)
         self.timeline.workdays = self._workdays  # a Duration's days while it's dragged (release 5.48)
@@ -424,7 +419,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.timeline.picture_of = self.whatif_picture
         self.timeline.apply_whatif.connect(self.apply_whatif)
         self.timeline.said.connect(self.say)
-        self.timeline.card_menu.connect(lambda task_id, at: self.card_menu(task_id, at))
+        self.timeline.card_menu.connect(lambda task_id, at: self.card_menu(task_id, at))  # the card's, and a row's (release 5.228)
         self.timeline.confirm = lambda title, text: self.confirm(title, text)
         self.timeline.run_dialog = lambda dialog: self.run_dialog(dialog)
         self._whatif_held: tuple | None = None
@@ -432,6 +427,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.middle.addWidget(self.timeline)
         self.priorities = PrioritiesView()  # mods log round 2, M0029, M0030 (release 5.23)
         self.priorities.task_cards = self.task_cards  # its cards' hover (release 5.218, decision 942)
+        self.timeline.chart.task_cards = self.task_cards  # a row's card at rest (release 5.228, row 4)
         self.priorities.picked.connect(lambda task_id: setattr(self, "sel", ("task", task_id)))
         self.priorities.open_task.connect(lambda task_id: task_open.open_task(self, task_id, other=task_open.shift_held()))  # release 5.174, decision 815
         self.priorities.state_clicked.connect(lambda task_id, at: self.popup_state_menu(task_id, at))  # decision 564
@@ -460,6 +456,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.page.document().setDocumentMargin(32)
         self.page.anchorClicked.connect(self.on_link)
         self.page.link_menu = self.page_link_menu  # a task's link: the tile's menu (release 5.138)
+        self.page.task_cards = self.task_cards  # a task's link at rest: its card (release 5.228, 956's rule)
         self.page.drag_out = lambda href: file_drag.href_mime(self.model(), self.ctx.data_root, href)  # a file drags out (5.243)
         self.page.layout_changed.connect(self._page_width_changed)
         self.detail_stack.addWidget(self.page)
@@ -471,6 +468,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         for view in self.task_pane.views():
             view.anchorClicked.connect(self.on_link)
             view.link_menu = self.page_link_menu  # a subtask's link or circle: the tile's menu (release 5.138, decision 577)
+            view.task_cards = self.task_cards  # a task tile's or link's card at rest (release 5.228, 956's rule)
             view.drag_out = lambda href: file_drag.href_mime(self.model(), self.ctx.data_root, href)  # release 5.243, decision 1081
         self.task_pane.layout_changed.connect(self._page_width_changed)
         # Which groups are open on each task's page (release 5.84), kept in docs.db like the notes' folds.
@@ -758,9 +756,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         return True
 
     def card_menu(self, task_id: str, at: QPoint, open_it: bool = True) -> None:
-        """The right-click menu of a Priorities card, a row inside one, or the timeline's card: a task tile's one menu
-        (release 5.138, the task tile plan's decision 573), in place of 5.76's Open task, Edit task and State."""
-        menu = tile_ui.tile_menu(self, task_id, self, open_it=open_it)
+        """The right-click menu of a Priorities card, a row inside one, the Timeline's card or one of its rows (release
+        5.228): a task tile's one menu (release 5.138, the task tile plan's decision 573), in place of 5.76's Open task, Edit
+        task and State. Enter opens there as a double-click does, so its two opening lines say so."""
+        menu = tile_ui.tile_menu(self, task_id, self, open_it=open_it, enter=True)
         if menu is None:
             return
         try:
@@ -1017,10 +1016,16 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             b.setToolTip(f"{verb} {task.title}" if task else "Select a task first")
 
     def double_click(self, item: QTreeWidgetItem) -> None:
-        """Double-clicking a row opens its edit form (mods log round 3, M0056; decision 57), but a task's opens its page (release
-        5.138, the task tile plan's decision 572: Edit task is E and the menu), Edit for a capture (a note on Today edits the note), and Edit… for a person or a label. A document has
-        no form yet, so it still shows its file, or copies a link's address. Subtasks open and close by the row's arrow and
-        the Right, Left, + and − keys."""
+        """Double-clicking a row: a task's opens it as Settings' Open a task in says, Shift the other way (release 5.174,
+        decision 815; Edit task is E and the menu), a discarded task's nothing; a search result that isn't the task opens what
+        was found (release 5.228, decision 1012: a saved file, a notes page's block); a capture's opens Edit (a note on Today
+        edits the note), and a person's or a label's Edit… (mods log round 3, M0056; decision 57). A document has no form, so
+        it shows its file, or copies a link's address. Subtasks open and close by the row's arrow and the Right, Left, + and
+        − keys, not a double-click."""
+        opens = item.data(0, OPENS_ROLE)
+        if callable(opens):
+            opens()
+            return
         key = item.data(0, KEY_ROLE)
         if not key:
             return

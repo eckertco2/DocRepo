@@ -14,6 +14,10 @@ Its clients (decision 942):
   line (a search result's, an agenda item's note).
 - **tiles that are widgets of their own**: Priorities' cards and the rows inside them, and the work window's chain cards,
   which call ``widget`` on enter and ``left`` on leave.
+- **tasks drawn inside a widget** (release 5.228, the design workspace's ``docs/mods/views-standard-plan.md``, 956's
+  rule): the Timeline's rows, whose tooltip's dates, hours and people become the card's note, and a page's task tiles and
+  task links (``page_view.PageView``), in the browse window and the quick summary. Each calls ``spot`` with the place it
+  rests on, and ``left`` when the pointer leaves it.
 
 Since release 5.227 (the design workspace's ``docs/mods/work-window-plan.md``, decision 1006) each work window has a
 controller of its own (``BrowseCards(browse, window=...)``), whose card that window owns: it arms while that window is
@@ -27,6 +31,7 @@ picked, and while a menu or a popup is open it doesn't arm. Unlike the panel's, 
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize
@@ -94,8 +99,19 @@ class BrowseCards(QObject):
         self.source = w
         self.preview.show_for(lambda: widget_rect(w), task_id, None, note)
 
+    # ---- tasks drawn inside a widget (release 5.228) ----
+    def spot(self, source: QWidget, anchor: Callable[[], QRect | None], task_id: str, note: str = "") -> None:
+        """The pointer rests on a task drawn inside ``source`` (a Timeline row, a page's task tile or link): its card, beside
+        ``anchor``, the place on the screen, read again when it shows. Nothing to arm, what ``source`` armed goes."""
+        if not task_id or not self._may_arm():
+            if self.source is source:
+                self.hide()
+            return
+        self.source = source
+        self.preview.show_for(anchor, task_id, None, note)
+
     def left(self, w: QWidget) -> None:
-        """The pointer left a tile widget: what it armed goes."""
+        """The pointer left a tile widget, or the task it rested on inside one: what it armed goes."""
         if self.source is w:
             self.hide()
 

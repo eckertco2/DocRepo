@@ -179,8 +179,12 @@ class TodayList:
             head = self.tree.add_row(None, None, ["<b>Done today</b>"], grey, selectable=False, span=True)
             for a in done:
                 t = m.tasks.get(a.subject) if a.subject else None
-                line = Line(t.title if t else a.note, icon="state-cl", icon_colour="success", icon_tip="Done", context=f"Done at {(a.closed or '')[11:16]}", closed=True)
+                done_at = f"Done at {(a.closed or '')[11:16]}"
+                # A task's row is a tile (release 5.228, row 5): its card at rest, "Done at 14:05" its note.
+                line = Line(t.title if t else a.note, icon="state-cl", icon_colour="success", icon_tip="Done", context=done_at, closed=True,
+                            tile=t is not None)
                 item = self.tree.add_row(head, ("task", t.id) if t else None, _shape([line, _row_state(t.state) if t else _row_word("Note"), ""]))
+                item.setData(0, NOTE_ROLE, done_at)
                 self.tree.set_actions(item, [("Back on Today", lambda i=a.id: self.put_back_today(i), "Put it back on Today, at the bottom")])
             head.setExpanded(True)
         # Today's rows dragged into the owner's order, or moved by Alt+Up and Alt+Down (release 5.148, decisions 643 and 646);
@@ -333,6 +337,7 @@ class TodayList:
             if isinstance(t, key_dates.Due):
                 item = self.tree.add_row(head, ("task", t.task.id), self._key_date_cells(t),
                                          tip=f"A key date of {t.task.title}: {key_dates.label(t.key_date, today)}")
+                self.key_date_note(item, t)  # its card's note (release 5.228, row 5)
                 self.tree.set_actions(item, self._key_date_actions(t.key_date.id))
                 continue
             # Urgent ones first, since the Urgent view went into the tree's filter (release 5.97, decision 386); since 5.138 a

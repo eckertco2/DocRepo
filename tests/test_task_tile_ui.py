@@ -135,7 +135,10 @@ def test_the_menu_is_the_same_from_state_on_in_the_tree_and_on_today(browse, ctx
     tree_menu = browse.tree.row_menu(row(browse, REACTOR))
     browse.set_view("today")
     today_menu = browse.tree.row_menu(row(browse, REACTOR))
-    assert labels(tree_menu)[:2] == ["Work on it", "Open the task page"]  # as Settings' Open a task in says (release 5.174, decision 815)
+    # As Settings' Open a task in says (release 5.174, decision 815); Work on it third since release 5.228 (decision 1011).
+    assert labels(tree_menu)[:3] == ["Open its work window", "Open its page", "Work on it"]
+    keys = [a.text().split("\t")[1] for a in tree_menu.actions()[:2]]
+    assert keys == ["Enter", "Shift+Enter"]  # Enter opens a list's row as its double-click does
     assert tail(tree_menu) == tail(today_menu)
     assert tail(tree_menu)[:2] == ["State", "Add to"]
     assert {"Note…", "Update…", "New task under this one…", "Edit", "Priority", "Copy"} <= set(tail(tree_menu))
@@ -210,8 +213,8 @@ def test_a_board_card_and_a_timeline_card_get_the_tile_menu(browse, monkeypatch)
     monkeypatch.setattr(browse, "run_menu", lambda menu, at: shown.append(labels(menu)))
     browse.card_menu(REACTOR, QPoint(0, 0))
     browse.card_menu(REACTOR, QPoint(0, 0), open_it=False)
-    assert shown[0][0] == "Work on it" and "Priority" in shown[0]
-    assert shown[1][0] != "Open" and "State" in shown[1]
+    assert shown[0][:3] == ["Open its work window", "Open its page", "Work on it"] and "Priority" in shown[0]  # 1011
+    assert shown[1][0] not in ("Open its work window", "Open its page") and "State" in shown[1]
 
 
 # ---- pages (decision 577) ----
@@ -228,7 +231,7 @@ def test_a_right_click_on_a_task_link_on_a_page_is_the_tile_menu(browse, monkeyp
     shown = []
     monkeypatch.setattr(browse, "run_menu", lambda menu, at: shown.append(labels(menu)))
     assert browse.page_link_menu(f"task:{REACTOR}", QPoint(0, 0))
-    assert shown and shown[0][0] == "Work on it"
+    assert shown and shown[0][0] == "Open its work window"  # as Settings says (release 5.228, decision 1011)
     assert not browse.page_link_menu("person:P001", QPoint(0, 0))
 
 

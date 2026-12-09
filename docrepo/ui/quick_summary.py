@@ -14,7 +14,11 @@ person's, a label's or an agenda's page. It opens over the window you were in, w
   the name, what it is, its facts, the headline), then a section each, open or folded.
 - **The agenda** (decisions 526 and 527): a tick marks an item Discussed and opens a line for the answer, which Enter keeps as
   a note (``save.save_answer``) and Esc skips; Undo opens the item again. The add box adds a note, and `#` picks a task with
-  the task picker, the rest of the line its note.
+  the task picker, the rest of the line its note. Since release 5.228 (the design workspace's
+  ``docs/mods/views-standard-plan.md``, row 10) an item about a task has its words as a ``task:`` link, which opens the task
+  as the window's task links do, and its row's right-click is the tile's menu.
+- **The task card** (release 5.228, 956's rule): the pointer resting on a task's tile or link, or an agenda item's words,
+  shows its card, the window's own (``browse_cards.BrowseCards(browse, window=self)``), while this window is the active one.
 - **Copy** (decision 533) puts it on the clipboard as rich text and Markdown; **☆** pins it (decision 534); **Open page**
   shows its page in the browse tool.
 - **Saved sets** (release 5.149, the design workspace's ``docs/mods/summary-sets-plan.md``, decisions 649 to 651): with two
@@ -288,6 +292,11 @@ class AgendaBody(QWidget):
     answered = Signal(int, str)  # item, the answer ("" to skip)
     add = Signal(str, object)  # the note, and the task picked with # (or None)
     pick_task = Signal()
+    #: An item about a task (release 5.228, row 10): its words' link clicked, its row's right-click and where, and the
+    #: pointer onto its words (the row and the task) or off them (the row and "").
+    link = Signal(str)
+    menu = Signal(str, QPoint)
+    hovered = Signal(QWidget, str)
 
     def __init__(self, rows: list[AgendaRow], answering: int | None, said: dict[int, tuple[str, str]], add_words: str, margin: int,
                  task_name: str = "") -> None:
@@ -319,9 +328,17 @@ class AgendaBody(QWidget):
             words.setWordWrap(True)
             words.setTextFormat(Qt.TextFormat.RichText)
             q = f'<span style="color: {t["text2"]}; text-decoration: line-through">{esc(a.question)}</span>' if a.discussed else esc(a.question)
+            if a.task:  # its words a task's link, in the words' colour (release 5.228, row 10): a click opens the task
+                q = f'<a href="task:{esc(a.task)}" style="text-decoration: none"><span style="color: {t["text2" if a.discussed else "text"]}">{q}</span></a>'
+                words.setOpenExternalLinks(False)
+                words.linkActivated.connect(self.link.emit)
+                words.linkHovered.connect(lambda href, row=row: self.hovered.emit(row, href.removeprefix("task:")))
+                words.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)  # the row's menu: the tile's
+                row.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                row.customContextMenuRequested.connect(lambda pos, row=row, task=a.task: self.menu.emit(f"task:{task}", row.mapToGlobal(pos)))
             words.setText(f'<span style="font-size: {tokens.BODY + 0.5}pt">{q}</span><br>'
                           f'<span style="color: {t["text2"]}; font-size: {tokens.CAPTION}pt">{esc(a.about)}</span>')
-            words.setToolTip(a.tip)
+            words.setToolTip(a.tip + ("\nClick to open the task; right-click for its menu" if a.task else ""))
             side = QLabel(objectName="agendaWhen")
             side.setTextFormat(Qt.TextFormat.RichText)
             colour = {"over": t["critical"], "caution": t["caution"]}.get(a.when_class, t["text2"])
@@ -490,6 +507,7 @@ class QuickSummary(QWidget):
         self.header = fit_view(self.css, (MARGIN, 16, MARGIN, 12))
         self.header.anchorClicked.connect(self.on_link)
         self.header.link_menu = self.link_menu
+        self.header.task_cards = self.task_cards()  # a task's link at rest: its card (release 5.228)
         self.page_lay.addWidget(self.header)
         rule = QFrame(objectName="summaryRule")
         rule.setFrameShape(QFrame.Shape.HLine)
@@ -811,6 +829,9 @@ class QuickSummary(QWidget):
             body.answered.connect(self.answer)
             body.add.connect(lambda words, task, target=target: self.add_item(words, task, target))
             body.pick_task.connect(lambda target=target: self.pick_task(target))
+            body.link.connect(lambda href: self.on_link(QUrl(href)))  # an item's task (release 5.228, row 10)
+            body.menu.connect(self.link_menu)
+            body.hovered.connect(self._agenda_hovered)
             g = Expander(sec.key, sec.title, self.css, MARGIN, body=body)
             self.agenda_bodies[target] = body
             if body.answer_box is not None:
@@ -819,10 +840,12 @@ class QuickSummary(QWidget):
             g = Expander(sec.key, sec.title, self.css, MARGIN)
             g.body.anchorClicked.connect(self.on_link)
             g.body.link_menu = self.link_menu
+            g.body.task_cards = self.task_cards()  # a task's tile or link at rest: its card (release 5.228)
         action = f'<a href="{esc(sec.action[0])}">{esc(sec.action[1])}</a>' if sec.action else ""
         g.set_content(section_head(esc(head_words(sec)), action, raw=True), None if sec.agenda is not None else sec.body, head_words(sec))
         g.summary.anchorClicked.connect(self.on_link)
         g.summary.link_menu = self.link_menu
+        g.summary.task_cards = self.task_cards()
         g.set_open(not self.folds.get(key, sec.folded))
         g.toggled.connect(lambda k, is_open, key=key: self.folds.__setitem__(key, not is_open))
         return g
@@ -1144,6 +1167,26 @@ class QuickSummary(QWidget):
                                "labels": labels or ([unquote(ref)] if what == summary.LABEL else [])})
             browse.set_view("activity")
             self.app.show_browse()
+
+    # ---- the task card (release 5.228, 956's rule) ----
+    def task_cards(self):
+        """This window's task card (``browse_cards.BrowseCards``), made the first time it's wanted: it arms while this window
+        is the active one, as a work window's does (release 5.227)."""
+        if getattr(self, "_cards", None) is None:
+            from docrepo.ui.browse_cards import BrowseCards
+
+            self._cards = BrowseCards(self.app.browse, window=self)
+        return self._cards
+
+    def _agenda_hovered(self, row: QWidget, task_id: str) -> None:
+        """The pointer onto an agenda item's words, a task's link (``task_id``), or off them (""): its card, or none."""
+        from docrepo.ui.browse_cards import widget_rect
+
+        cards = self.task_cards()
+        if task_id:
+            cards.spot(row, lambda: widget_rect(row), task_id)
+        else:
+            cards.left(row)
 
     def link_menu(self, href: str, at: QPoint) -> bool:
         """A right-click on a task's link or circle (release 5.138, the task tile plan's decision 577): the tile's menu, as in

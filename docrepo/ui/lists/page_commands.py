@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from urllib.parse import unquote
 
-from PySide6.QtCore import QPoint, QUrl
+from PySide6.QtCore import QPoint, QTimer, QUrl
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QComboBox,
@@ -24,7 +24,8 @@ from docrepo.ui.lists import review as review_list
 from docrepo.ui.icons import icon
 from docrepo.views import full_path
 
-#: Starts a picture's file in its own program (``opener.start``'s ``starter``). Tests replace it.
+#: Starts a picture's file in its own program (``opener.start``'s ``starter``), a transcript's, and since release 5.228 a
+#: Saved file search result's (``open_saved_copy``). Tests replace it.
 PICTURE_STARTER: Callable[[str], None] | None = None
 
 
@@ -39,6 +40,49 @@ def open_picture(w, document_id: str) -> None:
         return
     problem = opener.start(str(path), PICTURE_STARTER)
     w.say(problem or f"Opened {d.name}.", error=bool(problem))
+
+
+def open_saved_copy(w, copy_id: str) -> None:
+    """A Saved file search result's double-click or Enter (release 5.228, the design workspace's
+    ``docs/mods/views-standard-plan.md``, decision 1012): the file, as File search's Enter opens it. A document opens in its
+    own program through ``opener.start`` (its allow-list), at once, as it's in the data root; any other file is shown in
+    File Explorer, as File search shows it."""
+    f = next((x for x in w.model().copies if str(x.id) == copy_id), None)
+    if f is None:
+        w.say("That saved file isn't there any more.", error=True)
+        return
+    path = w.ctx.data_root / "Tasks" / f.task / "Files" / ("_old versions" if f.old else "") / f.name
+    if not opener.openable(str(path)):
+        w.reveal_key(("copy", copy_id))
+        return
+    problem = opener.start(str(path), PICTURE_STARTER)
+    w.say(problem or f"Opened {f.name}.", error=bool(problem))
+
+
+def open_notes_words(w, task_id: str, words: str) -> None:
+    """A Notes search result's double-click or Enter (decision 1012): its task's page, the caret in the notes' first block
+    holding every word searched, else the first holding one, unfolded and scrolled to (``go_to_block``)."""
+    from docrepo import search
+
+    if task_id not in w.model().tasks:
+        return
+    w.go_task(task_id)
+    notes, wanted = w.task_pane.notes, search.words_of(words)
+    every = some = None
+    block = notes.document().begin()
+    while block.isValid() and every is None:
+        low = block.text().lower()
+        if wanted and all(x in low for x in wanted):
+            every = block
+        elif some is None and any(x in low for x in wanted):
+            some = block
+        block = block.next()
+    target = every or some
+    if target is None:
+        w.say("The words aren't on its notes page now: its page is open.")
+        return
+    notes.go_to_block(target)
+    QTimer.singleShot(0, w.task_pane.scroll_to_caret)
 
 
 class PageCommands:

@@ -63,6 +63,10 @@ NOTE_ROLE = Qt.ItemDataRole.UserRole + 12
 #: A section's head drawn as its own HTML rather than as a ``Head`` (Now's heading on Today, in the accent): the colour token of
 #: the faint ground behind it, as a ``Head``'s (release 5.225, decision 962).
 GROUND_ROLE = Qt.ItemDataRole.UserRole + 13
+#: What a double-click or Enter opens on a row keyed by a task when it isn't the task (release 5.228, the design workspace's
+#: docs/mods/views-standard-plan.md, decision 1012): a callable, such as a Saved file search result's file or a Notes
+#: result's block. A click still shows the task's page, as the key says.
+OPENS_ROLE = Qt.ItemDataRole.UserRole + 14
 
 #: The categories' colours, read from the active theme when they're drawn (release 5.180).
 GROUP_COLOURS = tokens.LiveList(tokens.GROUP_KEYS)
@@ -651,17 +655,17 @@ class RowTree(QTreeWidget):
         self._empty = None  # the list's empty state (release 5.196), made when it's first wanted
         #: What the view said it is when empty, while it's drawn (``empty_state.say``); gone at the next ``begin``.
         self.wanted_empty = None
-        # A task's state from its row (release 5.76, round 7's item 101): the browse window gives these.
+        # A task's state from its row (release 5.76, round 7's item 101): the browse window gives it.
         #: Opens the state menu for a task, at a point on the screen, when its State cell is clicked.
         self.state_clicked: Callable[[str, QPoint], None] | None = None
-        #: The state menu for a task, as a submenu of ``parent``, for a task row's right-click menu; None when it has none.
-        self.state_menu: Callable[[str, QWidget], QMenu | None] | None = None
-        #: Adds a task's Add to and Edit menus to its row's right-click menu (release 5.98, the consolidation plan's decision 392).
-        self.task_menus: Callable[[str, QMenu], None] | None = None
         #: A task tile's whole right-click menu (release 5.138, the task tile plan's decision 573): given the task, the menu and
-        #: the row's own actions, it fills the menu. When set, it's used for task rows in place of ``task_menus`` and ``state_menu``.
+        #: the row's own actions, it fills the menu, State, Add to and Edit among its lines. Its 5.76 and 5.98 forerunners,
+        #: ``state_menu`` and ``task_menus``, went with release 5.228: nothing set them once it was always set. None (the
+        #: command palette's list, the forms' lists): a task row's menu is its own lines only.
         self.tile_menu: Callable[[str, QMenu, list], None] | None = None
-        #: Enter on a task's row (decision 572): the browse window opens its page.
+        #: Enter on a task's row, as its double-click (release 5.174, decision 815): the browse window opens it as Settings'
+        #: Open a task in says, Shift the other way; a discarded task's opens nothing (release 5.228). A row with an
+        #: ``OPENS_ROLE`` opens that instead (decision 1012).
         self.task_opened: Callable[[str], None] | None = None
         #: The task card (release 5.218, the design workspace's docs/mods/card-and-now-plan.md, decisions 943 and 944): the
         #: browse window's ``browse_cards.BrowseCards``, told the task tile's row the pointer rests on (``row``) and asked
@@ -911,6 +915,10 @@ class RowTree(QTreeWidget):
         shift_only = event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier)
         if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and shift_only and self.task_opened is not None
                 and self.currentItem() is not None):  # a task tile's Enter opens it as its double-click does; Shift the other way (5.174)
+            opens = self.currentItem().data(0, OPENS_ROLE)
+            if callable(opens):  # a search result that isn't the task: what was found (release 5.228, decision 1012)
+                opens()
+                return
             task = self.row_task(self.currentItem())
             if task:
                 self.task_opened(task)
@@ -1317,15 +1325,15 @@ class RowTree(QTreeWidget):
         menu.deleteLater()
 
     def row_menu(self, item: QTreeWidgetItem | None) -> QMenu | None:
-        """A row's right-click menu: its actions, then a task row's Add to and Edit (release 5.98, decision 392), then its
-        State submenu (release 5.76, decision 361), which is also where the keyboard reaches a state, with the menu key. A
-        task row's own Edit action is left to the Edit menu, whose first line is Edit task. None for a row with nothing."""
+        """A row's right-click menu: a task tile's is the tile's one menu (decision 573), with the row's own actions in it,
+        its State submenu where the keyboard reaches a state, with the menu key; any other row's is its actions and lines.
+        None for a row with nothing."""
         if item is None:
             return None
         row = item.data(0, ACTIONS_ROLE)
         lines = item.data(0, MENU_ROLE)  # the menu's own lines, after the row's actions (release 5.148)
         lines = list(lines.actions) if lines is not None else []
-        task = self.row_task(item) if self.state_menu is not None or self.task_menus is not None or self.tile_menu is not None else None
+        task = self.row_task(item) if self.tile_menu is not None else None
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
         if task and self.tile_menu is not None:  # a task tile's one menu (decision 573), with the row's own actions in it
@@ -1337,17 +1345,8 @@ class RowTree(QTreeWidget):
                 return None
             return menu
         for label, clicked, tip in [*(row.actions if row is not None else ()), *lines]:
-            if task and self.task_menus is not None and label == "Edit":
-                continue
             action = menu.addAction(label, clicked)
             action.setToolTip(tip)
-        if task and self.task_menus is not None:
-            self.task_menus(task, menu)
-        sub = self.state_menu(task, menu) if task and self.state_menu is not None else None
-        if sub is not None:
-            if not menu.isEmpty():
-                menu.addSeparator()
-            menu.addMenu(sub)
         if menu.isEmpty():
             menu.deleteLater()
             return None

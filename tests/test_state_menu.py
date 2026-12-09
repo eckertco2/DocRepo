@@ -221,7 +221,7 @@ def test_every_task_rows_right_click_menu_has_state(browse):
     # A task tile's one menu since release 5.138 (decision 573): Open, then State, then Add to; Edit (5.98's) further down
     # Since release 5.174 (decision 815) the first line is what a double-click does: the workspace, as Settings start; and
     # since release 5.166 (decision 762) the State submenu has Waiting on a reply… after In progress.
-    assert words[0] == "Work on it" and words[words.index("State"):][:2] == ["State", "Add to"] and "Edit" in words
+    assert words[0] == "Open its work window" and words[words.index("State"):][:2] == ["State", "Add to"] and "Edit" in words  # 1011
     assert labels(next(a.menu() for a in menu.actions() if a.menu() and a.text() == "State"))[:4] == ["Not started", "In progress", "Waiting on a reply…", "Parked"]
     edits.add_to_today(browse.conn, browse.ctx.data_root, browse.ctx.fs, INSTALLATION, "", NOW)
     browse.refresh(render=False)
@@ -259,7 +259,7 @@ def test_the_cards_right_click_menus_have_state(browse):
     picking(browse, None)
     browse.priorities.card_menu.emit(INSTALLATION, QPoint(0, 0))
     words = [w.split("	")[0] for w in browse.menus[-1][0]]
-    assert words[0] == "Work on it" and "State" in words and "Edit" in words  # the tile's menu since release 5.138 (decision 573)
+    assert words[0] == "Open its work window" and "State" in words and "Edit" in words  # the tile's menu (573; 1011's first line)
     browse.timeline.render(browse.model(), NOW.date())
     browse.timeline.sel = INSTALLATION
     browse.timeline._card_menu(QPoint(0, 0))
@@ -285,7 +285,9 @@ def test_the_task_views_task_rows(browse):
     picking(browse, None)
     i = next(k for k, r in enumerate(view.list.rows) if r.kind == "item" and r.record is not None and r.record.kind == "task")
     view.list.row_menu.emit(i, QPoint(0, 0))
-    assert browse.menus[-1][0][-1] == "State"
+    # The tile's one menu since release 5.228 (row 11): its State submenu is among the tile's lines, no longer appended last.
+    words = [w.split("	")[0] for w in browse.menus[-1][0]]
+    assert "State" in words and words.index("Open its work window") < words.index("State")
 
 
 def test_the_today_side_panels_rows(browse):

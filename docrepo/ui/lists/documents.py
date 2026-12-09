@@ -14,12 +14,16 @@ from docrepo.detail import esc
 from docrepo.file_rows import GROUP_NAMES, dated_name, doc_places, place_words, type_colour, type_icon, type_name, without_title
 from docrepo.links import link_lines
 from docrepo.overview import file_type
-from docrepo.ui.tree_view import Line, group_ground, state_icon
+from docrepo.ui.tree_view import OPENS_ROLE, Line, group_ground, state_icon
 from docrepo.ui.widgets import DropButton
 from docrepo.views import (
     documents_tree,
     full_path,
 )
+
+#: A Saved file or Notes result's tooltip says what its click and its double-click do (release 5.228, decision 1012).
+FOUND_TIPS = {"Saved file": "\nClick: its task's page. Double-click or Enter: the file",
+              "Notes": "\nClick: its task's page. Double-click or Enter: where the words are in its notes"}
 
 
 class DocumentLists:
@@ -87,7 +91,11 @@ class DocumentLists:
                 head = f"<b>{esc(GROUP_NAMES.get(group, group))}</b>" + f' <span class="faint">&nbsp;{n}</span>'
                 self.tree.add_row(None, None, [head, ""], grey, selectable=False, span=True)
             line, when = self._result_line(m, r, places)
-            self.tree.add_row(None, (r.kind, r.id), [line, f'<p align="right">{esc(when)}</p>'], tip=f"{r.title}\n{r.sub}")
+            opens = self._opens(r)
+            item = self.tree.add_row(None, (r.kind, r.id), [line, f'<p align="right">{esc(when)}</p>'],
+                                     tip=f"{r.title}\n{r.sub}" + (FOUND_TIPS.get(r.group, "") if opens is not None else ""))
+            if opens is not None:
+                item.setData(0, OPENS_ROLE, opens)
         if not results and self.query.lower().startswith("search "):  # 5.108's place words went (decision 454)
             say(search.OLD_WAY)
         elif not results and scope and scope.senders and not scope.hints:
@@ -95,6 +103,20 @@ class DocumentLists:
             say(f"No email from {who} holds every word." if rest else f"No email's sender has {who} in it.")
         elif not results and not (scope and scope.hints):
             empty_say(self, Empty(MATCHING, "Nothing matches what you searched for. Every word must be in the item."))
+
+    def _opens(self, r: search.Result):
+        """What a result's double-click or Enter opens when it isn't its task (release 5.228, the design workspace's
+        ``docs/mods/views-standard-plan.md``, decision 1012): a Saved file's file, a Notes page's block; None for the rest,
+        which open as their key says."""
+        from docrepo.ui.lists.page_commands import open_notes_words, open_saved_copy
+
+        if not r.found:
+            return None
+        if r.group == "Saved file":
+            return lambda: open_saved_copy(self, r.found)
+        if r.group == "Notes":
+            return lambda: open_notes_words(self, r.id, r.found)
+        return None
 
     def _result_line(self, m, r: search.Result, places: dict) -> tuple[Line, str]:
         """A result as a file's row is everywhere (release 5.114, decisions 427 to 430): its icon in its type's colour, its name,

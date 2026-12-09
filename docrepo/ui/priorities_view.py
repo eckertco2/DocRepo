@@ -3,7 +3,8 @@
 The open tasks as cards, in a column per bucket, Not ranked first. Drag a card to another column, or up and down in its
 own (Not ranked sorts itself, so a card dropped there just leaves its bucket). Or with the keys written on each column's
 header: 1 to 4 put the selected card at the end of that bucket and 0 takes it out, Alt+Up and Alt+Down move it within its
-bucket, the arrow keys move between cards, and Enter opens the task. Double-clicking a card opens Edit task. The board
+bucket, the arrow keys move between cards, and Enter or a double-click opens the task as Settings' Open a task in says,
+Shift the other way (release 5.174; since release 5.138 Edit task is E, the Edit button and the menu's). The board
 only says what was asked for (``moved``, ``nudged``); the browse window makes the change and draws the board again.
 Like the timeline, it takes the middle and right panes together. ``docrepo/priorities.py`` has the rules.
 
@@ -128,7 +129,7 @@ class _Picked:
         self._press = None
         event.accept()
 
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - opens its page (release 5.138, decision 572): Edit task is E
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - opens it as Settings says (release 5.174): Edit task is E
         event.accept()
         if self.circle_at(event.position().toPoint()) is None:
             self.view.open_task.emit(self.task_id)

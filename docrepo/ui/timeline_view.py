@@ -5,8 +5,12 @@ load under it on the same dates, the one page the owner asked for, to show where
 The rows come from ``docrepo/timeline.py``; this module paints them and handles the mouse and keys. Each top-level task is
 a row that folds (its arrow, Right and Left, or Collapse a level and Expand a level), with a summary bar over its
 subtasks. The scale and the plant events lane (``TimelineHead``) stay at the top while the rows scroll. Clicking a row
-shows its dates, hours and people, on a line under the chart so nothing moves (decision 292); double-clicking a bar or a
-name asks for Edit task (``edit_task``), as a double-click does everywhere since release 5.91, and Q for Quick edit (``quick_edit``); Enter or Open task opens the task. Plan mode (P) lets a one-time task's bar be moved, or its
+shows its dates, hours and people, on a line under the chart so nothing moves (decision 292). Since release 5.228 (the
+design workspace's ``docs/mods/views-standard-plan.md``, rows 1 to 4) a row reaches a task as every list does: the pointer
+resting on it shows its task card, with the dates, hours and people as its note (the browse window's cards); a
+double-click, Enter or Open task opens it as Settings' Open a task in says, Shift the other way (``opened``); the
+right-click shows the tile's menu, as the card's does (``card_menu``). Edit task is on that menu, and Q is Quick edit
+(``quick_edit``); an undated task's link still opens its page (``open_task``). Plan mode (P) lets a one-time task's bar be moved, or its
 ends stretched, and an undated task's name be dragged onto the chart for its own Duration or a working week; each drop is
 sent as ``set_dates`` for the browse window to save and log, and Ctrl+Z sends the step back. Since release 5.48 a bar with a
 Duration keeps its number of workdays while it's dragged (``timeline.dropped``, as the save will make it), so one moved across a
@@ -417,14 +421,16 @@ class TimelineHead(QWidget):
 
 class TimelineChart(QWidget):
     """The rows: a name column, then a track per row with its bars placed by date. ``picked`` sends the task a click
-    selects; ``opened`` the one to open (Enter); ``fold`` a row whose subtasks open or close; ``edit_asked`` the task a
-    double-click asks Edit task for (release 5.91); ``quick_edit`` the task and where its bar is, for Q (decision 138, on a
-    double-click until release 5.91); ``dropped`` a Plan mode drag's task, Start and Due, and how."""
+    selects; ``opened`` the one to open (Enter, and a double-click since release 5.228, which asked for Edit task from
+    release 5.91); ``menu_asked`` a row's task and where its right-click was (release 5.228); ``fold`` a row whose subtasks
+    open or close; ``quick_edit`` the task and where its bar is, for Q (decision 138, on a double-click until release 5.91);
+    ``dropped`` a Plan mode drag's task, Start and Due, and how. ``task_cards``, the browse window's, shows a row's task
+    card while the pointer rests on it (release 5.228)."""
 
     picked = Signal(str)
     opened = Signal(str)
+    menu_asked = Signal(str, QPoint)
     fold = Signal(str, bool)
-    edit_asked = Signal(str)
     quick_edit = Signal(str, QRect)
     dropped = Signal(str, object, object, str)
     #: A key date's drop in Plan mode (release 5.31): its task, its ID, its new first and last day, and its kind.
@@ -451,6 +457,9 @@ class TimelineChart(QWidget):
         self.runs: list[tuple[int, int, int | None, str]] = []  # the lane column's bands: first and last row, key, name
         self.drag: Drag | None = None
         self.hover = -1  # the row under the mouse, lightly shaded
+        #: The task card (release 5.228, row 4): the browse window's ``browse_cards.BrowseCards``, or None for the tooltip.
+        self.task_cards = None
+        self._card_x: tuple[str, float] | None = None  # the task its card was armed for, and the pointer's x then
         self.strong: set[str] | None = None  # the spotlight (decision 233): the rows that stay strong, the rest faded
         self.spot: tuple[date, date] | None = None  # its week
         self.hover_week: tuple[date, date] | None = None  # the week under the mouse in Capacity
@@ -1146,6 +1155,8 @@ class TimelineChart(QWidget):
         if hover != self.hover:
             self.hover = hover
             self.update()
+        if event.buttons() == Qt.MouseButton.NoButton:
+            self._card_at(r, x)
         shape = {"fold": Qt.CursorShape.PointingHandCursor, "grip": Qt.CursorShape.OpenHandCursor, "parent": Qt.CursorShape.OpenHandCursor,
                  "move": Qt.CursorShape.OpenHandCursor, "start": Qt.CursorShape.SizeHorCursor,
                  "end": Qt.CursorShape.SizeHorCursor}.get(what.removeprefix("kd-"), Qt.CursorShape.ArrowCursor)
@@ -1209,7 +1220,53 @@ class TimelineChart(QWidget):
         if self.hover != -1:
             self.hover = -1
             self.update()
+        self._card_at(None, 0)
         super().leaveEvent(event)
+
+    # ---- the task card (release 5.228, row 4) ----
+    def _carded(self, r: Row | None, x: float) -> bool:
+        """Whether the pointer at ``x`` on row ``r`` is a task's, for its card: not the lane column's band, nor Not in a
+        project's row, and only with the cards on."""
+        return (r is not None and r.task != timeline.NOT_IN_PROJECT and x >= self.scale.key_w and self.model is not None
+                and r.task in self.model.tasks and self.task_cards is not None and self.task_cards.on())
+
+    def _card_at(self, r: Row | None, x: float) -> None:
+        """The pointer is on row ``r`` at ``x``, no button held: coming onto a task's row arms its card, beside where the
+        pointer came onto it; off a task's row, what the chart armed goes. As in the lists, a press takes the card away
+        until the pointer comes onto another row, so a drag never shows it."""
+        cards = self.task_cards
+        if cards is None:
+            return
+        if not self._carded(r, x) or self.drag is not None:
+            self._card_x = None
+            cards.left(self)
+            return
+        assert r is not None and self.model is not None
+        if self._card_x is not None and self._card_x[0] == r.task:
+            return
+        self._card_x = (r.task, x)
+        note = "\n".join(timeline.tooltip(self.model, r.task, self.today, self.order, self.plan).split("\n")[1:])
+        cards.spot(self, lambda task=r.task, at=x: self._card_anchor(task, at), r.task, note)
+
+    def _card_anchor(self, task_id: str, x: float) -> QRect | None:
+        """Where a row's card goes beside: a narrow strip at ``x`` over the row's height, on the screen; None once the row
+        has gone or the chart is hidden."""
+        top = self.top_of(task_id)
+        if top is None or not self.isVisible():
+            return None
+        return QRect(self.mapToGlobal(QPoint(round(x) - 12, top)), QSize(24, self.ROW_H))
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """The right-click on a row (release 5.228, row 3): it's picked, and its task's tile menu shows, as the card's does.
+        Nothing on Not in a project's row, the lane column's band, or while a drag is on."""
+        r = self.row_at(event.pos().y())
+        if (r is None or r.task == timeline.NOT_IN_PROJECT or event.pos().x() < self.scale.key_w or self.drag is not None
+                or self.model is None or r.task not in self.model.tasks):
+            event.ignore()
+            return
+        self.picked.emit(r.task)
+        self.menu_asked.emit(r.task, event.globalPos())
+        event.accept()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         d, self.drag = self.drag, None
@@ -1233,11 +1290,11 @@ class TimelineChart(QWidget):
         r, what = self._hit(event.position().x(), event.position().y())
         if r is None or what == "fold":
             return
-        if r.task == timeline.NOT_IN_PROJECT:  # no task to edit: it folds or opens (release 5.221)
+        if r.task == timeline.NOT_IN_PROJECT:  # no task to open: it folds or opens (release 5.221)
             self.fold.emit(r.task, not r.open)
             return
         self.picked.emit(r.task)
-        self.edit_asked.emit(r.task)  # Edit task, as a double-click is everywhere (release 5.91); Q is Quick edit
+        self.opened.emit(r.task)  # opened as Settings says, as a double-click is everywhere (release 5.228; Edit task until then)
 
     def quick_rect(self, task_id: str) -> QRect | None:
         """Where a row's bar is on the screen, or its name when it has none, for Quick edit to open beside."""
@@ -1291,6 +1348,8 @@ class TimelineChart(QWidget):
                 QToolTip.hideText()
             elif r.task == timeline.NOT_IN_PROJECT:
                 QToolTip.showText(e.globalPos(), f"{timeline.NOT_IN_PROJECT_TITLE}\nThe top-level tasks outside any project, and the tasks in top-level collections: {r.kids}", self)
+            elif self._carded(r, e.pos().x()):  # the card says it: its dates, hours and people are its note (release 5.228)
+                QToolTip.hideText()
             else:
                 QToolTip.showText(e.globalPos(), timeline.tooltip(self.model, r.task, self.today, self.order, self.plan), self)
             return True
@@ -1368,8 +1427,10 @@ class TimelineView(QWidget):
     to clear), from a drag or Ctrl+Z, with what to say; ``folds_changed`` the rows now open, to remember them."""
 
     open_task = Signal(str)
+    #: A task to open as Settings' Open a task in says, Shift the other way (release 5.228, rows 1 and 2): a row's Enter or
+    #: double-click, and Open task. ``open_task`` is an undated task's link, which goes to its page.
+    opened = Signal(str)
     update_task = Signal(str)
-    edit_task = Signal(str)
     quick_edit = Signal(str, QRect)
     set_dates = Signal(str, object, object, str)
     #: A key date's new dates (release 5.31, decision 152): its task, its ID, its Start and End (YYYY-MM-DD or None), and what
@@ -1449,17 +1510,18 @@ class TimelineView(QWidget):
         lay.addWidget(QLabel("Timeline", objectName="paneTitle"))
         lay.addWidget(Help("Open tasks over the coming weeks: a row per project, folded to start with, then Not in a project, a bar from Start to Due, "
                            "a diamond for a deadline and a dot for each occurrence of a routine task. Parked and closed tasks are "
-                           "left out. Click a row to see its dates and people; double-click a bar or a name for Edit task, or press Q for Quick edit."
+                           "left out. Click a row to see its dates and people; double-click it or press Enter to open the task, "
+                           "right-click it for its menu, or press Q for Quick edit."
                            " Under it, Capacity has each person's load on the same dates: click a week "
                            "to see which tasks fill it."))
         self.head = TimelineHead(self.scale)
         self.head.picked.connect(self._pick)
         self.chart = TimelineChart(self.scale)
         self.chart.picked.connect(self._pick)
-        self.chart.opened.connect(self.open_task)
+        self.chart.opened.connect(self.opened)
+        self.chart.menu_asked.connect(self._chart_menu)
         self.chart.fold.connect(self.set_open)
         self.chart.quick_edit.connect(self._chart_quick_edit)
-        self.chart.edit_asked.connect(self._chart_edit)
         self.chart.dropped.connect(self._dropped)
         self.chart.dropped_key.connect(self._dropped_key)
         self.chart.dropped_parent.connect(self._dropped_parent)
@@ -1479,7 +1541,8 @@ class TimelineView(QWidget):
         done.clicked.connect(lambda: self.set_plan(False))
         ps.addWidget(done)
         self.open_button = QPushButton("Open task")
-        self.open_button.clicked.connect(lambda: self.sel and self.open_task.emit(self.sel))
+        self.open_button.setToolTip("Open it as Settings' Open a task in says, as Enter does; with Shift, the other way")
+        self.open_button.clicked.connect(lambda: self.sel and self.opened.emit(self.sel))
         self.quick_button = QPushButton("Quick edit", objectName="subtle")
         self.quick_button.setToolTip("Its dates and people in a line of words (Q)")
         self.quick_button.clicked.connect(self._quick_from_card)
@@ -2267,12 +2330,13 @@ class TimelineView(QWidget):
         if self.real is not None or self.model is not None:
             self.render(self.real or self.model, self.today)
 
-    def _chart_edit(self, task_id: str) -> None:
-        """A double-click asks for Edit task (release 5.91), but not in a what-if, where it would change the real task."""
+    def _chart_menu(self, task_id: str, at: QPoint) -> None:
+        """A row's right-click (release 5.228, row 3): the tile's menu, as the card's (``_card_menu``), but not in a what-if,
+        where its lines would change the real task."""
         if self.cur is not None:
-            self.said.emit("Edit task changes the task itself, so it isn't offered in a what-if. Drag its bar instead.")
+            self.said.emit("The task's menu changes the task itself, so it isn't offered in a what-if. Drag its bar instead.")
             return
-        self.edit_task.emit(task_id)
+        self._card_menu(at)
 
     def _chart_quick_edit(self, task_id: str, near: QRect) -> None:
         """Q asks for Quick edit, but not in a what-if, where it would change the real task (decision 292)."""

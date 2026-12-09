@@ -1105,16 +1105,18 @@ class Workspace(QWidget):
         menu.addAction(icon("folder"), "Open folder", lambda: b.reveal(b.ctx.data_root / "Tasks" / self.acting))
 
     def _tile_menu(self, task_id: str, at: QPoint) -> None:
+        """A chain card's right-click: the tile's menu, its first line Open its work window whatever Settings says, as a
+        double-click and Enter on a chain card open that task's own work window (release 5.228, decision 1011)."""
         from docrepo.ui import task_tile as tile_ui
 
-        menu = tile_ui.tile_menu(self.browse, task_id, self)
+        menu = tile_ui.tile_menu(self.browse, task_id, self, work_first=True)
         if menu is not None:
             self.host.run_menu(menu, at)
             menu.deleteLater()
 
     def _work_on(self, task_id: str) -> None:
-        """A double-click on a tile in the chain works on that task: its own work window (684; one per task since release
-        5.227, decision 966)."""
+        """A double-click or Enter (release 5.228) on a tile in the chain works on that task: its own work window (684; one
+        per task since release 5.227, decision 966)."""
         if task_id != self.here:
             open_workspace(self.browse, task_id)
 
@@ -1287,7 +1289,11 @@ def add_key(browse: BrowseWindow) -> None:
 
 def open_row(browse: BrowseWindow, task_id: str) -> None:
     """A task row's double-click or Enter: as Settings' Open a task in says, its work window or its page, and the other
-    with Shift (release 5.174, decision 815, in place of 667's Today only and 572's page)."""
+    with Shift (release 5.174, decision 815, in place of 667's Today only and 572's page). A discarded task's opens nothing,
+    Enter as the double-click (release 5.228, the design workspace's docs/mods/views-standard-plan.md, row 13)."""
     from docrepo.ui import task_open
 
+    t = browse.model().tasks.get(task_id)
+    if t is None or t.discarded:
+        return
     task_open.open_task(browse, task_id, other=task_open.shift_held())
