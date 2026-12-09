@@ -514,8 +514,8 @@ QFrame#popover[options="true"] QPushButton { text-align: left; }  /* a menu's wo
    widgets are overridden here; 5.194 tidies them. */
 QFrame#statusCard, QFrame#statusCard[empty="true"] { background: $sunken; border: none; border-radius: ${radius_l}px; }
 QLabel#statusName { color: $text2; }
-QLabel#statusWhen { color: $text3; }
-QLabel#statusWhen[late="true"] { color: $caution; font-weight: 600; }
+QLabel#statusWhen, QLabel#statusWait { color: $text3; }  /* the waiting mark, one label on the page and in the work window (5.229) */
+QLabel#statusWhen[late="true"], QLabel#statusWait[late="true"] { color: $caution; font-weight: 600; }
 QToolButton#statusLog { border: none; border-radius: ${radius_s}px; background: transparent; padding: 2px 4px 2px 6px; color: $text3; }
 QToolButton#statusLog:hover { background: $hover; color: $text; text-decoration: none; }
 QPushButton#cardAction, QPushButton#wsState, QPushButton#wsLater, QPushButton#wsAdd { background: $content; color: $text;
@@ -532,8 +532,7 @@ QScrollArea#wsChain { background: $sunken; border: none; border-radius: ${radius
 QWidget#wsChainInner { background: transparent; }
 QLabel#wsCaption, QLabel#wsKicker, QLabel#wsThis, QLabel#wsStatus, QLabel#wsCount { color: $text3; }
 QLabel#wsCaption { padding-top: 6px; }
-QLabel#wsNote, QLabel#wsWait { color: $text2; }
-QLabel#wsWait[late="true"] { color: $caution; font-weight: 600; }
+QLabel#wsNote { color: $text2; }
 QFrame#wsChainCard { background: transparent; border: none; border-radius: ${radius_s}px; }
 QFrame#wsChainCard:hover { background: $hover; }
 QFrame#wsChainCard[picked="true"] { background: $selected; }

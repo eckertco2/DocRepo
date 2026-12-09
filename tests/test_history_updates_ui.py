@@ -55,35 +55,35 @@ def settle() -> None:
 def test_the_task_pages_history_and_show_every_change(browse):
     browse.go_task(INSTALL)
     header = browse.task_pane.header
-    assert header.status_fold.text() == "2 updates"
-    header.status_fold.click()
-    log = header.status_log.toPlainText()
+    assert header.card.fold.text() == "2 updates"
+    header.card.fold.click()
+    log = header.card.log.toPlainText()
     assert "Procedure rev 2 approved" in log and "Show every change" in log
     assert "Work started" not in log and "Added to the agenda" not in log  # a change of state alone is under Show every change
     browse.on_link(QUrl("history:every"))
-    log = header.status_log.toPlainText()
-    assert header.status_fold.text() == "8 changes" and header.log_open and "Added to the agenda" in log and "Show updates only" in log
+    log = header.card.log.toPlainText()
+    assert header.card.fold.text() == "8 changes" and header.card.log_open and "Added to the agenda" in log and "Show updates only" in log
     browse.on_link(QUrl("history:updates"))
-    assert header.status_fold.text() == "2 updates"
+    assert header.card.fold.text() == "2 updates"
     browse.on_link(QUrl("history:every"))
     browse.go_task(RIGGING)
     browse.go_task(INSTALL)  # not kept: another task's page was shown
-    assert header.status_fold.text() == "2 updates" and not browse.state.every_change
+    assert header.card.fold.text() == "2 updates" and not browse.state.every_change
 
 
 def test_the_workspaces_card_shows_the_same_and_forgets_it_on_another_task(browse):
     workspace_ui.open_workspace(browse, INSTALL)
     settle()
     ws = workspace_ui.opened(browse)
-    assert ws.card.log_button.text() == "2 updates"
+    assert ws.card.fold.text() == "2 updates"
     ws.on_link("history:every")
     settle()
-    assert ws.card.log_button.text() == "8 changes" and "Added to the agenda" in ws.card.log.toPlainText()
+    assert ws.card.fold.text() == "8 changes" and "Added to the agenda" in ws.card.log.toPlainText()
     ws.pick(RIGGING)
     settle()
     ws.pick(INSTALL)
     settle()
-    assert ws.card.log_button.text() == "2 updates" and not ws.state.every_change
+    assert ws.card.fold.text() == "2 updates" and not ws.state.every_change
 
 
 def test_the_marks_are_drawn(qapp):

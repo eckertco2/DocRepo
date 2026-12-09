@@ -465,11 +465,12 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         # The page's left edge is 24 px in from the pane (release 5.113, decision 423), so a section's
         # chevron can hang in the margin and every title, grid and frame starts on that one edge.
         self.task_pane = TaskPane(page_css(), 24)
-        for view in self.task_pane.views():
-            view.anchorClicked.connect(self.on_link)
-            view.link_menu = self.page_link_menu  # a subtask's link or circle: the tile's menu (release 5.138, decision 577)
+        # Its links, the status block's through its one signal (release 5.229, decision 1014); a subtask's link or circle has
+        # the tile's menu (release 5.138, decision 577), and a file drags out (release 5.243, decision 1081).
+        self.task_pane.wire_links(self.on_link, self.page_link_menu,
+                                  lambda href: file_drag.href_mime(self.model(), self.ctx.data_root, href))
+        for view in (*self.task_pane.views(), *self.task_pane.header.card.views()):
             view.task_cards = self.task_cards  # a task tile's or link's card at rest (release 5.228, 956's rule)
-            view.drag_out = lambda href: file_drag.href_mime(self.model(), self.ctx.data_root, href)  # release 5.243, decision 1081
         self.task_pane.layout_changed.connect(self._page_width_changed)
         # Which groups are open on each task's page (release 5.84), kept in docs.db like the notes' folds.
         self.task_pane.header.fold_changed.connect(self._save_page_fold)

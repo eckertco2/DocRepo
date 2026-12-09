@@ -8,7 +8,9 @@ glides there, and the scroll keeps the caret in view as you type (the Qt sample'
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, Qt, QTimer, Signal
+from collections.abc import Callable
+
+from PySide6.QtCore import QEasingCurve, QEvent, QMimeData, QPoint, QPropertyAnimation, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QShortcut, QTextCursor
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QScrollArea, QScrollBar,
                                QSizePolicy, QToolButton, QToolTip, QVBoxLayout, QWidget)
@@ -199,7 +201,7 @@ class TaskPane(QScrollArea):
         # "Captures and summaries" since release 5.173, its two tabs: History is the changes behind the update card now (decision 811).
         self.history = Expander("history", "Captures and summaries", css, margin, body=self.bottom)
         self._layout, self._margin = -1, margin
-        for view in self.views():
+        for view in (*self.views(), *self.header.card.views()):
             view.viewport().installEventFilter(self)
         # The Notes heading is a section's head over the frame (release 5.113, the task panel plan's decision 423), on the
         # page's left edge with the other sections' titles; the frame holds only what's typed in.
@@ -594,8 +596,20 @@ class TaskPane(QScrollArea):
         self.verticalScrollBar().set_marks(marks, inner.height())
 
     def views(self) -> list[FitPageView]:
-        """Every HTML part of the page, for the browse window to wire its links."""
+        """Every HTML part of the page but the status block's, whose links come through its one signal (release 5.229)."""
         return [self.top, self.bottom, *self.header.views(), self.history.summary, self.all_view]
+
+    def wire_links(self, on_link: Callable[[QUrl], None], link_menu: Callable[[str, QPoint], bool] | None = None,
+                   drag_out: Callable[[str], QMimeData | None] | None = None) -> None:
+        """The page's links to the window it's in: every HTML part's click, and the status block's ``link`` (release 5.229,
+        decision 1014), to ``on_link``; a link's right-click (``link_menu``) and its drag out (``drag_out``) on every part,
+        the status block's too."""
+        for view in self.views():
+            view.anchorClicked.connect(on_link)
+        self.header.card.link.connect(lambda href: on_link(QUrl(href)))
+        for view in (*self.views(), *self.header.card.views()):
+            view.link_menu = link_menu
+            view.drag_out = drag_out
 
     # ---- All notes (release 5.140, the notes consolidation plan's decisions 602 to 605) ----
     def _mode_clicked(self, key: str) -> None:
