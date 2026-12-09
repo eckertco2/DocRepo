@@ -381,6 +381,6 @@ def test_the_pages_are_written(trial):
     conn, root, fs, x = trial
     made = split_it(conn, root, fs, x.task).undo.new
     page = (root / "Tasks" / x.task / "Task.md").read_text(encoding="utf-8")
-    assert "| Project | Yes |" in page
+    assert "| Project | Yes · [Project page](Project.md) |" in page  # its page linked since release 5.254 (decision 1182)
     assert NAME in (root / "Tasks" / made / "Task.md").read_text(encoding="utf-8")
     assert NAME in (root / "Tasks" / x.tests / "Task.md").read_text(encoding="utf-8")

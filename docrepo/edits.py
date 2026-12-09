@@ -388,14 +388,16 @@ def _stays(x: notes_page.Line) -> bool:
 
 def _save_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, bodies: dict[str, str], at: datetime, out: Outcome) -> None:
     """Pages changed together, as the owner's edits: docs.db and each day's version in one transaction, then the search
-    index, the descriptions and each Task.md."""
+    index, the descriptions and each Task.md. The descriptions are kept before docs.db is read for the pages (release
+    5.254), so the cards written with them say the words just typed."""
     with transaction(conn):
         for task_id, body in bodies.items():
             notes_page.put(conn, task_id, body, at, by_owner=True)
     search.index_pages(conn, list(bodies))
-    m = Model(conn)
     for task_id, body in bodies.items():
         sync_descriptions(conn, data_root, task_id, body)
+    m = Model(conn)
+    for task_id in bodies:
         try:
             write_task_page(m, data_root, fs, task_id, at.date(), at)
         except OSError as e:

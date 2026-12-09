@@ -63,13 +63,23 @@ def test_relative_links():
 
 def test_write_pages_skips_pages_whose_only_change_is_the_date(sample_conn, data_root, fs):
     model = Model(sample_conn)
-    # Every Task.md, Contents.md and, since release 5.169, Views\Stock headings.md.
-    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2
+    # Every Task.md, Contents.md and, since release 5.169, Views\Stock headings.md. Since release 5.254
+    # (the agent map) also each project's Project.md and Project files.md (six projects in the sample),
+    # Views\Projects.md, the data root's AGENTS.md and each placed document's card (four documents); and
+    # (decision 1188) each project's Project meetings.md, the sample's one meeting's Meeting.md (T000010, a regular
+    # meeting that hasn't met) and Views\Meetings.md, with no year's page, as the sample has no one-off and no time it met.
+    projects = len(model.project_ids())
+    assert projects == 6
+    meetings = [x for x, t in model.tasks.items() if t.meeting]
+    assert meetings == ["T000010"]
+    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2 + 3 * projects + 1 + 1 + 4 + 1 + 1
     assert (data_root / "Tasks" / "T000008" / "Task.md").read_text(encoding="utf-8") == example_block("Tasks/T000008/Task.md")
     assert write_pages(model, data_root, fs, TODAY, datetime(2026, 10, 8, 9, 0)) == 0
     tasks.update_task(sample_conn, Settings(), "T000012", at=datetime(2026, 10, 8, 9, 5), via="Browse tool", current_status="Sling drawing done.")
     written = write_pages(Model(sample_conn), data_root, fs, TODAY, datetime(2026, 10, 8, 9, 5))
-    assert written == 1  # T000012's page; its parent's subtasks table and Contents.md don't show the status
+    # T000012's page; its parent's subtasks table and Contents.md don't show the status. Since release
+    # 5.254 its project's Project.md too (Recent activity); Views\Projects.md shows only the day, already today.
+    assert written == 2
     assert "Sling drawing done." in (data_root / "Tasks" / "T000012" / "Task.md").read_text(encoding="utf-8")
 
 

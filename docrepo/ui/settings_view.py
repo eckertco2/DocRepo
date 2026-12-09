@@ -266,7 +266,7 @@ def rebuild_everything(ctx: AppContext) -> str:
     """Rebuild the capacity calendar, every generated page and the search index, and say how many of each."""
     now = ctx.now()
     rows = capacity.rebuild_all(ctx.conn, now.date(), ctx.settings)
-    pages = write_pages(Model(ctx.conn), ctx.data_root, ctx.fs, now.date(), now)
+    pages = write_pages(Model(ctx.conn), ctx.data_root, ctx.fs, now.date(), now, all_cards=True)  # every file's card (release 5.254)
     items = search.rebuild(ctx.conn, ctx.data_root)
     return f"Rebuilt the capacity calendar ({rows} rows), {pages} changed pages and the search index ({items} items)."
 
@@ -524,7 +524,8 @@ class SettingsView(QWidget):
         change = QPushButton("Change data root…")
         change.clicked.connect(self.change_data_root)
         rebuild = QPushButton("Rebuild pages, calendar and search")
-        rebuild.setToolTip("Rebuilds the capacity calendar, every Task.md and Contents.md, and the search index from docs.db and the files")
+        rebuild.setToolTip("Rebuilds the capacity calendar, every generated page (each Task.md, Contents.md, the project and meeting "
+                           "pages, and every file's card) and the search index from docs.db and the files")
         rebuild.clicked.connect(lambda: self.message(rebuild_everything(self.ctx)))
         self.startup_status = QLabel()
         self.startup_status.setWordWrap(True)

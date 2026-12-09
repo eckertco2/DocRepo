@@ -311,7 +311,7 @@ def cmd_try_write(args: argparse.Namespace) -> int:
 
 def _rebuild(conn: sqlite3.Connection, root: Path, settings: Settings, fs: SafeFS, when: datetime) -> tuple[int, int]:
     rows = capacity.rebuild_all(conn, when.date(), settings)
-    pages = write_pages(Model(conn), root, fs, when.date(), when)
+    pages = write_pages(Model(conn), root, fs, when.date(), when, all_cards=True)  # every file's card (release 5.254)
     tagged.use_settings(conn, settings, match=False)  # release 5.80: the tag patterns in settings.json; the rebuild matches them
     search.rebuild(conn, root)
     return rows, pages

@@ -267,7 +267,7 @@ def test_activity_groups_by_project_with_not_in_a_project_last(sample_conn):
 def test_task_md_says_project(sample_conn):
     m = Model(sample_conn)
     pages = Pages(m, TODAY, SAMPLE_AS_OF)
-    assert "| Project | Yes |" in pages.task_page(m.task(REACTOR))
+    assert "| Project | Yes · [Project page](Project.md) |" in pages.task_page(m.task(REACTOR))  # its page linked since release 5.254 (decision 1182)
     assert "| Project | [Reactor impeller upgrade](../T000001/Task.md) |" in pages.task_page(m.task(RIGGING))
     assert "| Project |" not in pages.task_page(m.task(SAFETY))
 
@@ -386,7 +386,8 @@ def test_project_edits_say_what_they_did(sample_root):
     conn, root, fs = sample_root
     out = project_edits.set_project(conn, root, fs, RIGGING, True, AT)
     assert out.message == "Rigging plan is a project." and Model(conn).is_project(RIGGING)
-    assert "| Project | Yes |" in (root / "Tasks" / RIGGING / "Task.md").read_text(encoding="utf-8")
+    assert "| Project | Yes · [Project page](Project.md) |" in (root / "Tasks" / RIGGING / "Task.md").read_text(encoding="utf-8")
+    assert (root / "Tasks" / RIGGING / "Project.md").exists()  # written with it (release 5.254, decision 1182)
     assert project_edits.set_project(conn, root, fs, RIGGING, True, AT).message == "Rigging plan is a project already."
     assert project_edits.set_project(conn, root, fs, RIGGING, False, AT).message == "Rigging plan is no longer a project."
     with pytest.raises(project_edits.ProjectError, match="can't be a project"):

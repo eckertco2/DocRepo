@@ -76,7 +76,9 @@ def test_saving_a_link(sample_root):
     c = m.captures[r.capture_id]
     # A capture whose only file is a link is typed, and listed by the link's name; nothing is copied or read.
     assert (c.source, c.title, c.documents[0].save_a_copy, c.documents[0].extract) == ("typed", "Seal kit spec 2026-11-30.pdf", False, False)
-    assert not (root / "Documents" / "D000005").exists() and not (root / "Tasks" / "T000008" / "Files" / "2026-10-08 Seal kit spec 2026-11-30.pdf").exists()
+    # Since release 5.254 its folder holds its card alone (decision 1187): no text read, nothing saved.
+    assert [p.name for p in (root / "Documents" / "D000005").iterdir()] == ["card.md"]
+    assert not (root / "Tasks" / "T000008" / "Files" / "2026-10-08 Seal kit spec 2026-11-30.pdf").exists()
     assert r.problems == []
     assert f'"original":"{SPEC}"' in (root / "Captures" / "2026" / "10" / r.capture_id / "capture.md").read_text(encoding="utf-8")
     assert [f.kind for f in m.files_of("T000008") if f.document == "D000005"] == ["Link"]
