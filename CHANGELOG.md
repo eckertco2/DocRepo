@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.262 | 2026-12-10 | The email intake's try-out (the design workspace's `docs/mods/email-intake-plan.md`, release A, decisions 1189 to 1193): `python -m docrepo email-intake --try [--folder PATH]... [--count N]`, run by hand on the corporate computer with Outlook open, reads up to 20 (1 to 100) of the newest items of the default Inbox, Sent Items and each folder named by its path under the mailbox (any case, `\` or `/`), from each only its kind, its time, its conversation index and its place; copies each email whole to DocRepo's scratch file with Outlook's own copy and reads it back, timing each step, and counting each refusal by its step and code; then times saving one of them as a capture, unfiled and on the busiest task, on a copy of docs.db in memory, so nothing is saved. It prints and keeps in `System\diagnostics` counts, times and sizes only, the folders as "Inbox", "Sent Items", "folder 1" and so on, never by name; it never starts Outlook and changes nothing there. New in `outlook.py`: `mailbox_root`, `folder_at`, `items_since` and `save_whole` (`copy_whole`'s half in Outlook, split out unchanged). No schema change, no new setting, no new package |
+
 ## Fourth train of 2026-12-09
 
 Release 5.261 alone, pushed to GitHub on Wednesday 2026-12-09 at the owner's word ("Commit, merge, push"), after the third train of 2026-12-09 (5.255 to 5.257): Copilot in VS Code on the data root (the design workspace's `docs/mods/vscode-agent-plan.md`), the workspace VS Code opens on the data root read-only, the reader agent and four skills, written by DocRepo beside `AGENTS.md`. No schema change, no new package.
