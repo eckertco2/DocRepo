@@ -9,6 +9,10 @@ it's missing or its text differs, and never reads it back.
 
 The agent window's release C may quote ``GUIDE`` in a chat's context README, since its chats run in ``System\\Chats``,
 where the data root's ``AGENTS.md`` isn't found.
+
+Since release 5.261 (the design workspace's ``docs/mods/vscode-agent-plan.md``, decisions 1170 and 1171) its table names
+the agent's files beside it, ``docrepo.agent_files``' workspace, reader agent and skills, as DocRepo's fixed files and not
+data to cite; and it's written at each start of the app too, with them (``agent_files.write_at_start``).
 """
 from __future__ import annotations
 
@@ -54,6 +58,7 @@ DocRepo, a desktop app, wrote this folder from its own database. It holds one pe
 | `Views\Tagged labels.md`, `Views\Glossaries\`, `Views\Stock headings.md` | Tags and the other ways they're written, the owner's glossaries, and what belongs under each stock heading in the notes |
 | `Config\vocabulary.md` | The owner's table of terms and names, and how they're heard |
 | `System\Agent\`, `Consultants\` | Packs and agents DocRepo makes for its own jobs, each with its own rules |
+| `DocRepo.code-workspace`, `.github\agents\`, `.github\skills\` | The workspace VS Code opens on this folder, the reader agent and its skills: DocRepo's fixed files, not data to cite |
 
 Don't read `System\docs.db`, `System\logs\` or `Config\settings.json`: they're DocRepo's own.
 

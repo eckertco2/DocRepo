@@ -34,6 +34,10 @@ agent finds its way with more pages, each printed by a module of its own and wri
 - a meeting's ``Meeting.md``, a project's ``Project meetings.md``, ``Views\\Meetings.md`` and a page for each year in
   ``Views\\Meetings`` (``docrepo.meeting_page``, decision 1188);
 - the data root's guide, ``AGENTS.md`` (``docrepo.agent_guide``, decision 1181), on every whole write.
+
+Since release 5.261 (Copilot in VS Code on the data root; the design workspace's ``docs/mods/vscode-agent-plan.md``,
+decisions 1164 to 1175) a whole write writes the agent's files beside the guide too (``docrepo.agent_files``):
+``DocRepo.code-workspace``, the reader agent and its four skills.
 """
 from __future__ import annotations
 
@@ -802,13 +806,14 @@ def write_pages(
     meetings above and the meetings whose notes made something on them (``meeting_page.write_more``);
     ``Views\\Projects.md`` and ``Views\\Meetings.md`` on every call, after Contents.md, and the years' meeting pages; the
     cards of the files of each task written; and on a whole write (``task_ids`` None: the daily work, ``rebuild``,
-    Settings and the others) the data root's guide, ``AGENTS.md``.
+    Settings and the others) the data root's guide, ``AGENTS.md``, and since release 5.261 the agent's files beside it
+    (``docrepo.agent_files``: the workspace VS Code opens, the reader agent and its skills, decision 1171).
 
     The cards on a whole write (amended at the build, under decision 1187's fallback): with ``all_cards`` (``rebuild`` and
     Settings' Rebuild everything) every card, those whose file has no place any more retired; without it (the daily work)
     only the cards that aren't there yet, by a check that the file exists, so a first start writes them all once and the
     daily work after that leaves them alone."""
-    from docrepo import agent_guide, file_cards, meeting_page, project_page
+    from docrepo import agent_files, agent_guide, file_cards, meeting_page, project_page
 
     stock = stock_of_root(data_root)
     pages = Pages(model, today, generated_at, reference_links_of(data_root), _reader(model, data_root), stock,
@@ -828,4 +833,5 @@ def write_pages(
     written += write_stock_page(data_root, fs, stock)
     if task_ids is None:
         written += agent_guide.write(fs, data_root)
+        written += len(agent_files.write(fs, data_root))  # the workspace, the reader agent and its skills (release 5.261)
     return written

@@ -68,11 +68,12 @@ def test_write_pages_skips_pages_whose_only_change_is_the_date(sample_conn, data
     # Views\Projects.md, the data root's AGENTS.md and each placed document's card (four documents); and
     # (decision 1188) each project's Project meetings.md, the sample's one meeting's Meeting.md (T000010, a regular
     # meeting that hasn't met) and Views\Meetings.md, with no year's page, as the sample has no one-off and no time it met.
+    # Since release 5.261 the agent's six files beside AGENTS.md: the workspace, the reader agent and four skills.
     projects = len(model.project_ids())
     assert projects == 6
     meetings = [x for x, t in model.tasks.items() if t.meeting]
     assert meetings == ["T000010"]
-    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2 + 3 * projects + 1 + 1 + 4 + 1 + 1
+    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2 + 3 * projects + 1 + 1 + 4 + 1 + 1 + 6
     assert (data_root / "Tasks" / "T000008" / "Task.md").read_text(encoding="utf-8") == example_block("Tasks/T000008/Task.md")
     assert write_pages(model, data_root, fs, TODAY, datetime(2026, 10, 8, 9, 0)) == 0
     tasks.update_task(sample_conn, Settings(), "T000012", at=datetime(2026, 10, 8, 9, 5), via="Browse tool", current_status="Sling drawing done.")
@@ -81,6 +82,17 @@ def test_write_pages_skips_pages_whose_only_change_is_the_date(sample_conn, data
     # 5.254 its project's Project.md too (Recent activity); Views\Projects.md shows only the day, already today.
     assert written == 2
     assert "Sling drawing done." in (data_root / "Tasks" / "T000012" / "Task.md").read_text(encoding="utf-8")
+
+
+def test_a_whole_write_writes_the_agents_files_and_a_write_with_ids_doesnt(sample_conn, data_root, fs):
+    """Release 5.261 (decision 1171): the workspace, the reader agent and its skills beside AGENTS.md, on a whole write."""
+    from docrepo import agent_files
+
+    files = [data_root / name for name in agent_files.templates()]
+    write_pages(Model(sample_conn), data_root, fs, TODAY, SAMPLE_AS_OF, ["T000012", "T000008"])
+    assert not any(f.exists() for f in files)
+    write_pages(Model(sample_conn), data_root, fs, TODAY, SAMPLE_AS_OF)
+    assert all(f.exists() for f in files) and len(files) == 6
 
 
 def test_titles_with_brackets_and_pipes_stay_readable(sample_conn):
