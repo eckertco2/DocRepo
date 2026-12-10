@@ -10,7 +10,7 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from docrepo import __version__, backup, capacity, db, diagnose, hotkey, outlook, prompts, search, tagged, tree_files, turns
+from docrepo import __version__, backup, capacity, db, diagnose, hotkey, intake_try, outlook, prompts, search, tagged, tree_files, turns
 from docrepo.config import (
     SETTINGS_FILE,
     Settings,
@@ -66,6 +66,13 @@ def some_days(value: str) -> int:
     """A whole number of days from 1 to 60, for calendar-try's --days."""
     if not value.strip().isdigit() or not 1 <= int(value) <= 60:
         raise argparse.ArgumentTypeError(f"{value!r} isn't a whole number from 1 to 60")
+    return int(value)
+
+
+def some_items(value: str) -> int:
+    """A whole number of items from 1 to ``intake_try.MOST``, for email-intake's --count."""
+    if not value.strip().isdigit() or not 1 <= int(value) <= intake_try.MOST:
+        raise argparse.ArgumentTypeError(f"{value!r} isn't a whole number from 1 to {intake_try.MOST}")
     return int(value)
 
 
@@ -139,6 +146,23 @@ def build_parser() -> argparse.ArgumentParser:
                                           "the data root's agent folder, with fixed made-up prompts, each in a minute at most. "
                                           "It prints counts, times, names of kinds and versions only, no reply, path or name, "
                                           "and keeps them in System\\diagnostics")
+    # Release 5.262 (the email intake plan's release A, decisions 1189 to 1193): for the corporate computer, with Outlook open.
+    intake = commands.add_parser("email-intake", help="try pulling your email into DocRepo (release 5.262), with --try: the newest "
+                                                      "items of the Inbox, Sent Items and each --folder, each email copied whole "
+                                                      "to DocRepo's scratch file with Outlook's own copy and read back, each step "
+                                                      "timed, then one email's save timed on a copy of docs.db in memory. It never "
+                                                      "starts Outlook and changes nothing in it, prints counts, times and sizes "
+                                                      "only, no folder's name, subject, sender or address, and keeps them in "
+                                                      "System\\diagnostics")
+    intake.add_argument("--try", dest="try_out", action="store_true", required=True,
+                        help="run the try-out (release 5.262; the intake itself is a later release)")
+    intake.add_argument("--folder", action="append", default=[], metavar="PATH",
+                        help="also a folder of your default mailbox, by its path under the mailbox as Outlook's folder pane "
+                             "shows it, such as \"Inbox\\Vendors\" or \"Projects/Alpha\" (any case); give it once for each "
+                             "folder. The report calls them folder 1, folder 2 and so on, in this order, never by name")
+    intake.add_argument("--count", type=some_items, default=intake_try.TRY_COUNT, metavar="N",
+                        help=f"how many of each folder's newest items to read (default: {intake_try.TRY_COUNT}; at most "
+                             f"{intake_try.MOST})")
     commands.add_parser("make-shortcut", help="make DocRepo.lnk, to move into your Startup folder so DocRepo starts when you sign in")
     set_hotkey = commands.add_parser("set-hotkey", help="choose the capture window's hotkey, such as \"Ctrl+Alt+Space\"")
     set_hotkey.add_argument("keys")
@@ -950,6 +974,44 @@ def cmd_calendar_try(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_email_intake(args: argparse.Namespace) -> int:
+    """Try the email intake (release 5.262, the email intake plan's release A, decisions 1189 to 1193; ``intake_try.run``):
+    the Inbox's, Sent Items' and each ``--folder``'s newest ``--count`` items, each email copied whole to the scratch file
+    and read back, then one email's save timed on a copy of docs.db in memory. Prints its report and keeps it in
+    System\\diagnostics: counts, times and sizes only, each folder by its label, never its name. It needs the data root set
+    up (the scratch file is in it). It never starts Outlook and changes nothing in it; with Outlook not running, or no
+    pywin32, it says so and exits 1."""
+    from docrepo import timings
+
+    root = _data_root(args)
+    if root is None:
+        return 1
+    if not (root / SETTINGS_FILE).exists():
+        print(f"{root} isn't set up yet. Run: python -m docrepo init", file=sys.stderr)
+        return 1
+    settings = Settings.load(root)
+    fs = make_safe_fs(root, settings)
+    setup_logging(fs, root)
+    _utf8_stdout()
+    try:
+        app, how = outlook.connect(quiet=True)  # never starts Outlook: with none running it raises
+    except outlook.OutlookError as e:
+        if e.step == "finding Outlook":
+            print("email-intake --try: Outlook isn't open. Open classic Outlook, then run email-intake --try again.", file=sys.stderr)
+        else:
+            print(f"email-intake --try: {e}", file=sys.stderr)
+        return 1
+    named = len(args.folder)
+    print(f"Reading up to {args.count} of the newest items in the Inbox, Sent Items"
+          + (f" and {named} folder{'s' if named != 1 else ''} named" if named else "")
+          + ", copying each email whole to DocRepo's scratch file and reading it back; nothing in Outlook is changed ...", flush=True)
+    text = "\n".join(intake_try.run(app, how, args.folder, args.count, outlook.copy_path(fs, root), root, settings))
+    print(text)
+    path = timings.save_report(fs, root, text, datetime.now(), prefix="email-intake-try")
+    print(f"Kept as {path.relative_to(root)} in the data root. Bring it, or the text above, to the personal computer.")
+    return 0
+
+
 def cmd_agent_try(args: argparse.Namespace) -> int:
     """Try Copilot CLI the way the agent window will drive it (release 5.250, the agent window plan's decisions 1121 and
     1122; ``agent_try.run``): nine steps in the data root's agent folder, with fixed made-up prompts. Prints its report and
@@ -1068,6 +1130,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "appbar-try": cmd_appbar_try,
     "outlook-try": cmd_outlook_try,
     "calendar-try": cmd_calendar_try,
+    "email-intake": cmd_email_intake,
     "agent-try": cmd_agent_try,
     "make-shortcut": cmd_make_shortcut,
     "set-hotkey": cmd_set_hotkey,
