@@ -402,6 +402,26 @@ The words used here are defined in `GLOSSARY.md`.
   caret leaves, a tile is **collapsed**: its circle and its name, its pills, days and marks hidden. **Task details**
   (decision 1091), a switch on the Notes menu and **Alt+Shift+T** on a page, kept for each page and off at first, puts
   "Tom · Fri 11 Dec" in grey at each collapsed tile's line end, an overdue one in red (`tile_edit.details_text`).
+- **A made tile's drawers** (release 5.259; the design workspace's `docs/mods/notes-tasks-plan.md`, release C, decision
+  1092, with T9 and 1101; `docrepo/drawers.py`, `docrepo/ui/tile_drawer.py`): on a notes page a made tile has two marks
+  at its line's right end, after its days and marks (which move left for them, `tile_drawer.DRAWER_W`): **Notes**, a
+  page, and **Updates**, its mark and how many updates its History has (none with no update). They show while the
+  pointer is on the tile's line, on the open tile and while it has a drawer open, that drawer's mark lit. A click on a
+  mark, or **Alt+Down** on the caret's tile, opens a **drawer** under the line: Notes first, Alt+Down again Updates; a
+  click on the other mark changes it, on its lit mark closes it, and **Alt+Up** or **Esc** close it (the keys are taken
+  only there; elsewhere they're as they were). **Notes** is the task's own page as the page draws it (quiet while Show
+  what DocRepo added is off: no days, captions, set or lead lines or DocRepo's update blocks, a run of files one line),
+  its first 12 lines with no empty ones (`drawers.note_lines`), each one line cut with "…", then **Open its page**,
+  which opens the task as Ctrl+click on the tile does. **Updates** is the newest three of its History's updates (release
+  5.203's, the owner's own words, `drawers.updates`), each its day and its words, a state's words first, then **All
+  updates (5)**, which keeps the task's History unfolded and opens it. Several tiles can have one open, each one at a
+  time. A drawer is read-only and isn't text (T9): a widget on the editor's viewport (`tile_drawer.DrawerBox`) over room
+  kept by its line's bottom margin, so the saved page, copy (a copied line's room is dropped as it's pasted), paste and
+  search never see it. Qt keeps a block's format change as a step of Ctrl+Z, or forgets the steps before it with the
+  document's undo off; the drawers take the second, as a page put in and a tile made do, so opening or closing a drawer
+  starts the page's Undo afresh. A drawer closes when its line is folded away, moved (Alt+Shift+Up and Down), taken off
+  the page or the page is put in again; what it shows is read again when the page's tiles are. A tile to make has no
+  marks and opens none. The capture window's text has no made tiles, so no drawers.
 - **Where it goes** (`notes_page.add_block`): at the end of its day's lines, which run to the next day heading whatever
   other headings come between (release 5.28), or under a new heading for its day, made in date order among the day
   headings (97, 113). Since release 5.69 every task's page has day headings (`Model.uses_day_headings`): decision 119's

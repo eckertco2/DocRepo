@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.259, built 2026-12-09 and not yet committed: release C of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`), the drawers. It goes out once tested, committed and merged (decision 1041).
+
+| Release | Date | What |
+|---|---|---|
+| 5.259 | 2026-12-09 | The drawers (release C of the design workspace's `docs/mods/notes-tasks-plan.md`, decision 1092, with T9 and 1101): on a notes page a made tile has two marks at its line's right end, **Notes** (a page) and **Updates** (its mark and how many updates its History has), shown on hover, on the open tile and while a drawer is open. A click on one, or **Alt+Down** (Notes, then Updates), opens a read-only drawer under the line: Notes, the task's own page as the page draws it, its first 12 lines, then Open its page (as Ctrl+click on the tile); Updates, the newest three of its History's updates, then All updates, which opens the task with its History unfolded. **Alt+Up** or **Esc** closes it. Several tiles can have one open, each one at a time. A drawer isn't text: it's never saved, copied or searched, and it closes when its line is folded away, moved or taken off the page. Opening or closing one starts the page's Undo afresh (Qt keeps a line's format change as an Undo step otherwise). A tile to make has none; the capture window's text has no made tiles, so no drawers. New glossary term **Drawer**. No schema change, no new setting, no new package |
+
 ## Train of 2026-12-10
 
 Releases 5.262 and 5.263, pushed to GitHub on Thursday 2026-12-10 at the owner's word ("Commit, merge, push"), after the fourth train of 2026-12-09 (5.261): releases A and C of the email intake (the design workspace's `docs/mods/email-intake-plan.md`), `email-intake --try`, the try-out run by hand before DocRepo pulls email on its own, and the sorter's side, a second agent for VS Code's Copilot, DocRepo sorter, its `email-sort` skill, `Views\Unfiled emails.md` and `sort-check`. No schema change, no new package.
