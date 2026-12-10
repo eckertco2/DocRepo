@@ -284,3 +284,93 @@ def test_send_draft_turns_any_failure_joining_outlook_into_outlook_error(monkeyp
     monkeypatch.setattr(outlook, "pop_out", odd)
     with pytest.raises(outlook.OutlookError, match="didn't pop the reply out"):
         outlook.send_draft(_front(_Reply()), wait=lambda s: None)
+
+
+# ---- release 5.262 (the design workspace's docs/mods/email-intake-plan.md, release A): a mailbox's folders ----
+def _mailbox():
+    from intake_fakes import MailApp, MailFolder
+
+    vendors = MailFolder("Vendors")
+    inbox = MailFolder("Inbox", subfolders=[vendors])
+    alpha = MailFolder("Alpha")
+    app = MailApp(inbox, MailFolder("Sent Items", time_field="SentOn"), MailFolder("Projects", subfolders=[alpha]))
+    return app, inbox, vendors, alpha
+
+
+def test_the_mailbox_is_the_inboxs_parent():
+    app, inbox, _vendors, _alpha = _mailbox()
+    assert outlook.mailbox_root(app) is app.root is inbox.Parent
+
+
+@pytest.mark.parametrize("path, which", [
+    (r"Inbox\Vendors", "vendors"), ("Projects/Alpha", "alpha"), (r"Projects\Alpha", "alpha"),  # either separator
+    (r"inbox\VENDORS", "vendors"), ("projects/alpha", "alpha"),  # any case
+    ("\\Projects\\Alpha\\", "alpha"), (" Projects / Alpha ", "alpha"),  # separators at the ends, spaces round a name
+    ("Inbox", "inbox"),
+])
+def test_folder_at_finds_a_folder_by_its_path(path, which):
+    app, inbox, vendors, alpha = _mailbox()
+    assert outlook.folder_at(app, path) is {"inbox": inbox, "vendors": vendors, "alpha": alpha}[which]
+
+
+@pytest.mark.parametrize("path", [r"Inbox\Suppliers", r"Archive\Vendors", r"Projects\Alpha\Old", "", "\\ / \\"])
+def test_folder_at_gives_none_for_a_name_not_there(path):
+    app, *_ = _mailbox()
+    assert outlook.folder_at(app, path) is None
+
+
+def test_items_since_reads_only_its_five_fields_newest_first():
+    from collections import Counter
+
+    from intake_fakes import FolderItem, MailFolder
+
+    mails = [FolderItem(datetime(2026, 12, 1, 9, 0), entry="E1", index=INDEX), FolderItem(datetime(2026, 12, 2, 8, 0), entry="E2"),
+             FolderItem(datetime(2026, 12, 1, 12, 0), kind=53),  # a meeting request: counted by its class, nothing more read
+             FolderItem(datetime(2026, 11, 20, 9, 0), entry="E0")]
+    other: Counter = Counter()
+    found = outlook.items_since(MailFolder("Inbox", mails), "ReceivedTime", datetime(2026, 11, 30), 500, other=other)
+    assert [(f.entry_id, f.when) for f in found] == [("E2", datetime(2026, 12, 2, 8, 0)), ("E1", datetime(2026, 12, 1, 9, 0))]
+    assert found[1].index == INDEX and found[0].index == "" and found[0].store_id == "STORE1"
+    assert found[0].item is mails[1]  # the item itself, for Outlook to copy whole
+    assert other == Counter({53: 1})
+    assert set(mails[0].asked) == {"Class", "ReceivedTime", "ConversationIndex", "EntryID", "Parent"}
+    assert mails[2].asked == ["Class", "ReceivedTime"]
+    assert mails[3].asked == ["Class", "ReceivedTime"]  # older than since: the walk ends there
+
+
+def test_items_since_sorts_sent_items_by_the_time_sent_and_stops_at_its_limit():
+    from intake_fakes import FolderItem, MailFolder
+
+    mails = [FolderItem(datetime(2026, 12, 1, h, 0), "SentOn", entry=f"E{h}") for h in range(8, 14)]
+    found = outlook.items_since(MailFolder("Sent Items", mails, time_field="SentOn"), "SentOn", None, 3)
+    assert [f.entry_id for f in found] == ["E13", "E12", "E11"]
+    assert mails[0].asked == []  # never looked at
+    assert set(mails[5].asked) == {"Class", "SentOn", "ConversationIndex", "EntryID", "Parent"}
+
+
+def test_items_since_counts_items_not_email_toward_its_limit_and_takes_only_its_two_times():
+    from collections import Counter
+
+    from intake_fakes import FolderItem, MailFolder
+
+    mails = [FolderItem(datetime(2026, 12, 1, h, 0), kind=46 if h % 2 else outlook.OL_MAIL, entry=f"E{h}") for h in range(8, 14)]
+    other: Counter = Counter()
+    found = outlook.items_since(MailFolder("Inbox", mails), "ReceivedTime", None, 4, other=other)
+    assert [f.entry_id for f in found] == ["E12", "E10"] and other == Counter({46: 2})
+    with pytest.raises(ValueError, match="ReceivedTime or SentOn"):
+        outlook.items_since(MailFolder("Inbox", mails), "Subject", None, 4)
+
+
+def test_save_whole_names_the_step_a_refusal_came_at_and_closes_without_saving(tmp_path):
+    from intake_fakes import FolderItem, MailApp, MailFolder, com_error
+
+    app = MailApp(MailFolder("Inbox"), MailFolder("Sent Items", time_field="SentOn"))
+    steps: list[str] = []
+    refused = FolderItem(datetime(2026, 12, 1, 9, 0), entry="E1", refuse_copy=com_error())
+    with pytest.raises(pywintypes.com_error):
+        outlook.save_whole(app, refused, tmp_path / "outlook-email.msg", steps)
+    assert steps == ["making a new email", "attaching the email to it"] and app.drafts[0].closed == [outlook.OL_DISCARD]
+    steps.clear()
+    outlook.save_whole(app, FolderItem(datetime(2026, 12, 1, 9, 0), data=b"made-up .msg"), tmp_path / "outlook-email.msg", steps)
+    assert steps == list(outlook.COPY_STEPS) and (tmp_path / "outlook-email.msg").read_bytes() == b"made-up .msg"
+    assert app.drafts[1].closed == [outlook.OL_DISCARD]

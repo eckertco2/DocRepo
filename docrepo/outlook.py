@@ -72,6 +72,13 @@ default Inbox's ``ItemAdd`` (``watch_inbox``), and only the default Inbox, readi
 index, time received and place and nothing else, as the Inbox try-out reads them (``inbox_since``); ``docrepo.reply_watch``
 decides which replies get their task's category, through ``mark_filed``.
 
+Since release 5.262 (the design workspace's ``docs/mods/email-intake-plan.md``, release A, decisions 1189 to 1193) it finds
+a folder of the default mailbox by its path under the mailbox (``folder_at``, from ``mailbox_root``), and reads any folder's
+newest items as the Inbox is read (``items_since``: each one's kind and time, and each email's conversation index and
+place, nothing else), for ``python -m docrepo email-intake --try`` (``docrepo/intake_try.py``), run by hand on the corporate
+computer, which copies each email whole to the scratch file (``save_whole``, Outlook's half of ``copy_whole``) and reads it,
+keeping counts, times and sizes only.
+
 Each field is read on its own, so a field Outlook refuses (its security guard
 can refuse the sender, the recipients or the body) leaves only that field out.
 Every problem is logged and kept for the troubleshooting report
@@ -83,9 +90,9 @@ import ctypes
 import logging
 import os
 import re
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
@@ -389,20 +396,39 @@ def copy_path(fs: SafeFS, data_root: Path) -> Path | None:
         return None
 
 
-def copy_whole(app: object, item: object, scratch: Path) -> EmailItem:
-    """The email, whole, as Outlook's own .msg copy (release 5.33.1): attached to a new email that's never saved or sent,
-    and that attachment saved at ``scratch`` (Attachment.SaveAsFile, which the guard allows), then read without Outlook.
-    The new email is closed without saving. ``scratch`` is DocRepo's one file for this, which Outlook replaces each time."""
-    from docrepo import msg
+#: ``save_whole``'s steps in Outlook, as ``email-intake --try`` names the one a refusal came at (release 5.262).
+COPY_STEPS = ("making a new email", "attaching the email to it", "saving that attachment as .msg")
 
+
+def save_whole(app: object, item: object, scratch: Path, steps: list[str] | None = None) -> None:
+    """Outlook's half of ``copy_whole`` (release 5.33.1; split out unchanged in release 5.262): the email attached to a new
+    email that's never saved or sent, and that attachment saved at ``scratch`` (Attachment.SaveAsFile, which the guard
+    allows). The new email is closed without saving. ``steps``, when given, gains each of ``COPY_STEPS`` as it starts, so a
+    refusal can be told by the step it came at."""
+    def at(n: int) -> None:
+        if steps is not None:
+            steps.append(COPY_STEPS[n])
+
+    at(0)
     draft = app.CreateItem(OL_MAIL_ITEM)  # type: ignore[attr-defined]
     try:
-        draft.Attachments.Add(item, OL_EMBEDDED_ITEM).SaveAsFile(str(scratch))
+        at(1)
+        attached = draft.Attachments.Add(item, OL_EMBEDDED_ITEM)
+        at(2)
+        attached.SaveAsFile(str(scratch))
     finally:
         try:
             draft.Close(OL_DISCARD)
         except Exception:  # noqa: BLE001, S110 - never saved, so nothing is left behind either way
             pass
+
+
+def copy_whole(app: object, item: object, scratch: Path) -> EmailItem:
+    """The email, whole, as Outlook's own .msg copy (release 5.33.1): saved at ``scratch`` by Outlook (``save_whole``),
+    then read without Outlook. ``scratch`` is DocRepo's one file for this, which Outlook replaces each time."""
+    from docrepo import msg
+
+    save_whole(app, item, scratch)
     email = msg.read(scratch.read_bytes())
     email.entry_id, email.store_id = where_kept(item)
     return email
@@ -815,23 +841,30 @@ def inbox(app: object) -> object:
     return app.Session.GetDefaultFolder(OL_FOLDER_INBOX)  # type: ignore[attr-defined]
 
 
-def _inbox_field(item: object, name: str, refused: dict[str, str]) -> object:
-    """One field of an Inbox email; None when Outlook refused it, the first refusal of each field kept in ``refused``."""
+def _inbox_field(item: object, name: str, refused: dict[str, str], whose: str = "an Inbox email's") -> object:
+    """One field of an Inbox email; None when Outlook refused it, the first refusal of each field kept in ``refused``.
+    ``whose`` words the problem's step (release 5.262: "an email's" for ``items_since``, which reads any folder)."""
     try:
         return item.Parent.StoreID if name == "StoreID" else getattr(item, name)  # type: ignore[attr-defined]
     except Exception as e:  # noqa: BLE001 - COM raises its own errors
         if name not in refused:
-            refused[name] = record_problem(f"reading an Inbox email's {name}", e)
+            refused[name] = record_problem(f"reading {whose} {name}", e)
+        return None
+
+
+def _time_field(item: object, name: str, refused: dict[str, str], whose: str = "an Inbox email's") -> datetime | None:
+    """An email's time field (``ReceivedTime`` or ``SentOn``), as the local time Outlook gives; None when Outlook refused it
+    or didn't say."""
+    raw = _inbox_field(item, name, refused, whose)
+    try:
+        return datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second) if raw is not None else None  # type: ignore[attr-defined]
+    except (AttributeError, TypeError, ValueError):
         return None
 
 
 def _received(item: object, refused: dict[str, str]) -> datetime | None:
     """When an Inbox email was received, as the local time Outlook gives; None when Outlook refused it or didn't say."""
-    raw = _inbox_field(item, "ReceivedTime", refused)
-    try:
-        return datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second) if raw is not None else None  # type: ignore[attr-defined]
-    except (AttributeError, TypeError, ValueError):
-        return None
+    return _time_field(item, "ReceivedTime", refused)
 
 
 def _inbox_email(item: object, refused: dict[str, str], received: datetime | None) -> InboxEmail:
@@ -895,6 +928,102 @@ def watch_inbox(app: object, on_new) -> object:
 
     handler = type("InboxHandler", (_InboxHandler,), {"on_new": staticmethod(on_new)})
     return win32com.client.WithEvents(inbox(app).Items, handler)
+
+
+# ---- the intake's folders (release 5.262, the design workspace's docs/mods/email-intake-plan.md, release A, decisions 1189 to 1193) ----
+#: The times ``items_since`` sorts by and stops at: when an email was received (the Inbox and the owner's own folders), or
+#: when it was sent (Sent Items).
+TIME_FIELDS = ("ReceivedTime", "SentOn")
+#: What ``items_since`` reads of an email besides its kind (``Class``) and its time: its conversation index and its place.
+FOLDER_FIELDS = ("ConversationIndex", "EntryID", "StoreID")
+
+
+@dataclass(frozen=True)
+class FolderEmail:
+    """An email in a folder, as ``items_since`` reads it: its whole conversation index (hex, "" for none), its time (None
+    when Outlook didn't say), where Outlook keeps it, and the item itself, for Outlook to copy whole (``save_whole``).
+    Never its subject, sender, recipients or body, and never logged."""
+
+    index: str
+    when: datetime | None
+    entry_id: str
+    store_id: str
+    item: object = field(default=None, compare=False, repr=False)
+
+
+def mailbox_root(app: object) -> object:
+    """The default mailbox's top folder, which Outlook's folder pane shows the Inbox under: the default Inbox's ``Parent``."""
+    return inbox(app).Parent  # type: ignore[attr-defined]
+
+
+def folder_names(path: str) -> list[str]:
+    """A folder's path as the owner types it (``Inbox\\Vendors``, ``Projects/Alpha``): its names, ``\\`` or ``/`` between them."""
+    return [name.strip() for name in re.split(r"[\\/]", path) if name.strip()]
+
+
+def _subfolder(folder: object, name: str) -> object | None:
+    """The folder's subfolder of that name, any case: ``Folders(name)`` first, then each subfolder's name; None when none is."""
+    folders = folder.Folders  # type: ignore[attr-defined]
+    try:
+        return folders.Item(name)
+    except Exception:  # noqa: BLE001, S110 - COM raises its own error for a name it doesn't have; looked for by each name below
+        pass
+    wanted = name.casefold()
+    for n in range(1, folders.Count + 1):
+        sub = folders.Item(n)
+        if isinstance(sub.Name, str) and sub.Name.casefold() == wanted:
+            return sub
+    return None
+
+
+def folder_at(app: object, path: str) -> object | None:
+    """The default mailbox's folder at ``path``, by its names under the mailbox as Outlook's folder pane shows them
+    (decision 1189: ``Inbox\\Vendors``, ``Projects\\Alpha``; ``\\`` or ``/`` between them), each matched in any case. None
+    when a name isn't found, or the path names none. Nothing is opened or changed."""
+    names = folder_names(path)
+    if not names:
+        return None
+    folder = mailbox_root(app)
+    for name in names:
+        folder = _subfolder(folder, name)
+        if folder is None:
+            return None
+    return folder
+
+
+def items_since(folder: object, time_field: str, since: datetime | None, limit: int, refused: dict[str, str] | None = None,
+                other: Counter | None = None) -> list[FolderEmail]:
+    """The emails in ``folder`` since ``since`` (or any, with None), newest first by ``time_field`` (``TIME_FIELDS``), at
+    most ``limit`` items looked at (release 5.262, decisions 1192 and 1193), as ``inbox_since`` reads the Inbox: of each
+    item only its kind (``Class``) and that time, and of each email its conversation index and place too
+    (``FOLDER_FIELDS``), with the item itself for Outlook to copy whole. The walk ends at the first item older than
+    ``since``. What isn't an email is counted in ``other`` by its class, and nothing more is read of it. A field Outlook
+    refuses is left empty, its first refusal kept in ``refused`` as a code. Nothing is opened, changed or kept."""
+    from docrepo import conversations
+
+    if time_field not in TIME_FIELDS:
+        raise ValueError(f"items_since sorts by {' or '.join(TIME_FIELDS)}, not {time_field}")
+    refused = {} if refused is None else refused
+    whose = "an email's"
+    items = folder.Items  # type: ignore[attr-defined]
+    items.Sort(f"[{time_field}]", True)
+    out: list[FolderEmail] = []
+    item, seen = items.GetFirst(), 0
+    while item is not None and seen < limit:
+        seen += 1
+        kind = _inbox_field(item, "Class", refused, whose)
+        when = _time_field(item, time_field, refused, whose)
+        if since is not None and when is not None and when < since:
+            break
+        if kind == OL_MAIL:
+            index = _inbox_field(item, "ConversationIndex", refused, whose)
+            entry, store = _inbox_field(item, "EntryID", refused, whose), _inbox_field(item, "StoreID", refused, whose)
+            out.append(FolderEmail(conversations.clean_hex(index) if index is not None else "", when,
+                                   entry if isinstance(entry, str) else "", store if isinstance(store, str) else "", item))
+        elif other is not None:
+            other[kind if isinstance(kind, int) else None] += 1
+        item = items.GetNext()
+    return out
 
 
 def copy_sent(app: object, copy: SentCopy, scratch: Path | None) -> EmailItem:
