@@ -24,7 +24,8 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, QTime
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from docrepo import backup, capacity, db, diagnose, edits, hotkey, notes_page, people, prompts, reply_watch, search, sent_watch, tagged
+from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, notes_page, people, prompts, reply_watch, search,
+                     sent_watch, tagged)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp
 from docrepo.model import Model
@@ -539,6 +540,7 @@ def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -
         lock.unlock()
         return 1
     prompts.write_defaults(fs, data_root)
+    agent_files.write_at_start(fs, data_root)  # AGENTS.md and the agent's files at each start, never stopping it (5.261)
     ctx = AppContext(conn, data_root, fs, settings)
     if not QSystemTrayIcon.isSystemTrayAvailable():
         log.warning("no system tray; the capture window opens with the hotkey only")
