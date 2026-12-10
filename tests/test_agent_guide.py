@@ -1,7 +1,8 @@
 """The data root's guide for agents, ``AGENTS.md`` (release 5.254; the design workspace's ``docs/mods/agent-map-plan.md``,
 decision 1181): written on a whole write and not on a write with IDs, put back when edited by hand, short, with no
 address, and every path in its "Where things are" table one DocRepo writes or reads, part 2's meeting pages
-(decision 1188) among them, and since release 5.261 the agent's files beside it (decision 1170)."""
+(decision 1188) among them, since release 5.261 the agent's files beside it (decision 1170), and since release 5.263 the
+sorter's list, ``Views\\Unfiled emails.md`` (decision 1200)."""
 from __future__ import annotations
 
 import re
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from docrepo import (agent_files, agent_guide, agent_pack, captures, consultants, file_cards, meeting_page, notes_months, pages,
-                     project_page, vocabulary)
+                     project_page, unfiled_page, vocabulary)
 from docrepo.model import Model
 from docrepo.pages import task_dir, write_pages
 
@@ -58,6 +59,8 @@ CHECKED = {
     "DocRepo.code-workspace": agent_files.WORKSPACE_FILE,
     ".github\\agents\\": joined(*agent_files.AGENT_FILE.parent.parts, ""),
     ".github\\skills\\": joined(*agent_files.SKILLS_DIR.parts, ""),
+    # The sorter's list (release 5.263, decision 1200).
+    "Views\\Unfiled emails.md": joined(*unfiled_page.UNFILED_PAGE),
 }
 
 

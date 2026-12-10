@@ -10,7 +10,8 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from docrepo import __version__, backup, capacity, db, diagnose, hotkey, intake_try, outlook, prompts, search, tagged, tree_files, turns
+from docrepo import (__version__, backup, capacity, db, diagnose, hotkey, intake_try, outlook, prompts, search, sort_file,
+                     tagged, tree_files, turns)
 from docrepo.config import (
     SETTINGS_FILE,
     Settings,
@@ -201,6 +202,12 @@ def build_parser() -> argparse.ArgumentParser:
     turns_check = commands.add_parser("turns-check", help="read a transcript into numbered turns and say which format it was read as, "
                                                           "with counts only (release 5.233). It needs no data root and changes nothing")
     turns_check.add_argument("file")
+    # Release 5.263 (the sorter's side; the design workspace's docs/mods/email-intake-plan.md, decisions 1202 and 1203).
+    sort_check = commands.add_parser("sort-check", help="check a sort file DocRepo sorter wrote (release 5.263) against DocRepo's "
+                                                        "records and the emails' own words, and print counts only. It reads "
+                                                        "docs.db without changing it, changes nothing, and acts on nothing in "
+                                                        "the file")
+    sort_check.add_argument("file", help="the sort file, such as email-sort-2026-12-10-0742.json in Copilot's folder")
     # Release 5.234 (the design workspace's docs/mods/meeting-processing-plan.md, stage B, decisions 1019 and 1020): the
     # knowledge base's commands for an agent. Each reads docs.db without changing it and writes its pack in System\Agent.
     kb = commands.add_parser("kb", help="the knowledge base's commands for an agent: each reads docs.db without changing it, writes "
@@ -598,6 +605,32 @@ def cmd_turns_check(args: argparse.Namespace) -> int:
     print(f"Lines outside any turn, kept: {reading.unplaced}")
     print(f"Longest turn: {reading.longest} characters")
     return 0
+
+
+def cmd_sort_check(args: argparse.Namespace) -> int:
+    """Check a sort file (release 5.263, decision 1203) against docs.db, read without changing it, and the emails' own
+    words, and print counts and codes only: no subject, name, quote or ID, so its output can be brought back from the
+    corporate computer. Nothing in the file is acted on. 1 when the file can't be read or used."""
+    opened = _open_read_only(args)
+    if opened is None:
+        return 1
+    root, _settings, _fs, conn = opened
+    with closing(conn):
+        try:
+            text = tree_files.read_file(Path(args.file))
+        except ValueError:
+            print(f"The file is over {tree_files.MAX_FILE // 1_000_000} MB, so it wasn't read.", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"Can't read {args.file}: {e.strerror or type(e).__name__}", file=sys.stderr)
+            return 1
+        result = sort_file.check(Model(conn), root, text)
+    log.info("sort-check: %s; %d emails, %d decisions and %d tasks kept, %d dropped", result.failed or "read",
+             len(result.emails), len(result.decisions), len(result.tasks), len(result.dropped))
+    _utf8_stdout()
+    for line in sort_file.report_lines(result):
+        print(line)
+    return 0 if result.ok else 1
 
 
 def cmd_tree_prompt(args: argparse.Namespace) -> int:
@@ -1151,6 +1184,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "consultant-status": cmd_consultant_status,
     "consultant-check": cmd_consultant_check,
     "turns-check": cmd_turns_check,
+    "sort-check": cmd_sort_check,
     "kb": cmd_kb,
 }
 
