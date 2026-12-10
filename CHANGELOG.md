@@ -4,7 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Fourth train of 2026-12-09
+
+Release 5.261 alone, pushed to GitHub on Wednesday 2026-12-09 at the owner's word ("Commit, merge, push"), after the third train of 2026-12-09 (5.255 to 5.257): Copilot in VS Code on the data root (the design workspace's `docs/mods/vscode-agent-plan.md`), the workspace VS Code opens on the data root read-only, the reader agent and four skills, written by DocRepo beside `AGENTS.md`. No schema change, no new package.
 
 | Release | Date | What |
 |---|---|---|
