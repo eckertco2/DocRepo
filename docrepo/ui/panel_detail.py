@@ -37,7 +37,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QTextEdit, QVBoxLa
 
 from docrepo import all_notes, file_edits
 from docrepo.detail import PageState
-from docrepo.ui import file_drag, file_menu
+from docrepo.ui import file_drag, file_menu, rename_topic
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.style import page_css
@@ -143,6 +143,8 @@ class PanelDetail:
         pane.notes.tile_menu.disconnect()
         pane.notes.tile_menu.connect(self.tile_menu)
         pane.notes.focus_changed.connect(self._notes_focus)
+        pane.rename_topic = self.rename_topic  # Rename topic… in its All notes, said under the panel's list (release 5.260)
+        pane.run_outline_menu = self._run  # its outline's menu keeps the panel wide while it's open, as its other menus do
 
     def _keys_stay(self) -> None:
         """The panel's keys stay the panel's while the page shows (decision 1040, as the page to read before it took none):
@@ -217,6 +219,18 @@ class PanelDetail:
     def text(self) -> str:
         """The page in words, as the tests read it."""
         return self.pane.text()
+
+    def rename_topic(self, anchor: str) -> bool:
+        """Rename topic… on a topic's row in its All notes' outline (release 5.260, decision 718), on its own state, said
+        with Undo under the panel's list, as a file's Move is."""
+        b, p = self.browse, self.panel
+        host = file_menu.FileHost(do=lambda change: b._do(change, say=self.say), say_undo=p.tell_state,
+                                  run_menu=self._run_only, top=p, say=self.say)
+        held, p._menu_open = p._menu_open, True  # the panel kept wide while its preview is open, as while a menu is
+        try:
+            return rename_topic.run(b, host, self.pane.task_id, self.state, anchor, lambda: self.redraw(True))
+        finally:
+            p._menu_open = held
 
     # ---- what it says ----
     def say(self, text: str, error: bool = False) -> None:

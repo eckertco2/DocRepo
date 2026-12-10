@@ -9,22 +9,29 @@ glides there, and the scroll keeps the caret in view as you type (the Qt sample'
 Since release 5.230 (the design workspace's ``docs/mods/views-standard-plan.md``, decisions 958 and 1015) the Today side
 panel's detail is this pane too, in its narrow form (``TaskPane(narrow=True)``): the facts grid in one column and the sections
 folded at first but Key dates and Subtasks, their folds shared with the task page's.
+
+Since release 5.260 (the design workspace's ``docs/mods/notes-tasks-plan.md``, release F: decisions 1097 and 1098) the sticky
+title line says where you are: the task's title, the day line and the topic the caret is in, or the view's top ("Line 2
+coating trial · Thu 3 Dec › Vendor quotes"); and while a topic is zoomed into it shows, wherever the page is scrolled, the
+way back: "‹ Line 2 coating trial" all the way out, a topic zoomed into on the way a step back, and "Ctrl+[ or Esc".
 """
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 
 from PySide6.QtCore import QEasingCurve, QEvent, QMimeData, QPoint, QPropertyAnimation, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QShortcut, QTextCursor
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QScrollArea, QScrollBar,
                                QSizePolicy, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
-from docrepo import topics
-from docrepo.ui import tokens
+from docrepo import nesting, topics
+from docrepo.detail import esc
+from docrepo.ui import tokens, topic_zoom
 from docrepo.ui.icons import icon
 from docrepo.ui.checklist_summary import ChecklistSummary
 from docrepo.ui.notes_edit import LEFT, NotesEdit
-from docrepo.ui.notes_outline import OUTLINE_MIN_TEXT, OUTLINE_WIDTH, NotesOutline, OutlineSlot
+from docrepo.ui.notes_outline import NUMBER, OUTLINE_MIN_TEXT, OUTLINE_WIDTH, NotesOutline, OutlineSlot
 from docrepo.detail import RAIL, SIDE_BY_SIDE
 from docrepo.ui.page_view import FitPageView, layout_of
 from docrepo.ui.task_header import GROUND_IN, GROUND_PAD, Expander, TaskHeader
@@ -149,6 +156,12 @@ class AllNotesView(FitPageView):
         super().mouseDoubleClickEvent(event)
 
 
+def _show_menu(menu: QMenu, at: QPoint) -> None:
+    """A menu shown at ``at`` and waited for, then let go."""
+    menu.exec(at)
+    menu.deleteLater()
+
+
 class TaskPane(QScrollArea):
     """The task page's one scroll: ``top``, the Notes heading with its menu, ``notes``, and ``bottom``."""
 
@@ -186,6 +199,12 @@ class TaskPane(QScrollArea):
         self.own_cards = None
         #: Where its messages go: the window it's in says them (``BrowseWindow.wire_notes``).
         self.say = lambda text, error=False: None
+        #: Rename topic… on a topic's row in All notes By topic (release 5.260, decision 718): the window it's in renames, given
+        #: the row's anchor (``docrepo.ui.rename_topic``); None where it can't, so the row has no menu.
+        self.rename_topic: Callable[[str], object] | None = None
+        #: How the outline's menu is shown at a point on the screen, and let go: at once; the side panel's detail through its
+        #: own, which keeps the panel wide while it's open (``PanelDetail._run``).
+        self.run_outline_menu: Callable[[QMenu, QPoint], None] = _show_menu
         self.setVerticalScrollBar(LandmarkBar(self))  # with landmarks for the page's headings (release 5.86)
         self._anim = QPropertyAnimation(self.verticalScrollBar(), b"value", self)
         self._anim.setDuration(180)
@@ -455,6 +474,8 @@ class TaskPane(QScrollArea):
         self.all_view.edit_there.connect(lambda task, capture: self.all_notes_link.emit(f"notesgo:{task}:{capture}"))
         self.all_outline = NotesOutline()
         self.all_outline.picked.connect(self._all_picked)
+        self.all_outline.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)  # a topic's Rename topic… (release 5.260)
+        self.all_outline.customContextMenuRequested.connect(self._all_menu)
         self.all_slot = OutlineSlot(self.all_outline, self._outline_offset_all, self._outline_view_height)
         self.all_slot.hide()
         self._all_targets: list[tuple[str, str]] = []
@@ -493,8 +514,15 @@ class TaskPane(QScrollArea):
         sl = QHBoxLayout(self.sticky)
         sl.setContentsMargins(margin, 3, 8, 3)
         sl.setSpacing(4)
+        # Since release 5.260 (decision 1097) the title, then the day and the topic in the body's weight; zoomed, links back.
         self.sticky_name = QLabel(objectName="stickyName")
-        self.sticky_name.setFont(tokens.ui_font(tokens.BODY, semibold=True))
+        self.sticky_name.setFont(tokens.ui_font(tokens.BODY))
+        self.sticky_name.setTextFormat(Qt.TextFormat.RichText)
+        self.sticky_name.linkActivated.connect(self._sticky_link)
+        self.sticky_hint = QLabel(topic_zoom.HINT, objectName="stickyHint")
+        self.sticky_hint.setFont(tokens.ui_font(tokens.CAPTION))
+        self.sticky_hint.setToolTip("Back out of the topic you're zoomed into, to the same place")
+        self.sticky_hint.hide()
         self.sticky_jump = QToolButton(objectName="stickyButton")
         self.sticky_jump.setText("Jump to")
         self.sticky_jump.setToolTip("Jump to a heading or a day on the page (Ctrl+G)")
@@ -508,10 +536,23 @@ class TaskPane(QScrollArea):
             w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             w.setCursor(Qt.CursorShape.PointingHandCursor)
         sl.addWidget(self.sticky_name, 1)
+        sl.addWidget(self.sticky_hint)
         sl.addWidget(self.sticky_jump)
         sl.addWidget(self.sticky_latest)
         self.sticky.hide()
         self._title = ""
+        self.sticky_words = ""  # what it says, as words: what the tests read
+        # Where you are (release 5.260): the sticky line's words follow the caret and the scroll, a moment after.
+        self._where_timer = QTimer(self, singleShot=True, interval=0, timeout=self._sticky_words)
+        self.notes.cursorPositionChanged.connect(self._where_timer.start)
+        self.notes.page_set.connect(self._where_timer.start)
+        self.notes.folds_changed.connect(self._where_timer.start)
+        self.verticalScrollBar().valueChanged.connect(lambda _: self._where_timer.start())
+        # A zoom (decision 1098): the place kept as it changes, and the way back on the sticky line.
+        self._zoom_place: tuple | None = None
+        self._zoom_inward = False
+        self.notes.zooming.connect(self._zooming)
+        self.notes.zoom_changed.connect(self._zoomed)
         self.verticalScrollBar().valueChanged.connect(lambda _: self._sticky_check())
         self.verticalScrollBar().valueChanged.connect(lambda _: self._outline_follow_scroll())
         self.notes.cursorPositionChanged.connect(self._outline_follow_caret)
@@ -543,18 +584,130 @@ class TaskPane(QScrollArea):
     def _place_sticky(self) -> None:
         vp = self.viewport().geometry()
         self.sticky.setGeometry(vp.x(), vp.y(), vp.width(), self.sticky.sizeHint().height())
-        room = (vp.width() - self.sticky.layout().contentsMargins().left() - 8 - self.sticky_jump.sizeHint().width()
-                - self.sticky_latest.sizeHint().width() - 16)
-        self.sticky_name.setText(QFontMetrics(self.sticky_name.font()).elidedText(self._title, Qt.TextElideMode.ElideRight, max(40, room)))
-        self.sticky_name.setToolTip(self._title)
+        self._sticky_words()
         self.sticky.raise_()
 
     def _sticky_check(self) -> None:
-        """The sticky line shows once the facts have scrolled off the top, and goes as they come back."""
-        on = not self.facts.isHidden() and self.verticalScrollBar().value() > self.facts.geometry().bottom()
+        """The sticky line shows once the facts have scrolled off the top, and goes as they come back; while a topic is
+        zoomed into, it shows wherever the page is (release 5.260, decision 1098), in a work window too."""
+        on = self.notes.zoom.depth > 0 or (not self.facts.isHidden() and self.verticalScrollBar().value() > self.facts.geometry().bottom())
         if on != self.sticky.isVisible():
             self.sticky.setVisible(on)
         self.outline_slot.place()
+
+    # ---- where you are, and the way back (release 5.260, decisions 1097 and 1098) ----
+    def _sticky_block(self):
+        """The line the sticky line names the topic of: the caret's while the notes have it and it's in view, else the line
+        at the view's top, under the sticky line; None above the notes, or while they aren't the page shown."""
+        if self.all_mode or self.tasks_mode:
+            return None
+        notes = self.notes
+        covered = self.sticky.sizeHint().height()
+        if notes.hasFocus():
+            r = notes.cursorRect()
+            y = notes.viewport().mapTo(self.viewport(), r.center()).y()
+            if covered <= y <= self.viewport().height():
+                return notes.textCursor().block()
+        top = notes.viewport().mapFrom(self.viewport(), QPoint(0, covered + 4)).y()
+        if top < 0:
+            return None
+        return notes.cursorForPosition(QPoint(LEFT + 4, min(top, notes.viewport().height() - 1))).block()
+
+    def _sticky_words(self) -> None:
+        """The sticky line's words: the title, the day and the topic where you are (1097); zoomed, the way back (1098)."""
+        zoom = self.notes.zoom
+        zoomed = zoom.depth > 0 and not (self.all_mode or self.tasks_mode)
+        room = self.viewport().width() - self.sticky.layout().contentsMargins().left() - 8 - 16
+        room -= (self.sticky_hint.sizeHint().width() if zoomed
+                 else self.sticky_jump.sizeHint().width() + self.sticky_latest.sizeHint().width())
+        fm = QFontMetrics(self.sticky_name.font())
+        if zoomed:
+            day, path = self.notes.where(zoom.heading())
+            steps = zoom.path()
+        else:
+            block = self._sticky_block()
+            day, path = self.notes.where(block) if block is not None else (None, [])
+            steps = []
+        words = nesting.trail(self._title, path, day, date.today())
+        self.sticky_words = ("‹ " if zoomed else "") + words
+        # The title is cut first, so the topic, the part that changes, stays whole while it can.
+        rest = fm.horizontalAdvance(words) - fm.horizontalAdvance(self._title)
+        title = fm.elidedText(self._title, Qt.TextElideMode.ElideRight, max(40, room - rest - (fm.horizontalAdvance("‹ ") if zoomed else 0)))
+        grey = tokens.colour("text2")
+        head = (f'<a href="zoom:out" style="text-decoration: none">‹ {esc(title)}</a>' if zoomed
+                else f'<span style="font-weight: 600">{esc(title)}</span>')
+        if day is not None:
+            head += f'<span style="color: {grey}">{esc(nesting.DAY_SEPARATOR + nesting.short_day(day, date.today()))}</span>'
+        parts, k = [], 0
+        for i, topic in enumerate(path):
+            if zoomed and i == len(path) - 1:
+                parts.append(f'<span style="font-weight: 600">{esc(topic)}</span>')
+            elif zoomed and k < len(steps) - 1 and topic == steps[k]:
+                parts.append(f'<a href="zoom:{k}" style="text-decoration: none">{esc(topic)}</a>')
+                k += 1
+            else:
+                parts.append(f'<span style="color: {grey if zoomed else tokens.colour("text")}">{esc(topic)}</span>')
+        sep = f'<span style="color: {grey}">{esc(nesting.SEPARATOR)}</span>'
+        self.sticky_name.setText(sep.join([head, *parts]))
+        self.sticky_name.setToolTip(self.sticky_words)
+        self.sticky_hint.setVisible(zoomed)
+        for w in (self.sticky_jump, self.sticky_latest):
+            w.setVisible(not zoomed)
+
+    def _sticky_link(self, href: str) -> None:
+        """A link on the zoomed sticky line: the title all the way out, a topic zoomed into on the way back to it."""
+        zoom = self.notes.zoom
+        if href == "zoom:out":
+            zoom.zoom_out(None)
+        elif href.startswith("zoom:") and href[5:].isdigit():
+            zoom.zoom_out(max(1, zoom.depth - (int(href[5:]) + 1)))
+        self.notes.setFocus()
+
+    def _zooming(self, inward: bool) -> None:
+        """A zoom about to change: the line to keep in its place on the screen, the caret's while it's in view, else the
+        one at the view's top."""
+        self._zoom_room()
+        block = self._sticky_block() or self.notes.textCursor().block()
+        top = self.notes.cursorRect(QTextCursor(block)).top()
+        self._zoom_place = (QTextCursor(block), self.notes.viewport().mapTo(self.viewport(), QPoint(0, top)).y())
+        self._zoom_inward = inward
+
+    def _zoomed(self) -> None:
+        """A zoom changed: in, its heading at the view's top, under the sticky line; out, the line kept in its place on the
+        screen, so you come back out where you were."""
+        self._zoom_room()
+        self.notes._fit()
+        self._sticky_check()
+        self._sticky_words()
+        self._landmark_timer.start()
+        place, self._zoom_place = self._zoom_place, None
+        if place is None:  # a zoom whose heading went: nothing to keep
+            return
+        if self._zoom_inward and self.notes.zoom.depth:
+            self._block_to_top(self.notes.zoom.heading())
+            QTimer.singleShot(0, lambda: self.notes.zoom.depth and self._block_to_top(self.notes.zoom.heading()))
+        else:
+            self._keep_place(place)
+            QTimer.singleShot(0, lambda: self._keep_place(place))
+
+    def _zoom_room(self) -> None:
+        """While zoomed, the notes are at least a screen tall under the sticky line, so the topic's heading can go to the
+        top however short its section, the facts scrolled off."""
+        self.notes.zoom_room = max(0, self.viewport().height() - self.sticky.sizeHint().height())
+
+    def _keep_place(self, place) -> None:
+        cursor, y = place
+        block = cursor.block()
+        if not block.isValid():
+            return
+        while block.isValid() and not block.isVisible():
+            block = block.previous()
+        if not block.isValid():
+            return
+        top = self.notes.cursorRect(QTextCursor(block)).top()
+        now = self.notes.viewport().mapTo(self.viewport(), QPoint(0, top)).y()
+        bar = self.verticalScrollBar()
+        bar.setValue(max(bar.minimum(), min(bar.maximum(), bar.value() + now - y)))
 
     def show_jump_menu(self, at: QPoint | None = None) -> None:
         """Jump to: the page's headings and day dividers in the page's order, with the owner's headings indented by level
@@ -744,6 +897,22 @@ class TaskPane(QScrollArea):
         elif kind == "band":
             self.all_notes_link.emit(f"allnotes:fold:{key}")
             QTimer.singleShot(0, lambda: self.scroll_to_all(topics.band_anchor(key)))
+
+    def topic_menu(self, number: int) -> QMenu | None:
+        """A row of All notes' outline's menu: Rename topic… on a topic's (release 5.260, decision 718), where the window
+        can rename; None for any other row."""
+        target = self._all_targets[number] if 0 <= number < len(self._all_targets) else ()
+        if self.rename_topic is None or len(target) < 2 or target[0] != "anchor" or not str(target[1]).startswith("topic:"):
+            return None
+        menu, anchor, rename = QMenu(self), str(target[1]), self.rename_topic
+        menu.addAction("Rename topic…", lambda: rename(anchor))
+        return menu
+
+    def _all_menu(self, at: QPoint) -> None:
+        item = self.all_outline.itemAt(at)
+        menu = self.topic_menu(int(item.data(NUMBER))) if item is not None else None
+        if menu is not None:
+            self.run_outline_menu(menu, self.all_outline.viewport().mapToGlobal(at))
 
     def scroll_to_all(self, name: str) -> None:
         """Scroll All notes so an anchor's line is at the top of the view, under the sticky title line."""

@@ -75,8 +75,9 @@ def block(notes: NotesEdit, text: str):
 
 def test_the_quiet_page_draws_only_the_notes(qapp):
     notes = quiet_page()
-    assert shown(notes) == ["Seals look worn on the east pump.", "￼", "The worn seal", "Tyler confirmed vendor B's slot.",
+    assert shown(notes) == ["Mon 2 Nov 2026", "Seals look worn on the east pump.", "￼", "The worn seal", "Tyler confirmed vendor B's slot.",
                             "Rigging plan", "Seals look worn", "↪ Fill media order · 2 lines moved there"]
+    assert notes.day_line(block(notes, "Mon 2 Nov 2026"))  # its day as a day line (release 5.260, decision 1096, amending 892)
     assert [x[0] for x in notes.outline(every=True)] and notes.outline() == []  # Jump to and the outline: no days (892)
     carrier = block(notes, "Seals look worn on the east pump.")
     assert list(notes._clips) == [carrier.blockNumber()] and notes.mark_of(carrier) is None  # one paperclip, no caption's mark
@@ -126,7 +127,7 @@ def test_the_switch_on_draws_everything_as_before(qapp):
     assert notes._clips == {} and notes.mark_of(block(notes, "Seals look worn on the east pump.")) is not None  # the caption's mark
     assert [x[0].text() for x in notes.outline()] == ["Mon 2 Nov 2026"]
     notes.set_show_added(False)
-    assert notes.page() == PAGE and "Mon 2 Nov 2026" not in shown(notes)
+    assert notes.page() == PAGE and notes.day_line(block(notes, "Mon 2 Nov 2026"))  # a day line again (release 5.260)
 
 
 def test_moving_a_block_s_lines_carries_its_hidden_lines(qapp):
@@ -146,8 +147,10 @@ def test_moving_a_block_s_lines_carries_its_hidden_lines(qapp):
     assert lines[i - 1].endswith("(capture:C000101)") and lines[i + 1].endswith("(document:D000201)") and lines[i + 2].endswith("(document:D000202)")
     notes.set_page(PAGE)
     notes.setTextCursor(QTextCursor(block(notes, "Seals look worn on the east pump.")))
-    notes.move_lines(-1)  # nothing shows above it: nothing moves past the hidden day
-    assert notes.page() == PAGE
+    notes.move_lines(-1)  # up past its day line (release 5.260: it shows), its caption and files still with it
+    lines = notes.page().split("\n")
+    assert lines[:5] == PAGE.split("\n")[1:5] + ["# Mon 2 Nov 2026"]
+    assert notes.textCursor().block().text() == "Seals look worn on the east pump."
 
 
 def test_keys_and_going_to_a_capture_on_the_quiet_page(qapp):
@@ -207,7 +210,8 @@ def test_a_task_page_is_quiet_until_the_switch_is_on(setup):
     QApplication.processEvents()
     pane, before = w.task_pane, notes_page.get(w.conn, q.ex.project)
     words = shown(pane.notes)
-    assert UPDATE_WORDS not in words and NOTE_UPDATE_WORDS in words and FILES_WORDS in words and "Thu 12 Nov 2026" not in words
+    assert UPDATE_WORDS not in words and NOTE_UPDATE_WORDS in words and FILES_WORDS in words
+    assert words[0] == "Thu 12 Nov 2026" and pane.notes.day_line(block(pane.notes, "Thu 12 Nov 2026"))  # a day line (release 5.260)
     assert not pane.added_action.isChecked() and not pane.old_days_action.isVisible()
     carrier = block(pane.notes, FILES_WORDS)
     assert [(n, d) for _d, n, d in pane.notes.clip_files(carrier)] == [("Fan deck GA", "the general arrangement"), ("Panel detail", "")]

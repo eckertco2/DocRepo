@@ -45,7 +45,7 @@ from docrepo.detail import PageState, esc, link
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
-from docrepo.ui import decision_register, file_drag, file_menu, tokens
+from docrepo.ui import decision_register, file_drag, file_menu, rename_topic, tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
 from docrepo.ui.page_view import PageView
@@ -253,6 +253,7 @@ class Workspace(QWidget):
         self.pane.all_notes_link.disconnect()
         self.pane.all_notes_link.connect(self.on_link)
         self.pane.all_view.anchorClicked.connect(lambda url: self.on_link(url.toString()))
+        self.pane.rename_topic = self.rename_topic  # Rename topic… in its All notes, on its own line (release 5.260)
         self.pane.place_picked.connect(self.go_place)
         self.pane.banner_link.connect(self.on_link)
         # The status block with its quick entry bar: the task page's block (release 5.229, decision 1014), its History kept
@@ -546,6 +547,12 @@ class Workspace(QWidget):
         self.dates.add_button.setVisible(not reading and m.task(acting).state != "Closed")
         if self.dates.box is not None:
             QTimer.singleShot(0, lambda: self.dates.box.setFocus() if self.dates.box is not None else None)
+
+    def rename_topic(self, anchor: str) -> bool:
+        """Rename topic… on a topic's row in the All notes in the middle (release 5.260, decision 718): the project's or this
+        task's, whichever it shows, on the window's state; said with Undo on its own line. Its ``do`` draws it again."""
+        _mode, whose = self.notes_shown(self.browse.model())
+        return rename_topic.run(self.browse, file_menu.of_work_host(self.host), whose, self.state, anchor)
 
     def _show_all_notes(self, m, pages, pages_in: list[str], whose: str, today) -> None:
         """A task's All notes in the middle, read only, in its kept grouping: the project's (release 5.202, decision 897),

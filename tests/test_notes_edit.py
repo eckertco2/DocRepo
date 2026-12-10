@@ -470,7 +470,11 @@ def test_ways_down_a_long_page(browse, ctx):
     pane.jump_to(site)
     QApplication.processEvents()
     assert notes.textCursor().block() == site and bar.value() > 0
-    assert pane.sticky.isVisible() and pane.sticky_name.text() and pane.sticky_name.toolTip() == Model(ctx.conn).task("T000012").title
+    QApplication.processEvents()  # the scroll that put it at the top, then the sticky line's words
+    title = Model(ctx.conn).task("T000012").title
+    assert pane.sticky.isVisible() and pane.sticky_name.text() and pane.sticky_name.toolTip().startswith(title)
+    # The day and topic where you are (release 5.260, decision 1097): the caret's with the focus, else the line at the top.
+    assert pane.sticky_words.endswith((" › Site", " › Design")) and " · " in pane.sticky_words
     bar.setValue(0)
     assert not pane.sticky.isVisible()
     pane.latest()

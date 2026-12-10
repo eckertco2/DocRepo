@@ -10,7 +10,7 @@ from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtGui import QFontInfo, QTextCursor, QTextDocument  # noqa: E402
+from PySide6.QtGui import QFont, QFontInfo, QTextCursor, QTextDocument  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -127,7 +127,8 @@ def test_saved_headings_come_back_at_the_box_s_sizes(qapp):
     h1, h3 = e.document().begin(), e.document().lastBlock()
     assert h1.blockFormat().headingLevel() == 1 and h3.blockFormat().headingLevel() == 3
     assert h1.begin().fragment().charFormat().fontPointSize() == pytest.approx(base + 3.5)
-    assert h3.begin().fragment().charFormat().fontPointSize() == pytest.approx(base + 0.5)
+    # A level 3 is retired (release 5.260, decision 1095): kept as it is, drawn as bold words at the text's size.
+    assert h3.begin().fragment().charFormat().fontPointSize() in (0.0, -1.0) and h3.begin().fragment().charFormat().fontWeight() == QFont.Weight.Bold
     assert e.value() == ("# Pumps\nText\n### Detail", True)
 
 
