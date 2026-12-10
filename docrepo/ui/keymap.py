@@ -101,6 +101,10 @@ EDITOR_KEYS = (
                                  "not the name"),
     ("Alt+Shift+T (notes page)", "Task details: each tile's people and due date in grey at its line's end, an overdue one "
                                  "in red; kept for each page, off at first (release 5.248)"),
+    ("Alt+Down (on a made tile, notes page)", "Opens its Notes drawer under the line: its task's own page, read only, its first 12 "
+                                              "lines; again, its Updates drawer, the newest three of its History's updates. A "
+                                              "click on the Notes or Updates mark at the line's end does the same (release 5.259)"),
+    ("Alt+Up, Esc (on a tile with a drawer open)", "Closes the drawer; so does a click on its lit mark"),
     ("Ctrl+Shift+V", "Pastes the words alone, with no picture: a drawing from PowerPoint or Visio pastes as a picture with Ctrl+V, "
                      "and as its words with this; also Paste words on the right-click menu (release 5.255)"),
     ("Ctrl+K", "With words selected: makes them a link, to a web address or a file's or folder's path (Browse… finds a file). "

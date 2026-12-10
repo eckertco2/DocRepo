@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from docrepo import all_notes, captures, db, edits, notes_page, quiet_notes, task_tile, tile_fields, topics
+from docrepo import all_notes, captures, db, drawers, edits, notes_page, quiet_notes, task_tile, tile_fields, topics
 from docrepo.dates import long_date, to_date
 from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
@@ -94,6 +94,10 @@ class NotesPages:
         notes.tile_today = self.today
         notes.tile_field_changed.connect(lambda task_id, what, value: self._tile_field(task_id, what, value, pane))
         notes.details_toggled.connect(lambda on: self._task_details(on, pane, keyed=True))
+        # A made tile's drawers (release 5.259, the notes plan's release C, decision 1092): its task's page and History,
+        # read only; Open its page opens it as Ctrl+click does, All updates with its History unfolded.
+        notes.drawer_of = lambda task_id: self._drawer_of(task_id, notes)
+        notes.all_updates.connect(lambda task_id: self._all_updates(task_id, open_ref))
         # Move to task and Bring the lines back (release 5.143, the notes consolidation plan's decision 613).
         notes.move_requested.connect(lambda: self.move_to_task(pane))
         notes.bring_back.connect(lambda key: self.bring_lines_back(pane, key))
@@ -523,6 +527,34 @@ class NotesPages:
             self.say(f"{self.model().task(task_id).title}: {out.message}" + (" Problems: " + " ".join(out.problems) if out.problems else ""),
                      bool(out.problems))
         self._tile_drawn(pane)
+
+    # ---- a made tile's drawers (release 5.259, the notes plan's release C, decision 1092) ----
+    def _drawer_of(self, task_id: str, notes) -> drawers.Drawers | None:
+        """What a made tile's Notes and Updates drawers show: its task's page as ``notes`` draws a page (quiet while Show
+        what DocRepo added is off), and its History's updates. None for a task that's gone or discarded."""
+        m = self.model()
+        t = m.tasks.get(task_id)
+        if t is None or t.discarded:
+            return None
+        stories = self.pages().stories
+        added = quiet_notes.Added(m, stories)
+
+        def titles(ref: str):
+            s = m.tasks.get(ref)
+            return (s.title, s.state) if s is not None and not s.discarded else None
+
+        return drawers.facts(m.pages.get(task_id, ""), stories.story(task_id), not notes.show_added,
+                             own=lambda capture_id, after: added.own(capture_id, task_id, after), titles=titles)
+
+    def _all_updates(self, task_id: str, open_ref: Callable[[str], None]) -> None:
+        """An Updates drawer's All updates: its task's History kept unfolded (its page's fold, as a click on it keeps it),
+        then the task opened as Open its page opens it."""
+        if task_id not in self.model().tasks:
+            return
+        folds = self._page_folds(task_id)
+        folds["status_log"] = True
+        self.ctx.keep_state(f"page_folds:{task_id}", json.dumps(folds))
+        open_ref(task_id)
 
     def _tile_drawn(self, pane: TaskPane) -> None:
         """A made tile's change shown: its tile, its pills and Tasks."""

@@ -52,6 +52,9 @@ the facts above and the history below (``task_pane``).
   at once (``tile_field_changed``, read back with ``tile_fields_of``). Once the caret leaves, a made tile is its circle
   and its name: its days, marks and flags show while it's open. Task details (``task_details``, Alt+Shift+T, kept per page
   by the browse window) says every tile's people and Due at its line's end.
+- **A made tile's drawers** (release 5.259, release C: decision 1092): its Notes and Updates marks at its line's right end,
+  on hover and while it's open, and the read-only drawer a mark or Alt+Down opens under its line (``drawers``, a
+  ``tile_drawer.Drawers``, with ``drawer_of`` and ``all_updates`` set by the browse window). Alt+Up and Esc close it.
 """
 from __future__ import annotations
 
@@ -64,7 +67,7 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QTextBlockFormat, QTextCharFormat,
                            QTextCursor, QTextDocument, QTextFormat, QTextImageFormat, QTextLength, QTextListFormat, QTextTable,
                            QTextTableFormat)
@@ -77,7 +80,7 @@ from docrepo.notes_page import Line
 from docrepo import task_tile
 from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import text_links, tile_edit, tokens
+from docrepo.ui import text_links, tile_drawer, tile_edit, tokens
 from docrepo.ui.icons import icon, tinted
 from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
@@ -163,6 +166,8 @@ class NotesEdit(RichEdit):
     tile_field_changed = Signal(str, str, object)
     #: Task details turned on or off by its key (release 5.248, decision 1091), for the browse window to keep for the page.
     details_toggled = Signal(bool)
+    #: An Updates drawer's All updates (release 5.259, decision 1092): its tile's task, to open with its History unfolded.
+    all_updates = Signal(str)
     takes_pictures = True
     takes_tiles = True  # Ctrl+T (release 5.245)
     takes_headings = True  # the format bar's Heading menu (release 5.28); the page folds its headings itself
@@ -188,6 +193,9 @@ class NotesEdit(RichEdit):
     #: The picture a marked-up copy was made from (release 5.256): given a picture's document, the first picture's, or None
     #: when it isn't a marked-up copy. Set by the browse window; None, and the menu has no Start again from the original.
     marked_from_of: Callable[[str], str | None] | None = None
+    #: A made tile's drawers (release 5.259, decision 1092): given its task, ``docrepo.drawers.Drawers``, what its Notes and
+    #: Updates drawers show, or None. Set by the browse window; None, and the page's tiles have no drawers.
+    drawer_of = None
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -229,6 +237,7 @@ class NotesEdit(RichEdit):
         self._hover_tile = ""
         self._pages = 0  # how many pages were put in, so a making knows the page it read is still there
         self.task_details = False  # release 5.248 (decision 1091): set per page by the browse window
+        self.drawers = tile_drawer.Drawers(self)  # a made tile's Notes and Updates (release 5.259, decision 1092)
         doc = self.document()
         doc.documentLayout().documentSizeChanged.connect(lambda _: self._fit())
         doc.contentsChange.connect(self._contents_change)
@@ -652,6 +661,9 @@ class NotesEdit(RichEdit):
                 bf.clearProperty(prop)
         if block == self.document().begin():
             bf.setTopMargin(2)
+        room = self.drawers.room_of(block)
+        if room is not None:  # an open drawer's room under its line (release 5.259)
+            bf.setBottomMargin(room)
         QTextCursor(block).setBlockFormat(bf)
         if tile_edit.task_of(block):
             self._tile_words(block)
@@ -675,7 +687,7 @@ class NotesEdit(RichEdit):
             room = tile_edit.ROOM + (tile_ui.KIND + tile_ui.KIND_GAP if task_tile.kind_mark(t) else 0)
             bf = tile_edit.tile_format(bf, t.task_id, tile_edit.depth_of(block), tile_edit.stored_of(block),
                                        tile_edit.shown_of(block), room)
-            bf.setRightMargin(self._tile_room(t) + sum(tile_ui.FLAG + 6 for _ in self._extras(t)))
+            bf.setRightMargin(self._tile_room(t) + sum(tile_ui.FLAG + 6 for _ in self._extras(t)) + self.drawers.room())
         else:
             bf.setTextIndent(TILE_INDENT)
             bf.setRightMargin(self._tile_room(t))
@@ -692,6 +704,7 @@ class NotesEdit(RichEdit):
         circle, marks and days. The page's words don't change, so nothing is saved."""
         if self.tile_of is None:
             return
+        self.drawers.refresh()  # what the drawers show, read again (release 5.259)
         quiet, self._quiet = self._quiet, True
         retitled = False  # release 5.246
         try:
@@ -754,7 +767,7 @@ class NotesEdit(RichEdit):
             for name, tip in self._extras(t):
                 out.append((QRect(fx, er.center().y() + 1 - tile_ui.FLAG // 2, tile_ui.FLAG, tile_ui.FLAG), name, t.task_id, tip))
                 fx += tile_ui.FLAG + 6
-        right = self.viewport().width() - int(self.document().documentMargin()) - 2
+        right = self.viewport().width() - int(self.document().documentMargin()) - 2 - self._drawers_room(b)
         if t.days is not None:
             out.append((QRect(right - tile_ui.DAYS_W, r.top(), tile_ui.DAYS_W, r.height()), "days", t.task_id, t.days.tip))
         mx = right - tile_ui.DAYS_W - 8 - tile_ui.marks_width(t.marks)
@@ -787,11 +800,16 @@ class NotesEdit(RichEdit):
                 p.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, ("◆ " if t.days.deadline else "") + t.days.shown)
         if not self.tile_open(b):  # collapsed (release 5.248, decision 1090): with Task details, its people and Due
             if self.task_details:
-                tile_edit.paint_details(self, p, b)
+                tile_edit.paint_details(self, p, b, self._drawers_room(b))
             return
         if t.marks:
-            edge = self.viewport().width() - int(self.document().documentMargin()) - 2 - tile_ui.DAYS_W - 8
+            edge = self.viewport().width() - int(self.document().documentMargin()) - 2 - self._drawers_room(b) - tile_ui.DAYS_W - 8
             tile_ui.paint_marks(p, edge, circle.center().y(), t.marks, scale)
+
+    def _drawers_room(self, b) -> int:
+        """The room a made tile's drawers' marks take at its line's right end (release 5.259): its days and marks are
+        left of it."""
+        return self.drawers.room() if tile_edit.task_of(b) else 0
 
     def tile_hit(self, pos: QPoint) -> tuple[str, str, str] | None:
         """What's under ``pos`` of a tile's own parts: ("circle", "days" or "mark", its task, its tooltip)."""
@@ -1259,6 +1277,8 @@ class NotesEdit(RichEdit):
         self._save_timer.stop()
         if self.bubbles is not None:
             self.bubbles.close()  # a bubble open on the page before goes with it (release 5.248)
+        self.drawers.close_all(strip=False)  # and its drawers, its lines going (release 5.259)
+        self.drawers.forget()
         self._fresh = set()
         self._in_tile, self._pages = None, self._pages + 1
         doc = self.document()
@@ -1677,6 +1697,7 @@ class NotesEdit(RichEdit):
                 self._moving = True
                 self.setTextCursor(c)
                 self._moving = False
+        self.drawers.check()  # a drawer whose line was folded away closes (release 5.259, T9)
         self._fit()
         self.viewport().update()
 
@@ -1981,6 +2002,7 @@ class NotesEdit(RichEdit):
         """Alt+Shift+Up and Alt+Shift+Down, as in OneNote: move the line (or the selected lines) with the list items
         under it, or a folded heading with its section, past the line or unit next to it. One Ctrl+Z puts it back."""
         self.leave_tile()  # a tile renamed in it is renamed first, as the page is written from its lines (release 5.245)
+        self.drawers.close_all()  # lines moved close their drawers (release 5.259, T9)
         doc, cursor = self.document(), self.textCursor()
         start, end = sorted((cursor.selectionStart(), cursor.selectionEnd()))
         first, last_block = doc.findBlock(start).blockNumber(), doc.findBlock(end)
@@ -2106,6 +2128,19 @@ class NotesEdit(RichEdit):
         self._moving = True
         self.setTextCursor(c)
         self._moving = False
+
+    def event(self, event) -> bool:  # noqa: D102 - Qt's
+        if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and self.drawers.claims(event):
+            # Alt+Down, Alt+Up and Esc on a made tile (release 5.259, decision 1092): its drawers, before any shortcut.
+            if event.type() == QEvent.Type.KeyPress:
+                self.drawers.key(event)
+            event.accept()
+            return True
+        return super().event(event)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self.drawers.place()  # each open drawer as wide as the page (release 5.259)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         key, mods = event.key(), event.modifiers()
@@ -2590,6 +2625,8 @@ class NotesEdit(RichEdit):
         pos = event.position().toPoint()
         if self.bubbles is not None and not self.isReadOnly() and self.bubbles.press(event):
             return  # a tile's pill (release 5.248)
+        if self.drawers.press(event):
+            return  # a made tile's Notes or Updates mark: its drawer (release 5.259)
         if event.button() == Qt.MouseButton.LeftButton and (pic := self.picture_at(pos)):
             # A click on a picture stays where it is (release 5.165, decision 770): a plain click puts the cursor there,
             # nothing more; Ctrl+click opens its file. Its document is Go to its document, on the right-click menu. A
@@ -2705,12 +2742,16 @@ class NotesEdit(RichEdit):
             self._hover_tile = under
             self.tile_hover.emit(under)
         to_make = tile_edit.to_make_at(self, pos) is not None
-        hand = ((row is not None and pos.x() < LEFT) or mark is not None or clip is not None
+        if self.drawers.set_hover(pos):  # a made tile's line: its drawers' marks (release 5.259)
+            self.viewport().update()
+        drawer_tip = self.drawers.tip_at(pos)
+        hand = (bool(drawer_tip) or (row is not None and pos.x() < LEFT) or mark is not None or clip is not None
                 or (scheme in ("capture", "document", "task", "moved", "from") and (not picture or ctrl))
                 or (scheme in ("change", "set") and target != self.page_task) or (tile is not None and tile[0] == "circle")
                 or self.checkbox_at(pos) is not None or (address is not None and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
                 or (bool(under) and ctrl) or (bool(link_tip) and ctrl))
-        self.viewport().setToolTip(f"{mark.text()}. Click to open the capture." if mark is not None
+        self.viewport().setToolTip(drawer_tip if drawer_tip
+                                   else f"{mark.text()}. Click to open the capture." if mark is not None
                                    else files_text((n, x) for _d, n, x in self.clip_files(clip)) if clip is not None
                                    else tile[2] if tile is not None
                                    else tile_edit.TO_MAKE_TIP if to_make
@@ -2721,6 +2762,7 @@ class NotesEdit(RichEdit):
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - Qt's name
         self._hover = -1
+        self.drawers.set_hover(None)
         if self._hover_tile:
             self._hover_tile = ""
             self.tile_hover.emit("")
@@ -2752,6 +2794,7 @@ class NotesEdit(RichEdit):
                         self._paint_clip(p, b)
                     if self.tile_of is not None:  # a task line drawn as its tile (release 5.150)
                         self._paint_tile(p, b)
+                        self.drawers.paint(p, b)  # a made tile's Notes and Updates marks (release 5.259)
             b = b.next()
         p.end()
 

@@ -537,9 +537,9 @@ def details_text(edit, block) -> str:
     return details_of(edit, block)[0]
 
 
-def paint_details(edit, p: QPainter, block) -> None:
+def paint_details(edit, p: QPainter, block, inset: int = 0) -> None:
     """A tile's Task details at its line's end, in the third grey, overdue in the critical colour; after its name when the
-    line's end is too near."""
+    line's end is too near. ``inset``: the room kept at the line's end for its drawers' marks (release 5.259)."""
     text, overdue = details_of(edit, block)
     if not text:
         return
@@ -550,7 +550,7 @@ def paint_details(edit, p: QPainter, block) -> None:
     end = QTextCursor(block)
     end.movePosition(QTextCursor.MoveOperation.EndOfBlock)
     er = edit.cursorRect(end)
-    right = edit.viewport().width() - int(edit.document().documentMargin()) - 4
+    right = edit.viewport().width() - int(edit.document().documentMargin()) - 4 - inset
     w = fm.horizontalAdvance(text)
     x = max(er.right() + 14, right - w)
     if x >= right - 8:

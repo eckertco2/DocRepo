@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.259, built 2026-12-09 and not yet committed: release C of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`), the drawers. It goes out once tested, committed and merged (decision 1041).
+
+| Release | Date | What |
+|---|---|---|
+| 5.259 | 2026-12-09 | The drawers (release C of the design workspace's `docs/mods/notes-tasks-plan.md`, decision 1092, with T9 and 1101): on a notes page a made tile has two marks at its line's right end, **Notes** (a page) and **Updates** (its mark and how many updates its History has), shown on hover, on the open tile and while a drawer is open. A click on one, or **Alt+Down** (Notes, then Updates), opens a read-only drawer under the line: Notes, the task's own page as the page draws it, its first 12 lines, then Open its page (as Ctrl+click on the tile); Updates, the newest three of its History's updates, then All updates, which opens the task with its History unfolded. **Alt+Up** or **Esc** closes it. Several tiles can have one open, each one at a time. A drawer isn't text: it's never saved, copied or searched, and it closes when its line is folded away, moved or taken off the page. Opening or closing one starts the page's Undo afresh (Qt keeps a line's format change as an Undo step otherwise). A tile to make has none; the capture window's text has no made tiles, so no drawers. New glossary term **Drawer**. No schema change, no new setting, no new package |
+
 ## Third train of 2026-12-09
 
 Releases 5.255, 5.256 and 5.257, pushed to GitHub together on Wednesday 2026-12-09 at the owner's word ("Yes, ship all three"), after the second train of 2026-12-09 (5.258): releases G, H and I of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`), pictures and files in the capture window's text, the markup window, and links shown as their words. The version stays 5.258, the highest already out. No schema change, no new package; one new glossary term, **Marked-up copy**. Its corporate test is the design workspace's `handoff/docrepo/train-2026-12-09-third-test.md`.
