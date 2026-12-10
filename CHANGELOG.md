@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Built, not yet on GitHub: each release here goes out once it's committed and merged at the owner's word.
+
+| Release | Date | What |
+|---|---|---|
+| 5.263 | 2026-12-10 | The sorter's side of the email intake (the design workspace's `docs/mods/email-intake-plan.md`, its release C, decisions 1199 to 1203 and 1210's words for it): beside the reader agent, the **sorter agent**, DocRepo sorter (`.github\agents\docrepo-sorter.agent.md`, with reading, searching and editing tools), and its skill `email-sort` (`.github\skills\email-sort\SKILL.md`), which sorts the oldest 50 unfiled emails into an open task, a new task under an open project or not work, each sure, likely or unsure with a one-line reason and a quote from the email's own words, and proposes the decisions and tasks they state, into one **sort file**, `email-sort-<YYYY-MM-DD-HHMM>.json`, at the top of Copilot's folder; `DocRepo.code-workspace` gains Copilot's folder as a second folder when Settings names one, only its `email-sort-*.json` and `shift-log-*.json` writable and written without asking (with none named, 5.261's word for word); `Views\Unfiled emails.md`, every unfiled email capture oldest first with when it was sent, who from, its subject, its conversation's task and its `capture.md`, the sorter's list, on every write of the pages; and `python -m docrepo sort-check FILE`, which checks a sort file against DocRepo's records and each email's own words, drops each line that fails, and prints counts and codes only. Nothing in a sort file is acted on yet. No schema change, no new setting, no new package |
+
 ## Fourth train of 2026-12-09
 
 Release 5.261 alone, pushed to GitHub on Wednesday 2026-12-09 at the owner's word ("Commit, merge, push"), after the third train of 2026-12-09 (5.255 to 5.257): Copilot in VS Code on the data root (the design workspace's `docs/mods/vscode-agent-plan.md`), the workspace VS Code opens on the data root read-only, the reader agent and four skills, written by DocRepo beside `AGENTS.md`. No schema change, no new package.

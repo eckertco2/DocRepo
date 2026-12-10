@@ -807,13 +807,16 @@ def write_pages(
     ``Views\\Projects.md`` and ``Views\\Meetings.md`` on every call, after Contents.md, and the years' meeting pages; the
     cards of the files of each task written; and on a whole write (``task_ids`` None: the daily work, ``rebuild``,
     Settings and the others) the data root's guide, ``AGENTS.md``, and since release 5.261 the agent's files beside it
-    (``docrepo.agent_files``: the workspace VS Code opens, the reader agent and its skills, decision 1171).
+    (``docrepo.agent_files``: the workspace VS Code opens, the reader agent and its skills, decision 1171; since release
+    5.263 the sorter agent and its skill too, and the workspace with Settings' Copilot's folder, decision 1201).
+    ``Views\\Unfiled emails.md`` (release 5.263, ``docrepo.unfiled_page``, decision 1200) on every call, after
+    ``Views\\Projects.md``.
 
     The cards on a whole write (amended at the build, under decision 1187's fallback): with ``all_cards`` (``rebuild`` and
     Settings' Rebuild everything) every card, those whose file has no place any more retired; without it (the daily work)
     only the cards that aren't there yet, by a check that the file exists, so a first start writes them all once and the
     daily work after that leaves them alone."""
-    from docrepo import agent_files, agent_guide, file_cards, meeting_page, project_page
+    from docrepo import agent_files, agent_guide, file_cards, meeting_page, project_page, unfiled_page
 
     stock = stock_of_root(data_root)
     pages = Pages(model, today, generated_at, reference_links_of(data_root), _reader(model, data_root), stock,
@@ -827,11 +830,14 @@ def write_pages(
         written += _write_task_files(pages, data_root, fs, model.task(task_id))[1]
     written += _write(fs, data_root / CONTENTS_FILE, pages.contents_page())
     written += _write(fs, data_root.joinpath(*project_page.PROJECTS_PAGE), project_page.projects_page(pages))
+    written += unfiled_page.write(pages, data_root, fs)  # the sorter's list (release 5.263)
     written += meeting_page.write_more(pages, data_root, fs, None if task_ids is None else ids)
     written += file_cards.write_cards(pages, data_root, fs, None if task_ids is None else ids, all_cards)
     written += write_tagged_page(model, data_root, fs, generated_at)
     written += write_stock_page(data_root, fs, stock)
     if task_ids is None:
         written += agent_guide.write(fs, data_root)
-        written += len(agent_files.write(fs, data_root))  # the workspace, the reader agent and its skills (release 5.261)
+        # The workspace, the reader and sorter agents and their skills (releases 5.261 and 5.263), the workspace with
+        # Settings' Copilot's folder (decision 1201).
+        written += len(agent_files.write(fs, data_root, agent_files.copilot_folder_of(data_root)))
     return written
