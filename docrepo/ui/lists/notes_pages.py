@@ -24,6 +24,7 @@ from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import SaveError
 from docrepo.tasks import TaskError
+from docrepo.ui import file_menu, rename_topic
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.notes_edit import OLD_DAYS
 from docrepo.ui.state_menu import UNDO_MS
@@ -102,6 +103,9 @@ class NotesPages:
         notes.move_requested.connect(lambda: self.move_to_task(pane))
         notes.bring_back.connect(lambda key: self.bring_lines_back(pane, key))
         pane.all_notes_link.connect(lambda href: self.on_link(QUrl(href)))
+        # Rename topic… on a topic's row in All notes' outline (release 5.260, decision 718): the browse window's page by
+        # default; the side panel and a work window give their own.
+        pane.rename_topic = lambda anchor: self.rename_topic_in(anchor, pane)
         # The heading list (release 5.156, the notes topics plan's decisions 704 to 708): the page's task's topic headings
         # and its project's, this page's read from the editor as it's typed.
         # Since release 5.169 (the stock headings plan's decisions 789 and 790) the owner's stock headings come last, and
@@ -340,6 +344,13 @@ class NotesPages:
             self.go_task(task_id)
         if here:
             self.say(f"Alt+Left goes back to {self.model().task(here).title}'s All notes.")
+
+    def rename_topic_in(self, anchor: str, pane: TaskPane | None = None) -> bool:
+        """Rename topic… on the topic ``anchor`` names in a page's All notes (release 5.260, decision 718): the task page's
+        by default, on its state; said with Undo on this window's line."""
+        pane = pane or self.task_pane
+        return rename_topic.run(self, file_menu.browse_host(self), pane.task_id, pane.page_state or self.state, anchor,
+                                lambda: self.render_detail(keep_scroll=True))
 
     def _back_to_all_notes(self) -> None:
         """Alt+Left: back to the All notes a double-click or Edit there left, where it was. (Back to the workspace Edit there

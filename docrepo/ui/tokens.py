@@ -355,6 +355,7 @@ QLabel#checkHeading { padding-top: 6px; padding-left: 4px; }
 QWidget#stickyTitle { background: $content; border-bottom: 1px solid $stroke_strong; }
 QToolButton#stickyButton { border: none; border-radius: ${radius_s}px; background: transparent; padding: 1px 8px; color: $text2; }
 QToolButton#stickyButton:hover { background: $hover; text-decoration: underline; }
+QLabel#stickyHint { color: $text2; padding: 0 8px; }  /* a zoom's way back (release 5.260): "Ctrl+[ or Esc" */
 QToolButton#checkFold, QToolButton#rowAction { border: none; background: transparent; padding: 0 2px; }
 QFrame#popover, QFrame#capCard { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_xl}px; }
 QPushButton#filterChip { background: $info_bg; border: none; border-radius: ${radius_s}px; padding: 2px 10px; min-height: 18px; max-height: 22px; }

@@ -70,7 +70,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import captures, conversations, diagnose, drafts, edits, items, key_dates, msg, notes_page, outlook, timeline, topics
+from docrepo import captures, conversations, diagnose, drafts, edits, items, key_dates, meeting_topics, msg, notes_page, outlook, timeline, topics
 from docrepo.dates import short, workday_numbers
 from docrepo.duplicates import REPLACE, USE
 from docrepo.db import RECURRENCES, STATES
@@ -116,6 +116,7 @@ from docrepo.ui import drafts as draft_ui
 from docrepo.ui import link_filter
 from docrepo.ui import capture_waiting
 from docrepo.ui import file_versions
+from docrepo.ui import meeting_start
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, set_fold
 from docrepo.ui.items_panel import AgendaPanel, ItemCards, OperatorHighlighter, RefPopup, _drop, task_colour, where_text
@@ -1695,6 +1696,7 @@ class CaptureWindow(QWidget):
             self._fill_meet_name()
         if self.expanded != self.meeting_on:
             self._set_expanded(self.meeting_on)
+        meeting_start.follow(self)  # a regular meeting's notes start from its topics (release 5.260, decision 1099)
         self.error.hide()
         self._clear_found()
         self.read_items()
@@ -1782,11 +1784,8 @@ class CaptureWindow(QWidget):
         if not target:
             return
         have = {line.strip() for line in self.content.plain().split("\n")}
-        open_items = m.open_items_for(target)
-        add = [f"Agenda: {a.note}" for a in open_items if not a.subject] + [f"#{m.task(a.subject).title}" for a in open_items if a.subject]
-        for a in open_items:
-            if a.subject:
-                self.ref_ids["#" + m.task(a.subject).title.lower()] = a.subject  # the heading names that very task
+        add, refs = meeting_topics.agenda_lines(m, target)  # as a regular meeting's start writes them (release 5.260)
+        self.ref_ids.update(refs)  # each heading names that very task
         add = [line for line in add if line not in have]
         if not add:
             self._fail("Every open item is in the notes already.", self.content)
@@ -2694,6 +2693,9 @@ class CaptureWindow(QWidget):
         # The agenda a new meeting's notes work through, brought by a Today meeting's row (release 5.223, decision 984):
         # a person's or a task's ID. Kept when Meeting is unticked or another task picked; a fresh window drops it.
         self.agenda_from: str | None = None
+        # A regular meeting's start (release 5.260, decision 1099; ``docrepo.ui.meeting_start``): the notes as it put them
+        # in, while they're still only that; None once they're the owner's, or with none put in.
+        self.topics_start: str | None = None
         # The pictures pasted in the content text (release 5.255, the design workspace's docs/mods/notes-tasks-plan.md,
         # release G, decision 1108): each one's PNG, by its name, the key of its line. Kept while the window's capture is,
         # so Undo can bring a line back; only those whose line is in the text are saved.
@@ -2760,6 +2762,7 @@ class CaptureWindow(QWidget):
             if meeting_agenda(m, before, self.agenda_from) != meeting_agenda(m, task_id, self.agenda_from):
                 self.agenda_ticks = {}
             self._fill_meet_name()
+            meeting_start.follow(self)  # its meeting's start, while the notes are empty or only the last one's (release 5.260)
         self._clear_found()
         self.error.hide()
         self.read_items()

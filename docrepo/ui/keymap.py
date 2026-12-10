@@ -82,9 +82,16 @@ EDITOR_KEYS = (
     ("Tab, Shift+Tab", "A list item in or out a level; also Alt+Shift+Right and Alt+Shift+Left"),
     ("Ctrl+Up, Ctrl+Down", "To the paragraph above or below; with Shift, selects as it goes"),
     ("Alt+Shift+Up, Alt+Shift+Down", "Moves the line up or down, with the list items under it"),
-    ("Ctrl+Alt+1, 2, 3", "Makes the line a heading at that level, which folds what's under it; Ctrl+Alt+0 makes it text again"),
+    ("Ctrl+Alt+1, 2", "Makes the line a heading, which folds what's under it: 1 a topic, 2 a subtopic under it; Ctrl+Alt+0 makes it "
+                      "text again. Level 3 is retired (release 5.260): one already there is bold words leading its line, and "
+                      "Ctrl+Alt+3 makes none"),
     ("Ctrl+Space", "In a heading: the headings already used at its level on the task and its project, then the stock headings; Tab or Down then Enter takes one"),
     ("Alt+Shift+-, Alt+Shift++", "Folds or opens the heading the caret is under; or click the arrow beside it"),
+    ("Alt+Shift+1, 2, 0 (notes page)", "Folds the page to a level, as OneNote: 1 its topics alone, 2 its topics and subtopics; "
+                                       "Alt+Shift+0 unfolds it all (release 5.260)"),
+    ("Ctrl+], Ctrl+[ (notes page)", "Zooms into the topic the caret is in, showing only its section, and back out where you "
+                                    "were; Esc comes out too, after an open drawer. Zoom in is also on a heading's fold "
+                                    "arrow's right-click, and the sticky line shows the way back (release 5.260)"),
     ("Ctrl+T", "Makes the line a tile, a task to make (its circle dashed): an empty line, a line's words, or each selected line; "
                "again on a tile to make, words again. In the capture window it's made at Save; on a notes page once the caret "
                "has left it (release 5.245)"),
@@ -164,7 +171,8 @@ WORK_WINDOW_KEYS = (
     ("Ctrl+Shift+F", "The browse tool, in front, with Search everything"),
     ("F5", "Reads docs.db again"),
     ("Alt+Left", "Back to this task's notes, from a parent, a subtask or a meeting picked"),
-    ("Esc", "Closes it. In the search box the first Esc clears it; in a day being typed, the first Esc leaves the day"),
+    ("Esc", "Closes it. In the search box the first Esc clears it; in a day being typed, the first Esc leaves the day; in "
+            "its notes, an open drawer closes first, then a zoomed topic comes back out (release 5.260)"),
     ("Ctrl+W", "Closes it, as the title bar does; its notes are saved and its size and place kept"),
 )
 #: The wheels' task search and file search (release 5.42), Recent captures (release 5.158) and the glossary lookup (release 5.172).

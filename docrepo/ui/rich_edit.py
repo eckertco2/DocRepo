@@ -17,9 +17,11 @@ Checklists (release 5.26, the notes page plan's decisions 86 and 91): Ctrl+1 (On
 ticks it, and a ticked line's words go grey. Enter after a ticked line starts an unticked one. They're kept as ``- [ ]``
 and ``- [x]``. The new look draws its own tick box over Qt's.
 
-Headings (release 5.28, mods log round 4), in a box that ``takes_headings``: Ctrl+Alt+1, 2 and 3 make the line a heading,
+Headings (release 5.28, mods log round 4), in a box that ``takes_headings``: Ctrl+Alt+1 and 2 make the line a heading,
 and Ctrl+Alt+0 text again, as on the notes page, or the format bar's Heading menu; Enter at a heading's end starts a line
-of text. They're kept as ``# ``, ``## `` and ``### `` (``docrepo.markup``). In a box that ``folds_here`` (the capture
+of text. They're kept as ``# `` and ``## `` (``docrepo.markup``). Level 3 is retired (release 5.260, the design workspace's
+``docs/mods/notes-tasks-plan.md``, release F: decision 1095): Ctrl+Alt+3 makes none, and a ``### `` line already in a text
+is drawn as bold words leading its line, kept as it is, folding nothing (``counted_level``, ``docrepo.nesting``). In a box that ``folds_here`` (the capture
 window's), each heading has an arrow beside it that folds the lines under it, down to the next heading at its level or
 above; Alt+Shift+- and Alt+Shift++ fold and unfold the section the caret is in, a folded heading says how many lines it
 holds, and the arrow keys pass over a folded section. Folds are only for the draft: everything folded is still saved.
@@ -52,7 +54,7 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontInfo, QFontMetri
                            QTextCharFormat, QTextCursor, QTextDocument, QTextFormat, QTextListFormat)
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QTextEdit, QToolButton, QWidget
 
-from docrepo import markup
+from docrepo import markup, nesting
 from docrepo.ui.icons import icon
 from docrepo.ui import text_links, text_pictures, tile_bubbles, tile_edit, tokens
 
@@ -69,8 +71,12 @@ KEYS = {"b": "Ctrl+B", "i": "Ctrl+I", "u": "Ctrl+U", "s": "Ctrl+-", "mark": "Ctr
 
 #: A heading block's user state while its section is folded (here and on the notes page).
 FOLDED = 1
-#: Each heading level's size above the text's, in points (here and on the notes page).
-HEADING_SIZES = {1: 3.5, 2: 1.5, 3: 0.5}
+#: Each heading level's size above the text's, in points (here and on the notes page). Level 3 is retired (release 5.260,
+#: decision 1095): one already in a text is drawn as bold words.
+HEADING_SIZES = {1: 3.5, 2: 1.5}
+#: What Ctrl+Alt+3 says since then.
+LEVEL_3_RETIRED = ("Level 3 headings are retired: Ctrl+Alt+1 makes a topic and Ctrl+Alt+2 a subtopic under it; for a line "
+                   "that leads with its words, make them bold (Ctrl+B).")
 #: The room left of the text for the fold arrows, while the box has a heading (release 5.28).
 GUTTER = 18
 
@@ -418,11 +424,17 @@ class RichEdit(QTextEdit):
     _heading_shut = False
 
     def topic_level(self, block) -> int:
-        """A topic heading's level (1 to 3), or 0 for any other line: text, or a day heading (``docrepo.topics``)."""
+        """A topic heading's level (1 or 2), or 0 for any other line: text, a day heading, or a retired level 3, bold words
+        since release 5.260 (decision 1095) (``docrepo.topics``)."""
         from docrepo import notes_page
 
         level = block.blockFormat().headingLevel()
-        return level if level in (1, 2, 3) and notes_page.day_of(block.text()) is None else 0
+        return level if level in nesting.LEVELS and notes_page.day_of(block.text()) is None else 0
+
+    def counted_level(self, block) -> int:
+        """The level a line counts at for folding (release 5.260, decision 1095): 1 or 2 for a heading, 0 for text and for a
+        retired level 3, drawn as bold words. The notes page counts a day line as none too (decision 1096)."""
+        return nesting.counted(block.blockFormat().headingLevel())
 
     def headings_markup(self) -> str:
         """The box's text as markup, which ``topics.sections`` reads for the box's own headings."""
@@ -857,8 +869,10 @@ class RichEdit(QTextEdit):
         return QFontInfo(self.font()).pointSizeF() or float(tokens.BODY)
 
     def style_heading(self, block) -> None:
-        """Give a heading its look (a little larger, semi-bold, room above), or a line of text back its own."""
-        level = block.blockFormat().headingLevel()
+        """Give a heading its look (a little larger, semi-bold, room above), or a line of text back its own. A retired level 3
+        (release 5.260, decision 1095) is bold words leading its line, at the text's size and spacing."""
+        stored = block.blockFormat().headingLevel()
+        level = nesting.counted(stored)
         bf = block.blockFormat()
         if level:
             bf.setTopMargin({1: 10, 2: 8}.get(level, 6) if block.previous().isValid() else 2)
@@ -880,7 +894,7 @@ class RichEdit(QTextEdit):
                 fmt.setFontWeight(QFont.Weight.DemiBold)
             else:
                 fmt.clearProperty(QTextFormat.Property.FontPointSize)
-                fmt.setFontWeight(QFont.Weight.Normal)
+                fmt.setFontWeight(QFont.Weight.Bold if stored else QFont.Weight.Normal)
             c.setPosition(pos)
             c.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
             c.setCharFormat(fmt)
@@ -889,6 +903,9 @@ class RichEdit(QTextEdit):
         if level:
             cf.setFontPointSize(self._base_points() + HEADING_SIZES.get(level, 0.5))
             cf.setFontWeight(QFont.Weight.DemiBold)
+        elif stored:
+            cf.clearProperty(QTextFormat.Property.FontPointSize)
+            cf.setFontWeight(QFont.Weight.Bold)
         else:
             cf.clearProperty(QTextFormat.Property.FontPointSize)
             cf.clearProperty(QTextFormat.Property.FontWeight)
@@ -903,9 +920,13 @@ class RichEdit(QTextEdit):
             self.headings_changed()
 
     def set_heading(self, level: int) -> None:
-        """Ctrl+Alt+1, 2 and 3 (OneNote's keys): the line, or each selected line, becomes a heading of that level;
-        Ctrl+Alt+0 makes it text again. A list item is left as it is."""
+        """Ctrl+Alt+1 and 2 (OneNote's keys): the line, or each selected line, becomes a heading of that level; Ctrl+Alt+0
+        makes it text again. A list item is left as it is. Ctrl+Alt+3 makes none since release 5.260 (decision 1095): it
+        says so."""
         if not self.takes_headings:
+            return
+        if level not in (0, *nesting.LEVELS):
+            self.message.emit(LEVEL_3_RETIRED)
             return
         cursor = self.textCursor()
         start, end = sorted((cursor.selectionStart(), cursor.selectionEnd()))
@@ -949,7 +970,7 @@ class RichEdit(QTextEdit):
     def headings_changed(self) -> None:
         """After an edit: the strip for the arrows while there's a heading, and the folds shown again. The strip is the
         box's own margin, not the text's, so it never becomes a step of Ctrl+Z."""
-        has = any(b.blockFormat().headingLevel() for b in self.blocks())
+        has = any(self.counted_level(b) for b in self.blocks())
         if has != self._gutter.isVisible():
             self.setViewportMargins(GUTTER if has else 0, 0, 0, 0)
             self._gutter.setVisible(has)
@@ -966,25 +987,25 @@ class RichEdit(QTextEdit):
             self._place_gutter()
 
     def heading_of(self, block):
-        """The nearest heading at or above ``block``."""
+        """The nearest heading at or above ``block`` that counts (level 1 or 2, release 5.260)."""
         b = block
-        while b.isValid() and not b.blockFormat().headingLevel():
+        while b.isValid() and not self.counted_level(b):
             b = b.previous()
         return b if b.isValid() else None
 
     def section_end(self, heading):
         """The last line of a heading's section: up to the next heading at its level or above."""
-        level, last, b = heading.blockFormat().headingLevel(), heading, heading.next()
-        while b.isValid() and not (b.blockFormat().headingLevel() and b.blockFormat().headingLevel() <= level):
+        level, last, b = self.counted_level(heading), heading, heading.next()
+        while b.isValid() and not (self.counted_level(b) and self.counted_level(b) <= level):
             last, b = b, b.next()
         return last
 
     def refold(self) -> None:
         """Show and hide lines from the headings' folds: a line is hidden under any folded heading above it at a higher
-        level. Only the lines that change are laid out again."""
+        level. Only the lines that change are laid out again. A retired level 3 folds nothing (release 5.260)."""
         lo = hi = hide_level = None
         for b in self.blocks():
-            level = b.blockFormat().headingLevel()
+            level = self.counted_level(b)
             if hide_level is not None and level and level <= hide_level:
                 hide_level = None
             visible = hide_level is None
@@ -1021,7 +1042,7 @@ class RichEdit(QTextEdit):
             return
         bound, b = 99, block.previous()
         while b.isValid() and bound > 1:
-            level = b.blockFormat().headingLevel()
+            level = self.counted_level(b)
             if level and level < bound:
                 if b.userState() == FOLDED:
                     b.setUserState(-1)
@@ -1064,7 +1085,7 @@ class RichEdit(QTextEdit):
     def heading_row_at(self, y: int):
         """The heading whose line is at height ``y`` (the viewport's, which the strip shares), if any."""
         b = self.cursorForPosition(QPoint(4, y)).block()
-        if b.isValid() and b.isVisible() and b.blockFormat().headingLevel():
+        if b.isValid() and b.isVisible() and self.counted_level(b):
             r = self.cursorRect(QTextCursor(b))
             if r.top() - 4 <= y <= r.bottom() + 4:
                 return b
@@ -1080,7 +1101,7 @@ class RichEdit(QTextEdit):
             if b.isVisible():
                 if layout.blockBoundingRect(b).top() - self.verticalScrollBar().value() > bottom:
                     return
-                if b.blockFormat().headingLevel():
+                if self.counted_level(b):
                     yield b
             b = b.next()
 
@@ -1386,7 +1407,7 @@ class RichEdit(QTextEdit):
         folded heading's section with it."""
         doc = self.document()
         end = doc.findBlockByNumber(last)
-        if end.blockFormat().headingLevel() and end.userState() == FOLDED:
+        if self.counted_level(end) and end.userState() == FOLDED:
             return first, self.section_end(end).blockNumber()
         level = self._level(doc.findBlockByNumber(first))
         b = end.next()
@@ -1895,12 +1916,12 @@ class FormatBar(QWidget):
             f = b.font()
             f.setBold(True)
             b.setFont(f)
-            b.setToolTip("Heading (Ctrl+Alt+1, 2 or 3; Ctrl+Alt+0 for text). A heading folds what's under it.")
+            b.setToolTip("Heading (Ctrl+Alt+1 for a topic, 2 for a subtopic; Ctrl+Alt+0 for text). A heading folds what's under it.")
             b.setAccessibleName("Heading")
             b.setCheckable(True)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             heading_menu = QMenu(self)
-            for level, name in ((1, "Heading 1"), (2, "Heading 2"), (3, "Heading 3"), (0, "Text")):
+            for level, name in ((1, "Heading 1"), (2, "Heading 2"), (0, "Text")):  # level 3 retired (release 5.260, decision 1095)
                 heading_menu.addAction(f"{name}\tCtrl+Alt+{level}", lambda n=level: (edit.set_heading(n), self.sync()))
             b.setMenu(heading_menu)
             b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -1943,7 +1964,7 @@ class FormatBar(QWidget):
                   "ul": lst is not None and lst.format().style() not in NUMBERED and not e.is_check(e.textCursor().block()),
                   "ol": lst is not None and lst.format().style() in NUMBERED, "check": e.is_check(e.textCursor().block())}
         if "heading" in self.buttons:
-            level = e.textCursor().block().blockFormat().headingLevel()
+            level = e.counted_level(e.textCursor().block())
             states["heading"] = bool(level)
             states["b"] = states["b"] and not level  # a heading's own weight isn't bold
         for key, on in states.items():

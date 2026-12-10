@@ -244,9 +244,10 @@ def outline_pages(m: Model, here: str, also: str | None = None, stop_at_projects
 
 
 def page_entries(m: Model, page: str) -> list[Entry]:
-    """A page's lines of the outline: its name, then its days and headings a level under it."""
+    """A page's lines of the outline: its name, then its days and headings a level under it. A retired level 3 (release
+    5.260, decision 1095) is bold words, no heading: it's left out, each entry keeping its number among ``headings``."""
     out = [Entry(page, 1, False, m.task(page).title)]
-    out += [Entry(page, level + 1, day, text, i) for i, (level, day, text) in enumerate(headings(m.pages.get(page, "")))]
+    out += [Entry(page, level + 1, day, text, i) for i, (level, day, text) in enumerate(headings(m.pages.get(page, ""))) if level < 3]
     return out
 
 

@@ -5,7 +5,7 @@
 that start each capture's block, and file lines. It's as tall as its text: the task page's one scroll holds it, with
 the facts above and the history below (``task_pane``).
 
-- **Headings** (decision 118): Ctrl+Alt+1, 2 and 3, OneNote's keys, make the line a heading; Ctrl+Alt+0 makes it text
+- **Headings** (decision 118): Ctrl+Alt+1 and 2, OneNote's keys, make the line a heading; Ctrl+Alt+0 makes it text
   again. Alt+Shift+D adds today's date as a heading at the caret (decision 110). Each heading folds, from the arrow
   beside it, or Alt+Shift+- and Alt+Shift++ for the section the caret is in. A folded heading says how many captures
   (or lines) it holds, and the arrow keys pass over its section. Which headings are folded is kept for each task.
@@ -55,6 +55,14 @@ the facts above and the history below (``task_pane``).
 - **A made tile's drawers** (release 5.259, release C: decision 1092): its Notes and Updates marks at its line's right end,
   on hover and while it's open, and the read-only drawer a mark or Alt+Down opens under its line (``drawers``, a
   ``tile_drawer.Drawers``, with ``drawer_of`` and ``all_updates`` set by the browse window). Alt+Up and Esc close it.
+- **One way to nest** (release 5.260, release F: decisions 1094 to 1098, ``docrepo.nesting``): headings count at levels 1
+  and 2 (``counted_level``), a topic and a subtopic; a level 3 already on a page is bold words leading its line, and
+  Ctrl+Alt+3 makes none. On the quiet page a day heading is a **day line**, its date small and grey with a hairline after
+  it, no level for folding, the outline or a topic's reach; with Show what DocRepo added on it's a heading, as before. The
+  page keeps ``###`` and ``# Tue 10 Nov 2026`` as they are. Alt+Shift+1 and 2 fold the page to that level, Alt+Shift+0
+  unfolds it (``fold_to``). Ctrl+], or Zoom in on a heading's arrow (its right-click), shows only that topic's section,
+  and Ctrl+[ or Esc comes back out (``zoom``, a ``topic_zoom.Zoom``); ``where`` gives the day and topic a line is at, for
+  the sticky line.
 """
 from __future__ import annotations
 
@@ -67,22 +75,22 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QTextBlockFormat, QTextCharFormat,
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QTextBlockFormat, QTextCharFormat,
                            QTextCursor, QTextDocument, QTextFormat, QTextImageFormat, QTextLength, QTextListFormat, QTextTable,
                            QTextTableFormat)
 from PySide6.QtWidgets import QMenu, QSizePolicy, QTextEdit, QWidget
 
-from docrepo import markup, notes_page, quiet_notes, tile_fields
+from docrepo import markup, nesting, notes_page, quiet_notes, tile_fields
 from docrepo.detail import files_text, run_files
 from docrepo.links import ADDRESS, read_address
 from docrepo.notes_page import Line
 from docrepo import task_tile
 from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import text_links, tile_drawer, tile_edit, tokens
+from docrepo.ui import text_links, tile_drawer, tile_edit, tokens, topic_zoom
 from docrepo.ui.icons import icon, tinted
-from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
+from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, LEVEL_3_RETIRED, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
 LEFT = 28   # the gutter beside the page, where the fold arrows and the captures' marks go
 MARK = 14
@@ -168,6 +176,10 @@ class NotesEdit(RichEdit):
     details_toggled = Signal(bool)
     #: An Updates drawer's All updates (release 5.259, decision 1092): its tile's task, to open with its History unfolded.
     all_updates = Signal(str)
+    #: A zoom into a topic (release 5.260, decision 1098) about to change, in (True) or out (False), and changed: the pane
+    #: keeps the place and says the way back on the sticky line.
+    zooming = Signal(bool)
+    zoom_changed = Signal()
     takes_pictures = True
     takes_tiles = True  # Ctrl+T (release 5.245)
     takes_headings = True  # the format bar's Heading menu (release 5.28); the page folds its headings itself
@@ -238,6 +250,8 @@ class NotesEdit(RichEdit):
         self._pages = 0  # how many pages were put in, so a making knows the page it read is still there
         self.task_details = False  # release 5.248 (decision 1091): set per page by the browse window
         self.drawers = tile_drawer.Drawers(self)  # a made tile's Notes and Updates (release 5.259, decision 1092)
+        self.zoom = topic_zoom.Zoom(self)  # one topic's section alone (release 5.260, decision 1098)
+        self.zoom_room = 0  # while zoomed, the box's least height: room for its heading to scroll to the top (the task page's)
         doc = self.document()
         doc.documentLayout().documentSizeChanged.connect(lambda _: self._fit())
         doc.contentsChange.connect(self._contents_change)
@@ -302,6 +316,55 @@ class NotesEdit(RichEdit):
                 ref[0], "attachment" if block.textList() is not None else "file")
         return "text"
 
+    # ---- one way to nest (release 5.260, the notes tasks plan's release F: decisions 1094 to 1098) ----
+    @staticmethod
+    def is_day(block) -> bool:
+        """Whether ``block`` is a day heading, "# Tue 10 Nov 2026"."""
+        return bool(block.blockFormat().headingLevel()) and notes_page.day_of(block.text()) is not None
+
+    def day_line(self, block) -> bool:
+        """Whether ``block`` is drawn as a day line (decision 1096): a day heading on the page that shows only the notes."""
+        return self.quiet and self.is_day(block)
+
+    def counted_level(self, block) -> int:
+        """The level a line counts at for folding, the outline and a topic's reach (decisions 1095 and 1096): 1 or 2 for a
+        heading, 0 for text, a retired level 3 and a day line."""
+        level = block.blockFormat().headingLevel()
+        return nesting.counted(level, level != 0 and notes_page.day_of(block.text()) is not None, self.quiet)
+
+    def where(self, block) -> tuple[date | None, list[str]]:
+        """The day and the topic path ``block`` is at (decision 1097): the sticky line's "Thu 3 Dec › Vendor quotes". With
+        Show what DocRepo added on, a day heading ends the topics above it, as it does their reach, so the path stops there."""
+        def above():
+            b = block
+            while b.isValid():
+                if self.is_day(b):
+                    yield 0, b.text(), notes_page.day_of(b.text())
+                    if not self.quiet:
+                        return
+                else:
+                    yield self.counted_level(b), b.text(), None
+                b = b.previous()
+        return nesting.where(above())
+
+    def fold_to(self, level: int) -> None:
+        """Alt+Shift+1 and 2 (decision 1094): the page folded to that level, every heading at it or deeper folded and those
+        above it open; Alt+Shift+0 (``level`` 0): every heading open. Kept for the task, as any fold is."""
+        for b in self.blocks():
+            lv = self.counted_level(b)
+            if lv:
+                b.setUserState(FOLDED if nesting.folded_at(lv, level) else -1)
+        self.refold()
+        self.folds_changed.emit()
+        if self.zoom.depth and level:
+            self.message.emit("Folded inside the topic you're zoomed into. Ctrl+[ or Esc comes back out.")
+
+    def list_open(self) -> bool:
+        """Whether a list is open at the caret (the heading list's, or the window's @ and # list): its Esc comes first."""
+        if self._heading_list is not None and self._heading_list.isVisible():
+            return True
+        return bool(self.other_list_open is not None and self.other_list_open())
+
     def links_here(self, block) -> bool:
         """Whether a line's words can be a link (release 5.257): a line of text's only, not a heading's, a caption's, a
         file's, a tile's or a table's."""
@@ -331,10 +394,11 @@ class NotesEdit(RichEdit):
         return self.quiet and block.blockNumber() in self._hidden
 
     def _quiet_layout(self) -> None:
-        """What the quiet page leaves out, and where each run of files' paperclip goes (decisions 891 to 894): day headings,
-        captions, set lines and lead lines; an update-only capture's block as DocRepo added it; and each run of file and
-        attachment lines (an attachment with its description) whose paperclip has a line to go beside. A file put on the page
-        since it was set stays a line, for its description to be typed."""
+        """What the quiet page leaves out, and where each run of files' paperclip goes (decisions 891 to 894): captions, set
+        lines and lead lines; an update-only capture's block as DocRepo added it; and each run of file and attachment lines
+        (an attachment with its description) whose paperclip has a line to go beside. A file put on the page since it was
+        set stays a line, for its description to be typed. Since release 5.260 (decision 1096, amending 892's no dates) a day
+        heading is drawn as a day line, unless nothing under it shows (a day of updates alone): then it's left out too."""
         self._hidden, self._clips, self._run_lines = set(), {}, set()
         if self.show_added:
             return
@@ -345,7 +409,7 @@ class NotesEdit(RichEdit):
         i, n = 0, len(blocks)
         while i < n:
             b, k = blocks[i], kinds[i]
-            if (k == "heading" and notes_page.day_of(b.text()) is not None) or k in ("set", "lead"):
+            if k in ("set", "lead"):
                 hidden.add(i)
             elif k == "caption":
                 hidden.add(i)
@@ -371,6 +435,16 @@ class NotesEdit(RichEdit):
             else:
                 self._clips.setdefault(carrier, []).extend(r for r in run if kinds[r] in ("file", "attachment"))
                 self._run_lines.update(run)
+        # A day line shows while a line of its day shows (decision 1096): words, a picture, a tile or a table's.
+        day, shown = None, False
+        for i in range(n + 1):
+            if i == n or (kinds[i] == "heading" and self.is_day(blocks[i])):
+                if day is not None and not shown:
+                    hidden.add(day)
+                day, shown = (i, False) if i < n else (None, False)
+            elif day is not None and i not in hidden and (kinds[i] not in ("text", "heading") or blocks[i].text().strip()
+                                                          or (kinds[i] == "heading" and self.counted_level(blocks[i]))):
+                shown = True
         self._hidden = hidden
 
     def _is_fresh(self, block) -> bool:
@@ -517,26 +591,34 @@ class NotesEdit(RichEdit):
         return self.page()
 
     def ends_reach(self, block) -> bool:
-        """A day heading, a caption or a lead line ends a topic heading's reach (decision 708)."""
+        """A day heading, a caption or a lead line ends a topic heading's reach (decision 708); a day line doesn't, since
+        release 5.260 (decision 1096): it's a landmark, not a level."""
+        if self.day_line(block):
+            return self.kind(block) in ("caption", "lead")
         return super().ends_reach(block) or self.kind(block) in ("caption", "lead")
 
     def heading_of(self, block):
-        """The nearest heading at or above ``block``."""
+        """The nearest heading at or above ``block`` that counts (``counted_level``)."""
         b = block
-        while b.isValid() and not b.blockFormat().headingLevel():
+        while b.isValid() and not self.counted_level(b):
             b = b.previous()
         return b if b.isValid() else None
 
     def section_end(self, heading):
-        level, last, b = heading.blockFormat().headingLevel(), heading, heading.next()
-        while b.isValid() and not (b.blockFormat().headingLevel() and b.blockFormat().headingLevel() <= level):
+        """The last line a heading reaches: up to the next heading that counts at its level or above."""
+        level, last, b = self.counted_level(heading), heading, heading.next()
+        while b.isValid() and not ((lv := self.counted_level(b)) and lv <= level):
             last, b = b, b.next()
         return last
 
     # ---- formats ----
     def _block_format(self, kind: str, level: int = 0, day: bool = False) -> QTextBlockFormat:
         f = QTextBlockFormat()
-        if kind == "heading":
+        if kind == "heading" and not day and level not in nesting.LEVELS:  # a retired level 3: a line of text (1095)
+            f.setHeadingLevel(level)
+            f.setBottomMargin(2)
+            f.setLineHeight(130, PROPORTIONAL)
+        elif kind == "heading":
             f.setHeadingLevel(level)
             f.setTopMargin(16 if day else {1: 16, 2: 10}.get(level, 8))  # a day: a small label with air above (release 5.186)
             f.setBottomMargin(4)
@@ -559,6 +641,8 @@ class NotesEdit(RichEdit):
             f.setFontPointSize(tokens.LABEL)
             f.setFontWeight(QFont.Weight.DemiBold)
             f.setForeground(_faint())
+        elif kind == "heading" and level not in nesting.LEVELS:  # a retired level 3: bold words leading its line (1095)
+            f.setFontWeight(QFont.Weight.Bold)
         elif kind == "heading":
             f.setFontPointSize(tokens.BODY + HEADING_SIZES.get(level, 0.5))
             f.setFontWeight(QFont.Weight.DemiBold)
@@ -1174,6 +1258,10 @@ class NotesEdit(RichEdit):
         if tile is not None:
             self.tile_menu.emit(self.ref_of(tile)[1], event.globalPos())
             return
+        h = self.heading_row_at(event.pos()) if event.pos().x() < LEFT else None
+        if h is not None:  # a heading's fold arrow (release 5.260, decision 1098): fold, and zoom in or out
+            self._arrow_menu(h, event.globalPos())
+            return
         c = self.cursorForPosition(event.pos())
         table = c.currentTable()
         menu = self.createStandardContextMenu(event.pos())
@@ -1217,6 +1305,18 @@ class NotesEdit(RichEdit):
             menu.addAction("Bring the lines back", lambda key=pair[1]: self.bring_back.emit(key))
         self._menu = menu  # kept, so tests can reach it
         menu.popup(event.globalPos())
+
+    def _arrow_menu(self, heading, at: QPoint) -> None:
+        """A heading's fold arrow's right-click (decision 1098): Fold or Unfold, Zoom in on its topic, and Zoom out while
+        zoomed."""
+        menu = QMenu(self)
+        menu.addAction("Unfold" if heading.userState() == FOLDED else "Fold", lambda: self.toggle_fold(heading))
+        if heading != self.zoom.heading():
+            menu.addAction("Zoom in\tCtrl+]", lambda: self.zoom.zoom_in(heading))
+        if self.zoom.depth:
+            menu.addAction("Zoom out\tCtrl+[", self.zoom.zoom_out)
+        self._menu = menu  # kept, so tests can reach it
+        menu.popup(at)
 
     # ---- pictures and files put on the page (release 5.27, decisions 124 to 126) ----
     def _image_format(self, name: str, document_id: str) -> QTextImageFormat:
@@ -1279,6 +1379,7 @@ class NotesEdit(RichEdit):
             self.bubbles.close()  # a bubble open on the page before goes with it (release 5.248)
         self.drawers.close_all(strip=False)  # and its drawers, its lines going (release 5.259)
         self.drawers.forget()
+        self.zoom.clear()  # and its zoom (release 5.260)
         self._fresh = set()
         self._in_tile, self._pages = None, self._pages + 1
         doc = self.document()
@@ -1301,7 +1402,7 @@ class NotesEdit(RichEdit):
         c.endEditBlock()
         wanted = set(folds)
         for b in self.blocks():
-            if b.blockFormat().headingLevel() and self.fold_key(b) in wanted:
+            if b.blockFormat().headingLevel() in nesting.LEVELS and self.fold_key(b) in wanted:  # a level 3 folds no more
                 b.setUserState(FOLDED)
         doc.setUndoRedoEnabled(True)
         doc.setModified(False)
@@ -1569,6 +1670,8 @@ class NotesEdit(RichEdit):
         hides most of a page at once and the box is fitted twice in one go."""
         m = self.viewportMargins()
         h = int(self.document().size().height()) + 2 * self.frameWidth() + m.top() + m.bottom()
+        if self.zoom.depth:
+            h = max(h, self.zoom_room)
         if h != self.height():
             self.setFixedHeight(max(h, 64))
 
@@ -1663,20 +1766,27 @@ class NotesEdit(RichEdit):
         return f"{block.blockFormat().headingLevel()}:{' '.join(block.text().split())}"
 
     def folds(self) -> list[str]:
-        return [self.fold_key(b) for b in self.blocks() if b.blockFormat().headingLevel() and b.userState() == FOLDED]
+        """The folded headings' keys, kept for the task: a day's too while it's a day line, so its fold is kept for the page
+        with Show what DocRepo added on (release 5.260)."""
+        return [self.fold_key(b) for b in self.blocks() if b.blockFormat().headingLevel() in nesting.LEVELS and b.userState() == FOLDED]
 
     def refold(self) -> None:
         """Show and hide blocks from the headings' folds: a block is hidden under any folded heading above it at a
         higher level. Only the blocks that change are laid out again. The quiet page's own hidden blocks (release 5.201,
-        ``_quiet_layout``) are hidden whatever the folds say, and a day heading hidden so doesn't fold what's under it."""
+        ``_quiet_layout``) are hidden whatever the folds say, and a day line folds nothing (release 5.260); so is what a zoom
+        leaves out (``zoom``), a caret it would leave out zooming it out first."""
         doc = self.document()
         self._quiet_layout()
+        self.zoom.keep_caret()
+        span = self.zoom.span()
         lo, hi, hide_level = None, None, None
         for b in self.blocks():
-            level = b.blockFormat().headingLevel()
+            level = self.counted_level(b)
             if hide_level is not None and level and level <= hide_level:
                 hide_level = None
-            visible = hide_level is None and not self.tucked(b) and b.blockNumber() not in self._hidden
+            n = b.blockNumber()
+            visible = (hide_level is None and not self.tucked(b) and n not in self._hidden
+                       and (span is None or span[0] <= n <= span[1]))
             if b.isVisible() != visible:
                 b.setVisible(visible)
                 lo = b.position() if lo is None else lo
@@ -1719,18 +1829,19 @@ class NotesEdit(RichEdit):
 
     def fold_all(self, fold: bool) -> None:
         for b in self.blocks():
-            if b.blockFormat().headingLevel():
+            if self.counted_level(b):
                 b.setUserState(FOLDED if fold else -1)
         self.refold()
         self.folds_changed.emit()
 
     def reveal(self, block) -> bool:
-        """Unfold every heading that hides ``block``. Says whether any did."""
+        """Unfold every heading that hides ``block``, and zoom out as far as it takes (release 5.260). Says whether any did."""
         if block.isVisible():
             return False
+        self.zoom.out_to(block)
         bound, b = 99, block.previous()
         while b.isValid() and bound > 1:
-            level = b.blockFormat().headingLevel()
+            level = self.counted_level(b)
             if level and level < bound:
                 if b.userState() == FOLDED and not self.hidden_here(b):  # a hidden day heading folds nothing (5.201)
                     b.setUserState(-1)
@@ -1746,14 +1857,14 @@ class NotesEdit(RichEdit):
     # ---- ways down a long page (release 5.86, the task pane review's R9 and decision P7) ----
     def outline(self, every: bool = False) -> list[tuple]:
         """Every heading on the page in order, for Jump to: (block, level, whether it's a day), those under a fold too.
-        The quiet page's lists its own headings only (release 5.201, decision 892), unless ``every``."""
+        The quiet page's lists its own headings only (release 5.201, decision 892); since release 5.260 only the headings
+        that count, levels 1 and 2 (decision 1095), its day lines none (1096). ``every``: every heading, as the page keeps
+        them (the workspace counts them so)."""
         out = []
         for b in self.blocks():
             level = b.blockFormat().headingLevel()
-            if level:
-                day = notes_page.day_of(b.text()) is not None
-                if every or not (day and self.quiet):
-                    out.append((b, level, day))
+            if level and (every or self.counted_level(b)):
+                out.append((b, level, notes_page.day_of(b.text()) is not None))
         return out
 
     def landmarks(self) -> list[tuple[int, int, bool, str]]:
@@ -1913,19 +2024,39 @@ class NotesEdit(RichEdit):
         return f"{lines} line{'s' if lines != 1 else ''}"
 
     def _cursor_moved(self) -> None:
-        if not (self._moving or self._quiet) and not self.textCursor().block().isVisible():
-            self.reveal(self.textCursor().block())
+        if self._moving or self._quiet or self.textCursor().block().isVisible():
+            return
+        b = self.textCursor().block()
+        if self.zoom.depth and not self.zoom.shows(b):
+            self._keep_in_zoom(b)
+            return
+        self.reveal(b)
+
+    def _keep_in_zoom(self, b) -> None:
+        """A key or a click that would take the caret out of the topic zoomed into (release 5.260): it stays at the topic's
+        nearest end, its selection kept. Going to a line elsewhere (Jump to, the outline, a capture) zooms out first."""
+        lo, hi = self.zoom.span()
+        doc, c = self.document(), self.textCursor()
+        if b.blockNumber() > hi:
+            t = doc.findBlockByNumber(hi)
+            while t.isValid() and t.blockNumber() > lo and not t.isVisible():
+                t = t.previous()
+            pos = t.position() + t.length() - 1
+        else:
+            pos = doc.findBlockByNumber(lo).position()
+        c.setPosition(pos, QTextCursor.MoveMode.KeepAnchor if c.hasSelection() else QTextCursor.MoveMode.MoveAnchor)
+        self._moving = True
+        self.setTextCursor(c)
+        self._moving = False
 
     # ---- headings ----
     def add_today_heading(self) -> None:
         """Alt+Shift+D (decision 110): today's heading at the caret. With day headings on, the day's captures go under it."""
         title = notes_page.day_title(date.today())
         existing = next((b for b in self.blocks() if self.kind(b) == "heading" and b.text().strip() == title), None)
-        if self.quiet and existing is not None:  # release 5.201 (decision 892): the page draws no days, the owner's among them
-            self.message.emit(f"{title} is already on the page. Days show with Notes ⋯ → Show what DocRepo added.")
+        if existing is not None and self.hidden_here(existing):  # a day line with nothing under it that shows (release 5.260)
+            self.message.emit(f"{title} is already on the page; what's under it shows with Notes ⋯ → Show what DocRepo added.")
             return
-        if self.quiet:
-            self.message.emit(f"{title} is on the page, under the caret. Days show with Notes ⋯ → Show what DocRepo added.")
         if existing is not None:
             self.reveal(existing)
             c = QTextCursor(existing)
@@ -1949,9 +2080,13 @@ class NotesEdit(RichEdit):
         self._restructure.start()
 
     def set_heading(self, level: int) -> None:
-        """Ctrl+Alt+1, 2 and 3 (OneNote's keys, decision 118): the line becomes a heading of that level, which folds;
-        Ctrl+Alt+0 makes it text again. A caption, a file line and a list item are left as they are. What's typed next
-        has the line's new look at once, on an empty line too (release 5.197, decision 874)."""
+        """Ctrl+Alt+1 and 2 (OneNote's keys, decision 118): the line becomes a heading of that level, which folds;
+        Ctrl+Alt+0 makes it text again; Ctrl+Alt+3 says level 3 is retired (release 5.260, decision 1095). A caption, a
+        file line and a list item are left as they are. What's typed next has the line's new look at once, on an empty line
+        too (release 5.197, decision 874)."""
+        if level not in (0, *nesting.LEVELS):  # level 3 retired (release 5.260, decision 1095)
+            self.message.emit(LEVEL_3_RETIRED)
+            return
         c = self.textCursor()
         b = c.block()
         if self.kind(b) in (*LINKED, "tile") or b.textList() is not None:
@@ -2087,7 +2222,7 @@ class NotesEdit(RichEdit):
         """Lines ``first`` to ``last``, with the list items under the last of them, or a folded heading's section."""
         doc = self.document()
         b = doc.findBlockByNumber(last)
-        if b.blockFormat().headingLevel() and b.userState() == FOLDED:
+        if self.counted_level(b) and b.userState() == FOLDED:
             return first, self.section_end(b).blockNumber()
         return super()._unit(first, last)
 
@@ -2097,7 +2232,7 @@ class NotesEdit(RichEdit):
         if b.isVisible():
             return n
         h = b
-        while h.isValid() and not (h.isVisible() and h.blockFormat().headingLevel()):
+        while h.isValid() and not (h.isVisible() and self.counted_level(h)):
             h = h.previous()
         return h.blockNumber() if h.isValid() else n
 
@@ -2123,7 +2258,9 @@ class NotesEdit(RichEdit):
                 b = b.previous() if step > 0 else b.next()
         if not b.isValid():
             return
-        pos = b.position() if step > 0 and b.position() > c.position() else b.position() + b.length() - 1
+        # The near end of the line it lands on: past what's hidden, or back from an end with nothing that shows beyond it
+        # (a zoom's, release 5.260), where it stays.
+        pos = b.position() if b.position() > c.position() else b.position() + b.length() - 1
         c.setPosition(pos, QTextCursor.MoveMode.KeepAnchor if keep else QTextCursor.MoveMode.MoveAnchor)
         self._moving = True
         self.setTextCursor(c)
@@ -2134,6 +2271,13 @@ class NotesEdit(RichEdit):
             # Alt+Down, Alt+Up and Esc on a made tile (release 5.259, decision 1092): its drawers, before any shortcut.
             if event.type() == QEvent.Type.KeyPress:
                 self.drawers.key(event)
+            event.accept()
+            return True
+        if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and self.zoom.claims(event):
+            # Alt+Shift+0, 1 and 2, Ctrl+] and Ctrl+[, and while zoomed Esc (release 5.260, decisions 1094 and 1098): after a
+            # drawer's Esc, before any shortcut, so a work window's Esc doesn't close it while a topic is zoomed into.
+            if event.type() == QEvent.Type.KeyPress:
+                self.zoom.key(event)
             event.accept()
             return True
         return super().event(event)
@@ -2540,7 +2684,7 @@ class NotesEdit(RichEdit):
 
     def heading_row_at(self, pos: QPoint):
         b = self.cursorForPosition(QPoint(LEFT + 4, pos.y())).block()
-        if b.isValid() and b.isVisible() and b.blockFormat().headingLevel():
+        if b.isValid() and b.isVisible() and self.counted_level(b):
             r = self._row(b)
             if r.top() - 4 <= pos.y() <= r.bottom() + 4:
                 return b
@@ -2784,8 +2928,12 @@ class NotesEdit(RichEdit):
             if b.isVisible():
                 if layout.blockBoundingRect(b).top() > area.bottom():
                     break
-                if b.blockFormat().headingLevel():
+                if self.counted_level(b):
                     self._paint_heading(p, b, small)
+                elif self.day_line(b):
+                    self._paint_day_line(p, b)
+                elif b.blockFormat().headingLevel():
+                    pass  # a retired level 3: its bold words, no arrow (release 5.260)
                 else:
                     m = self.mark_of(b)
                     if m is not None:
@@ -2816,6 +2964,17 @@ class NotesEdit(RichEdit):
             if bottom > top:
                 p.fillRect(QRectF(0, top - dy, self.viewport().width(), bottom - top),
                            QColor(tokens.colour("content")))
+
+    def _paint_day_line(self, p: QPainter, b) -> None:
+        """A day line (release 5.260, decision 1096): its date, drawn as the text, then a hairline to the page's right edge."""
+        r = self._row(b)
+        line = b.layout().lineAt(0)
+        x = r.left() + line.naturalTextWidth() + 10
+        right = self.viewport().width() - self.document().documentMargin()
+        if right > x:
+            y = round(r.center().y()) + 0.5
+            p.setPen(QPen(QColor(tokens.colour("stroke")), 1))
+            p.drawLine(QPointF(x, y), QPointF(right, y))
 
     def _paint_heading(self, p: QPainter, b, small: QFont) -> None:
         r = self._row(b)
