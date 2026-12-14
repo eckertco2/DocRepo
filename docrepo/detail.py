@@ -2249,7 +2249,15 @@ class Pages:
         rows = [("Saved", esc(f"{self.long(c.saved)} {c.saved[11:16]}")), ("Source", esc(SOURCE_NAMES.get(c.source, c.source))),
                 ("Capture types", esc(", ".join(TYPE_NAMES[k] for k in c.types) or "None")), ("What Save did", self.what_save_did(c))]
         if c.filed:
-            rows.append(("Filed", esc(f"{self.long(c.filed)} {c.filed[11:16]}")))
+            # How a sort filed it, and the words that decided it (release 5.264, the email intake's decision 1223).
+            how = []
+            if self.conn is not None:
+                from docrepo.sort_apply import how_filed
+
+                how = how_filed(self.conn, self.m, c.id)
+            filed = esc(f"{self.long(c.filed)} {c.filed[11:16]}")
+            rows.append(("Filed", filed + "".join(f"<br>{esc(words)}" for name, words in how if name == "Filed")))
+            rows += [(name, f"<i>{esc(words)}</i>") for name, words in how if name != "Filed"]
         changes = [e for e in self.m.status if e.via == c.id]
         if changes:
             rows.append(("Changes", "<br>".join(esc(f"{shown_name(e.field)}: {e.from_value or 'None'} → {e.to_value or 'None'}") for e in changes)))

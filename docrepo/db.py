@@ -26,7 +26,7 @@ from docrepo.safe_fs import SafeFS
 log = logging.getLogger(__name__)
 
 DB_FILE = Path("System") / "docs.db"
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 #: How long, in seconds, a statement waits for docs.db while another connection holds it (SQLite's busy timeout, release
 #: 5.102) before it gives up with "database is locked". A backup's copy holds it for as long as the copy takes. Python's
 #: own default is 5 seconds.
@@ -762,6 +762,45 @@ CREATE TABLE glossary_rows (
 -- tasks.set_project, which logs it as "Project". A routine, a meeting or a collection keeps a mark unseen (decision 994).
 ALTER TABLE tasks ADD COLUMN project INTEGER NOT NULL DEFAULT 0 CHECK (project IN (0, 1));
 """ + DAY_ONE_PROJECTS,
+    33: """
+-- The sort (release 5.264, the design workspace's docs/mods/email-intake-plan.md, decision 1215): each sort file DocRepo
+-- found in Copilot's folder, checked and kept in Imports (its name there), by its text's digest, so a file is applied
+-- once. sorted_at is the file's own, found when DocRepo found it, failed the check's code for a file it couldn't use, and
+-- undone when the batch Undo ran. Written only by docrepo.sort_apply.
+CREATE TABLE sorts (
+    id        INTEGER PRIMARY KEY,
+    file      TEXT NOT NULL,
+    digest    TEXT NOT NULL UNIQUE,
+    sorted_at TEXT NOT NULL DEFAULT '',
+    found     TEXT NOT NULL,
+    failed    TEXT,
+    undone    TEXT
+);
+-- Each record of a sort file, in its list's order (pos from 0): the email capture it names, the record as the check kept
+-- it (JSON), and what became of it. An email is filed or aside (at once, sure), waiting, accepted or changed (filed in
+-- the review), left (left unfiled), gone (filed or discarded by hand before its turn) or replaced (a later sort came
+-- while it waited). A decision or a task is waiting, made, left (not made) or replaced. A record the check dropped that
+-- the review can't act on is dropped. An Undo puts an item back to waiting, so undone is allowed and not written yet.
+-- chosen is the task it was filed to when that isn't the proposal's, or a decision's or task's changes (JSON). made is
+-- the capture, task or wait the review made (C004230, T000512, W:41). moved is the saved files a filing moved (JSON
+-- pairs, the task's file then the capture folder's, relative to the data root). at is when it last changed.
+CREATE TABLE sort_items (
+    sort     INTEGER NOT NULL REFERENCES sorts(id),
+    part     TEXT NOT NULL CHECK (part IN ('email', 'decision', 'task')),
+    pos      INTEGER NOT NULL,
+    capture  TEXT,
+    proposal TEXT NOT NULL DEFAULT '{}',
+    state    TEXT NOT NULL CHECK (state IN ('filed', 'aside', 'waiting', 'accepted', 'changed', 'left', 'undone', 'gone',
+                                            'replaced', 'made', 'dropped')),
+    chosen   TEXT,
+    made     TEXT,
+    moved    TEXT,
+    at       TEXT,
+    PRIMARY KEY (sort, part, pos)
+);
+CREATE INDEX sort_items_capture ON sort_items (capture);
+CREATE INDEX sort_items_state ON sort_items (state);
+""",
 }
 
 

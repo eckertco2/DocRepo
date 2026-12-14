@@ -20,9 +20,12 @@ as the meeting check reads a normalize file (``docrepo.meeting_check``, decision
   aside, whole words), never its subject or its quoted history. A record that fails is dropped and counted by the first
   reason found, and the rest are kept.
 
-The file is an LLM's: data, never instructions. In this release nothing in it is acted on: ``sort-check`` prints its
-counts (``report_lines``), and a later release (the plan's D) applies and reviews what's kept. A reason is a code, never
-the file's words, so the counts can be printed and logged.
+The file is an LLM's: data, never instructions. ``sort-check`` prints its counts (``report_lines``) and acts on
+nothing; since release 5.264 (the plan's D, decisions 1215 to 1226) ``docrepo.sort_apply`` applies what's kept that's
+sure and puts the rest to the owner in the sort's review. A reason is a code, never the file's words, so the counts can be
+printed and logged; ``REASON_WORDS`` gives each code's sentence for the review and the toast (decision 1226), and a
+dropped record keeps its own capture's and task's IDs (``Dropped.capture`` and ``task``) when they can be read, so the
+review can list a dropped email.
 """
 from __future__ import annotations
 
@@ -66,6 +69,54 @@ NOT_UNFILED, DUPLICATE, BAD_PLACE = "not-unfiled", "duplicate", "bad-place"
 UNKNOWN_TASK, NOT_OPEN, NOT_A_PROJECT = "unknown-task", "not-open", "not-a-project"
 BAD_CONFIDENCE, TOO_LONG, NOT_IN_FILE = "bad-confidence", "too-long", "not-in-file"
 UNKNOWN_PERSON, BAD_DATE, BAD_KIND, QUOTE_NOT_FOUND = "unknown-person", "bad-date", "bad-kind", "quote-not-found"
+
+#: Each code's sentence (release 5.264, decision 1226), for the sort's review and its toast: what the owner reads where
+#: the counts print a code. ``not-open`` and ``not-a-project`` name the task, when DocRepo has it (``reason_words``).
+REASON_WORDS = {
+    NOT_JSON: "It isn't JSON that DocRepo can read.",
+    WRONG_FORMAT: "It isn't in the sort file's format, docrepo-sort-1.",
+    UNKNOWN_FIELD: "It has a field the sort file's format hasn't got.",
+    BAD_TIME: "Its time sorted isn't a date and time.",
+    MISSING_LIST: "One of its lists, of emails, decisions or tasks, is missing.",
+    NOT_AN_OBJECT: "The sorter wrote something there that isn't a record.",
+    UNKNOWN_KEY: "The sorter gave it a field the format hasn't got.",
+    MISSING_FIELD: "The sorter left out a field it needs.",
+    BAD_FIELD: "One of its fields isn't the kind of value the format has there.",
+    ADDRESS: "The sorter's words hold an address or a path, which a sort file never may.",
+    NOT_UNFILED: "It names a capture that isn't an unfiled email.",
+    DUPLICATE: "The sorter placed this email twice; the first place was kept.",
+    BAD_PLACE: "The sorter didn't give it exactly one place.",
+    UNKNOWN_TASK: "The task it named isn't in DocRepo.",
+    NOT_OPEN: "The task it named, {title}, is closed.",
+    NOT_A_PROJECT: "It named {title} as a project, and it isn't one.",
+    BAD_CONFIDENCE: "Its confidence isn't sure, likely or unsure.",
+    TOO_LONG: "Its words run longer than the format allows.",
+    NOT_IN_FILE: "Its email isn't one the sort file kept.",
+    UNKNOWN_PERSON: "The person it named isn't in People.",
+    BAD_DATE: "Its due day isn't a date.",
+    BAD_KIND: "Its kind isn't task or wait.",
+    QUOTE_NOT_FOUND: "The sorter quoted words that aren't in this email's own words.",
+}
+#: ``not-open``'s sentence for a discarded task.
+NOT_OPEN_DISCARDED = "The task it named, {title}, is discarded."
+
+
+def reason_words(code: str, model: Model | None = None, task_id: str | None = None) -> str:
+    """A code's sentence (decision 1226), naming the task for ``not-open`` and ``not-a-project`` when ``model`` has it
+    ("The task it named, Seal order, is closed.", or "…, is discarded."); "the task" when it hasn't. A code it doesn't know
+    is given as it is."""
+    words = REASON_WORDS.get(code)
+    if words is None:
+        return f"The check dropped it ({code})."
+    t = model.tasks.get(task_id) if model is not None and task_id else None
+    if code == NOT_OPEN and t is not None and t.discarded:
+        words = NOT_OPEN_DISCARDED
+    if "{title}" in words:
+        if t is None:
+            return words.replace("The task it named, {title}, is", "The task it named is").replace("It named {title} as a project", "It named a task as a project")
+        return words.replace("{title}", t.title)
+    return words
+
 
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -122,11 +173,15 @@ class ProposedTask:
 
 @dataclass(frozen=True)
 class Dropped:
-    """A record the check dropped: its list, its place in it (from 0) and the first reason found. Never its words."""
+    """A record the check dropped: its list, its place in it (from 0) and the first reason found. Never its words. Since
+    release 5.264 (decision 1222) its own IDs too, when it's an object that has them: the capture it names (``capture``),
+    and the task, or for an email the project, it names (``task``), upper-cased; None when they can't be read."""
 
     part: str
     index: int
     reason: str
+    capture: str | None = None
+    task: str | None = None
 
 
 @dataclass
@@ -301,6 +356,19 @@ class _Checker:
         return ProposedTask(capture, parent, f["title"], kind, f["quote"], f["who"], who_person, f["due"])
 
 
+def _ids_of(item: Any) -> tuple[str | None, str | None]:
+    """A record's own capture and task IDs as it gives them (an email's project when it names no task), upper-cased, for
+    a dropped record (release 5.264); None for what isn't a word."""
+    if not isinstance(item, dict):
+        return None, None
+
+    def word(key: str) -> str | None:
+        value = item.get(key)
+        return value.strip().upper() or None if isinstance(value, str) else None
+
+    return word("capture"), word("task") or word("project")
+
+
 def _is_day(value: str) -> bool:
     """An ISO date, "2026-12-18"."""
     if not _DAY.match(value):
@@ -356,18 +424,18 @@ def check(model: Model, data_root: Path, text: str) -> SortCheck:
         try:
             result.emails.append(checker.email(item, seen))
         except _Drop as d:
-            result.dropped.append(Dropped("emails", i, d.reason))
+            result.dropped.append(Dropped("emails", i, d.reason, *_ids_of(item)))
     kept = {e.capture for e in result.emails}
     for i, item in enumerate(data["decisions"]):
         try:
             result.decisions.append(checker.decision(item, kept))
         except _Drop as d:
-            result.dropped.append(Dropped("decisions", i, d.reason))
+            result.dropped.append(Dropped("decisions", i, d.reason, *_ids_of(item)))
     for i, item in enumerate(data["tasks"]):
         try:
             result.tasks.append(checker.task(item, kept))
         except _Drop as d:
-            result.dropped.append(Dropped("tasks", i, d.reason))
+            result.dropped.append(Dropped("tasks", i, d.reason, *_ids_of(item)))
     result.unplaced = sum(1 for c in checker.unfiled if c not in kept)
     return result
 

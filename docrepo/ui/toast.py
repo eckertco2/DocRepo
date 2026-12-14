@@ -6,6 +6,10 @@ seconds by its length; one with Undo stays for Undo's ten seconds (decision 363)
 until it's dismissed or the next thing is said. It waits while the pointer is on it. It never takes the keyboard.
 
 No animation yet: release 5.195 (motion) adds the slide, in ``_appear`` and ``_leave``.
+
+A second button (release 5.264, the email intake's decision 1220): ``say``'s ``extra`` puts one more thing to do beside
+Undo, its words given, shown for Undo's ten seconds; a click hides the toast and says ``extra_clicked`` (the sort's
+Review).
 """
 from __future__ import annotations
 
@@ -34,6 +38,8 @@ class Toast(QFrame):
     """The browse window's message: at the bottom centre, for a few seconds (release 5.182, decision 853)."""
 
     closed = Signal()
+    #: The second button was clicked (release 5.264).
+    extra_clicked = Signal()
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -50,6 +56,11 @@ class Toast(QFrame):
         self.undo.clicked.connect(self.undo.hide)  # offered once: connected first, so it's gone before the undo runs
         self.undo.hide()
         lay.addWidget(self.undo)
+        self.extra = QPushButton(objectName="toastUndo")  # the second button (release 5.264): drawn as Undo is
+        self.extra.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.extra.clicked.connect(self._extra)
+        self.extra.hide()
+        lay.addWidget(self.extra)
         self.close_button = QToolButton(objectName="toastClose")
         self.close_button.setIcon(icon("close", tokens.colour("critical")))
         self.close_button.setAccessibleName("Dismiss")
@@ -66,17 +77,21 @@ class Toast(QFrame):
         self.hide()
 
     # ---- what it says ----
-    def say(self, text: str, error: bool = False, undo: bool = False, ms: int | None = None, action: str = "Undo") -> None:
+    def say(self, text: str, error: bool = False, undo: bool = False, ms: int | None = None, action: str = "Undo",
+            extra: str = "") -> None:
         """Show ``text``: with Undo when ``undo``, until dismissed when ``error``, else for ``ms`` or by its length. An
         empty ``text`` dismisses it. ``action`` is the button's word: Undo, unless the message offers one other thing to do
-        (a made tile taken off a page offers Discard it, release 5.245)."""
+        (a made tile taken off a page offers Discard it, release 5.245). ``extra``, when given, is a second button's words
+        (release 5.264, decision 1220: the sort's Review), clicked through ``extra_clicked``."""
         if not text:
             self.dismiss()
             return
         self.label.setText(text)
         self.undo.setText(action)
+        self.extra.setText(extra)
         self._set_error(error)
         self.undo.setVisible(undo)
+        self.extra.setVisible(bool(extra))
         self.close_button.setVisible(error)
         if error:
             self.timer.stop()
@@ -84,6 +99,10 @@ class Toast(QFrame):
             self.timer.start(ms if ms is not None else shown_for(text))
         self.place()
         self._appear()
+
+    def _extra(self) -> None:
+        self.dismiss()
+        self.extra_clicked.emit()
 
     def offers_undo(self) -> bool:
         """Whether Undo is on the toast now."""
@@ -96,6 +115,7 @@ class Toast(QFrame):
         self.label.setText("")
         self._set_error(False)
         self.undo.hide()
+        self.extra.hide()
         self.close_button.hide()
         self.closed.emit()
 

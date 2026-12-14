@@ -292,7 +292,7 @@ def test_the_wheel_s_sw_and_nw_both_palettes_and_the_hotkeys_open_the_picker(qap
         slots = app.wheels.config.wheel("execution").slots
         assert (slots["SW"].label, slots["SW"].icon, slots["SW"].command) == ("New email", "type-mail", "mail.new")
         assert (slots["NW"].label, slots["NW"].icon, slots["NW"].command) == ("Meeting invite", "calendar", "meeting.invite")
-        assert "SE" not in slots  # kept for the agent window
+        assert slots["SE"].command == "sort.review"  # kept for the agent window until release 5.264 gave it Review the sort
         REGISTRY["mail.new"].run(app, {})
         h = app.wheels._compose
         assert h is not None and h.picker.isVisible() and h.kind == compose.EMAIL

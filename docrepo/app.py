@@ -471,6 +471,22 @@ class CaptureApp(QObject):
         except Exception:  # noqa: BLE001
             log.exception("T-mail watch failed")
         self.tick_replies()
+        self.tick_sort()
+
+    def tick_sort(self) -> None:
+        """The sort (release 5.264, the email intake's decision 1216): a new sort file in Copilot's folder found, checked, kept
+        in Imports and recorded, then its sure ones applied a step at a time (``sort_review.run_found``). Its failures never
+        stop the app."""
+        from docrepo import sort_apply
+        from docrepo.ui import sort_review
+
+        try:
+            found = sort_apply.find_new(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, self.ctx.now())
+        except Exception:  # noqa: BLE001 - a background check must never stop the app
+            log.exception("the sort's check failed")
+            return
+        for f in found:
+            sort_review.run_found(self.browse, f, lambda work: QTimer.singleShot(0, work))
 
     def tick_replies(self) -> None:
         """The replies' watch (release 5.251): join the Inbox when it may, look back every 15 minutes, and let it go when

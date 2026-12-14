@@ -62,14 +62,16 @@ def test_the_default_file_is_the_decided_wheels():
     # same for it, and since release 5.172 the Browse wheel's NE too: no default wheel is a cross now.
     assert execution["NE"].command == "progress.log"
     assert [w.id for w in config.wheels if w.eight_way] == ["capture", "browse", "execution"]
-    # Release 5.252 (the group C plan's decision 1146): A new email on SW and A meeting invite on NW. With the agent window's
-    # SE (its release B), the Execution wheel's eight places are taken.
+    # Release 5.252 (the group C plan's decision 1146): A new email on SW and A meeting invite on NW. Release 5.264 (the
+    # email intake's decision 1222): Review the sort on SE, so the Execution wheel's eight places are taken.
     assert {d: s.command for d, s in execution.items()} == {
         "N": "browse.view", "E": "today.panel", "S": "summary.open", "W": "find_files.current", "NE": "progress.log",
-        "SW": "mail.new", "NW": "meeting.invite"}
+        "SW": "mail.new", "NW": "meeting.invite", "SE": "sort.review"}
     assert (execution["SW"].label, execution["SW"].icon) == ("New email", "type-mail")
     assert (execution["NW"].label, execution["NW"].icon) == ("Meeting invite", "calendar")
-    assert "such as the Browse wheel's \"NW\"" in wc.DEFAULT_TEXT and "SE" not in execution  # current.open's suggestion moved
+    assert (execution["SE"].label, execution["SE"].icon) == ("Review the sort", "review")
+    assert "such as the Browse wheel's \"NW\"" in wc.DEFAULT_TEXT  # current.open's suggestion moved
+    assert wc._SET_COMMENT in wc.DEFAULT_TEXT and wc._OLD_SET_COMMENT not in wc.DEFAULT_TEXT  # and the saved set's
     capture = config.wheel("capture").slots["NE"]
     assert (capture.label, capture.icon) == ("Recent captures", "activity")
     assert '// "NW": { "label": "Pinned", "icon": "pin", "command": "capture.pin" }' in wc.DEFAULT_TEXT  # the pin's suggestion moved
@@ -337,9 +339,14 @@ def test_the_meeting_slot_is_renamed_once_and_a_slot_you_changed_stays(data_root
         assert path.read_bytes().decode("utf-8") == mine
 
 
+#: The default as releases 5.252 to 5.263 wrote it: the Execution wheel ending with A meeting invite on NW, and the saved
+#: set's suggestion on its SE (release 5.264, decision 1222).
+BEFORE_5_264 = (wc.DEFAULT_TEXT.replace(wc._INVITE_LINE + ",\n" + wc._SORT_SLOT.replace("{nl}", "\n") + "\n      }",
+                                        wc._INVITE_LINE + "\n      }")
+                .replace(wc._SET_COMMENT, wc._OLD_SET_COMMENT))
 #: The default as releases 5.177 to 5.251 wrote it: the Execution wheel ending with Log progress on NE, and current.open's
 #: suggestion on its NW (release 5.252, decision 1153).
-BEFORE_5_252 = (wc.DEFAULT_TEXT.replace(wc._MAIL_INVITE_END.replace("{nl}", "\n"), wc._OLD_EXECUTION_END.replace("{nl}", "\n"))
+BEFORE_5_252 = (BEFORE_5_264.replace(wc._MAIL_INVITE_END.replace("{nl}", "\n"), wc._OLD_EXECUTION_END.replace("{nl}", "\n"))
                 .replace(wc._CURRENT_COMMENT, wc._OLD_CURRENT_COMMENT))
 #: The agent window's SE as its release B plans it (decision 1133), the Execution wheel's last line once it's in: a constant
 #: here until B lands (decision 1153).
@@ -351,7 +358,7 @@ def test_a_file_from_before_gets_a_new_email_and_a_meeting_invite_once(data_root
     """Release 5.252 (decisions 1146 and 1153): a file whose Execution wheel ends as the default wrote it gets SW and NW,
     current.open's suggestion moves off NW, every other line stays, in the file's own line endings; once."""
     assert "mail.new" not in BEFORE_5_252 and "meeting.invite" not in BEFORE_5_252 and wc._OLD_CURRENT_COMMENT in BEFORE_5_252
-    assert wc.mail_invite_slots(BEFORE_5_252) == wc.DEFAULT_TEXT
+    assert wc.mail_invite_slots(BEFORE_5_252) == BEFORE_5_264
     wc.write_defaults(fs, data_root, SPECS, ICONS)
     path = data_root / wc.CONFIG_FILE
     path.write_bytes(("// mine\n" + BEFORE_5_252).encode("utf-8"))
@@ -407,6 +414,38 @@ def test_the_agent_window_s_se_is_taken_as_the_wheel_s_end(data_root, fs):
     assert up.count("      }\n    }\n  ],") == 1  # the wheel and the list close as they did
     crlf = with_se.replace("\n", "\r\n")
     assert wc.mail_invite_slots(crlf, (*wc._EXECUTION_ENDS, AGENT_SE)) == up.replace("\n", "\r\n")
+
+
+def test_a_file_from_before_gets_review_the_sort_once(data_root, fs):
+    """Release 5.264 (decision 1222): a file whose Execution wheel ends with A meeting invite as the default wrote it, its SE
+    free and sort.review named nowhere, gets Review the sort on SE, and the saved set's suggestion points off SE; every other
+    line stays, in the file's own line endings; once. A wheel you changed stays yours."""
+    assert "sort.review" not in BEFORE_5_264 and wc._OLD_SET_COMMENT in BEFORE_5_264
+    assert wc.sort_slot(BEFORE_5_264) == wc.DEFAULT_TEXT and wc.sort_slot(wc.DEFAULT_TEXT) == wc.DEFAULT_TEXT
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    path = data_root / wc.CONFIG_FILE
+    path.write_bytes(("// mine\n" + BEFORE_5_264).encode("utf-8"))
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    assert path.read_bytes().decode("utf-8") == "// mine\n" + wc.DEFAULT_TEXT
+    assert wc.load(data_root, SPECS, ICONS).wheel("execution").slots["SE"].command == "sort.review"
+    path.write_bytes(BEFORE_5_264.replace("\n", "\r\n").encode("utf-8"))  # Windows' line endings stay
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    wc.write_defaults(fs, data_root, SPECS, ICONS)  # once is enough
+    assert path.read_bytes().decode("utf-8") == wc.DEFAULT_TEXT.replace("\n", "\r\n")
+    # Older files come all the way: 5.252's SW and NW, then SE.
+    path.write_bytes(BEFORE_5_252.encode("utf-8"))
+    wc.write_defaults(fs, data_root, SPECS, ICONS)
+    assert path.read_bytes().decode("utf-8") == wc.DEFAULT_TEXT
+    # SE taken (the agent window's, or the owner's own), sort.review named elsewhere, the wheel's end relabelled, or a file
+    # DocRepo can't read: left as it is.
+    se_taken = BEFORE_5_264.replace('"N": { "label": "Today"', '"SE": { "label": "Mine", "command": "capture.pin" },\n        "N": { "label": "Today"')
+    named = BEFORE_5_264.replace("// find_files.current:", "// sort.review is on my Capture wheel. find_files.current:")
+    relabelled = BEFORE_5_264.replace('"label": "Meeting invite"', '"label": "Invite"')
+    for mine in (se_taken, named, relabelled, "{ not json"):
+        assert wc.sort_slot(mine) == mine
+        path.write_bytes(mine.encode("utf-8"))
+        wc.write_defaults(fs, data_root, SPECS, ICONS)
+        assert path.read_bytes().decode("utf-8") == mine
 
 
 def test_a_config_with_a_byte_order_mark_loads(data_root, fs):

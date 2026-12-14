@@ -14,6 +14,7 @@ Nothing here touches Qt. ``docrepo/ui/tree_import.py`` is its window, and ``docr
 from __future__ import annotations
 
 import difflib
+import fnmatch
 import hashlib
 import json
 import logging
@@ -1483,13 +1484,24 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8", "replace")).hexdigest()
 
 
+#: The sorter's files in Copilot's folder (release 5.263, decision 1201): a sort file, which the sort applies (release
+#: 5.264, ``docrepo.sort_apply``), and a shift log. Never tree files, so the Import window never lists them (decision 1217).
+SORTER_FILES = ("email-sort-*.json", "shift-log-*.json")
+
+
+def is_sorters(name: str) -> bool:
+    """Whether a file in Copilot's folder is one of the sorter's, by its name, any case (decision 1217)."""
+    return any(fnmatch.fnmatch(name.lower(), pattern) for pattern in SORTER_FILES)
+
+
 def waiting_files(folder: str | None, data_root: Path) -> list[Waiting]:
-    """The JSON files in Copilot's folder not imported yet: one whose text is already in ``Imports`` isn't offered again. Only ever read."""
+    """The JSON files in Copilot's folder not imported yet: one whose text is already in ``Imports`` isn't offered again,
+    and the sorter's files never are (release 5.264, decision 1217). Only ever read."""
     if not folder:
         return []
     try:
         where = Path(folder)
-        found = sorted(where.glob("*.json")) if where.is_dir() else []
+        found = sorted(p for p in where.glob("*.json") if not is_sorters(p.name)) if where.is_dir() else []
         kept = {_digest(read_file(p)) for p in (data_root / IMPORTS).glob("*.json")} if (data_root / IMPORTS).is_dir() else set()
         return [Waiting(p, p.name) for p in found if _digest(read_file(p)) not in kept]
     except (OSError, ValueError) as e:

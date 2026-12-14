@@ -627,6 +627,26 @@ QLabel#previewFact[tone="late"] { color: $critical; }
 QLabel#previewNote { color: $text3; font-size: ${caption}pt; }
 /* release 5.220 (the design workspace's project-plan.md, decision 974): "Project" under a project's own title. */
 QLabel#previewKind { color: $text3; font-size: ${caption}pt; }
+/* release 5.264 (the sort's review, decisions 1221 and 1222), lane D: the Unfiled band on a section head's ground (5.225), and the
+   review's rows, chips and groups */
+QFrame#sortBand { background: $head; border: none; border-radius: ${radius}px; }
+QLabel#sortBandHead { color: $text; font-weight: 600; background: transparent; }
+QLabel#sortBandLine { color: $text2; background: transparent; }
+QLabel#sortGroup { color: $text3; font-size: ${caption}pt; font-weight: 600; }
+QLabel#sortTitle { color: $text; font-size: ${view_title}pt; font-weight: 600; }
+QLabel#sortLine, QLabel#sortReason, QLabel#sortKeys, QLabel#sortFooter { color: $text2; }
+QLabel#sortKeys, QLabel#sortFooter, QLabel#sortReason { font-size: ${caption}pt; }
+QLabel#sortQuote { color: $text2; font-style: italic; }
+QLabel#sortFrom { color: $text; font-weight: 600; }
+QLabel#sortWhen { color: $text3; font-size: ${caption}pt; }
+QLabel#sortChip { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 0 6px; font-size: ${caption}pt; }
+QLabel#sortChip[sure="true"] { background: $info_bg; color: $accent; }
+QFrame#sortRow { background: transparent; border: 1px solid transparent; border-radius: ${radius_s}px; }
+QFrame#sortRow[sel="true"] { background: $selected; border-color: $info_line; }
+QFrame#sortRow[done="true"] QLabel { color: $text3; }
+QFrame#sortDone { background: $head; border: none; border-radius: ${radius_s}px; }
+QWidget#sortList { background: $content; }
+QScrollArea#sortScroll { background: $content; border: none; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */

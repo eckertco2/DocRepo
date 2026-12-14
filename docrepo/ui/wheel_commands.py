@@ -133,6 +133,14 @@ def _meeting_invite(app: CaptureApp, _args: Mapping[str, Any]) -> None:
     app.wheels.compose("invite")
 
 
+def _sort_review(app: CaptureApp, _args: Mapping[str, Any]) -> None:
+    """Review the sort (release 5.264, the email intake's decision 1222): the latest sort's review, its Done screen once
+    nothing waits, or "No sort yet"."""
+    from docrepo.ui import sort_review
+
+    sort_review.open_review(app.browse)
+
+
 def _find_files_current(app: CaptureApp, _args: Mapping[str, Any]) -> None:
     """Find files for the task selected in the browse tool, or else the last one opened; with neither, task search, and
     picking a task opens its Find files. Its old name, task_view.current, still works (``wheels_config.RENAMED``)."""
@@ -167,6 +175,7 @@ _ROWS = (
     Registered(CommandSpec("current.open", "Back to the task you're working on"), _current_open),  # release 5.177, decision 829
     Registered(CommandSpec("mail.new", "A new email", ()), _mail_new),  # release 5.252, decision 1146
     Registered(CommandSpec("meeting.invite", "A meeting invite", ()), _meeting_invite),
+    Registered(CommandSpec("sort.review", "Review the sort: the latest sort's emails, decisions and tasks"), _sort_review),  # release 5.264
 )
 REGISTRY: dict[str, Registered] = {r.spec.id: r for r in _ROWS}
 SPECS: dict[str, CommandSpec] = {r.spec.id: r.spec for r in _ROWS}

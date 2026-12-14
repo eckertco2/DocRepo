@@ -76,7 +76,7 @@ def test_the_v31_root_comes_up_with_release_5_219s_projects_marked(tmp_path):
     before.close()
     conn = db.connect(SafeFS([root]), root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 32
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 32's upgrade, then those after
         m = Model(conn)
         expected = {t.id for t in m.tasks.values() if rule_5_219(m, t)}
         assert marked(conn) == expected
@@ -101,6 +101,8 @@ def test_day_one_over_the_sample_as_an_upgrade(sample_conn):
     """The same marking, run as the upgrade runs it: the column taken away, the version set back to 31, and docs.db brought
     up to date again."""
     sample_conn.execute("ALTER TABLE tasks DROP COLUMN project")
+    sample_conn.execute("DROP TABLE sort_items")  # and schema 33's tables (release 5.264), as a 31 database has none
+    sample_conn.execute("DROP TABLE sorts")
     sample_conn.execute("PRAGMA user_version = 31")
     db._ensure_schema(sample_conn)
     assert marked(sample_conn) == SAMPLE_PROJECTS
