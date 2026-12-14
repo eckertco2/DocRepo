@@ -434,7 +434,7 @@ DEFAULT_TEXT = """\
         "E": { "label": "Today panel", "icon": "sidebar", "command": "today.panel" },
         // summary.open: the quick summary, a person's, an agenda's or a label's, from one box.
         "S": { "label": "Quick summary", "icon": "agenda", "command": "summary.open" },
-        //   args: "set" opens a saved set by its name, for one used every day: in a place of its own, such as
+        //   args: "set" opens a saved set by its name, for one used every day: in a free place on another wheel, such as the Browse wheel's
         //   "SE": { "label": "Morning meeting", "icon": "people", "command": "summary.open", "args": { "set": "Morning meeting" } }
         // current.open: back to the task you're working on, its workspace in front (release 5.177); on no wheel by default,
         //   for a free place on another wheel, such as the Browse wheel's "NW": { "label": "Back to it", "icon": "workspace", "command": "current.open" },
@@ -445,7 +445,9 @@ DEFAULT_TEXT = """\
         // mail.new: a new email in Outlook for a task you pick, Now's first (Enter takes the current task): a T-mail. No task: a plain one.
         "SW": { "label": "New email", "icon": "type-mail", "command": "mail.new" },
         // meeting.invite: a new Outlook meeting request for a task you pick, Now's first, its subject the task's title. No task: a plain one.
-        "NW": { "label": "Meeting invite", "icon": "calendar", "command": "meeting.invite" }
+        "NW": { "label": "Meeting invite", "icon": "calendar", "command": "meeting.invite" },
+        // sort.review: the sort's review, the latest sort's emails, decisions and tasks waiting for your yes; once none waits, what it did.
+        "SE": { "label": "Review the sort", "icon": "review", "command": "sort.review" }
       }
     }
   ],
@@ -667,6 +669,35 @@ def task_search_comment(text: str) -> str:
     return text
 
 
+#: The Execution wheel's last slot as releases 5.252 to 5.263 wrote it, A meeting invite on NW; and what release 5.264 (the
+#: email intake's decision 1222) adds after it, Review the sort on SE, its comment above it, with "{nl}" for the file's own
+#: line ending. The saved set's suggestion, which named SE, points to another wheel.
+_INVITE_LINE = '"NW": { "label": "Meeting invite", "icon": "calendar", "command": "meeting.invite" }'
+_SORT_SLOT = ("        // sort.review: the sort's review, the latest sort's emails, decisions and tasks waiting for your yes; once none "
+              "waits, what it did.{nl}"
+              '        "SE": { "label": "Review the sort", "icon": "review", "command": "sort.review" }')
+_OLD_SET_COMMENT = '//   args: "set" opens a saved set by its name, for one used every day: in a place of its own, such as'
+_SET_COMMENT = ('//   args: "set" opens a saved set by its name, for one used every day: in a free place on another wheel, such as the '
+                "Browse wheel's")
+
+
+def sort_slot(text: str) -> str:
+    """Release 5.264 (decision 1222): a file whose Execution wheel still ends with A meeting invite as the default wrote it,
+    whose SE is free, and that names ``sort.review`` nowhere, gets Review the sort on the wheel's SE, once, as Log progress
+    came (``progress_slot``); the saved set's suggestion, which named SE, then points to another wheel. A wheel you've
+    changed stays yours, and so does every other line; the command is still on Ctrl+K."""
+    if "sort.review" in text or not _slot_free(text, "execution", "SE"):
+        return text
+    nl = "\r\n" if "\r\n" in text else "\n"
+    close = _WHEEL_CLOSE.replace("{nl}", nl)
+    if text.count(_INVITE_LINE + close) != 1:
+        return text
+    upgraded = text.replace(_INVITE_LINE + close, _INVITE_LINE + "," + nl + _SORT_SLOT.replace("{nl}", nl) + close)
+    if upgraded.count(_OLD_SET_COMMENT) == 1:
+        upgraded = upgraded.replace(_OLD_SET_COMMENT, _SET_COMMENT)
+    return upgraded
+
+
 def write_defaults(fs: SafeFS, data_root: Path, registry: Mapping[str, CommandSpec], icons: Iterable[str]) -> None:
     """The config file, if there isn't one, and always the schema beside it, which is DocRepo's own."""
     path = data_root / CONFIG_FILE
@@ -677,8 +708,8 @@ def write_defaults(fs: SafeFS, data_root: Path, registry: Mapping[str, CommandSp
             text = path.read_bytes().decode("utf-8-sig")  # as bytes, so its line endings stay
         except (OSError, UnicodeDecodeError):
             text = ""  # loading it says what's wrong
-        upgraded = task_search_comment(mail_invite_slots(lookup_slot(discussion_slot(recent_slot(progress_slot(summary_slot(
-            draw_at_once(text))))))))
+        upgraded = sort_slot(task_search_comment(mail_invite_slots(lookup_slot(discussion_slot(recent_slot(progress_slot(summary_slot(
+            draw_at_once(text)))))))))
         if upgraded != text:
             fs.write_text(path, upgraded)
     fs.write_text(data_root / SCHEMA_FILE, json.dumps(schema(registry, icons), indent=1) + "\n")

@@ -175,6 +175,26 @@ WORK_WINDOW_KEYS = (
             "its notes, an open drawer closes first, then a zoomed topic comes back out (release 5.260)"),
     ("Ctrl+W", "Closes it, as the title bar does; its notes are saved and its size and place kept"),
 )
+#: The sort's review (release 5.264, the email intake's decisions 1222 and 1224): its keys act on the selected row, and only
+#: while its window is in front.
+SORT_REVIEW_KEYS = (
+    ("Up, Down", "Moves to the row above or below"),
+    ("Enter (an email)", "Does its proposal: files it on the task proposed; makes the new task proposed, under its project, and files it "
+                         "there; or puts it aside as not work"),
+    ("Type (an email)", "Opens the # list on the row, with what's typed: Enter files the email on the task picked. Its last line, "
+                        "New task, makes one named the words, under a task or project picked next. Esc keeps the proposal"),
+    ("F2 (an email)", "Retypes a proposed new task's title before Enter makes it"),
+    ("Delete (an email)", "Leaves it unfiled, in the Unfiled view"),
+    ("Space (an email)", "Opens the email's capture in the browse tool, as its row does"),
+    ("Space (a decision or task)", "Ticks it, or unticks it; a wait with no Who can't be ticked"),
+    ("F2 (a decision or task)", "Edits its words"),
+    ("Type (a decision or task)", "Opens the # list, to put it on another task"),
+    ("Delete (a decision or task)", "Leaves it, not made"),
+    ("Ctrl+Enter", "Makes the ticked decisions, tasks and waits"),
+    ("Ctrl+Z", "Undoes the last thing done in the review, back to the first, while the window is open"),
+    ("Ctrl+Tab", "The other tab: Emails, or Decisions and tasks"),
+    ("Esc", "Closes it; what waits still waits, until the next sort"),
+)
 #: The wheels' task search and file search (release 5.42), Recent captures (release 5.158) and the glossary lookup (release 5.172).
 SEARCH_KEYS = (
     ("Enter (task search)", "Opens the task as Settings' Open a task in says (its work window, to start); Shift+Enter the other"),
@@ -216,6 +236,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
     panel = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in PANEL_KEYS)
     work = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in WORK_WINDOW_KEYS)
     markup = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in MARKUP_KEYS)
+    sort = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in SORT_REVIEW_KEYS)
     return ("<p class='note'>One letter per topic. In the browse tool the letter alone acts on the selected task (not while you type in "
             "a box); in the capture window it's Alt and the letter; anywhere in Windows it's Ctrl+Shift and the letter, once you set "
             "it in Settings. While DocRepo runs, a global hotkey is taken from other programs, such as Outlook's Ctrl+Shift+N for a new note.</p>"
@@ -227,7 +248,8 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
             f"<p><b>In a work window</b> (W)</p><table cellspacing='0' cellpadding='4'>{work}</table>"
             f"<p><b>In Find files</b> (O)</p><table cellspacing='0' cellpadding='4'>{task_view}</table>"
             f"<p><b>In a navigation wheel</b></p><table cellspacing='0' cellpadding='4'>{wheels}</table>"
-            f"<p><b>In the Today side panel</b></p><table cellspacing='0' cellpadding='4'>{panel}</table>")
+            f"<p><b>In the Today side panel</b></p><table cellspacing='0' cellpadding='4'>{panel}</table>"
+            f"<p><b>In the sort's review</b> (the Execution wheel's Review the sort)</p><table cellspacing='0' cellpadding='4'>{sort}</table>")
 
 
 #: The Syntax tab's six worked lines (release 5.92): what you type, and what Save makes of it.

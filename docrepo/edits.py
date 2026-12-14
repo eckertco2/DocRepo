@@ -718,6 +718,74 @@ def file_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_
     return out
 
 
+#: What a held file's refusal says, as Remove's and Move's (``file_edits.FileHeld``).
+HELD_WORDS = "{} is open in another program, so nothing changed. Close it and try again."
+
+
+def unfile_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_id: str, task_id: str,
+                   moved: Sequence[Sequence[str]], at: datetime, model: Model | None = None) -> Outcome:
+    """Un-file a capture from the task it was filed to (release 5.264, the design workspace's
+    ``docs/mods/email-intake-plan.md``, decision 1218): ``file_capture`` backwards, for the sort's Undo. In one change, as
+    release 5.242's file moves are (``file_edits._change``): its block off the task's notes page (``notes_page.remove_capture``,
+    unforced: a block the owner edited there stays, and the message says so); the saved files' records the filing made (that
+    task, ``from_capture`` this capture) deleted; ``filed_to`` and ``filed`` cleared; then, last inside it, each file the
+    filing moved renamed back from the task's Files folder to where it was in the capture's folder (``moved``: pairs of
+    paths relative to the data root, the task's file first), and a saved file the filing copied rather than moved into the
+    task's ``Files\\_removed`` (``captures.REMOVED``), as Remove keeps one. Any failure renames them back and rolls docs.db
+    back. After it: ``capture.md`` written again, search, and the pages it touched.
+
+    Refused, with nothing changed: a capture that isn't filed to ``task_id`` any more (filed elsewhere since, or un-filed),
+    one discarded since, and a moved file that's gone from the task's folder, whose old place is taken, or that another
+    program holds (``file_edits.FileHeld``, in its words)."""
+    from docrepo.file_edits import FileHeld, _moved_back_on_failure, _rename
+
+    before = model_now(conn, model)
+    c = before.captures.get(capture_id)
+    if c is None:
+        raise EditError(f"There's no capture {capture_id}.")
+    if c.discarded:
+        raise EditError(f"{capture_id} was discarded since, so it wasn't un-filed.")
+    if c.filed_to != task_id:
+        raise EditError(f"{capture_id} was filed somewhere else since, so it wasn't un-filed." if c.filed_to
+                        else f"{capture_id} isn't filed any more.")
+    pairs = [(data_root / str(a), data_root / str(b)) for a, b in moved]
+    for went, was in pairs:
+        if not went.exists():
+            raise FileHeld(f"{went.name} isn't in the task's Files folder any more, so nothing changed.")
+        if was.exists():
+            raise FileHeld(f"A file named {was.name} is in the capture's folder already, so nothing changed.")
+    moved_files = {went for went, _ in pairs}
+    folder = data_root / "Tasks" / task_id / "Files"
+    copied: list[tuple[Path, Path]] = []
+    taken = captures.folder_names(folder / captures.REMOVED)
+    for f in before.copies_of(task_id):
+        source = folder / f.name
+        if f.from_capture == capture_id and not f.old and source not in moved_files and source.exists():
+            name = captures.free_name(f.name, taken)
+            taken.add(name)
+            copied.append((source, folder / captures.REMOVED / name))
+    content = captures.read_content(data_root, c)  # read before anything changes
+    _, stories = stories_for(conn, data_root, at, before)
+    done: list[tuple[Path, Path]] = []
+    with _moved_back_on_failure(fs, data_root, done), transaction(conn):
+        pages = notes_page.remove_capture(conn, before, stories, capture_id, at)
+        conn.execute("DELETE FROM saved_copies WHERE task = ? AND from_capture = ?", (task_id, capture_id))
+        conn.execute("UPDATE captures SET filed_to = NULL, filed = NULL WHERE id = ?", (capture_id,))
+        for source, target in [*pairs, *copied]:  # last: a held file, or the commit's own failure, moves them all back
+            _rename(fs, source, target, source.name, HELD_WORDS)
+            done.append((source, target))
+    out = Outcome("")
+    rewrite_capture_md(conn, data_root, fs, capture_id, content, out.problems)
+    search.index_items(conn, data_root, captures=[capture_id])
+    search.index_pages(conn, [t for t, what in pages.items() if what == "removed"])
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before))
+    kept = [t for t, what in pages.items() if what == "edited"]
+    out.message = f"Un-filed {capture_id} from {before.task(task_id).title}; it's in the Unfiled view again." + (
+        " Its block stays on the notes page, as you'd edited it there." if kept else "")
+    log.info("capture %s un-filed from %s, %d files back", capture_id, task_id, len(pairs))
+    return out
+
+
 # ---- fixing a capture's title and summary (release 5.25, decision 112) ----
 def edit_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_id: str, title: str, summary: str,
                  summary_type: str | None, at: datetime, model: Model | None = None) -> Outcome:

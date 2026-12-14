@@ -505,6 +505,9 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.toast.undo.clicked.connect(lambda: self._status_link("undo"))
         self.toast.closed.connect(lambda: setattr(self, "_undo", None))
         self.status.linkActivated.connect(self._status_link)
+        #: The toast's second button's action (release 5.264, decision 1220: the sort's Review).
+        self._extra: Callable[[], None] | None = None
+        self.toast.extra_clicked.connect(self._extra_link)
 
     def _build_edit_form(self) -> QWidget:
         form = QWidget()
@@ -669,6 +672,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         """A message at the bottom of the window for a few seconds (release 5.182, decision 853). An error stays until it's
         dismissed or the next thing is said (release 5.59)."""
         self._undo = None  # a new message: an Undo was for the last one
+        self._extra = None
         self.toast.say(text, error=error)
 
     def say_undo(self, text: str, undo: Callable[[], None]) -> None:
@@ -676,6 +680,19 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.say(text)  # through ``say`` as before, so whatever stands in for it (a test's recorder) hears it too
         self.toast.say(text, undo=True, ms=UNDO_MS)
         self._undo = undo
+
+    def say_two(self, text: str, undo: Callable[[], None] | None, extra: str, action: Callable[[], None]) -> None:
+        """A message with Undo (when ``undo``) and a second button, ``extra`` its words, for Undo's ten seconds (release
+        5.264, decision 1220: the sort's "Undo" and "Review")."""
+        self.say(text)  # through ``say`` as ``say_undo`` is, so a test's recorder hears it too
+        self.toast.say(text, undo=undo is not None, ms=UNDO_MS, extra=extra)
+        self._undo = undo
+        self._extra = action
+
+    def _extra_link(self) -> None:
+        action, self._extra = self._extra, None
+        if action is not None:
+            action()
 
     def _status_link(self, href: str) -> None:
         if href == "undo" and self._undo is not None:

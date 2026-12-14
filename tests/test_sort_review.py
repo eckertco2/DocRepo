@@ -1,0 +1,321 @@
+"""The sort's review, offscreen (release 5.264, the email intake's release D; the design workspace's
+``docs/mods/email-intake-plan.md``, decisions 1219 to 1225): the steps a found sort runs and the toast after them, with
+Undo and Review; the Unfiled band; the review window's emails (Enter, typing and picking, a new task, Delete, Space, F2,
+Ctrl+Z), its decisions and tasks (ticks, a wait with no Who, Make and its Undo), its Done screen and No sort yet; a filed
+email's page; and the Execution wheel's Review the sort. Every email, name and ID here is made up."""
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from datetime import datetime  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+import pytest  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton  # noqa: E402
+
+from docrepo import sort_apply  # noqa: E402
+from docrepo.config import Settings  # noqa: E402
+from docrepo.ui import sort_review  # noqa: E402
+from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
+from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
+from docrepo.ui.context import AppContext  # noqa: E402
+from test_sort_apply import sort_text  # noqa: E402
+from unfiled_emails import INSTALLATION, REACTOR, RIGGING, make  # noqa: E402
+
+NOW = datetime(2026, 10, 8, 7, 45)
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def world(qapp, sample_root, tmp_path):
+    conn, root, fs = sample_root
+    made = make(sample_root)
+    folder = tmp_path / "Copilot"
+    folder.mkdir()
+    settings = Settings(me="P001", copilot_folder=str(folder))
+    ctx = AppContext(conn, root, fs, settings, notify=lambda t, m: None, now=lambda: NOW)
+    capture = CaptureWindow(ctx)
+    browse = BrowseWindow(ctx, capture)
+    browse.show_browse("unfiled")
+    yield SimpleNamespace(conn=conn, root=root, fs=fs, folder=folder, made=made, ctx=ctx, browse=browse)
+    review = sort_review.review_of(browse)
+    if review is not None:
+        review.close()
+        review.deleteLater()
+    browse.meetings_timer.stop()
+    capture._draft_timer.stop()
+    capture.hide()
+    capture.deleteLater()
+    browse.hide()
+    browse.deleteLater()
+
+
+def found(w, text: str | None = None, name: str = "email-sort-2026-10-08-0742.json") -> sort_apply.Found:
+    """A sort file dropped in Copilot's folder, found as the tick finds it, and its steps run (each at once here)."""
+    (w.folder / name).write_text(text if text is not None else sort_text(w.made), encoding="utf-8")
+    [f] = sort_apply.find_new(w.conn, w.root, w.fs, w.ctx.settings, NOW)
+    sort_review.run_found(w.browse, f, lambda work: work())
+    return f
+
+
+def states(w, sort_id: int) -> dict[tuple[str, int], str]:
+    return {x.key: x.state for x in sort_apply.items_of(w.conn, sort_id)}
+
+
+def key(widget, k, mods=Qt.KeyboardModifier.NoModifier, text: str = "") -> None:
+    QTest.keyClick(widget, k, mods) if not text else QTest.keyClicks(widget, text)
+
+
+def texts(widget) -> list[str]:
+    QApplication.processEvents()  # a widget added to a showing one is shown by a posted event
+    return [lb.text() for lb in widget.findChildren(QLabel) if lb.isVisibleTo(widget) and lb.text()]
+
+
+def bands(w) -> list[QFrame]:
+    QApplication.processEvents()
+    return [b for b in w.browse.findChildren(QFrame, "sortBand") if b.isVisibleTo(w.browse)]
+
+
+# ---- the steps, the toast and the band (decisions 1216, 1220 and 1221) ----
+def test_the_toast_says_what_the_sort_did_with_undo_and_review(world):
+    f = found(world)
+    toast = world.browse.toast
+    assert toast.label.text() == "The sort filed 1 email and put aside 1. The rest wait for you."
+    assert toast.offers_undo() and toast.extra.isVisibleTo(world.browse) and toast.extra.text() == "Review"
+    toast.extra.click()
+    review = sort_review.review_of(world.browse)
+    assert review is not None and review.isVisible() and review.title.text() == "The sort of Thu 8 Oct, 07:42"
+    assert states(world, f.sort)[("email", 0)] == "filed"
+
+
+def test_the_toast_s_undo_undoes_the_lot(world):
+    f = found(world)
+    world.browse.toast.undo.click()
+    assert states(world, f.sort)[("email", 0)] == "waiting" and states(world, f.sort)[("email", 1)] == "waiting"
+    assert world.browse.toast.label.text() == "Undid 2: they wait for you in the review."
+
+
+def test_a_file_that_fails_says_so_as_an_error(world):
+    found(world, "not JSON at all", name="email-sort-2026-10-08-0650.json")
+    toast = world.browse.toast
+    assert toast.error and toast.label.text().startswith("The sort file of 06:50 couldn't be used:")
+    assert not toast.extra.isVisibleTo(world.browse)
+
+
+def test_nothing_pops_up_while_the_browse_window_is_hidden(world):
+    world.browse.hide()
+    world.browse.toast.dismiss()
+    found(world)
+    assert world.browse.toast.isHidden() and world.browse.dirty
+
+
+def test_the_unfiled_band_while_something_waits(world):
+    f = found(world)
+    world.browse.refresh()
+    [band] = bands(world)
+    assert texts(band) == ["The sort of 07:42 is in",
+                           "It filed 1 email it was sure of and put aside 1 as not work. 1 email, 1 decision and 2 tasks wait for your yes."]
+    buttons = {b.text(): b for b in band.findChildren(QPushButton)}
+    assert set(buttons) == {"Undo the 2", "Review"}
+    buttons["Undo the 2"].click()
+    assert states(world, f.sort)[("email", 0)] == "waiting"
+    world.browse.refresh()
+    [band] = bands(world)
+    assert {b.text() for b in band.findChildren(QPushButton)} == {"Review"}  # nothing left to undo at once
+    # With nothing waiting, no band.
+    sort_apply.leave(world.conn, f.sort, 0, NOW)
+    sort_apply.leave(world.conn, f.sort, 1, NOW)
+    sort_apply.leave(world.conn, f.sort, 2, NOW)
+    for part, pos in (("decision", 0), ("task", 0), ("task", 1)):
+        sort_apply.decline(world.conn, f.sort, part, pos, NOW)
+    world.browse.refresh()
+    assert not bands(world)
+
+
+# ---- the review's emails (decision 1222) ----
+def review_open(w) -> sort_review.SortReview:
+    return sort_review.open_review(w.browse)
+
+
+def test_the_emails_tab_groups_and_the_selected_row_shows_its_keys(world):
+    found(world)
+    review = review_open(world)
+    assert review.tabs.tabText(0) == "Emails 1" and review.tabs.tabText(1) == "Decisions and tasks 3"
+    assert review.line.text() == "3 emails sorted. When it came in, DocRepo filed the 1 sure one and put aside 1 sure as not work."
+    assert review.undo_button.text() == "Undo those 2" and review.undo_button.isVisibleTo(review)
+    words = texts(review.body)
+    assert "LIKELY · 1" in words and "New task" in words and "Pump trial on the old seals" in words and "Likely" in words
+    assert "“keep running on the old seals until Thursday”" in words
+    assert any(t.startswith("Enter  Make it and file it there") for t in words)  # the selected row's keys
+    assert review.footer.text() == "1 email to review."
+
+
+def test_enter_does_the_proposal_and_ctrl_z_undoes_it(world):
+    f = found(world)
+    review = review_open(world)
+    key(review.body, Qt.Key.Key_Return)
+    item = sort_apply.get_item(world.conn, f.sort, "email", 2)
+    assert item.state == "accepted" and world.ctx.model().task(item.made).title == "Pump trial on the old seals"
+    assert any(t.startswith("New task Pump trial on the old seals, filed there") for t in texts(review.body))
+    assert review.footer.text() == "0 emails to review, 1 done here. Ctrl+Z undoes the last."
+    key(review.body, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert sort_apply.get_item(world.conn, f.sort, "email", 2).state == "waiting"
+    assert world.ctx.model().task(item.made).discarded
+
+
+def test_f2_retypes_the_new_task_s_title(world):
+    f = found(world)
+    review = review_open(world)
+    key(review.body, Qt.Key.Key_F2)
+    assert review.editing is not None
+    review.editing.setText("Pump trial, old seals")
+    key(review.editing, Qt.Key.Key_Return)
+    assert "Pump trial, old seals" in texts(review.body)
+    key(review.body, Qt.Key.Key_Return)
+    item = sort_apply.get_item(world.conn, f.sort, "email", 2)
+    assert item.state == "changed" and world.ctx.model().task(item.made).title == "Pump trial, old seals"
+
+
+def test_typing_opens_the_hash_list_and_a_pick_files_it_there(world):
+    f = found(world)
+    review = review_open(world)
+    key(review.body, None, text="i")
+    picker = review.picker
+    assert isinstance(picker, sort_review.EmailPicker) and picker.isVisible() and picker.search.text() == "i"
+    picker.search.setText("Installation")
+    rows = picker.rows()
+    assert rows[-1].label == "New task “Installation” under a task or project…"
+    picker.pick(INSTALLATION)
+    item = sort_apply.get_item(world.conn, f.sort, "email", 2)
+    assert (item.state, item.chosen) == ("changed", INSTALLATION)
+
+
+def test_the_last_line_makes_a_new_task_under_the_one_picked_next(world):
+    f = found(world)
+    review = review_open(world)
+    key(review.body, None, text="O")
+    picker = review.picker
+    picker.search.setText("Order new seals")
+    picker._chosen(picker.rows()[-1])
+    second = review.picker
+    assert second is not picker and second.isVisible() and "Order new seals" in second.hint
+    second.pick(REACTOR)
+    item = sort_apply.get_item(world.conn, f.sort, "email", 2)
+    m = world.ctx.model()
+    assert item.state == "changed" and m.task(item.made).title == "Order new seals" and m.parents_of(item.made) == [REACTOR]
+
+
+def test_delete_leaves_it_and_space_shows_its_capture(world):
+    f = found(world)
+    review = review_open(world)
+    key(review.body, Qt.Key.Key_Space)
+    assert world.browse.sel == ("capture", world.made.seals)
+    key(review.body, Qt.Key.Key_Delete)
+    assert sort_apply.get_item(world.conn, f.sort, "email", 2).state == "left"
+    assert any(t == "Left unfiled" for t in texts(review.body))
+
+
+def test_the_header_s_undo(world):
+    f = found(world)
+    review = review_open(world)
+    review.undo_button.click()
+    assert states(world, f.sort)[("email", 0)] == "waiting"
+    assert review.tabs.tabText(0) == "Emails 3" and not review.undo_button.isVisibleTo(review)
+    assert review.line.text() == "3 emails sorted. What DocRepo did when it came in was undone; those wait below."
+
+
+# ---- the review's decisions and tasks (decision 1222) ----
+def test_space_ticks_a_wait_needs_its_who_and_make_makes_them(world):
+    f = found(world)
+    review = review_open(world)
+    review.tabs.setCurrentIndex(1)
+    assert "DECISIONS · 1" in texts(review.body) and "TASKS · 2" in texts(review.body)
+    assert review.make_button.text() == "Make the 0 ticked" and not review.make_button.isEnabled()
+    for _ in range(3):
+        key(review.body, Qt.Key.Key_Space)
+        key(review.body, Qt.Key.Key_Down)
+    assert review.make_button.text() == "Make the 3 ticked"
+    # Who taken off the wait: it can't be ticked.
+    review.who[("task", 1)] = None
+    assert not review.set_tick(("task", 1), True)
+    assert review.toast.error and review.toast.label.text() == sort_review.NO_WHO
+    review.who.pop(("task", 1))
+    review.set_tick(("task", 1), True)
+    key(review.body, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert {k: v for k, v in states(world, f.sort).items() if k[0] != "email"} == {("decision", 0): "made", ("task", 0): "made", ("task", 1): "made"}
+    assert review.toast.label.text() == "Made 1 decision, 1 task and 1 wait." and review.toast.offers_undo()
+    review.toast.undo.click()
+    assert {k: v for k, v in states(world, f.sort).items() if k[0] != "email"} == {("decision", 0): "waiting", ("task", 0): "waiting", ("task", 1): "waiting"}
+
+
+def test_f2_edits_the_words_and_typing_moves_it_to_another_task(world):
+    f = found(world)
+    review = review_open(world)
+    review.tabs.setCurrentIndex(1)
+    key(review.body, Qt.Key.Key_F2)
+    review.editing.setText("Run on the old seals to Thursday")
+    key(review.editing, Qt.Key.Key_Return)
+    key(review.body, None, text="r")
+    review.picker.pick(RIGGING)
+    assert "on Rigging plan" in " ".join(texts(review.body))
+    key(review.body, Qt.Key.Key_Space)
+    review.make_ticked()
+    item = sort_apply.get_item(world.conn, f.sort, "decision", 0)
+    assert item.state == "made" and item.changes == {"words": "Run on the old seals to Thursday", "task": RIGGING}
+
+
+def test_delete_leaves_a_proposal_and_ctrl_z_brings_it_back(world):
+    f = found(world)
+    review = review_open(world)
+    review.tabs.setCurrentIndex(1)
+    key(review.body, Qt.Key.Key_Delete)
+    assert sort_apply.get_item(world.conn, f.sort, "decision", 0).state == "left"
+    key(review.body, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert sort_apply.get_item(world.conn, f.sort, "decision", 0).state == "waiting"
+
+
+# ---- done, no sort, the page and the wheel (decisions 1222, 1223 and 1225) ----
+def test_the_done_screen_and_no_sort_yet(world):
+    review = review_open(world)
+    assert review.title.text() == "Review the sort" and sort_apply.NO_SORT in texts(review.body)
+    f = found(world)
+    for pos in (2,):
+        sort_apply.leave(world.conn, f.sort, pos, NOW)
+    for part, pos in (("decision", 0), ("task", 0), ("task", 1)):
+        sort_apply.decline(world.conn, f.sort, part, pos, NOW)
+    review.redraw()
+    assert review.title.text() == "The sort of Thu 8 Oct is done" and not review.tabs.isVisibleTo(review)
+    assert "1 email filed: 1 as the sort came in" in texts(review.body)
+
+
+def test_esc_closes_it(world):
+    found(world)
+    review = review_open(world)
+    key(review.body, Qt.Key.Key_Escape)
+    assert not review.isVisible()
+
+
+def test_a_filed_email_s_page_says_how_it_was_filed(world):
+    found(world)
+    html = world.browse.pages().capture_page(world.made.crane, "")
+    assert "By the sort of Thu 8 Oct, 07:42, as sure: A reply in the crane booking thread" in html
+    assert "Its words" in html and "the crane is booked for Tuesday" in html
+    assert "By the sort" not in world.browse.pages().capture_page(world.made.filed, "")
+
+
+def test_the_wheel_s_review_the_sort_opens_it(world):
+    from docrepo.ui.wheel_commands import REGISTRY
+
+    found(world)
+    REGISTRY["sort.review"].run(SimpleNamespace(browse=world.browse), {})
+    review = sort_review.review_of(world.browse)
+    assert review is not None and review.isVisible()
+    assert sort_review.open_review(world.browse) is review  # one at a time: a second open raises it
