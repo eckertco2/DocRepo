@@ -46,6 +46,8 @@ class AppContext:
     t_mail_report: Callable[[], list[str]] | None = None
     #: The troubleshooting report's Replies line (release 5.251, decision 1145): the switch, the Inbox watch and its last mark.
     reply_report: Callable[[], list[str]] | None = None
+    #: The troubleshooting report's Email intake lines (release 5.265): the switch, each folder's progress, the counts.
+    intake_report: Callable[[], list[str]] | None = None
     #: Opens the quick summary (release 5.131): on a subject's key ("person:P004"), or with its box for None.
     open_summary: Callable[[str | None], None] = lambda key=None: None
     #: Opens Log progress (release 5.139, decision 583) on a task, with no email: the status card's Log progress….

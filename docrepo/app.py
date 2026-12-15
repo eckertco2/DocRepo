@@ -14,18 +14,19 @@ import logging
 import os
 import sys
 import threading
+import time as time_module
 from collections.abc import Callable
 from ctypes import wintypes
 from datetime import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, QTimer, Signal
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, notes_page, people, prompts, reply_watch, search,
-                     sent_watch, tagged)
+from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, intake, notes_page, people, prompts, reply_watch,
+                     search, sent_watch, tagged)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp
 from docrepo.model import Model
@@ -80,6 +81,46 @@ def wake_running_copy(browse: bool = False) -> bool:
     return True
 
 
+class IdleWatch(QObject):
+    """DocRepo's idle measure (release 5.265, the email intake's decision 1229): when a key or a mouse button was last
+    pressed in any of DocRepo's own windows, from an event filter on the whole application. It reads nothing of the event
+    but its kind, and never stops one. The global hotkeys count too (``pressed``). One for the application (``of``)."""
+
+    PRESSES = frozenset({QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick})
+
+    def __init__(self, clock=time_module.monotonic) -> None:
+        super().__init__()
+        self.clock = clock
+        self.last = clock()
+
+    @classmethod
+    def of(cls, qt: QApplication) -> IdleWatch:
+        """The application's one idle measure, made and installed the first time: a second CaptureApp on the same
+        application (the tests make many) shares it, rather than adding a filter every event passes through."""
+        global _IDLE
+        if _IDLE is None or _IDLE[0] is not qt:
+            watch = cls()
+            qt.installEventFilter(watch)
+            _IDLE = (qt, watch)
+        return _IDLE[1]
+
+    def pressed(self) -> None:
+        self.last = self.clock()
+
+    def idle_for(self) -> float:
+        """Seconds since the last key or mouse press in DocRepo."""
+        return self.clock() - self.last
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
+        if event.type() in self.PRESSES:
+            self.last = self.clock()
+        return False
+
+
+#: The application's idle measure, with the application it's installed on (``IdleWatch.of``).
+_IDLE: tuple[QApplication, IdleWatch] | None = None
+
+
 class _MessageFilter(QAbstractNativeEventFilter):
     """Hears the hotkey (WM_HOTKEY) and a second copy's request to show the window."""
 
@@ -95,6 +136,7 @@ class _MessageFilter(QAbstractNativeEventFilter):
         except (TypeError, ValueError):
             return False, 0
         if msg.message == hotkey.WM_HOTKEY and msg.wParam in self.app.hotkey_actions:
+            self.app.idle.pressed()  # a hotkey is the owner at work, as a key pressed in DocRepo is (release 5.265)
             self.app.hotkey_actions[msg.wParam]()
             return True, 0
         if self.show_id and msg.message == self.show_id:
@@ -160,6 +202,7 @@ class CaptureApp(QObject):
         self.tray.messageClicked.connect(self._message_clicked)
         self.tray.show()
         self.wheels.say_problem()  # a config file that can't be used, found as the wheels were made
+        self.idle = IdleWatch.of(qt)  # the email intake's idle measure (release 5.265), before the hotkeys can be heard
         self.filter = _MessageFilter(self)
         qt.installNativeEventFilter(self.filter)
         self.registered: list[int] = []
@@ -196,6 +239,14 @@ class CaptureApp(QObject):
         # conversation Log progress sent on is kept, the switch is on and Outlook's window is open.
         self.replies = reply_watch.ReplyWatch(ctx.conn, ctx.settings, ctx.now, ctx.model, lambda work: QTimer.singleShot(0, work))
         ctx.reply_report = self.replies.report
+        # The email intake (release 5.265, decisions 1192, 1228 and 1229): the folders marked due each minute's tick, at
+        # the first and every 15 minutes; a slice every 2 seconds while work is due, once nothing has been typed or clicked
+        # in DocRepo for 10 seconds.
+        self.intake = intake.Intake(ctx.conn, ctx.data_root, ctx.fs, ctx.settings, ctx.now, ctx.model)
+        ctx.intake_report = self.intake.report
+        self.intake_timer = QTimer(self)
+        self.intake_timer.setInterval(intake.EVERY_SECONDS * 1000)
+        self.intake_timer.timeout.connect(self.intake_slice)
         self.timer = QTimer(self)
         self.timer.setInterval(60_000)
         self.timer.timeout.connect(self.tick)
@@ -267,6 +318,9 @@ class CaptureApp(QObject):
             self.browse.task_cards.hide()
         if "reply_category" in keys:  # release 5.251 (decision 1143): the Inbox joined or let go at once
             self.tick_replies()
+        if any(k in ("email_intake", "intake_folders", "intake_days") for k in keys):  # release 5.265: a sweep at once
+            self.intake.last_sweep = None
+            self.tick_intake()
         if any(k in ("links_keep", "links_drop", "other_links") for k in keys):
             self.host.each(lambda w: w.links_changed())  # every capture window's (release 5.253, decision 1159)
             self.browse.settings_view.show_link_lists()
@@ -472,6 +526,48 @@ class CaptureApp(QObject):
             log.exception("T-mail watch failed")
         self.tick_replies()
         self.tick_sort()
+        self.tick_intake()
+
+    def tick_intake(self) -> None:
+        """The email intake (release 5.265): the folders marked due at the first minute and every 15 minutes, and the slices'
+        timer started while work is due (decision 1229); with the switch off or Outlook closed, it stops. The windows are
+        drawn again at most once a minute while slices save captures (the builder's call 1235). Its failures never stop the
+        app."""
+        try:
+            due = self.intake.tick()
+        except Exception:  # noqa: BLE001 - a background check must never stop the app
+            log.exception("email intake failed")
+            due = False
+        if due and not self.intake_timer.isActive():
+            self.intake_timer.start()
+        elif not due:
+            self.intake_timer.stop()
+        self.intake_drawn()
+
+    def intake_slice(self) -> None:
+        """Every 2 seconds while the intake's work is due: a slice once nothing has been typed or clicked in DocRepo for 10
+        seconds (decision 1229). When the work is done, the timer stops and the windows are drawn again."""
+        try:
+            self.intake.when_idle(self.idle.idle_for())
+        except Exception:  # noqa: BLE001 - a background slice must never stop the app
+            log.exception("email intake slice failed")
+            self.intake.due = False
+        if not self.intake.due:
+            self.intake_timer.stop()
+            self.intake_drawn()
+
+    def intake_drawn(self) -> None:
+        """The captures the intake made, shown: the browse window drawn again when it's showing, else marked to be, as a sort's
+        filings are (``sort_review.changed``). Never while Settings shows, whose drawing would undo what's being changed
+        there."""
+        if not self.intake.saved:
+            return
+        self.intake.saved.clear()
+        if self.browse.isVisible() and self.browse.view != "settings":
+            self.browse.refresh()
+        else:
+            self.browse.dirty = True
+            self.browse.redraw_work()
 
     def tick_sort(self) -> None:
         """The sort (release 5.264, the email intake's decision 1216): a new sort file in Copilot's folder found, checked, kept
@@ -505,6 +601,7 @@ class CaptureApp(QObject):
     def quit(self) -> None:
         self.host.keep_all()  # each open capture waits in Drafts for the next start (release 5.77), every window's (5.253)
         self.replies.stop("DocRepo quit")  # the Inbox let go (release 5.251)
+        self.intake_timer.stop()  # no slice after this (release 5.265)
         self.give_back_strip()
         self.unregister_hotkeys()
         self.tray.hide()

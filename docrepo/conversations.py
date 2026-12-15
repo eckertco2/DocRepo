@@ -211,6 +211,12 @@ def filings(model: Model) -> dict[str, list[Filing]]:
     return _known(model).by_conversation
 
 
+def message_filings(model: Model, message_id: str) -> list[Filing]:
+    """Every filing of the email with this Message-ID (as ``message_ids`` gives it), by each live capture of it with a
+    task, oldest first: what the email intake asks of a reply's answered email (release 5.265, call 1232)."""
+    return list(_known(model).by_message.get(message_id, []))
+
+
 def _latest_live(model: Model, found: list[Filing]) -> Filing | None:
     """The latest of ``found`` whose task is still there: a discarded task is skipped, and the filing before it counts."""
     for f in reversed(found):

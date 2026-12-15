@@ -563,6 +563,7 @@ class Model:
         # discarded captures brought, and the captures that added an agenda item, each worked out once for the view counts.
         self._discarded_only: frozenset[str] | None = None
         self._agenda_adders: frozenset[str | None] | None = None
+        self._pulled: dict[str, tuple[str, str | None, str | None]] | None = None  # release 5.265: read when first asked
         self.status: list[StatusEntry] = [
             StatusEntry(r["task"], r["at"], r["field"], r["from_value"], r["to_value"], r["via"])
             for r in q("SELECT * FROM status_log ORDER BY id")
@@ -841,6 +842,15 @@ class Model:
         if self._agenda_adders is None:
             self._agenda_adders = frozenset(a.added_by for a in self.agenda)
         return not c.discarded and not self.capture_tasks(c) and c.id not in self._agenda_adders
+
+    def pulled(self) -> dict[str, tuple[str, str | None, str | None]]:
+        """Each capture the email intake made (release 5.265, the design workspace's docs/mods/email-intake-plan.md,
+        decision 1198), with its folder, when its email was received or sent, and the task its conversation filed it on
+        (None when it was saved unfiled): read from ``intake_emails`` when first asked."""
+        if self._pulled is None:
+            self._pulled = {r["capture"]: (r["folder"], r["received"], r["filed"]) for r in self.conn.execute(
+                "SELECT capture, folder, received, filed FROM intake_emails WHERE capture IS NOT NULL")}
+        return self._pulled
 
     def unfiled_captures(self) -> list[Capture]:
         """The captures with no task linked yet."""

@@ -1026,6 +1026,58 @@ def items_since(folder: object, time_field: str, since: datetime | None, limit: 
     return out
 
 
+# ---- the intake's walk (release 5.265, the email intake's release B, decisions 1192, 1193 and 1234) ----
+def items_before(folder: object, time_field: str, before: datetime | None) -> object:
+    """A folder's items received (or sent) before ``before``'s next minute, newest first by ``time_field``, as
+    ``Items.Restrict`` gives them (decision 1234): its filter is a time alone, in Windows' own format
+    (``restrict_stamp``), as the calendar's is, so a slice of the intake goes straight to where the last one stopped. With
+    None, every item. Nothing is opened, changed or kept."""
+    if time_field not in TIME_FIELDS:
+        raise ValueError(f"items_before sorts by {' or '.join(TIME_FIELDS)}, not {time_field}")
+    items = folder.Items  # type: ignore[attr-defined]
+    if before is not None:
+        bound = before.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        items = items.Restrict(f"[{time_field}] < '{restrict_stamp(bound)}'")
+    items.Sort(f"[{time_field}]", True)
+    return items
+
+
+def read_folder_item(item: object, time_field: str, refused: dict[str, str],
+                     stop: datetime | None = None) -> tuple[object, datetime | None, FolderEmail | None]:
+    """An item of a folder as the intake reads it (decisions 1190 and 1193): its kind (``Class``) and time, and, for an
+    email, its conversation index and place (``FOLDER_FIELDS``) with the item, as ``items_since`` reads each. Never its
+    subject, sender, recipients or body. An item older than ``stop`` is read no further than its kind and time."""
+    from docrepo import conversations
+
+    whose = "an email's"
+    kind = _inbox_field(item, "Class", refused, whose)
+    when = _time_field(item, time_field, refused, whose)
+    if kind != OL_MAIL or (stop is not None and when is not None and when < stop):
+        return kind, when, None
+    index = _inbox_field(item, "ConversationIndex", refused, whose)
+    entry, store = _inbox_field(item, "EntryID", refused, whose), _inbox_field(item, "StoreID", refused, whose)
+    return kind, when, FolderEmail(conversations.clean_hex(index) if index is not None else "", when,
+                                   entry if isinstance(entry, str) else "", store if isinstance(store, str) else "", item)
+
+
+def item_time(item: object, time_field: str, refused: dict[str, str]) -> datetime | None:
+    """An item's time received or sent alone, as ``read_folder_item`` reads it: where the intake's next slice starts, when
+    a slice stops before the item (call 1234)."""
+    return _time_field(item, time_field, refused, "an email's")
+
+
+def item_at(app: object, entry_id: str, store_id: str) -> object:
+    """The item Outlook keeps at this place (its EntryID and its store's ID), as Open in Outlook finds one; raises what
+    Outlook raises when it isn't there (``NOT_FOUND`` among its codes when it was moved or deleted). Nothing is opened."""
+    session = app.Session  # type: ignore[attr-defined]
+    return session.GetItemFromID(entry_id, store_id) if store_id else session.GetItemFromID(entry_id)
+
+
+def not_found(error: BaseException) -> bool:
+    """Whether Outlook said the item isn't where its place said (``NOT_FOUND``): moved to another folder, or deleted."""
+    return NOT_FOUND in _codes(error)
+
+
 def copy_sent(app: object, copy: SentCopy, scratch: Path | None) -> EmailItem:
     """A T-mail's sent copy, whole (``copy_whole``), found again by its place; read field by field when it can't be
     copied. Called only for an email whose index matched a waiting T-mail."""

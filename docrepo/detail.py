@@ -37,7 +37,7 @@ from docrepo.schedule import due_of, held_on, is_open, start_of
 from docrepo.stories import Event, RawItem, Stories, clip
 from docrepo.task_links import SHOWN, all_documents, links_of
 from docrepo.tasks import review_every_words, shown_name
-from docrepo.views import CapacityRow, label_tasks, markers
+from docrepo.views import INTAKE_CHIP, CapacityRow, label_tasks, markers
 
 STATE_CLASS = {"Not started": "st-ns", "In progress": "st-ip", "Parked": "st-pk", "Closed": "st-cl"}
 #: The task page's history (release 5.21): its tabs, and the names of its scopes. Subtasks is a section of its own now.
@@ -2248,6 +2248,13 @@ class Pages:
         c = self.m.captures[capture_id]
         rows = [("Saved", esc(f"{self.long(c.saved)} {c.saved[11:16]}")), ("Source", esc(SOURCE_NAMES.get(c.source, c.source))),
                 ("Capture types", esc(", ".join(TYPE_NAMES[k] for k in c.types) or "None")), ("What Save did", self.what_save_did(c))]
+        pulled = self.m.pulled().get(c.id) if c.emails else None
+        if pulled is not None:  # the email intake made it (release 5.265, decision 1198): from which folder, and when
+            folder, received, by_conversation = pulled
+            when = f", {self.long(received)} {received[11:16]}" if received else ""
+            rows.insert(2, (INTAKE_CHIP, esc(f"{folder}{when}")))
+            if by_conversation and not c.filed:  # filed as it was pulled (decision 1195)
+                rows.append(("Filed", "By its conversation, as it was pulled"))
         if c.filed:
             # How a sort filed it, and the words that decided it (release 5.264, the email intake's decision 1223).
             how = []
