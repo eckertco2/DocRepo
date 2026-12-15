@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, 
 
 from docrepo import nesting, topics
 from docrepo.detail import esc
-from docrepo.ui import tokens, topic_zoom
+from docrepo.ui import page_extras, tokens, topic_zoom
 from docrepo.ui.icons import icon
 from docrepo.ui.checklist_summary import ChecklistSummary
 from docrepo.ui.notes_edit import LEFT, NotesEdit
@@ -715,11 +715,13 @@ class TaskPane(QScrollArea):
         menu = QMenu(self)
         if not self.facts.isHidden():
             menu.addAction("Top of the page", lambda: self.verticalScrollBar().setValue(0))
-        outline = self.notes.outline()
+        outline = self.notes.outline(drawn=True)  # a project's drawn Meetings heading too (release 5.266)
         if outline:
             menu.addSeparator()
         for b, level, day in outline:
             text = " ".join(b.text().split()) or "(an empty heading)"
+            if page_extras.is_drawn(b):
+                text += page_extras.SEP + "drawn"
             a = menu.addAction("\u2003" * (level - 1) + text)
             a.setFont(tokens.ui_font(tokens.BODY, semibold=not day))
             a.triggered.connect(lambda _=False, b=b: self.jump_to(b))
@@ -735,10 +737,20 @@ class TaskPane(QScrollArea):
             self.show_jump_menu()
 
     def jump_to(self, block) -> None:
-        """A heading from Jump to: unfolded, with the caret at its end, and scrolled to the top of the pane."""
+        """A heading from Jump to: unfolded, with the caret at its end, and scrolled to the top of the pane. A project's
+        drawn Meetings heading (release 5.266) is scrolled to, the caret left where it is."""
+        if page_extras.is_drawn(block):
+            self.notes.extras.go_to()
+            self._drawn_to_top()
+            QTimer.singleShot(0, self._drawn_to_top)
+            return
         self.notes.go_to_block(block)
         self._block_to_top(block)
         QTimer.singleShot(0, lambda: self._block_to_top(block))  # again once the page has laid out what unfolded
+
+    def _drawn_to_top(self) -> None:
+        y = self.notes.viewport().mapTo(self.widget(), QPoint(0, self.notes.extras.top())).y()
+        self.verticalScrollBar().setValue(max(0, y - self.sticky.sizeHint().height() - 8))
 
     def _block_to_top(self, block) -> None:
         if not block.isValid():
@@ -1097,6 +1109,10 @@ class TaskPane(QScrollArea):
         return self.viewport().height() - (self.sticky.height() if self.sticky.isVisible() else 0)
 
     def _outline_picked(self, number: int) -> None:
+        if number == page_extras.DRAWN:  # a project's drawn Meetings heading (release 5.266)
+            self.jump_to(page_extras.Drawn(self.notes.extras))
+            self.outline.set_current(number)
+            return
         block = self.notes.document().findBlockByNumber(number)
         if block.isValid():
             self._outline_hold, self._hold_value = number, None

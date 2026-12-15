@@ -1,7 +1,8 @@
 """Release 5.201 in the editor and the browse window, offscreen (the design workspace's notes history plan, decisions 890 to
-896): a page drawn with only the notes, its files behind a paperclip, the page saved as it was read, lines moved with
-what's hidden under them, Notes ⋯ → Show what DocRepo added, and All notes By topic first. ``test_quiet_notes.py`` has the
-rest, without Qt. Made up."""
+896): a page drawn with only the notes, the page saved as it was read, lines moved with what's hidden under them, Notes ⋯ →
+Show what DocRepo added, and All notes By topic first. Since release 5.266 (the notes tasks plan's release K, step 3,
+amending 891) a file saved to the task isn't drawn, and the paperclip is gone: only a file placed among a capture's words,
+a file dropped on the page and a picture are. ``test_quiet_notes.py`` has the rest, without Qt. Made up."""
 from __future__ import annotations
 
 import json
@@ -12,13 +13,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import db, notes_page, quiet_notes  # noqa: E402
-from docrepo.model import Model  # noqa: E402
 from docrepo.notes_page import Line  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
@@ -80,26 +80,30 @@ def test_the_quiet_page_draws_only_the_notes(qapp):
     assert notes.day_line(block(notes, "Mon 2 Nov 2026"))  # its day as a day line (release 5.260, decision 1096, amending 892)
     assert [x[0] for x in notes.outline(every=True)] and notes.outline() == []  # Jump to and the outline: no days (892)
     carrier = block(notes, "Seals look worn on the east pump.")
-    assert list(notes._clips) == [carrier.blockNumber()] and notes.mark_of(carrier) is None  # one paperclip, no caption's mark
-    assert [name for _d, name, _x in notes.clip_files(carrier)] == ["Pump spec.pdf", "Seal kit.pdf"]
+    assert notes.mark_of(carrier) is None  # no caption's mark
+    # Its files saved to the task aren't drawn, with no paperclip (release 5.266, amending 891): nothing in the gutter.
+    assert not hasattr(notes, "_clips") and not hasattr(notes, "clip_at")
     notes.show()
     QApplication.processEvents()
-    r = notes._row(carrier)
-    at = QPoint(LEFT // 2, r.center().y())
-    assert notes.clip_at(at) == carrier
+    at = QPoint(LEFT // 2, notes._row(carrier).center().y())
     notes.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, QPointF(at), QPointF(notes.viewport().mapToGlobal(at)),
                                       Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
-    assert notes.viewport().toolTip() == "Pump spec.pdf — the vendor's datasheet\nSeal kit.pdf"  # no made-up description (891)
-    notes.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(at), QPointF(notes.viewport().mapToGlobal(at)),
-                                      Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
-    opened = []
-    notes.open_ref.connect(opened.append)
-    menu = [a.text() for a in notes._menu.actions() if a.text()]
-    assert menu == ["Open Pump spec.pdf", "Open Seal kit.pdf", "Remove from the page"]
-    notes._menu.actions()[0].trigger()
-    assert opened == ["D000201"]  # its document, as a file line's click opened it
-    notes._menu.hide()
+    assert notes.viewport().toolTip() == ""
     notes.hide()
+
+
+def test_a_file_placed_among_a_capture_s_words_is_drawn(qapp):
+    """Release 5.266: a file line whose capture placed it among words of its own (release 5.255) is drawn; the page's other
+    file lines aren't, and its picture is, as before."""
+    notes = NotesEdit()
+    notes.resize(700, 400)
+    notes.show_added = False
+    notes.placed_of = lambda document_id: document_id == "D000201"
+    notes.set_page(PAGE)
+    words = shown(notes)
+    assert "File: Pump spec.pdf, the vendor's datasheet" in words and not any("Seal kit.pdf" in x for x in words)
+    assert "￼" in words and "The worn seal" in words
+    assert notes.page() == PAGE
 
 
 def test_the_quiet_page_saves_what_it_read(qapp):
@@ -124,7 +128,7 @@ def test_the_switch_on_draws_everything_as_before(qapp):
     words = shown(notes)
     assert "Mon 2 Nov 2026" in words and "File: Pump spec.pdf, the vendor's datasheet" in words and "Crane booked for the 9th." in words
     assert "Seals look worn · Rigging" in words and "Set from Pump trial's notes · Due Fri 23 Oct" in words
-    assert notes._clips == {} and notes.mark_of(block(notes, "Seals look worn on the east pump.")) is not None  # the caption's mark
+    assert notes.mark_of(block(notes, "Seals look worn on the east pump.")) is not None  # the caption's mark
     assert [x[0].text() for x in notes.outline()] == ["Mon 2 Nov 2026"]
     notes.set_show_added(False)
     assert notes.page() == PAGE and notes.day_line(block(notes, "Mon 2 Nov 2026"))  # a day line again (release 5.260)
@@ -162,11 +166,13 @@ def test_keys_and_going_to_a_capture_on_the_quiet_page(qapp):
     assert notes.page() == PAGE and "doesn't show" in said[-1]
     assert notes.go_to("C000101") and notes.textCursor().block().text() == "Seals look worn on the east pump."
     assert notes.go_to("C000102") and notes.textCursor().block().isVisible()  # an update the page doesn't show: a line near it
-    assert notes.go_to("", ["D000202"]) and notes.textCursor().block().text() == "Seals look worn on the east pump."  # its paperclip's line
+    assert notes.go_to("", ["D000202"]) and notes.textCursor().block().text() == "￼"  # the line under it that shows (5.266)
     assert notes.go_to_key("M20261113091500", "moved") and notes.textCursor().block().text().startswith("↪")
 
 
-def test_a_file_put_on_the_page_shows_until_it_s_set_again(qapp):
+def test_a_file_dropped_on_the_page_is_drawn_and_stays_drawn(qapp):
+    """A file dropped on the page (an attachment line, release 5.27) is its line, with its description under it, when it's
+    put there and once the page is shown again (release 5.266: until then it went behind a paperclip)."""
     notes = quiet_page()
     c = QTextCursor(block(notes, "Tyler confirmed vendor B's slot."))
     c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
@@ -175,17 +181,7 @@ def test_a_file_put_on_the_page_shows_until_it_s_set_again(qapp):
     notes.refold()
     assert "File: Pump curve.pdf" in shown(notes)  # its description is typed under it
     notes.set_page(notes.page())
-    assert "File: Pump curve.pdf" not in shown(notes)
-
-
-def test_remove_from_the_page_takes_the_files_off(qapp):
-    notes = quiet_page()
-    carrier = block(notes, "Seals look worn on the east pump.")
-    notes._remove_clip(carrier)
-    notes.refold()
-    assert "D000201" not in notes.page() and "D000202" not in notes.page() and "D000203" in notes.page()
-    notes.undo()
-    assert notes.page() == PAGE
+    assert "File: Pump curve.pdf" in shown(notes)
 
 
 # ---- in the browse window ----
@@ -213,8 +209,8 @@ def test_a_task_page_is_quiet_until_the_switch_is_on(setup):
     assert UPDATE_WORDS not in words and NOTE_UPDATE_WORDS in words and FILES_WORDS in words
     assert words[0] == "Thu 12 Nov 2026" and pane.notes.day_line(block(pane.notes, "Thu 12 Nov 2026"))  # a day line (release 5.260)
     assert not pane.added_action.isChecked() and not pane.old_days_action.isVisible()
-    carrier = block(pane.notes, FILES_WORDS)
-    assert [(n, d) for _d, n, d in pane.notes.clip_files(carrier)] == [("Fan deck GA", "the general arrangement"), ("Panel detail", "")]
+    assert not any("Fan deck GA" in x or "Panel detail" in x for x in words)  # its files aren't drawn (release 5.266)
+    assert "￼" in words  # the picture is
     pane.added_action.trigger()
     QApplication.processEvents()
     assert db.get_state(w.conn, quiet_notes.SETTING) == "1" and pane.old_days_action.isVisible()
@@ -246,11 +242,20 @@ def test_all_notes_opens_by_topic_and_a_kept_by_day_stays(setup):
     assert pane.all_mode and pane.group_buttons["day"].isChecked() and "Thu 12 Nov 2026" in pane.all_view.toPlainText()
 
 
-def test_all_notes_paperclip_for_several_files_is_a_menu(setup):
+def test_all_notes_draws_no_files_saved_to_the_task(setup):
+    """Release 5.266: All notes has no paperclip and no file lines while it's quiet (the paperclip's menu is gone), and draws
+    them as before with Show what DocRepo added on."""
     w, q = setup
-    m = Model(w.conn)
-    docs = m.captures[q.with_files].document_ids
-    menus = []
-    w.run_menu = lambda menu, at: menus.append([a.text() for a in menu.actions()])
-    w.on_link(QUrl("files:" + ",".join(docs)))
-    assert menus == [["Open Fan deck GA", "Open Panel detail"]]
+    w.go_task(q.ex.project)
+    QApplication.processEvents()
+    pane = w.task_pane
+    pane.mode_buttons["all"].click()
+    pane.group_buttons["day"].click()
+    QApplication.processEvents()
+    html, text = pane.all_view.toHtml(), pane.all_view.toPlainText()
+    assert 'href="files:' not in html and "Fan deck GA" not in text and FILES_WORDS in text
+    assert not hasattr(w, "files_menu")
+    pane.added_action.trigger()
+    QApplication.processEvents()
+    assert "Fan deck GA" in pane.all_view.toPlainText()
+    pane.added_action.trigger()

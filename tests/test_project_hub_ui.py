@@ -76,6 +76,9 @@ def test_the_scope_menus_tick_gathers_the_inner_projects_work(setup):
     browse.go_task(o.outage)
     settle()
     assert "Crane booking" not in group_text(browse, "emails") and not browse.task_pane.header.groups["meetings"].present
+    # The outage is a project: its meetings are its notes' Meetings heading's (release 5.266, decision 1106), gathered the
+    # same way, never a section of its header.
+    assert o.weekly not in [x.meeting for x in browse.task_pane.notes.extras.found]
     browse.on_link(QUrl("menu:scope"))
     actions = {a.text(): a for a in browse._menu.actions()}
     tick = actions["Include inner projects"]
@@ -83,7 +86,8 @@ def test_the_scope_menus_tick_gathers_the_inner_projects_work(setup):
     tick.trigger()
     settle()
     assert browse.state.inner_projects
-    assert "Crane booking" in group_text(browse, "emails") and browse.task_pane.header.groups["meetings"].present
+    assert "Crane booking" in group_text(browse, "emails") and not browse.task_pane.header.groups["meetings"].present
+    assert o.weekly in [x.meeting for x in browse.task_pane.notes.extras.found]
     assert "their work included" in group_text(browse, "projects_inside")
     browse._menu.close()
     browse.on_link(QUrl("menu:scope"))

@@ -40,7 +40,8 @@ WEEKS = 8
 #: The kinds of item a meeting's notes make, whose blocks show in the meeting's place.
 ITEMS = ("task", "note", "update", "decision")
 #: What a view does to the blocks it's given before it shows them: the quiet page's (release 5.201,
-#: ``quiet_notes.quiet_blocks``) leaves out emails and updates as DocRepo added them.
+#: ``quiet_notes.quiet_blocks``) leaves out emails and updates as DocRepo added them, and since release 5.266 the files
+#: saved to a task (a file line not placed among a capture's words).
 Trim = Callable[[list["Block"]], list["Block"]]
 
 

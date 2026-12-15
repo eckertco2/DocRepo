@@ -11,7 +11,7 @@ from datetime import timedelta
 
 import pytest
 
-from docrepo import all_notes, detail, edits, meeting_rows, tasks, topics
+from docrepo import all_notes, detail, edits, meeting_rows, project_notes, tasks, topics
 from docrepo import workspace as ws
 from docrepo.captures import read_content
 from docrepo.detail import PageState, Pages
@@ -99,7 +99,10 @@ def test_the_sections_gather_the_work_and_with_the_switch_everything(env):
     assert "meetings" not in off and "decisions" not in off  # the weekly and its decision are under the tower
     on = p.task_parts(o.outage, ON)
     assert text(on["emails_short"]) == "2 · 2 emails"
-    assert on["meetings_short"].startswith("1") and on["decisions_short"] == "1"
+    # The outage is a project: since release 5.266 (release K, 1106) its meetings are its notes' Meetings heading's,
+    # gathered the same way, not a section of its header.
+    assert "meetings" not in on and on["decisions_short"] == "1"
+    assert project_notes.meetings(p.m, o.outage, True) == [] and [x.meeting for x in project_notes.meetings(p.m, o.outage, False)] == [o.weekly]
     assert p.decision_register(o.outage, "descendants", True) == [] and len(p.decision_register(o.outage)) == 1
 
 
@@ -247,8 +250,8 @@ def test_an_unfolded_meeting_marks_only_the_work_it_gathers(env):
 
     assert any("Permits" in x for x in marked(True)) and not any("Fan lift" in x for x in marked(True))
     assert any("Fan lift" in x for x in marked(False))
-    off = p.task_parts(o.outage, replace(OFF, meeting_open=meeting))["meetings"]
-    on = p.task_parts(o.outage, replace(ON, meeting_open=meeting))["meetings"]
+    off = p.meetings_heading(o.outage, replace(OFF, meeting_open=meeting, notes_meetings=True))  # a project's (5.266)
+    on = p.meetings_heading(o.outage, replace(ON, meeting_open=meeting, notes_meetings=True))
     assert 0 < off.count("hitline") < on.count("hitline")
 
 

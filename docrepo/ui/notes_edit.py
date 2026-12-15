@@ -35,9 +35,11 @@ the facts above and the history below (``task_pane``).
 - **Only the notes** (release 5.201, the notes history plan's decisions 890 to 896, ``docrepo.quiet_notes``): with
   ``show_added`` off (Notes ⋯ → Show what DocRepo added, off by default in the browse window), the page draws only the
   notes. Day headings, captions, set lines and lead lines are hidden blocks; an update-only capture's block, as DocRepo
-  added it (``added_of``), is hidden too; a run of file and attachment lines is hidden behind a paperclip in the gutter,
-  beside the nearest line of its block that shows (``clips``), whose tooltip names the files and whose click is a menu of
-  them; a change line shows its words alone. The page's lines are kept as they were: what it saves is what it read.
+  added it (``added_of``), is hidden too; a change line shows its words alone. Since release 5.266 (the notes tasks plan's
+  release K, amending decision 891, whose paperclip retires) a file saved to the task isn't drawn: its file line is a
+  hidden block unless its capture placed the file among words of its own (``placed_of``, release 5.255); a file dropped
+  on the page (an attachment, with its description under it) and a picture are drawn. The page's lines are kept as they
+  were: what it saves is what it read.
 - **Tiles you type** (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, release A: decisions 1083 to
   1087): Ctrl+T makes a line a tile to make, its circle dashed, and Enter, Tab and Shift+Tab type a list of them
   (``tile_edit``). The page keeps one as an item line, ``- **task, Book the crane``. Its task is made at the page's save
@@ -63,12 +65,16 @@ the facts above and the history below (``task_pane``).
   unfolds it (``fold_to``). Ctrl+], or Zoom in on a heading's arrow (its right-click), shows only that topic's section,
   and Ctrl+[ or Esc comes back out (``zoom``, a ``topic_zoom.Zoom``); ``where`` gives the day and topic a line is at, for
   the sticky line.
+- **A project's notes** (release 5.266, release K: decisions 1104 to 1107, ``docrepo.ui.page_extras``): on a project's page
+  (``is_project``), the grey Add a heading line at the top names its missing stock headings, each a click that writes it
+  in its Settings place; and the Meetings heading, drawn above its first topic that isn't a stock heading, lists its
+  meetings (``meetings_of``), folded until opened, each opened in place in a Notes drawer. Neither is text: the page's
+  margins keep their room (``extras``, with ``base_top`` and ``outline(drawn=True)``).
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import date
-from itertools import chain
 
 import re
 import sqlite3
@@ -82,13 +88,12 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QImage,
 from PySide6.QtWidgets import QMenu, QSizePolicy, QTextEdit, QWidget
 
 from docrepo import markup, nesting, notes_page, quiet_notes, tile_fields
-from docrepo.detail import files_text, run_files
 from docrepo.links import ADDRESS, read_address
 from docrepo.notes_page import Line
 from docrepo import task_tile
 from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import text_links, tile_drawer, tile_edit, tokens, topic_zoom
+from docrepo.ui import page_extras, text_links, tile_drawer, tile_edit, tokens, topic_zoom
 from docrepo.ui.icons import icon, tinted
 from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, LEVEL_3_RETIRED, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
@@ -109,7 +114,7 @@ PAGE_LINE = QTextFormat.Property.UserProperty.value + 11
 TILE_INDENT = 24
 #: The kinds of line that are one link, written whole: typing goes to the line below and Backspace removes them.
 LINKED = ("caption", "file", "task", "pointer", "lead", "change", "set")
-#: The lines a block ends at, for where a run of files' paperclip goes (release 5.201): it stays with its own block's lines.
+#: The lines a block ends at, for where the caret lands for a line the quiet page leaves out (release 5.201).
 BLOCK_ENDS = ("heading", "caption", "lead")
 PROPORTIONAL = QTextBlockFormat.LineHeightTypes.ProportionalHeight.value
 SAVE_AFTER_MS = 800
@@ -191,8 +196,9 @@ class NotesEdit(RichEdit):
     #: An update-only capture's blocks as DocRepo added it, the lines after its caption (``quiet_notes.Added.candidates``), or
     #: None: set by the browse window (release 5.201).
     added_of = None
-    #: The data root's documents by ID, for a paperclip's names and descriptions: set by the browse window (release 5.201).
-    documents_of = None
+    #: Whether a file line's document was placed among its capture's own words (release 5.255), so the quiet page draws it
+    #: (release 5.266, ``quiet_notes.placed``): set by the browse window; None, and no file line is drawn there.
+    placed_of: Callable[[str], bool] | None = None
     #: Makes the tasks of the page's tiles to make (release 5.245, decision 1086): given each one's (name, parent), its
     #: parent a task, the number of one before it, or None for the page's home, the tasks made, in order; None when they
     #: weren't. Set by the browse window; None, and tiles wait as item lines.
@@ -208,6 +214,11 @@ class NotesEdit(RichEdit):
     #: A made tile's drawers (release 5.259, decision 1092): given its task, ``docrepo.drawers.Drawers``, what its Notes and
     #: Updates drawers show, or None. Set by the browse window; None, and the page's tiles have no drawers.
     drawer_of = None
+    #: Whether a task is a project (release 5.266, release K): its page draws the Add a heading line and the Meetings
+    #: heading (``extras``). Set by the browse window; None, and no page draws them.
+    is_project: Callable[[str], bool] | None = None
+    #: A project's meetings for its Meetings heading (``project_notes.meetings``): set by the browse window.
+    meetings_of: Callable[[str], list] | None = None
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -229,8 +240,7 @@ class NotesEdit(RichEdit):
         #: notes. On here, so a bare editor draws a page as it's kept; the browse window sets it from the owner's setting.
         self.show_added = True
         self._hidden: set[int] = set()        # the blocks only the notes leaves out, by number (``_quiet_layout``)
-        self._clips: dict[int, list[int]] = {}  # each paperclip's line, by number, and the file lines it stands for
-        self._run_lines: set[int] = set()     # those file lines, with the attachments' descriptions
+        self._run_lines: set[int] = set()     # the file lines it leaves out (release 5.266), carried with the line above
         self._fresh: set[str] = set()         # documents put on the page since it was set: they show until it's set again
         self.page_task = ""      # the task whose page this is: a change line on it isn't a link (release 5.150)
         self.on_page_key = None  # the pane's Page Up and Page Down: this box is as tall as its text
@@ -251,6 +261,7 @@ class NotesEdit(RichEdit):
         self.task_details = False  # release 5.248 (decision 1091): set per page by the browse window
         self.drawers = tile_drawer.Drawers(self)  # a made tile's Notes and Updates (release 5.259, decision 1092)
         self.zoom = topic_zoom.Zoom(self)  # one topic's section alone (release 5.260, decision 1098)
+        self.extras = page_extras.PageExtras(self)  # a project's Add a heading line and Meetings heading (release 5.266)
         self.zoom_room = 0  # while zoomed, the box's least height: room for its heading to scroll to the top (the task page's)
         doc = self.document()
         doc.documentLayout().documentSizeChanged.connect(lambda _: self._fit())
@@ -354,6 +365,7 @@ class NotesEdit(RichEdit):
             lv = self.counted_level(b)
             if lv:
                 b.setUserState(FOLDED if nesting.folded_at(lv, level) else -1)
+        self.extras.set_open(level == 0, emit=False)  # a project's Meetings heading folds with level 1 (release 5.266)
         self.refold()
         self.folds_changed.emit()
         if self.zoom.depth and level:
@@ -394,18 +406,18 @@ class NotesEdit(RichEdit):
         return self.quiet and block.blockNumber() in self._hidden
 
     def _quiet_layout(self) -> None:
-        """What the quiet page leaves out, and where each run of files' paperclip goes (decisions 891 to 894): captions, set
-        lines and lead lines; an update-only capture's block as DocRepo added it; and each run of file and attachment lines
-        (an attachment with its description) whose paperclip has a line to go beside. A file put on the page since it was
-        set stays a line, for its description to be typed. Since release 5.260 (decision 1096, amending 892's no dates) a day
-        heading is drawn as a day line, unless nothing under it shows (a day of updates alone): then it's left out too."""
-        self._hidden, self._clips, self._run_lines = set(), {}, set()
+        """What the quiet page leaves out (decisions 891 to 894): captions, set lines and lead lines; an update-only
+        capture's block as DocRepo added it; and since release 5.266 (release K, amending 891's paperclip) each file line
+        whose file wasn't placed among a capture's words (``placed_of``). A file put on the page since it was set stays a
+        line; a file dropped on the page (an attachment) and a picture are drawn. Since release 5.260 (decision 1096,
+        amending 892's no dates) a day heading is drawn as a day line, unless nothing under it shows (a day of updates
+        alone): then it's left out too."""
+        self._hidden, self._run_lines = set(), set()
         if self.show_added:
             return
         blocks = list(self.blocks())
         kinds = [self.kind(b) for b in blocks]
         hidden: set[int] = set()
-        runs: list[list[int]] = []
         i, n = 0, len(blocks)
         while i < n:
             b, k = blocks[i], kinds[i]
@@ -416,25 +428,10 @@ class NotesEdit(RichEdit):
                 span = self._added_span(blocks, kinds, i)
                 hidden.update(range(i + 1, i + 1 + span))
                 i += span
-            elif k in ("file", "attachment") and not self._is_fresh(b):
-                run = []
-                while i < n and kinds[i] in ("file", "attachment") and not self._is_fresh(blocks[i]):
-                    run.append(i)
-                    if kinds[i] == "attachment" and self._description_of(blocks[i]) is not None:
-                        i += 1
-                        run.append(i)  # its description, in the paperclip's tooltip
-                    i += 1
-                runs.append(run)
-                hidden.update(run)
-                continue
+            elif k == "file" and not self._is_fresh(b) and not self._placed(b):
+                hidden.add(i)  # a file saved to the task (release 5.266)
+                self._run_lines.add(i)
             i += 1
-        for run in runs:
-            carrier = self._carrier(kinds, hidden, run[0], run[-1])
-            if carrier is None:  # nowhere to put its mark: its lines show
-                hidden.difference_update(run)
-            else:
-                self._clips.setdefault(carrier, []).extend(r for r in run if kinds[r] in ("file", "attachment"))
-                self._run_lines.update(run)
         # A day line shows while a line of its day shows (decision 1096): words, a picture, a tile or a table's.
         day, shown = None, False
         for i in range(n + 1):
@@ -450,6 +447,11 @@ class NotesEdit(RichEdit):
     def _is_fresh(self, block) -> bool:
         ref = self.ref_of(block)
         return bool(ref) and ref[1] in self._fresh
+
+    def _placed(self, block) -> bool:
+        """Whether a file line's file was placed among its capture's own words (release 5.255): the quiet page draws it."""
+        ref = self.ref_of(block)
+        return bool(ref) and self.placed_of is not None and bool(self.placed_of(ref[1]))
 
     def _added_span(self, blocks: list, kinds: list[str], i: int) -> int:
         """How many lines after the caption at ``i`` are an update-only capture's block as DocRepo added it (``added_of``):
@@ -469,113 +471,15 @@ class NotesEdit(RichEdit):
                 return len(added)
         return 0
 
-    @staticmethod
-    def _carrier(kinds: list[str], hidden: set[int], first: int, last: int) -> int | None:
-        """The line a run of files' paperclip goes beside (decision 891): the nearest line of its own block that shows, above
-        it, else below it; else the nearest that shows anywhere above, else below. Never a heading, whose fold arrow is in
-        the gutter there. None when no line shows."""
-        n = len(kinds)
-        j = first - 1
-        while j >= 0 and kinds[j] not in BLOCK_ENDS:
-            if j not in hidden:
-                return j
-            j -= 1
-        j = last + 1
-        while j < n and kinds[j] not in BLOCK_ENDS:
-            if j not in hidden:
-                return j
-            j += 1
-        for j in chain(range(first - 1, -1, -1), range(last + 1, n)):
-            if j not in hidden and kinds[j] != "heading":
-                return j
-        return None
-
-    def clip_lines(self, carrier) -> list:
-        """The file lines a paperclip beside ``carrier`` stands for (their blocks), in the page's order."""
-        if not self.quiet or not carrier.isValid():
-            return []
-        doc = self.document()
-        return [doc.findBlockByNumber(n) for n in self._clips.get(carrier.blockNumber(), [])]
-
-    def clip_files(self, carrier) -> list[tuple[str, str, str]]:
-        """A paperclip's files: each one's document, name and description, a description DocRepo made up left out
-        (``detail.run_files``, as All notes reads a run)."""
-        blocks = self.clip_lines(carrier)
-        lines: list[Line] = []
-        for b in blocks:
-            lines.append(notes_page.read_line(self._line_out(b, self.kind(b))))
-            d = self._description_of(b) if self.kind(b) == "attachment" else None
-            if d is not None:
-                lines.append(notes_page.read_line(self._line_out(d, "text")))
-        documents = self.documents_of() if self.documents_of is not None else {}
-        out: list[tuple[str, str, str]] = []
-        i = 0
-        while i < len(lines):
-            files, i2 = run_files(documents, lines, i)
-            out += files
-            i = max(i2, i + 1)
-        return out
-
-    def clip_at(self, pos: QPoint):
-        """The line whose paperclip is under ``pos`` in the gutter, or None."""
-        if pos.x() >= LEFT or not self.quiet:
-            return None
-        b = self.cursorForPosition(QPoint(LEFT + 4, pos.y())).block()
-        if not (b.isValid() and b.isVisible()) or b.blockNumber() not in self._clips:
-            return None
-        r = self._row(b)
-        return b if r.top() - 2 <= pos.y() <= r.bottom() + 2 else None
-
-    def _clip_menu(self, carrier, at: QPoint) -> None:
-        """A paperclip's click (decision 891): Open each of its files (its document, as a file line's click opened it), and
-        Remove from the page, which takes its file lines off as Backspace on each did (Ctrl+Z puts them back)."""
-        menu = QMenu(self)
-        for document_id, name, _desc in self.clip_files(carrier):
-            menu.addAction(f"Open {name}", lambda d=document_id: self.open_ref.emit(d))
-        menu.addSeparator()
-        menu.addAction("Remove from the page", lambda: self._remove_clip(carrier))
-        self._menu = menu  # kept, so tests can reach it
-        menu.popup(at)
-
-    def _remove_clip(self, carrier) -> None:
-        blocks = self.clip_lines(carrier)
-        if not blocks:
-            return
-        c = QTextCursor(self.document())
-        c.beginEditBlock()
-        for b in reversed(blocks):  # from the last, so the earlier ones stay where they are
-            if self.kind(b) == "attachment":
-                d = self._description_of(b)
-                if d is not None:
-                    self.remove_line(d)
-                self.remove_line(b)
-            else:
-                self._remove_line(b)
-        c.endEditBlock()
-        self.message.emit("Taken off the page. Their files and captures stay, and Captures says they're not on the page. "
-                          "Ctrl+Z puts them back.")
-        self._restructure.start()
-
-    def _paint_clip(self, p: QPainter, b) -> None:
-        r = self._row(b)
-        colour = tokens.colour("text2" if b.blockNumber() == self._hover else "scroll")
-        icon("attach", colour, size=MARK).paint(p, QRect(round((LEFT - MARK) / 2), round(r.center().y() - MARK / 2), MARK, MARK))
-
     def landing(self, block):
-        """Where the caret goes for a line the quiet page leaves out: a run of files' paperclip line; else the first line
-        under it in its block that shows, or the paperclip line of its block's files; else the nearest line above that
-        shows, else below. The line itself otherwise."""
+        """Where the caret goes for a line the quiet page leaves out: the first line under it in its block that shows; else
+        the nearest line above that shows, else below. The line itself otherwise."""
         if not self.hidden_here(block):
             return block
-        clip_of = {n: k for k, files in self._clips.items() for n in files}
-        if block.blockNumber() in clip_of:
-            return self.document().findBlockByNumber(clip_of[block.blockNumber()])
         b = block.next()
         while b.isValid() and self.kind(b) not in BLOCK_ENDS:
             if not self.hidden_here(b):
                 return b
-            if b.blockNumber() in clip_of:
-                return self.document().findBlockByNumber(clip_of[b.blockNumber()])
             b = b.next()
         for step in ("previous", "next"):
             b = getattr(block, step)()
@@ -672,6 +576,9 @@ class NotesEdit(RichEdit):
                 bf.clearProperty(prop)
         if block == self.document().begin():
             bf.setTopMargin(2)
+        room = self.extras.room_of(block) if kind == "heading" else 0
+        if room:  # the Meetings heading's room over its line (release 5.266)
+            bf.setTopMargin(bf.topMargin() + room)
         c = QTextCursor(block)
         c.setBlockFormat(bf)
         if kind != "text":
@@ -689,6 +596,20 @@ class NotesEdit(RichEdit):
                 self._quiet_change_words(block)
             elif kind == "task":
                 self._tile_words(block)
+
+    def place_stock(self, block, option) -> bool:
+        """The heading list's pick of a stock heading a project's page lacks (release 5.266, decision 1104): written in its
+        Settings place, as the Add a heading line's click writes it, not where it was being typed."""
+        return self.extras.pick(block, option.value)
+
+    def base_top(self, block) -> float:
+        """A line's own top margin, as ``style_block`` gives it, without the Meetings heading's room (release 5.266)."""
+        if block == self.document().begin():
+            return 2
+        if tile_edit.is_tile(block):
+            return self._block_format("text").topMargin()
+        kind = self.kind(block)
+        return self._block_format(kind, block.blockFormat().headingLevel(), kind == "heading" and self.is_day(block)).topMargin()
 
     # ---- task lines as tiles, change lines (release 5.150, decisions 652, 654 and 657) ----
     @staticmethod
@@ -785,7 +706,9 @@ class NotesEdit(RichEdit):
 
     def refresh_tiles(self) -> None:
         """Draw each task line's tile again from the model (a state changed, say): its title's colour and stroke, and its
-        circle, marks and days. The page's words don't change, so nothing is saved."""
+        circle, marks and days. The page's words don't change, so nothing is saved. A project's meetings are read again too
+        (release 5.266)."""
+        self.extras.refresh()
         if self.tile_of is None:
             return
         self.drawers.refresh()  # what the drawers show, read again (release 5.259)
@@ -1353,8 +1276,9 @@ class NotesEdit(RichEdit):
 
     def insert_item(self, kind: str, text: str, document_id: str) -> None:
         """A picture or a file put on the page, at the caret's line, with an empty list item under it for its
-        description, the caret there (decisions 124 to 126). A file shows as its line until the page is set again, so its
-        description can be typed (release 5.201): only then does it go behind the paperclip."""
+        description, the caret there (decisions 124 to 126). On the quiet page a file dropped there (an attachment line)
+        is drawn as its line, with its description under it (release 5.266; from release 5.201 it went behind the
+        paperclip once the page was set again)."""
         self._fresh.add(document_id)
         c = self.textCursor()
         c.clearSelection()
@@ -1380,6 +1304,7 @@ class NotesEdit(RichEdit):
         self.drawers.close_all(strip=False)  # and its drawers, its lines going (release 5.259)
         self.drawers.forget()
         self.zoom.clear()  # and its zoom (release 5.260)
+        self.extras.forget()  # and what a project's page drew (release 5.266)
         self._fresh = set()
         self._in_tile, self._pages = None, self._pages + 1
         doc = self.document()
@@ -1410,18 +1335,22 @@ class NotesEdit(RichEdit):
         self.saved_body, self.day_headings = body, day_headings
         self._blocks = doc.blockCount()
         self.refold()
+        self.extras.page_set(folds)  # a project's Add a heading line and Meetings heading (release 5.266)
         self.page_set.emit()
 
     def page(self) -> str:
-        """The page as docs.db keeps it."""
-        out = self._lines_out()
+        """The page as docs.db keeps it: a stock heading just written from the Add a heading line, with nothing typed under
+        it yet, left out (release 5.266)."""
+        out = self._lines_out(self.extras.pending_lines())
         while out and not out[-1].strip():
             out.pop()
         return "\n".join(out)
 
-    def _lines_out(self) -> list[str]:
+    def _lines_out(self, skip: set[int] = frozenset()) -> list[str]:
         out, done_tables = [], set()
         for b in self.blocks():
+            if skip and b.blockNumber() in skip:
+                continue
             kind = self.kind(b)
             if kind == "cell":
                 table = QTextCursor(b).currentTable()
@@ -1767,8 +1696,10 @@ class NotesEdit(RichEdit):
 
     def folds(self) -> list[str]:
         """The folded headings' keys, kept for the task: a day's too while it's a day line, so its fold is kept for the page
-        with Show what DocRepo added on (release 5.260)."""
-        return [self.fold_key(b) for b in self.blocks() if b.blockFormat().headingLevel() in nesting.LEVELS and b.userState() == FOLDED]
+        with Show what DocRepo added on (release 5.260); and since release 5.266 a project's Meetings heading's, kept while it's
+        open (``project_notes.MEETINGS_OPEN``)."""
+        return [self.fold_key(b) for b in self.blocks()
+                if b.blockFormat().headingLevel() in nesting.LEVELS and b.userState() == FOLDED] + self.extras.folds()
 
     def refold(self) -> None:
         """Show and hide blocks from the headings' folds: a block is hidden under any folded heading above it at a
@@ -1808,6 +1739,7 @@ class NotesEdit(RichEdit):
                 self.setTextCursor(c)
                 self._moving = False
         self.drawers.check()  # a drawer whose line was folded away closes (release 5.259, T9)
+        self.extras.check()  # a project's Meetings heading where it goes now (release 5.266)
         self._fit()
         self.viewport().update()
 
@@ -1831,6 +1763,7 @@ class NotesEdit(RichEdit):
         for b in self.blocks():
             if self.counted_level(b):
                 b.setUserState(FOLDED if fold else -1)
+        self.extras.set_open(not fold, emit=False)
         self.refold()
         self.folds_changed.emit()
 
@@ -1855,17 +1788,18 @@ class NotesEdit(RichEdit):
         return next((b for b in self.blocks() if self.ref_of(b) == ("capture", capture_id)), None)
 
     # ---- ways down a long page (release 5.86, the task pane review's R9 and decision P7) ----
-    def outline(self, every: bool = False) -> list[tuple]:
+    def outline(self, every: bool = False, drawn: bool = False) -> list[tuple]:
         """Every heading on the page in order, for Jump to: (block, level, whether it's a day), those under a fold too.
         The quiet page's lists its own headings only (release 5.201, decision 892); since release 5.260 only the headings
         that count, levels 1 and 2 (decision 1095), its day lines none (1096). ``every``: every heading, as the page keeps
-        them (the workspace counts them so)."""
+        them (the workspace counts them so). ``drawn`` (release 5.266, for the outline and Jump to): a project's drawn
+        Meetings heading too, where it's drawn, as a ``page_extras.Drawn`` in place of a block."""
         out = []
         for b in self.blocks():
             level = b.blockFormat().headingLevel()
             if level and (every or self.counted_level(b)):
                 out.append((b, level, notes_page.day_of(b.text()) is not None))
-        return out
+        return self.extras.outline_at(out) if drawn else out
 
     def landmarks(self) -> list[tuple[int, int, bool, str]]:
         """Where the headings that show sit, for the scroll bar's marks: (top in the editor, level, whether it's a day, text)."""
@@ -2148,7 +2082,7 @@ class NotesEdit(RichEdit):
         if first > 0 and self.tucked(doc.findBlockByNumber(first - 1)):
             first -= 1  # a block's tucked caption moves with it (release 5.85)
         quiet = self.quiet
-        if quiet:  # and on the quiet page (release 5.201) its hidden caption, and the hidden files its paperclip stands for
+        if quiet:  # and on the quiet page (release 5.201) its hidden caption, and the file lines it doesn't draw (5.266)
             first, last = self._carried(first, last)
         count = doc.blockCount()
         shows = lambda n: doc.findBlockByNumber(n).isVisible()  # noqa: E731 - a one-line test
@@ -2210,7 +2144,7 @@ class NotesEdit(RichEdit):
 
     def _carried(self, first: int, last: int) -> tuple[int, int]:
         """Lines ``first`` to ``last`` with what the quiet page hides that goes with them (release 5.201): the hidden
-        caption just above, and the hidden file lines just under, whose paperclip is beside them."""
+        caption just above, and the hidden file lines just under (release 5.266: files saved to the task, not drawn)."""
         doc = self.document()
         if first > 0 and first - 1 in self._hidden and self.kind(doc.findBlockByNumber(first - 1)) == "caption":
             first -= 1
@@ -2273,6 +2207,12 @@ class NotesEdit(RichEdit):
                 self.drawers.key(event)
             event.accept()
             return True
+        if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and self.extras.claims(event):
+            # Alt+Up and Esc while a meeting's drawer is open on a project's Meetings heading (release 5.266): it closes.
+            if event.type() == QEvent.Type.KeyPress:
+                self.extras.key(event)
+            event.accept()
+            return True
         if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and self.zoom.claims(event):
             # Alt+Shift+0, 1 and 2, Ctrl+] and Ctrl+[, and while zoomed Esc (release 5.260, decisions 1094 and 1098): after a
             # drawer's Esc, before any shortcut, so a work window's Esc doesn't close it while a topic is zoomed into.
@@ -2285,6 +2225,7 @@ class NotesEdit(RichEdit):
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(event)
         self.drawers.place()  # each open drawer as wide as the page (release 5.259)
+        self.extras.place()  # and a project's Add a heading line and Meetings heading (release 5.266)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         key, mods = event.key(), event.modifiers()
@@ -2796,10 +2737,6 @@ class NotesEdit(RichEdit):
                 if ref:
                     self.open_ref.emit(ref[1])
                 return
-            clip = self.clip_at(pos)
-            if clip is not None:  # a run of files' paperclip (release 5.201, decision 891): its menu
-                self._clip_menu(clip, self.viewport().mapToGlobal(pos))
-                return
             hit = self.tile_hit(pos)
             if hit is not None and hit[0] == "circle":  # a tile's circle opens the state menu (decision 652)
                 self.tile_state.emit(hit[1], self.viewport().mapToGlobal(pos))
@@ -2868,9 +2805,7 @@ class NotesEdit(RichEdit):
         pos = event.position().toPoint()
         row = self.heading_row_at(pos)
         marked = self.mark_at(pos)
-        clip = self.clip_at(pos)
-        hover = (row.blockNumber() if row is not None else marked.next().blockNumber() if marked is not None
-                 else clip.blockNumber() if clip is not None else -1)
+        hover = row.blockNumber() if row is not None else marked.next().blockNumber() if marked is not None else -1
         if hover != self._hover:
             self._hover = hover
             self.viewport().update()
@@ -2889,14 +2824,13 @@ class NotesEdit(RichEdit):
         if self.drawers.set_hover(pos):  # a made tile's line: its drawers' marks (release 5.259)
             self.viewport().update()
         drawer_tip = self.drawers.tip_at(pos)
-        hand = (bool(drawer_tip) or (row is not None and pos.x() < LEFT) or mark is not None or clip is not None
+        hand = (bool(drawer_tip) or (row is not None and pos.x() < LEFT) or mark is not None
                 or (scheme in ("capture", "document", "task", "moved", "from") and (not picture or ctrl))
                 or (scheme in ("change", "set") and target != self.page_task) or (tile is not None and tile[0] == "circle")
                 or self.checkbox_at(pos) is not None or (address is not None and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
                 or (bool(under) and ctrl) or (bool(link_tip) and ctrl))
         self.viewport().setToolTip(drawer_tip if drawer_tip
                                    else f"{mark.text()}. Click to open the capture." if mark is not None
-                                   else files_text((n, x) for _d, n, x in self.clip_files(clip)) if clip is not None
                                    else tile[2] if tile is not None
                                    else tile_edit.TO_MAKE_TIP if to_make
                                    else link_tip if link_tip
@@ -2938,8 +2872,6 @@ class NotesEdit(RichEdit):
                     m = self.mark_of(b)
                     if m is not None:
                         self._paint_mark(p, b, m)
-                    if b.blockNumber() in self._clips and self.quiet:  # a run of files' paperclip (release 5.201)
-                        self._paint_clip(p, b)
                     if self.tile_of is not None:  # a task line drawn as its tile (release 5.150)
                         self._paint_tile(p, b)
                         self.drawers.paint(p, b)  # a made tile's Notes and Updates marks (release 5.259)

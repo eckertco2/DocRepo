@@ -787,7 +787,9 @@ def read_html(pages: Pages, task_id: str, banner: str = "") -> tuple[str, list[P
     """A page's notes read in place, read only, as All notes shows them (668): each day with Edit there, a meeting's notes
     and a capture's block named, then its lines, a run of files as one line (release 5.201, decision 891). Quiet (Show
     what DocRepo added off, ``pages.quiet``), no block is named and updates and emails aren't drawn, as All notes By day
-    draws them (decision 896). Returns the HTML and its places, in order, for the outline."""
+    draws them (decision 896), and since release 5.266 (release K) no file saved to the task: a file placed among a
+    capture's words, a file dropped on the page and a picture are lines of their own. Returns the HTML and its places, in
+    order, for the outline."""
     from docrepo import all_notes
     from docrepo.detail import FILE_KINDS
 
@@ -813,7 +815,7 @@ def read_html(pages: Pages, task_id: str, banner: str = "") -> tuple[str, list[P
             i = 0
             while i < len(b.lines):
                 x = b.lines[i]
-                if x.kind in FILE_KINDS:
+                if x.kind in FILE_KINDS and not pages.quiet:  # quiet, each is a line of its own (release 5.266)
                     files, i = pages.file_run(b.lines, i)
                     out.append(pages.files_line(files))
                     continue

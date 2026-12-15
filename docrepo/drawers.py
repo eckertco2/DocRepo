@@ -5,8 +5,9 @@ A made tile on a notes page has two marks at its line's right end, **Notes** and
 Alt+Down, opens its **drawer** under the line (``docrepo.ui.tile_drawer``):
 
 - **Notes** is the tile's task's own page, drawn as the page draws it (quiet while Show what DocRepo added is off, release
-  5.201's decisions 890 to 896: no days, captions or DocRepo's update blocks, a run of files one line), its first
-  ``NOTES_LINES`` lines (``note_lines``);
+  5.201's decisions 890 to 896: no days, captions or DocRepo's update blocks; since release 5.266, release K, no files
+  saved to the task, only a file placed among a capture's words, a file dropped on the page and a picture), its first
+  ``NOTES_LINES`` lines (``note_lines``). A project's Meetings heading (release 5.266) opens a meeting's page in one too;
 - **Updates** is its History's updates (release 5.203, decisions 901 and 921: the owner's own words), the newest
   ``UPDATES`` (``updates``), and how many there are in all, the count its mark shows.
 
@@ -14,13 +15,13 @@ A drawer is read-only and never part of the page: nothing here writes anything.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
 from docrepo import markup, notes_page
 from docrepo.dates import long_date, to_date
-from docrepo.notes_page import Line
 from docrepo.stories import Event, history
 
 #: How many of the page's lines the Notes drawer shows (decision 1092); "Open its page" has the rest.
@@ -33,7 +34,7 @@ UPDATES = 3
 class NoteLine:
     """One line of a Notes drawer. ``kind``: "heading" (``level`` 1 to 3), "day" (a day's heading, with Show what DocRepo
     added on), "text" (its words, with ``marker``, "•", "1." or a check box's "☐" or "☑", and ``level``, a list item's
-    depth from 1), "task" (a task line: its task's title and ``state``), "files" (a run of files, their names), "picture",
+    depth from 1), "task" (a task line: its task's title and ``state``), "files" (a file, its name), "picture",
     "row" (a table's row, its cells) or "quiet" (a caption, a pointer, a lead or set line: what DocRepo wrote)."""
 
     kind: str
@@ -88,10 +89,11 @@ def _text_line(text: str) -> NoteLine | None:
     return NoteLine("text", plain, level, marker) if plain else None
 
 
-def _depth(line: Line) -> int:
-    """A text line's list depth, from 1; 0 for one that isn't a list item."""
-    m = markup.LIST_LINE.match(line.text) if line.kind == "text" else None
-    return len(m.group(1)) // 2 + 1 if m else 0
+def file_name(text: str) -> str:
+    """A file line's file's name: its words after "File: ", up to its description (", the vendor's datasheet")."""
+    words = text.removeprefix("File: ")
+    m = re.search(r"\.[A-Za-z0-9]{1,5}(?=, )", words)
+    return words[:m.end()] if m else words.partition(", ")[0]
 
 
 def _row(text: str) -> NoteLine | None:
@@ -103,12 +105,14 @@ def _row(text: str) -> NoteLine | None:
     return NoteLine("row", words) if words else None
 
 
-def note_lines(body: str, quiet: bool, own=None, titles=None, most: int = NOTES_LINES) -> tuple[tuple[NoteLine, ...], bool]:
+def note_lines(body: str, quiet: bool, own=None, titles=None, most: int = NOTES_LINES, placed=None) -> tuple[tuple[NoteLine, ...], bool]:
     """A page's first ``most`` lines as a Notes drawer shows them, and whether it has more. ``quiet``: the page as the
     owner reads it with Show what DocRepo added off (release 5.201): no day headings, captions, set or lead lines, an
     update-only capture's block as DocRepo added it left out (``own(capture_id, lines_after)``: how many of the lines after
-    a caption are it, ``quiet_notes.Added.own``), and a run of files one line. ``titles(task_id)``: a task line's task's
-    title and state, or None for one that's gone. Empty lines are spacing, and aren't counted."""
+    a caption are it, ``quiet_notes.Added.own``), and since release 5.266 no file saved to the task: a file line only when
+    ``placed(document_id)`` says its capture placed it among words of its own (``quiet_notes.placed``), a file dropped on
+    the page and a picture each a line of its own, with no "Files:" line for a run of them. ``titles(task_id)``: a task
+    line's task's title and state, or None for one that's gone. Empty lines are spacing, and aren't counted."""
     lines = notes_page.lines_of(body)
     out: list[NoteLine] = []
     i, n = 0, len(lines)
@@ -148,16 +152,12 @@ def note_lines(body: str, quiet: bool, own=None, titles=None, most: int = NOTES_
             title, state = found if found else (x.text, "")
             if add(NoteLine("task", title, x.level, state=state)):
                 break
-        elif k in ("file", "attachment") and quiet:
-            names = []
-            while i < n and lines[i].kind in ("file", "attachment"):
-                names.append(lines[i].text.removeprefix("File: "))
-                if lines[i].kind == "attachment" and i + 1 < n and _depth(lines[i + 1]) == lines[i].level + 1:
-                    i += 1  # its description, which the quiet page leaves to the paperclip's tooltip
-                i += 1
-            if add(NoteLine("files", ", ".join(names))):
-                break
-            continue
+        elif k == "file" and quiet:
+            if placed is not None and x.ref and placed(x.ref) and add(NoteLine("files", file_name(x.text))):
+                break  # a file placed among the words (release 5.255); any other saved file isn't drawn (5.266)
+        elif k == "attachment" and quiet:
+            if add(NoteLine("files", x.text.removeprefix("File: "))):
+                break  # a file dropped on the page: its line, its description the list item under it
         elif k in ("file", "attachment"):
             if add(NoteLine("quiet", x.text)):
                 break
@@ -185,9 +185,9 @@ def updates(events: Sequence[Event], most: int = UPDATES) -> tuple[tuple[Said, .
     return tuple(out), len(said)
 
 
-def facts(body: str, events: Sequence[Event], quiet: bool, own=None, titles=None) -> Drawers:
+def facts(body: str, events: Sequence[Event], quiet: bool, own=None, titles=None, placed=None) -> Drawers:
     """Both drawers of a made tile, from its task's page (``body``, as docs.db keeps it) and its story (``events``,
-    ``Stories.story``)."""
-    lines, more = note_lines(body, quiet, own, titles)
+    ``Stories.story``); ``placed`` as ``note_lines`` takes it."""
+    lines, more = note_lines(body, quiet, own, titles, placed=placed)
     said, count = updates(events)
     return Drawers(lines, more, said, count)

@@ -42,11 +42,30 @@ def test_a_page_s_lines_as_the_quiet_page_draws_them():
         NoteLine("text", "Ring the vendor", 1, "1."),
         NoteLine("text", "Check the shackles", 0, "☐"),
         NoteLine("task", "Book the crane", 0, state="In progress"),  # its task's title now, and its state
-        NoteLine("files", "Lift plan.pdf, Load chart.xlsx"),  # a run of files, one line
+        # no files saved to the task (release 5.266, amending 891's one line for a run of them)
         NoteLine("row", "Item · Qty"),
         NoteLine("row", "Sling · 2"),
         NoteLine("text", "Last line."),
     )
+
+
+def test_a_file_placed_among_words_and_one_dropped_on_the_page_are_drawn_on_the_quiet_page():
+    """Release 5.266 (release K, step 3): a file saved to the task isn't drawn, unless its capture placed it among words of
+    its own; a file dropped on the page is its line, with its description under it, and a picture is drawn as before."""
+    body = "\n".join([
+        "[File: Lift plan.pdf, the crane's lift plan](document:D000001)",
+        "[File: Load chart.xlsx](document:D000002)",
+        "- [Sling sheet.pdf](document:D000003)",
+        "  - the vendor's sheet",
+        "- ![Picture 2026-12-07 0900.png](document:D000004)",
+    ])
+    lines, _more = drawers.note_lines(body, quiet=True, placed=lambda d: d == "D000001")
+    assert [(x.kind, x.words) for x in lines] == [("files", "Lift plan.pdf"), ("files", "Sling sheet.pdf"),
+                                                  ("text", "the vendor's sheet"), ("picture", "Picture 2026-12-07 0900.png")]
+    nothing, _more = drawers.note_lines(body, quiet=True)  # no way to ask: no file line drawn
+    assert [x.kind for x in nothing] == ["files", "text", "picture"]
+    assert drawers.file_name("File: Lift plan.pdf, the crane's lift plan") == "Lift plan.pdf"
+    assert drawers.file_name("File: Vendor page, vendor B's page") == "Vendor page"
 
 
 def test_with_show_what_docrepo_added_on_the_days_and_files_show():

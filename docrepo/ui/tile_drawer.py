@@ -49,6 +49,12 @@ CLOSES = "Alt+Up or Esc closes"
 OPEN_PAGE = "Open its page"
 OPEN_PAGE_TIP = "Its page, as Ctrl+click on the tile opens it"
 CTRL_CLICK = " · Ctrl+click on the tile"
+
+
+def ctrl_click(on: str) -> str:
+    """The foot's words after Open its page: Ctrl+click on the tile, or since release 5.266 on a project's Meetings heading,
+    on the row."""
+    return f" · Ctrl+click on the {on}"
 NOTES_TIP = "Notes: its own page, read only. Alt+Down"
 EMPTY_NOTES = "No notes on its page yet."
 EMPTY_UPDATES = "No updates yet."
@@ -66,18 +72,19 @@ def all_updates(count: int) -> str:
 
 class DrawerBox(QWidget):
     """One open drawer: a quiet box under its tile's line, painted, read-only. Its lines are each one line, cut with "…"
-    (the whole in its tooltip), so its height is its lines', whatever the page's width, and its room stays as it was opened."""
+    (the whole in its tooltip), so its height is its lines', whatever the page's width, and its room stays as it was opened.
+    ``on``: what Ctrl+click opens its page from, "tile", or since release 5.266 a Meetings heading's "row"."""
 
     open_page = Signal()
     all_updates = Signal()
 
-    def __init__(self, parent: QWidget, kind: str, facts: facts_of.Drawers, today) -> None:
+    def __init__(self, parent: QWidget, kind: str, facts: facts_of.Drawers, today, on: str = "tile") -> None:
         super().__init__(parent)
         self.setObjectName("tileDrawer")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.ArrowCursor)
-        self.kind, self.facts, self.today = kind, facts, today
+        self.kind, self.facts, self.today, self.on = kind, facts, today, on
 
     # -- what it shows --
     def rows(self) -> list[tuple[str, str, str, int, str]]:
@@ -94,7 +101,7 @@ class DrawerBox(QWidget):
 
     def foot(self) -> str:
         if self.kind == NOTES:
-            return OPEN_PAGE + CTRL_CLICK
+            return OPEN_PAGE + ctrl_click(self.on)
         return all_updates(self.facts.count)
 
     def wanted_height(self) -> int:
@@ -167,7 +174,7 @@ class DrawerBox(QWidget):
             font = tokens.ui_font(tokens.BODY, semibold=True)
         elif kind in ("day", "quiet", "files", "picture", "empty"):
             tone, font = "text3", caption
-            words = {"files": "Files: ", "picture": "Picture: "}.get(kind, "") + words
+            words = {"files": "File: ", "picture": "Picture: "}.get(kind, "") + words
         elif kind == "task":
             name, colour = tile_ui.STATE_ICONS.get(state, tile_ui.STATE_ICONS["Not started"])
             p.drawPixmap(QPoint(x, box.top() + (box.height() - 12) // 2), tinted(name, tokens.colour(colour), 12, scale))
@@ -205,7 +212,8 @@ class DrawerBox(QWidget):
         if event.type() == QEvent.Type.ToolTip:
             pos = event.pos()
             if self.link_rect().contains(pos):
-                QToolTip.showText(event.globalPos(), OPEN_PAGE_TIP if self.kind == NOTES else "Its History, unfolded on its page", self)
+                tip = OPEN_PAGE_TIP.replace("tile", self.on) if self.kind == NOTES else "Its History, unfolded on its page"
+                QToolTip.showText(event.globalPos(), tip, self)
                 return True
             n = self._row_at(pos)
             if n >= 0:
