@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import meeting_rows
+from docrepo import meeting_rows, tasks
 from docrepo.captures import read_content
 from docrepo.detail import Pages, PageState
 from docrepo.model import Model
@@ -76,8 +76,18 @@ def test_the_unfolded_notes_mark_the_lines_about_the_task(sample_root, ex):
     assert [x.ref for x, hit in lines if hit] == [ex.fill]  # its task line
 
 
+def ordinary(conn, task_id: str) -> None:
+    """The made-up project's mark taken off: since release 5.266 (release K, decision 1106, one list, not two) a project's
+    header has no Meetings section, its notes' Meetings heading listing them, so the section is an ordinary task's."""
+    tasks.set_project(conn, task_id, False, at=datetime(2026, 11, 12, 9, 0), via="test")
+
+
 def test_the_section_on_the_page(sample_root, ex):
     conn, root, _fs = sample_root
+    m = Model(conn)
+    pages = Pages(m, TODAY, lambda cid: read_content(root, m.captures[cid]))
+    assert "meetings" not in pages.task_parts(ex.project, PageState())  # a project: its Meetings heading lists them
+    ordinary(conn, ex.project)
     m = Model(conn)
     pages = Pages(m, TODAY, lambda cid: read_content(root, m.captures[cid]))
     parts = pages.task_parts(ex.project, PageState())
@@ -96,6 +106,7 @@ def test_show_all_after_five(sample_root, ex):
     for n in range(5):
         save_capture(conn, root, fs, SETTINGS, CaptureDraft(content=f"Check-in {n + 1}.", task=ex.project, meeting=True,
                                                             meeting_name=f"Check-in {n + 1}"), datetime(2026, 11, 4 + n, 15, 0))
+    ordinary(conn, ex.project)
     m = Model(conn)
     pages = Pages(m, TODAY, lambda cid: read_content(root, m.captures[cid]))
     body = pages.task_parts(ex.project, PageState())["meetings"]

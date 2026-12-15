@@ -299,7 +299,9 @@ class PanelDetail:
         the block's own page here, on This page, at the block."""
         st, pane, b = self.state, self.pane, self.browse
         if kind == "allnotes":
-            if rest.startswith("fold:"):
+            if pane.task_id and b.meetings_link(rest, st, pane.task_id):  # a project's Meetings heading (release 5.266)
+                pass
+            elif rest.startswith("fold:"):
                 st.notes_folded ^= {rest.removeprefix("fold:")}
             elif rest.startswith("inner:"):
                 st.inner_open ^= {rest.removeprefix("inner:")}

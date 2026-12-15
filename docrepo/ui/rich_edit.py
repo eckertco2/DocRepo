@@ -543,6 +543,9 @@ class RichEdit(QTextEdit):
         self.hide_heading_list()
         if not block.isValid() or not self.topic_level(block):
             return
+        if self.place_stock(block, option):  # on a project's page, a missing stock heading goes in its place (release 5.266)
+            self._heading_shut = True
+            return
         keep = QTextCursor(block)
         if block.length() > 1:
             keep.movePosition(QTextCursor.MoveOperation.NextCharacter)
@@ -554,6 +557,11 @@ class RichEdit(QTextEdit):
         c.endEditBlock()
         self.setTextCursor(c)
         self._heading_shut = True
+
+    def place_stock(self, block, option) -> bool:
+        """Whether the heading list's pick (``option``) on ``block`` was written elsewhere, as the notes page writes a
+        project's missing stock heading in its Settings place (release 5.266, decision 1104; ``NotesEdit``'s). Here, no."""
+        return False
 
     def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().focusOutEvent(event)

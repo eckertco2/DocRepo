@@ -115,7 +115,12 @@ def test_subtasks_lists_the_work_and_meetings_lists_the_meetings(sample_root, ex
     assert p["subtasks_short"] == "4 of 4 open"
     for title in ("Structural survey of the fan deck", "Fill media order", "Crane for the fan lift", "Fan blade inspection"):
         assert title in p["subtasks"]
-    assert "Cooling tower kickoff" not in p["subtasks"] and "Cooling tower kickoff" in p["meetings"]
+    # Since release 5.266 (release K, decision 1106) a project's header has no Meetings section: its notes' Meetings
+    # heading lists the meetings.
+    assert "Cooling tower kickoff" not in p["subtasks"] and "meetings" not in p
+    from docrepo import project_notes
+
+    assert ex.kickoff in [x.meeting for x in project_notes.meetings(Model(sample_root[0]), ex.project)]
     assert "follow_ups" not in p
 
 

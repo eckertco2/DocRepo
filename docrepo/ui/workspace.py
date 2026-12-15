@@ -558,6 +558,7 @@ class Workspace(QWidget):
         """A task's All notes in the middle, read only, in its kept grouping: the project's (release 5.202, decision 897),
         whose outline is only what All notes gives it, else hidden (900); or this task's, the chain's pages round it (683)."""
         counts = None
+        pages = self.browse.meetings_ready(whose, self.state, pages)  # a project's Meetings heading (release 5.266)
         if self.state.notes_group != "day":  # By meeting or By topic (release 5.157)
             html, g = pages.grouped_notes(whose, self.state)
             entries, targets, counts = grouped_outline(m, g, today, self.state.notes_folded)
@@ -1188,7 +1189,9 @@ class Workspace(QWidget):
                                      said=f"Editing {m.task(task_id).title}'s notes on its own page. "
                                           f"The work window of {m.task(self.here).title} is still open.")
         elif kind == "allnotes":
-            if rest.startswith("fold:"):  # a band's fold (release 5.157, decision 713)
+            if b.meetings_link(rest, self.state, self.notes_shown(b.model())[1]):  # a project's Meetings heading (5.266)
+                pass
+            elif rest.startswith("fold:"):  # a band's fold (release 5.157, decision 713)
                 self.state.notes_folded ^= {rest.removeprefix("fold:")}
             elif rest == "earlier":
                 self.state.notes_weeks = self.state.notes_weeks + all_notes.WEEKS if self.state.notes_weeks else 0

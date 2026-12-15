@@ -503,13 +503,16 @@ The words used here are defined in `GLOSSARY.md`.
   `notes_page.block` in either words (`quiet_notes.Added`; a block the owner changed is drawn, and so are lines typed
   after it), its words being the task's History (894); set lines and lead lines; and a change line's "what it did" (its
   words stay, as a link). A capture that's a Note and an Update is drawn, and so are pictures, task lines (as tiles) and
-  pointer lines. **A file is a mark** (891): a run of file and attachment lines (an attachment with its description) is
-  hidden behind a paperclip in the gutter, beside the nearest line of its block that shows, above it, else below it, else
-  the nearest line that shows (never a heading, whose fold arrow is there); with no line to go beside, the run shows. Its
-  tooltip lists each file, "name — description", a description DocRepo made up left out (`detail.run_files`,
-  `detail.files_text`); its click is a menu: Open each (its document, as a file line's click opened it) and Remove from
-  the page (Ctrl+Z puts them back). A file put on the page shows as its line until the page is drawn again, for its
-  description to be typed. Moving lines carries the hidden caption above and the hidden file lines under; Backspace and
+  pointer lines. **A file saved to the task isn't drawn** (release 5.266, the design workspace's
+  `docs/mods/notes-tasks-plan.md`, release K, step 3, amending 891, whose paperclip, its tooltip and its menu retire): a
+  `file` line is left out, unless its capture placed that file among words of its own in the capture window (release
+  5.255: `notes_page.in_place` puts it in its `placed` set while its words aren't empty; `quiet_notes.placed`, each
+  document's answer kept per model, a capture's words read only when they hold a placed line). A file dropped on the page
+  (an `attachment` line, 5.27's `page_made`) is drawn as its line with its description under it, as a picture is; so is
+  a file just put on the page. The same rule holds in a drawer's Notes (no "Files:" line; a placed file or a dropped one
+  is a line of its own, its name), in All notes (`quiet_notes.quiet_lines` in `quiet_blocks`; no rolled-up files), a
+  page read in place in the work window and a meeting row's unfolded notes. Files stay in the task page's Files
+  section, the work window's Resources and Find files. Moving lines carries the hidden caption above and the hidden file lines under; Backspace and
   Delete never join a line to one that's hidden; going to a capture the page doesn't show lands on the line it shows by.
   **Notes ⋯ → Show what DocRepo added** (895), off by default, one setting for every page and All notes (`app_state`,
   `notes_show_added`), draws everything as before, with Fold days older than two weeks, which shows only while it's on.
@@ -992,6 +995,44 @@ state on a soft square-cornered fill). From 540 px wide the two sit side by side
     section has a character. `Views\Stock headings.md` lists each, its level and what belongs under it, with a line
     saying the words are data; it has no date, so it's written once per change of the setting (and once on a data
     root without it, with the other pages), and Contents.md names them and points to it.
+  - **A project's notes** (release 5.266; the design workspace's `docs/mods/notes-tasks-plan.md`, release K, decisions
+    1104 to 1107 as the owner amended them once its board 7 was seen; `docrepo/project_notes.py`, no Qt, and
+    `docrepo/ui/page_extras.py`): only on a project's page (`Model.is_project`; 1105), two things drawn beside the words,
+    never in them. **The Add a heading line** (1104): while the page lacks one of the stock headings, one line in the
+    caption size and the third grey in the editor's top margin (its viewport margin, so no block holds it), "Add a
+    heading: Path forward · Decisions · Open questions", the missing ones in Settings' order
+    (`project_notes.missing_stock`), each name a click, underlined under the pointer, what belongs under it its tooltip.
+    A click, or the heading list's pick of a missing stock heading on a project (`RichEdit.place_stock`, which then takes
+    the line being typed off first), writes the heading and an empty line in its **Settings place**
+    (`project_notes.stock_place`: just before the first stock heading on the page that comes after it in Settings'
+    order; else after the section of the last one before it, that is before the next level 1 heading or at the page's
+    end; with none, at the top), the caret under it. Until something is typed there it's pending: a save leaves its two
+    lines out, and when the caret leaves, Ctrl+Z's own step takes them off again with Redo cleared, so it leaves no step
+    of its own. **The Meetings heading** (1106 and 1107): a level 1 heading drawn as a topic is, its own fold arrow in the
+    gutter, then "Meetings" and, in the second grey, "· 52 · last Thu 3 Dec": the project's meetings
+    (`project_notes.meetings`, newest first: `meeting_rows.rows` with Include inner projects as the page has it, a regular
+    meeting left out where any of the times it met are listed, each with its day, its name without that day and its home
+    task's title when that isn't the project; kept per model). Its room is the top margin of the page's first level 1
+    heading that isn't a stock heading, or of a day line just before it (the quiet page's hidden lines aside), kept by
+    `NotesEdit.style_block` (`room_of`); with none, the editor's bottom margin, under the last line. **Folded by default**;
+    opened, it stays open on that page, the key `meetings:open` among its folds (`notes_folds:<id>`), and Alt+Shift+1 and
+    2 fold it, Alt+Shift+0 opens it, with the page's topics. Open, the newest 10, one 22 px row each in the caption size
+    (the day in the second grey at a fixed width, the name, the home task in the third grey), then "Show all 52" in the
+    accent until the page is shown again. A click on a row opens the meeting's page under it in a Notes drawer (5.259's
+    `tile_drawer.DrawerBox`, "Ctrl+click on the row" at its foot), read only, its lines as step 3 draws them; a second
+    click, Alt+Up or Esc closes it, and Ctrl+click opens the meeting's page. A page with its own level 1 "Meetings"
+    heading gets the rows at that heading's end (in the next line's top margin), with no second head. With no meetings,
+    nothing is drawn. The outline, the work window's outline and Jump to list it where it's drawn, as "Meetings" with a
+    grey "drawn" pill (`NotesEdit.outline(drawn=True)`, a `page_extras.Drawn` numbered `DRAWN`); the work window's
+    `_to_heading`, landmarks and everything else that reads headings never see it. Where its room goes changes with the
+    page's headings: a change that came with an edit joins that edit's step of Ctrl+Z, and one that would be a step of its
+    own waits for the next edit; opening or folding it, Show all and a meeting's drawer start the page's Undo afresh, as
+    a drawer does. **All notes and the work window's project notes** (`detail.Pages.meetings_heading`) draw the same
+    heading in HTML, By day and By meeting at the top, By topic in the project's own band before its first topic that
+    isn't a stock heading: `allnotes:meetings` its head, kept in the same key (and the notes page of that task follows),
+    `allnotes:meetings-all` Show all, `allnotes:meetrow:<meeting>` a row, its notes unfolded under it
+    (`meeting_unfold`); no Add a heading line, as they're read only. A project's task page has no Meetings section in its
+    header (one list, not two); other tasks keep theirs, and Task.md keeps its Meetings table for agents.
   - **Captions and file lines:** a click opens the capture or document. Typing on a caption goes to the line below;
     Backspace or Delete on one removes it with its line break (Ctrl+Z puts it back), and its capture is then no longer on
     the page. Enter on a heading, caption or file line starts a line of text under it; Backspace and Delete never join a
@@ -1097,9 +1138,9 @@ state on a soft square-cornered fill). From 540 px wide the two sit side by side
     run of file, attachment and picture lines, with the description lines under them, is one line: a paperclip and the
     files' names, each opening its file with its description as its tooltip, "+3 more" after four (their names in its
     tooltip). This page, the editor, doesn't change (717). Since release 5.201 (decisions 891 and 896), while Show what
-    DocRepo added is off, All notes draws only the notes too: the run of files is the paperclip alone, the files in its
-    tooltip (one file opens its document, several a menu of them, `files:`), at the end of the line above it when there's
-    one on its page, as the notes page puts it beside that line, and files one block after another one paperclip; By day's block lines are only a page's chip
+    DocRepo added is off, All notes draws only the notes too: since release 5.266 (release K, step 3) no file saved to
+    the task and no paperclip (the `files:` menu retires), a placed file, a dropped one and a picture each a line of its
+    own, as the page draws them; By day's block lines are only a page's chip
     where the page changes, with no caption's words or time; By topic has no grey tags naming a run's occasion (a little
     room between occasions instead) and no counts; By meeting has no lead tags; no email's line, no update-only block as
     DocRepo added it (`quiet_notes.quiet_blocks`, the `trim` that `all_notes.compose` and `topics.grouped` take), no set

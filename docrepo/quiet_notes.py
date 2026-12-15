@@ -7,20 +7,24 @@ what the notes page, All notes and a page read in place *draw* while Notes â‹¯ â
 895: one setting for every page and All notes, kept in docs.db's ``app_state``, off until the owner turns it on):
 
 - no day labels and no captions (decisions 892 and 893);
-- a run of file and attachment lines is one paperclip mark, its files named in its tooltip (891);
+- a file saved to a task isn't drawn (release 5.266, the notes tasks plan's release K, amending 891's paperclip, which
+  retires): its ``file`` line isn't drawn, unless its capture placed that file among words of its own (release 5.255,
+  ``placed``). A file dropped on the page (an ``attachment`` line) is drawn with its description, and so is every picture;
 - an update-only capture's block, as DocRepo added it, isn't drawn: its words are the task's History (894). A capture
   that's a Note and an Update is drawn. A block the owner has changed on the page is the owner's words, and is drawn,
   and so are the lines typed after it;
 - a change line without what it did, and no set lines or lead lines (894);
 - in All notes, no email lines and no grey tags or counts (896).
 
-This module is the part that doesn't touch Qt: the setting, which captures are update-only, and how many of the lines after
-a caption are its block as DocRepo added it (``Added``), which the editor and All notes both ask.
+This module is the part that doesn't touch Qt: the setting, which captures are update-only, how many of the lines after a
+caption are its block as DocRepo added it (``Added``), and which file lines were placed among a capture's words
+(``placed``), which the editor, the drawers and All notes all ask.
 """
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator, Sequence
+import weakref
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 
 from docrepo import db, notes_page
@@ -115,11 +119,56 @@ class Added:
         for a capture that isn't update-only."""
         return next((len(a) for a in self.candidates(capture_id, task_id) if matches(a, after)), 0)
 
+    def placed(self, document_id: str) -> bool:
+        """Whether a ``file`` line's document was placed among its capture's own words (``placed``)."""
+        return placed(self.m, self.stories.content_of, document_id)
+
+
+# ---- files saved to a task aren't drawn (release 5.266, the notes tasks plan's release K, amending decision 891) ----
+_PLACED: "weakref.WeakKeyDictionary[Model, tuple[dict[str, list[str]], dict[str, bool]]]" = weakref.WeakKeyDictionary()
+
+
+def placed(model: Model, content_of: Callable[[str], str], document_id: str) -> bool:
+    """Whether a page's ``file`` line for ``document_id`` is a file its capture placed among words of its own in the
+    capture window (release 5.255, ``notes_page.in_place``: the file is in its ``placed`` set while its words aren't
+    empty), so the quiet page still draws it. Each document's answer is kept per model, and a capture's words are read
+    only when they hold a placed line."""
+    kept = _PLACED.get(model)
+    if kept is None:
+        index: dict[str, list[str]] = {}
+        for c in model.captures.values():
+            for d in c.document_ids:
+                index.setdefault(d, []).append(c.id)
+        kept = (index, {})
+        _PLACED[model] = kept
+    index, known = kept
+    if document_id not in known:
+        known[document_id] = any(_placed_by(model, content_of, cid, document_id) for cid in index.get(document_id, ()))
+    return known[document_id]
+
+
+def _placed_by(model: Model, content_of: Callable[[str], str], capture_id: str, document_id: str) -> bool:
+    c = model.captures.get(capture_id)
+    if c is None or c.discarded:
+        return False
+    content = notes_page.typed_content(c, content_of(capture_id) or "")
+    if not content or "](document:" not in content:
+        return False
+    _shown, put, words = notes_page.in_place(notes_page.note_markup(content, c.formatted), c, model)
+    return document_id in put and bool(words)
+
+
+def quiet_lines(lines: Sequence[Line], is_placed: Callable[[str], bool]) -> list[Line]:
+    """A block's lines with the files saved to its task left out (release 5.266): each ``file`` line but those placed
+    among a capture's own words (``is_placed``). An attachment (a file dropped on the page) and a picture stay."""
+    return [x for x in lines if not (x.kind == "file" and not (x.ref and is_placed(x.ref)))]
+
 
 def quiet_blocks(model: Model, blocks: list[Block], added: Added) -> list[Block]:
     """All notes' blocks as the quiet page draws them (decisions 894 and 896): an email's block left out; an update-only
-    capture's block as DocRepo added it taken off (what was typed after it stays, as a block of its own); a block left with
-    no lines left out. The blocks given aren't changed."""
+    capture's block as DocRepo added it taken off (what was typed after it stays, as a block of its own); since release
+    5.266 the files saved to a task left out (``quiet_lines``); a block left with no lines, or only empty ones, left out.
+    The blocks given aren't changed."""
     out: list[Block] = []
     for b in blocks:
         c = model.captures.get(b.capture or "")
@@ -134,5 +183,10 @@ def quiet_blocks(model: Model, blocks: list[Block], added: Added) -> list[Block]
                 if not rest:
                     continue
                 b = replace(b, lines=rest)
+        if any(x.kind == "file" for x in b.lines):
+            kept = quiet_lines(b.lines, added.placed)
+            if not any(x.kind != "text" or x.text.strip() for x in kept):
+                continue
+            b = replace(b, lines=kept)
         out.append(b)
     return out

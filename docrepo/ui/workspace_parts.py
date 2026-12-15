@@ -21,6 +21,7 @@ from docrepo import workspace as ws
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.notes_outline import NotesOutline
+from docrepo.ui.page_extras import DRAWN
 from docrepo.ui.task_pane import TaskPane
 from docrepo.ui.task_tile import TileWidget
 
@@ -73,7 +74,8 @@ class ChainOutline(NotesOutline):
     def rebuild(self) -> None:
         if self.notes is None:
             return
-        own = [(b.blockNumber(), level + 1, day, " ".join(b.text().split()) or "(an empty heading)") for b, level, day in self.notes.outline()]
+        own = [(b.blockNumber(), level + 1, day, " ".join(b.text().split()) or "(an empty heading)")
+               for b, level, day in self.notes.outline(drawn=True)]  # a project's drawn Meetings heading too (release 5.266)
         self.set_entries(self.before + ([self.title] if self.title else []) + own + self.after)
 
 
@@ -179,7 +181,7 @@ class WorkPane(TaskPane):
         self.banner.setVisible(bool(html))
 
     def _outline_picked(self, number: int) -> None:
-        if number < -1:
+        if number < -1 and number != DRAWN:  # a project's drawn Meetings heading is the editor's (release 5.266)
             place = self.places.get(number)
             if place is not None:
                 self.place_picked.emit(place)

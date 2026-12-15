@@ -85,7 +85,8 @@ EDITOR_KEYS = (
     ("Ctrl+Alt+1, 2", "Makes the line a heading, which folds what's under it: 1 a topic, 2 a subtopic under it; Ctrl+Alt+0 makes it "
                       "text again. Level 3 is retired (release 5.260): one already there is bold words leading its line, and "
                       "Ctrl+Alt+3 makes none"),
-    ("Ctrl+Space", "In a heading: the headings already used at its level on the task and its project, then the stock headings; Tab or Down then Enter takes one"),
+    ("Ctrl+Space", "In a heading: the headings already used at its level on the task and its project, then the stock headings; Tab or Down then Enter takes one. "
+                   "On a project, a stock heading the page lacks is written in its place among the others (release 5.266)"),
     ("Alt+Shift+-, Alt+Shift++", "Folds or opens the heading the caret is under; or click the arrow beside it"),
     ("Alt+Shift+1, 2, 0 (notes page)", "Folds the page to a level, as OneNote: 1 its topics alone, 2 its topics and subtopics; "
                                        "Alt+Shift+0 unfolds it all (release 5.260)"),
@@ -112,6 +113,11 @@ EDITOR_KEYS = (
                                               "lines; again, its Updates drawer, the newest three of its History's updates. A "
                                               "click on the Notes or Updates mark at the line's end does the same (release 5.259)"),
     ("Alt+Up, Esc (on a tile with a drawer open)", "Closes the drawer; so does a click on its lit mark"),
+    ("Click, Ctrl+click (a project's Meetings heading)", "On a project's notes page the Meetings heading lists its meetings, "
+                                                         "folded until its head is clicked; a click on a meeting opens its notes "
+                                                         "under it, read only, and Alt+Up, Esc or a second click closes them; "
+                                                         "Ctrl+click opens its page. The grey Add a heading line at the top "
+                                                         "writes a missing stock heading in its place (release 5.266)"),
     ("Ctrl+Shift+V", "Pastes the words alone, with no picture: a drawing from PowerPoint or Visio pastes as a picture with Ctrl+V, "
                      "and as its words with this; also Paste words on the right-click menu (release 5.255)"),
     ("Ctrl+K", "With words selected: makes them a link, to a web address or a file's or folder's path (Browse… finds a file). "

@@ -80,6 +80,11 @@ BUDGETS = (
     Budget("preview", "A task's preview on hover, on the busiest task", 0.02),
     # Release 5.140 (the notes consolidation plan's decision 609): the task page's budget, for its All notes and Meetings.
     Budget("allnotes", "All notes and Meetings on the busiest project", 0.3),
+    # Release 5.266 (the design workspace's docs/mods/notes-tasks-plan.md, release K: decision 1100): what a project's notes
+    # page reads to open with its Meetings heading and its Add a heading line, on the busiest project, given the browse
+    # tool's Model and read afresh (``project_notes.forget``): its meetings (``project_notes.meetings``), the stock headings
+    # its page lacks, and All notes' heading open, its newest ten rows.
+    Budget("projectnotes", "A project's notes page with its Meetings heading, on the busiest project", 0.3),
     # Release 5.157 (the notes topics plan's decision 714): All notes By meeting and By topic read every day, not eight weeks.
     Budget("grouped", "All notes by meeting and by topic, every day, on the busiest project", 0.3),
     Budget("save", "Saving a capture on a task", 0.5),
@@ -314,6 +319,20 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
                 return len(html) + len(pages.meeting_rows_html(m.task(project), rows, PageState()) if rows else "")
             t, _ = _clock(all_notes, runs)
             out.append(Timing("allnotes", t, runs, f"{under:,} tasks under it"))
+        if "projectnotes" in wanted and project:
+            from docrepo import project_notes
+
+            def project_page() -> int:
+                project_notes.forget(m)
+                found = project_notes.meetings(m, project, True)
+                project_notes.missing_stock((m.pages.get(project, "") or "").split("\n"), settings)
+                pages = Pages(m, today, lambda cid: read_content(data_root, m.captures[cid]) or "" if cid in m.captures else "",
+                              settings.me, conn, hints=False, reference_links=settings.reference_links, quiet=True)
+                pages.stock_headings = tuple(settings.stock())
+                return len(found) + len(pages.meetings_heading(project, PageState(notes_meetings=True)))
+            t, _ = _clock(project_page, runs)
+            out.append(Timing("projectnotes", t, runs, f"{len(project_notes.meetings(m, project, True)):,} meetings, "
+                                                       f"{under:,} tasks under it"))
         if "grouped" in wanted and project:
             out.append(_grouped(m, conn, data_root, settings, today, project, runs))
         if "tree" in wanted:

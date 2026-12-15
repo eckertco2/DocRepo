@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-from docrepo import all_notes, detail, notes_page, quiet_notes, topics
+from docrepo import all_notes, detail, markup, notes_page, quiet_notes, topics
 from docrepo import workspace as ws
 from docrepo.captures import read_content
 from docrepo.detail import PageState, Pages
@@ -75,11 +75,12 @@ def test_all_notes_by_day_draws_only_the_notes(sample_root):
     assert "8:30 am" not in words and "Meeting notes" not in words and "Fan deck GA" not in words  # no captions' words, no times
     assert "Cooling tower kickoff" in words  # a meeting's page named where its lines start
     m = Model(conn)
-    docs = [*m.captures[q.with_files].document_ids, *m.captures[q.picture].document_ids]  # All notes rolls a picture up too (715)
-    tip = f"Fan deck GA — the general arrangement&#10;Panel detail&#10;{m.documents[docs[-1]].name} — The east cell&#x27;s cracked panel"
-    assert f'href="files:{",".join(docs)}"' in html and f'title="{tip}"' in html.replace("\n", "&#10;")
-    assert f'{FILES_WORDS} <a href="files:' in html  # beside the line above it, as the notes page puts it
-    assert "Attached link" not in html  # a description DocRepo made up isn't named
+    # Since release 5.266 (release K, step 3, amending 891) the files saved to it aren't drawn, and there's no paperclip;
+    # the picture is drawn, with its description, as the page draws it.
+    assert 'href="files:' not in html and "Panel detail" not in words and "Attached link" not in html
+    picture = m.captures[q.picture].document_ids[0]
+    assert f"document:{picture}" in html or f"doc:{picture}" in html
+    assert "The east cell's cracked panel" in words.replace("&#x27;", "'")
     assert any(b.capture == q.note_update for b in an.blocks()) and not any(b.capture == q.update_only for b in an.blocks())
     assert notes_page.get(conn, q.ex.project) == before  # display only (890)
     loud, _an = pages_of(conn, root, quiet=False).all_notes(q.ex.project, PageState())
@@ -161,27 +162,76 @@ def test_by_topic_is_the_default_grouping():
     assert PageState().notes_group == topics.DEFAULT_GROUP == "topic" and "day" in topics.GROUPS
 
 
-def test_a_page_read_in_place_rolls_its_files_up_and_is_quiet(sample_root):
+def test_a_page_read_in_place_draws_no_files_saved_to_it_and_is_quiet(sample_root):
     conn, root, fs = sample_root
     q = make(conn, root, fs)
     html, places = ws.read_html(pages_of(conn, root), q.ex.project)
     words = shown(html)
-    assert UPDATE_WORDS not in words and NOTE_UPDATE_WORDS in words and "Fan deck GA" not in words and "files:" in html
+    assert UPDATE_WORDS not in words and NOTE_UPDATE_WORDS in words and "Fan deck GA" not in words and "files:" not in html  # 5.266
     assert "Thu 12 Nov 2026" in words and "Note ·" not in words  # its days stay, as By day's do; no caption's words
     loud, _places = ws.read_html(pages_of(conn, root, quiet=False), q.ex.project)
     assert UPDATE_WORDS in shown(loud) and "Fan deck GA" in shown(loud) and "File: Fan deck GA" not in shown(loud)  # one line of files
 
 
-def test_files_one_after_another_are_one_paperclip(sample_root):
+def test_files_saved_to_a_task_aren_t_in_the_quiet_blocks(sample_root):
+    """Release 5.266 (release K, step 3, amending 891's paperclip, whose runs of files were merged across blocks): a block's
+    file lines are left out, a block of files alone with them; a file dropped on the page (an attachment) and a picture
+    stay, and so does a file its capture placed among its words (``quiet_notes.placed``)."""
     conn, root, fs = sample_root
     q = make(conn, root, fs)
+    m = Model(conn)
     day = date(2026, 11, 12)
-    first = all_notes.Block(q.ex.project, day, "09:00", 0, lines=[Line("file", "File: Fan deck GA", ref="D000005")])
-    second = all_notes.Block(q.ex.project, day, "09:10", 1, lines=[Line("file", "File: Panel detail", ref="D000006")])
-    words = all_notes.Block(q.ex.project, day, "09:20", 2, lines=[Line("text", "Typed between them.")])
-    elsewhere = all_notes.Block(q.ex.survey, day, "09:30", 3, lines=[Line("file", "File: Fan deck GA", ref="D000005")])
-    same_page = lambda x, y: x.page == y.page  # noqa: E731 - a one-line test
-    merged = pages_of(conn, root).merged_files([first, second, words, first, elsewhere], same_page)
-    assert [len(b.lines) for b in merged] == [2, 1, 1, 1] and merged[0].capture == first.capture
-    assert len(first.lines) == 1  # the blocks given aren't changed
-    assert pages_of(conn, root, quiet=False).merged_files([first, second], same_page) == [first, second]
+    files_only = all_notes.Block(q.ex.project, day, "09:00", 0, lines=[Line("file", "File: Fan deck GA", ref="D000005"), Line("text", "")])
+    mixed = all_notes.Block(q.ex.project, day, "09:10", 1, lines=[Line("text", "Typed with them."), Line("file", "File: Panel detail", ref="D000006"),
+                                                                 Line("attachment", "File: Pump curve.pdf", 1, "D000007"),
+                                                                 Line("picture", "Picture.png", 1, "D000008")])
+    added = quiet_notes.Added(m, pages_of(conn, root).stories)
+    kept = quiet_notes.quiet_blocks(m, [files_only, mixed], added)
+    assert [[x.kind for x in b.lines] for b in kept] == [["text", "attachment", "picture"]]
+    assert len(mixed.lines) == 4  # the blocks given aren't changed
+    assert quiet_notes.quiet_lines(mixed.lines, lambda d: d == "D000006") == mixed.lines  # placed among its words: drawn
+
+
+def test_a_file_placed_among_a_capture_s_words_is_placed(sample_root, tmp_path):
+    """``quiet_notes.placed``: a file its capture placed among its own words (release 5.255, ``notes_page.in_place``) is,
+    a file saved with a capture's words above it isn't; each answer kept per model."""
+    conn, root, fs = sample_root
+    q = make(conn, root, fs)
+    m = Model(conn)
+    p = pages_of(conn, root)
+    docs = m.captures[q.with_files].document_ids
+    assert docs and not any(quiet_notes.placed(m, p.content_of, d) for d in docs)
+    sheet = tmp_path / "Lift plan.txt"
+    sheet.write_text("Made-up lift plan.", encoding="utf-8")
+    content = "\n".join(["Before the plan.", markup.placed_line("file", "Lift plan.txt"), "After it, more words."])
+    r = save_capture(conn, root, fs, SETTINGS, CaptureDraft(content=content, formatted=True, task=q.ex.crane,
+                                                         files=[FileRow("Lift plan.txt", str(sheet), placed="Lift plan.txt")]),
+                     datetime(2026, 11, 13, 9, 0))
+    m = Model(conn)
+    placed = m.captures[r.capture_id].document_ids
+    assert placed and quiet_notes.placed(m, pages_of(conn, root).content_of, placed[0])
+    other = tmp_path / "Sling sheet.txt"
+    other.write_text("Made-up sling sheet.", encoding="utf-8")
+    alone = save_capture(conn, root, fs, SETTINGS, CaptureDraft(content=markup.placed_line("file", "Sling sheet.txt"), formatted=True,
+                                                             task=q.ex.crane, files=[FileRow("Sling sheet.txt", str(other), placed="Sling sheet.txt")]),
+                         datetime(2026, 11, 13, 9, 30))
+    m = Model(conn)
+    assert not quiet_notes.placed(m, pages_of(conn, root).content_of, m.captures[alone.capture_id].document_ids[0])  # no words
+
+
+def test_log_progress_s_block_and_its_email_s_file_aren_t_drawn(sample_root, tmp_path):
+    """Release 5.266 (step 3): an update Log progress saved (an Update and nothing else, release 5.139) with the email it
+    sent as its file, as ``progress.log`` saves it, isn't drawn in All notes or a page read in place: its words are the
+    History's (894), and its file is a file saved to the task."""
+    conn, root, fs = sample_root
+    q = make(conn, root, fs)
+    sent = tmp_path / "Crane booking.msg"
+    sent.write_bytes(b"made-up email")
+    save_capture(conn, root, fs, SETTINGS, CaptureDraft(content="Asked Tom to confirm the crane.", task=q.ex.project, types={"update"},
+                                                        update={"current_status": "Asked Tom to confirm the crane."},
+                                                        files=[FileRow("Crane booking.msg", str(sent), "")]), datetime(2026, 11, 13, 9, 0))
+    assert "Crane booking" in notes_page.get(conn, q.ex.project)  # on the page as DocRepo added it
+    for html in (pages_of(conn, root).all_notes(q.ex.project, PageState())[0], ws.read_html(pages_of(conn, root), q.ex.project)[0]):
+        assert "Asked Tom to confirm the crane." not in shown(html) and "Crane booking" not in shown(html)
+    loud = pages_of(conn, root, quiet=False).all_notes(q.ex.project, PageState())[0]
+    assert "Asked Tom to confirm the crane." in shown(loud) and "Crane booking" in shown(loud)

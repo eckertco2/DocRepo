@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from docrepo import all_notes, captures, db, drawers, edits, notes_page, quiet_notes, task_tile, tile_fields, topics
+from docrepo import all_notes, captures, db, drawers, edits, notes_page, project_notes, quiet_notes, task_tile, tile_fields, topics
 from docrepo.dates import long_date, to_date
 from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
@@ -113,6 +113,10 @@ class NotesPages:
         notes.heading_options = lambda level, typed, under, own: topics.options(
             self.model(), notes.page_task, level, typed, under, own, own_page=notes.page_task, stock=self.ctx.settings.stock())
         notes.stock_headings = lambda: self.ctx.settings.stock()
+        # A project's notes (release 5.266, the design workspace's notes-tasks-plan.md, release K: decisions 1104 to 1107):
+        # its Add a heading line and its Meetings heading, the meetings as the page's Include inner projects has them.
+        notes.is_project = lambda task_id: task_id in self.model().tasks and self.model().is_project(task_id)
+        notes.meetings_of = lambda task_id: project_notes.meetings(self.model(), task_id, (pane.page_state or self.state).stop_at_projects)
         if back:
             QShortcut(QKeySequence("Alt+Left"), pane, context=Qt.ShortcutContext.WidgetWithChildrenShortcut, activated=self._back_to_all_notes)
         self._all_notes_from: tuple[str, int] | None = None
@@ -120,8 +124,9 @@ class NotesPages:
         pane.set_outline_on(db.get_state(self.conn, "notes_outline") != "0")
         pane.summary.folded.connect(lambda folded: self._save_summary_folded(folded, pane))
         # Only the notes (release 5.201, the notes history plan's decisions 890 to 896): Show what DocRepo added, one setting
-        # for every page; a paperclip's files read from the data root's documents.
-        notes.documents_of = lambda: self.model().documents
+        # for every page. Since release 5.266 (release K, amending 891's paperclip) a file saved to the task isn't drawn,
+        # unless its capture placed it among words of its own.
+        notes.placed_of = lambda document_id: quiet_notes.placed(self.model(), self.content_of, document_id)
         on = self.notes_show_added()
         notes.show_added = on
         pane.added_action.setChecked(on)
@@ -156,25 +161,6 @@ class NotesPages:
                 self.draw_all_notes(pane.task_id, keep_scroll=True, pane=pane)
         self.say("The notes show what DocRepo added: days, captions, file lines, updates and what each change did." if on
                  else "The notes show only the notes. Notes ⋯ → Show what DocRepo added brings back the days, captions, files and updates.")
-
-    def files_menu(self, ids: str) -> None:
-        """A paperclip's click in All notes or a page read in place, for several files (release 5.201, decision 891): a menu
-        of them, each opening its document as its name did."""
-        from PySide6.QtGui import QCursor
-        from PySide6.QtWidgets import QMenu
-
-        m = self.model()
-        found = [d for d in ids.split(",") if d in m.documents]
-        if not found:
-            return
-        menu = QMenu(self)
-        for d in found:
-            menu.addAction(f"Open {m.documents[d].name}", lambda d=d: self.on_link(QUrl(f"doc:{d}")))
-        self._files_menu = menu  # kept, so tests can reach it
-        try:
-            self.run_menu(menu, QCursor.pos())
-        finally:
-            menu.deleteLater()
 
     def note_panes(self) -> list[TaskPane]:
         """Every notes page that's open: the task page's, and each open work window's (release 5.152 as the workspace's;
@@ -257,14 +243,15 @@ class NotesPages:
         st = pane.page_state or self.state
         scroll = pane.verticalScrollBar().value()
         st.notes_group = self.notes_group_of(task_id)
+        pages = self.meetings_ready(task_id, st, pages or self.pages())
         if st.notes_group != "day":
-            html, g = (pages or self.pages()).grouped_notes(task_id, st)
+            html, g = pages.grouped_notes(task_id, st)
             entries, targets, counts = grouped_outline(m, g, self.today(), st.notes_folded)
             pane.show_all_notes(html, entries, targets, -1, counts)
             if keep_scroll:
                 QTimer.singleShot(0, lambda: pane.verticalScrollBar().setValue(scroll))
             return
-        html, an = (pages or self.pages()).all_notes(task_id, st)
+        html, an = pages.all_notes(task_id, st)
         entries: list[tuple[int, int, bool, str]] = []
         targets: list[tuple[str, str]] = []
         for day, _blocks in an.days:
@@ -290,6 +277,37 @@ class NotesPages:
         if keep_scroll:
             QTimer.singleShot(0, lambda: pane.verticalScrollBar().setValue(scroll))
 
+    # ---- a project's Meetings heading in All notes (release 5.266, the notes tasks plan's release K: 1106 and 1107) ----
+    def meetings_ready(self, task_id: str, st, pages):
+        """``pages`` and ``st`` made ready for a project's Meetings heading in All notes: open as the page's kept folds say
+        (``project_notes.MEETINGS_OPEN``, the notes page's own key), and placed after the stock headings By topic."""
+        st.notes_meetings = project_notes.MEETINGS_OPEN in self._folds_of(task_id)
+        pages.stock_headings = tuple(self.ctx.settings.stock())
+        return pages
+
+    def meetings_link(self, rest: str, st, task_id: str) -> bool:
+        """All notes' Meetings heading links, on ``st``: its head (``meetings``, kept with the page's folds, as its notes
+        page keeps it), Show all (``meetings-all``, not kept) and a row (``meetrow:<meeting>``, its notes unfolded under
+        it). Whether ``rest`` was one of them."""
+        if rest == "meetings":
+            folds = self._folds_of(task_id)
+            opened = project_notes.MEETINGS_OPEN not in folds
+            folds = [f for f in folds if f != project_notes.MEETINGS_OPEN] + ([project_notes.MEETINGS_OPEN] if opened else [])
+            self.ctx.keep_state(f"notes_folds:{task_id}", json.dumps(folds))
+            if not opened:
+                st.notes_meetings_all, st.meeting_open = False, ""
+            for pane in self.note_panes():  # the notes page of that task, wherever it's open, keeps the same
+                if pane.notes.page_task == task_id:
+                    pane.notes.extras.set_open(opened, emit=False)
+        elif rest == "meetings-all":
+            st.notes_meetings_all = True
+        elif rest.startswith("meetrow:"):
+            meeting = rest.removeprefix("meetrow:")
+            st.meeting_open = "" if st.meeting_open == meeting else meeting
+        else:
+            return False
+        return True
+
     def _set_notes_mode(self, mode: str, pane: TaskPane | None = None) -> None:
         """The switch picked This page or All notes: kept for this task, and the frame drawn again."""
         pane = pane or self.task_pane
@@ -311,7 +329,9 @@ class NotesPages:
         on its own page (decision 605)."""
         st, pane = self.state, self.task_pane
         if kind == "allnotes":
-            if rest.startswith("fold:"):
+            if pane.task_id and self.meetings_link(rest, st, pane.task_id):  # a project's Meetings heading (release 5.266)
+                pass
+            elif rest.startswith("fold:"):
                 st.notes_folded ^= {rest.removeprefix("fold:")}
             elif rest.startswith("inner:"):  # an inner project's notes shown in place, or folded (release 5.222, decision 986)
                 st.inner_open ^= {rest.removeprefix("inner:")}
@@ -555,7 +575,8 @@ class NotesPages:
             return (s.title, s.state) if s is not None and not s.discarded else None
 
         return drawers.facts(m.pages.get(task_id, ""), stories.story(task_id), not notes.show_added,
-                             own=lambda capture_id, after: added.own(capture_id, task_id, after), titles=titles)
+                             own=lambda capture_id, after: added.own(capture_id, task_id, after), titles=titles,
+                             placed=added.placed)  # no file saved to it, only those placed among words (release 5.266)
 
     def _all_updates(self, task_id: str, open_ref: Callable[[str], None]) -> None:
         """An Updates drawer's All updates: its task's History kept unfolded (its page's fold, as a click on it keeps it),

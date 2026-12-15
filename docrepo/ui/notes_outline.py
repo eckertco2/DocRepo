@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QFrame, QListWidget, QListWidgetItem, QStyle, QSty
 
 from docrepo import notes_page
 from docrepo.ui import tokens
+from docrepo.ui.page_extras import DRAWN
 
 #: The outline's width, its divider included.
 OUTLINE_WIDTH = 188
@@ -32,6 +33,8 @@ INDENT = 12
 NUMBER, LEVEL, DAY = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 2
 #: A row's count at its right (release 5.157, decision 713): a topic's runs in All notes By topic.
 COUNT = Qt.ItemDataRole.UserRole + 3
+#: The pill after a project's drawn Meetings heading (release 5.266, decision 1106): it isn't the page's own.
+DRAWN_WORDS = "drawn"
 
 
 class _Rows(QStyledItemDelegate):
@@ -63,6 +66,20 @@ class _Rows(QStyledItemDelegate):
         x = r.x() + 10 + INDENT * max(0, level - 1)
         right = r.right()
         count = index.data(COUNT)
+        if index.data(NUMBER) == DRAWN:  # a project's drawn Meetings heading (release 5.266): "drawn" in a pill, at the right
+            small = tokens.ui_font(tokens.CAPTION)
+            width = QFontMetrics(small).horizontalAdvance(DRAWN_WORDS) + 12
+            pill = QRect(right - width - 4, r.y() + (r.height() - 16) // 2, width, 16)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(tokens.colour("hover")))
+            p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2)  # a pill: its half height
+            p.setFont(small)
+            p.setPen(QColor(tokens.colour("text3")))
+            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, DRAWN_WORDS)
+            right -= width + 8
+            p.setFont(font)
+            p.setPen(colour)
         if count is not None:  # its count in the muted grey, at the right (release 5.157)
             small = tokens.ui_font(tokens.CAPTION)
             words = str(count)
@@ -127,7 +144,9 @@ class NotesOutline(QListWidget):
     def rebuild(self) -> None:
         if self.notes is None:
             return
-        self.set_entries([(b.blockNumber(), level, day, " ".join(b.text().split()) or "(an empty heading)") for b, level, day in self.notes.outline()])
+        # A project's drawn Meetings heading among them (release 5.266), numbered DRAWN, marked "drawn".
+        self.set_entries([(b.blockNumber(), level, day, " ".join(b.text().split()) or "(an empty heading)")
+                          for b, level, day in self.notes.outline(drawn=True)])
 
     def set_entries(self, entries: list[tuple[int, int, bool, str]], counts: dict[int, int] | None = None) -> None:
         """Show these entries: (a number ``picked`` carries back, level, whether it's a day, words), in order; ``counts``,
