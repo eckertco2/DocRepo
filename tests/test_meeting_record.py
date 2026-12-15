@@ -1,0 +1,822 @@
+"""The meeting record's and the proposals' check, and Keep (release 5.267, stage F of meeting processing; the design
+workspace's ``docs/mods/meeting-processing-plan.md``, decisions 1242 to 1250). The made-up debrief in
+``tests/fixtures/meetings/debrief``: its transcript, its good normalize file confirmed, its notes, and its good record and
+proposals, then copies of them each changed in one place. Made-up people and words only."""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from docrepo import agent_pack, db, meeting_agents, meeting_check, meeting_clean, meeting_pack, meeting_record, search
+from docrepo import tagged, transcripts, turns, vocabulary
+from docrepo.cli import main
+from docrepo.config import Settings, init_data_root
+from docrepo.meeting_check import Finding
+from docrepo.meeting_record import Context, check_proposals, check_record
+from docrepo.model import Model, Person
+from docrepo.sample import load_sample
+from docrepo.save import CaptureDraft, save_capture
+from docrepo.tagged_masks import patterns_of
+
+DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
+MEETING = "T000123"
+VTT = (DEBRIEF / "transcript.vtt").read_text(encoding="utf-8")
+READING = turns.read(VTT)
+NORMALIZE = (DEBRIEF / "normalize-good.json").read_text(encoding="utf-8")
+NOTES = (DEBRIEF / "notes.md").read_text(encoding="utf-8")
+RECORD = (DEBRIEF / "record-good.md").read_text(encoding="utf-8")
+PROPOSALS = (DEBRIEF / "proposals-good.json").read_text(encoding="utf-8")
+AT = datetime(2026, 12, 10, 16, 0)
+WHEN = datetime(2026, 12, 15, 9, 0)
+PEOPLE = {
+    "P001": Person("P001", "Me", 40, "active", None, []),
+    "P002": Person("P002", "Priya Shah", 40, "active", None, ["Priya", "PS"]),
+    "P003": Person("P003", "Tom Becker", 40, "active", None, ["Tom", "Thomas"]),
+    "P004": Person("P004", "Mike Ortiz", 32, "active", None, ["Mike", "Michael"]),
+    "P005": Person("P005", "Tyler Nguyen", 40, "active", None, ["Tyler"]),
+}
+CONFIRMED = meeting_clean.confirmed(
+    (r := meeting_check.check_normalize(NORMALIZE, MEETING, "transcript.md", READING, PEOPLE)).normalize,
+    meeting_clean.as_proposed(r), "made-up-fingerprint", WHEN)
+CLEANED = meeting_clean.clean_turns(READING.turns, CONFIRMED)[0]
+V110 = tagged.Label(1, "V-110", "V110", "Isolation valve", ("V110",))
+P204A = tagged.Label(2, "P-204A", "P204A", "Cooling water pump")
+#: The pack's vocabulary as the tag list makes it: V-110 and its other spelling, nothing heard.
+KNOWN = meeting_check.known_spellings([vocabulary.Row("V-110", "tag", ["V110"])])
+#: What a finding may hold: codes, places and no turn; never the files' words.
+CODES = {"not-a-record", "wrong-format", "wrong-meeting", "missing-field", "unknown-field", "bad-field", "unknown-person",
+         "unknown-section", "out-of-order", "duplicate", "not-in-tier", "long-abstract", "bad-item", "bad-id", "bad-label",
+         "no-citation", "no-such-turn", "no-notes", "quote-not-found", "address", "unknown-tag", "not-json",
+         "owner-not-in-people", "person-not-in-people", "unknown-task", "not-in-record", "already-known"}
+WHERE = re.compile(r"front matter|file|[a-z_]+|(?:attendees|people_mentioned|tags|items)\[\d+\]|[A-Z]\d+|line \d+|"
+                   + "|".join(s.name for s in meeting_record.SECTIONS))
+#: Words of the made-up meeting's files, never to be printed or logged.
+SAID = ("priya", "tom becker", "weeping", "gland", "strainer", "elastomer", "vee one ten", "psig", "barg", "p-204a",
+        "v-110", "vendor", "coupling")
+SEEN: list[Finding] = []
+
+
+def ctx(**kw: Any) -> Context:
+    """The made-up debrief as a check reads it: notes and a transcript, confirmed; V-110 on the tag list."""
+    base: dict[str, Any] = dict(meeting=MEETING, tier="full", has_notes=True, numbered=READING.turns, cleaned=CLEANED,
+                                people=PEOPLE, glossary=meeting_record.glossary_spellings([V110]), known=KNOWN,
+                                heard=set(), open_tasks={"T000021", MEETING})
+    base.update(kw)
+    return Context(**base)
+
+
+def record(text: str = RECORD, **kw: Any) -> meeting_record.RecordReport:
+    report = check_record(text, ctx(**kw))
+    SEEN.extend(report.problems + report.warnings)
+    return report
+
+
+def proposals(text: str = PROPOSALS, record_ids: set[str] | None = None, **kw: Any) -> meeting_record.ProposalsReport:
+    report = check_proposals(text, ctx(**kw), record_ids)
+    SEEN.extend(report.problems + report.warnings)
+    return report
+
+
+def found(report: Any) -> list[tuple[str, str]]:
+    assert all(f.turn is None for f in report.problems + report.warnings)
+    return [(f.kind, f.where) for f in report.problems]
+
+
+def warned(report: Any) -> list[tuple[str, str]]:
+    return [(f.kind, f.where) for f in report.warnings]
+
+
+def swap(old: str, new: str, text: str = RECORD) -> str:
+    """The good record with one change."""
+    assert text.count(old) == 1, old
+    return text.replace(old, new)
+
+
+def item(index: int, **fields: Any) -> Callable[[dict[str, Any]], None]:
+    def edit(d: dict[str, Any]) -> None:
+        for k, v in fields.items():
+            if v is _DROP:
+                del d["items"][index][k]
+            else:
+                d["items"][index][k] = v
+    return edit
+
+
+_DROP = object()
+
+
+def changed(edit: Callable[[dict[str, Any]], Any], **kw: Any) -> meeting_record.ProposalsReport:
+    data = json.loads(PROPOSALS)
+    edit(data)
+    return proposals(json.dumps(data), **kw)
+
+
+# ---- the good files ----
+def test_the_good_record_passes_with_no_problem_and_no_warning():
+    report = record()
+    assert report.problems == [] and report.warnings == [] and report.keepable
+    r = report.record
+    assert r is not None and r.tier == "full" and len(r.sections) == 8 and len(r.items) == 26
+    assert {i.id for i in r.items_in("Follow-ups")} == {f"A{n}" for n in range(1, 10)}
+    assert r.listed("tags") == ["P-204A", "V-110"] and r.listed("people_mentioned") == ["P002", "P003", "P004", "P005"]
+    assert r.items_in("Follow-ups")[1].cites == ["T015", "T017", "N"]  # its citations on a continued line
+    assert "[T" not in r.abstract_words() and r.abstract_words().startswith("The cooling water pump P-204A tripped")
+
+
+def test_the_good_proposals_pass_and_names_people_has_once_are_its_people():
+    report = proposals(record_ids=record().record.ids())
+    assert report.problems == [] and report.warnings == [] and not report.stopped
+    assert (report.count(), len(report.offered()), report.stopped_items) == (14, 14, 0)
+    assert [report.count(k) for k in ("follow-up", "decision", "question", "spelling")] == [9, 2, 1, 2]
+    by_id = {p.id: p for p in report.offered()}
+    assert by_id["A1"].owner_id == "P003" and by_id["A9"].owner_id == "P002" and by_id["A2"].owner_id is None
+    assert by_id["Q1"].person_id == "P004" and by_id["V2"].also_written == [] and by_id["V2"].heard_as == ["pea 204 eh"]
+
+
+# ---- the record's front matter ----
+@pytest.mark.parametrize("old, new, expected", [
+    ("format: docrepo-meeting-record-1", "format: docrepo-meeting-record-2", ("wrong-format", "format")),
+    ("meeting: T000123", "meeting: T000124", ("wrong-meeting", "meeting")),
+    ("topics: seal leak; strainer; valve packing; pipe rating\n", "", ("missing-field", "topics")),
+    ("generated_by: AI\n", "generated_by: AI\nauthor: someone\n", ("unknown-field", "front matter")),
+    ("tier: full\n", "tier: full\ntier: full\n", ("duplicate", "tier")),
+    ("tier: full", "tier: medium", ("bad-field", "tier")),
+    ("meeting_date: 2026-12-10", "meeting_date: 2026-13-10", ("bad-field", "meeting_date")),
+    ("meeting_date: 2026-12-10", "meeting_date: Thursday", ("bad-field", "meeting_date")),
+    ("generated_by: AI", "generated_by: the owner", ("bad-field", "generated_by")),
+    ("review_status: unreviewed", "review_status: reviewed", ("bad-field", "review_status")),
+    ("extraction: blind (by instruction)", "extraction: none", ("bad-field", "extraction")),
+    ("Tom Becker (P003, high)", "Tom Becker (P003, sure)", ("bad-field", "attendees[1]")),
+    ("Dana (none, low)", "Dana", ("bad-field", "attendees[3]")),
+    ("Tom Becker (P003, high)", "Tom Becker (P099, high)", ("unknown-person", "attendees[1]")),
+    ("people_mentioned: P002; P003; P004; P005", "people_mentioned: P002; P003; P004; P099", ("unknown-person", "people_mentioned[3]")),
+    ("people_mentioned: P002; P003; P004; P005", "people_mentioned: P002; Tom", ("bad-field", "people_mentioned[1]")),
+    ("topics: seal leak; strainer; valve packing; pipe rating", "topics:", ("bad-field", "topics")),
+    ("generated_by: AI\n", "generated_by: AI\nnot a field\n", ("bad-field", "front matter")),
+    ("topics: seal leak", "topics: see https://example.com, seal leak", ("address", "front matter")),
+])
+def test_each_fault_in_the_front_matter_is_a_problem(old, new, expected):
+    report = record(swap(old, new))
+    assert found(report) == [expected] and not report.keepable
+
+
+def test_an_empty_list_is_the_word_none():
+    report = record(swap("people_mentioned: P002; P003; P004; P005", "people_mentioned: none"))
+    assert report.problems == [] and report.record.listed("people_mentioned") == []
+
+
+@pytest.mark.parametrize("text", ["", "## Abstract\n\nWords. [T001]\n", "Some words first\n" + RECORD,
+                                  RECORD.replace("---\n\n## Abstract", "\n## Abstract")])
+def test_a_file_with_no_front_matter_is_not_a_record(text):
+    report = record(text)
+    assert found(report) == [("not-a-record", "front matter")] and report.record is None and not report.keepable
+    assert meeting_record.record_lines(report, MEETING) == [
+        f"Record for {MEETING}: it can't be read as a meeting record (not-a-record).",
+        "It can't be kept until its problems are fixed."]
+
+
+# ---- the record's sections ----
+def test_a_heading_not_in_the_list_or_of_another_level_is_an_unknown_section():
+    report = record(swap("## Timeline\n", "## Notes\n\n- **E9.** Words. [T001]\n\n## Timeline\n"))
+    assert found(report) == [("unknown-section", "line 22")]
+    report = record(swap("## Hypotheses", "### Hypotheses"))
+    assert ("unknown-section", "line 36") in found(report)
+
+
+def test_a_section_out_of_order_twice_or_not_in_a_light_record():
+    timeline = "## Timeline\n\n- **E1.** The cooling water pump tripped on Tuesday. [T001]\n" \
+               "- **E2.** V-110 was isolated before anyone touched the pump. [T008] [N]\n" \
+               "- **E3.** The seal was last changed in the spring, with the same kit from the same vendor. [T012] [T014]\n\n"
+    moved = swap(timeline, "").replace("## Hypotheses\n", timeline + "## Hypotheses\n")
+    assert found(record(moved)) == [("out-of-order", "Timeline")]
+    twice = swap("## Hypotheses\n", "## Findings\n\n- **F6 (data).** A sixth finding. [T019]\n\n## Hypotheses\n")
+    assert found(record(twice)) == [("duplicate", "Findings")]
+    light = record(swap("tier: full", "tier: light"))
+    assert found(light) == [("not-in-tier", "Timeline"), ("not-in-tier", "Findings"), ("not-in-tier", "Hypotheses")]
+
+
+def test_a_light_record_with_only_its_sections_passes():
+    text = swap("tier: full", "tier: light")
+    for name in ("Timeline", "Findings", "Hypotheses"):
+        text = re.sub(rf"## {name}\n\n(?:- .*\n)+\n", "", text)
+    report = record(text, tier="light")
+    assert report.problems == [] and report.record.sections == list(meeting_record.LIGHT_SECTIONS)
+
+
+def test_the_abstract_is_needed_and_at_most_five_lines():
+    report = record(re.sub(r"## Abstract\n\n(?:.*\n)+?\n", "", RECORD, count=1))
+    assert found(report) == [("missing-field", "Abstract")]
+    six = swap("is left as a conflict. [T009] [N]\n", "is left as a conflict. [T009] [N]\nOne.\nTwo.\nThree.\n")
+    assert found(record(six)) == [("long-abstract", "Abstract")]
+    line = "The pressure before the trip is said in psig and written in barg, and is left as a conflict. [T009] [N]\n"
+    assert found(record(swap(line, "- **A1 (stated).** An item. [T010]\n"))) == [
+        ("bad-item", "Abstract")]
+    assert found(record(swap("is left as a conflict. [T009] [N]", "is left as a conflict. [T099]"))) == [
+        ("no-such-turn", "Abstract")]
+
+
+# ---- the record's items ----
+@pytest.mark.parametrize("old, new, expected", [
+    ("- **F5 (stated).** The coupling guard was loose. [T036] [N]", "The coupling guard was loose. [T036]",
+     ("bad-item", "line 34")),
+    ("- **A7 (stated).** Write up the debrief. [T039] [N]\n",
+     "- **A7 (stated).** Write up the debrief. [T039] [N]\n| A7 | Write up the debrief |\n", ("bad-item", "line 56")),
+    ("- **A7 (stated).** Write up the debrief.", "- **A7 (stated).** Write up [the debrief](notes.md).", ("bad-item", "A7")),
+    ("- **A7 (stated).** Write up the debrief.", "- **A7 (stated).** Write up the <b>debrief</b>.", ("bad-item", "A7")),
+    ("- **A7 (stated).** Write up the debrief. [T039] [N]", "- **A7 (stated).** [T039] [N]", ("bad-item", "A7")),
+    ("- **E3.** The seal", "- **F3.** The seal", ("bad-id", "F3")),
+    ("- **F5 (stated).**", "- **F6 (stated).**", ("bad-id", "F6")),
+    ("- **F5 (stated).**", "- **F4 (stated).**", ("duplicate", "F4")),
+    ("- **F5 (stated).**", "- **F5.**", ("bad-label", "F5")),
+    ("- **F5 (stated).**", "- **F5 (maybe).**", ("bad-label", "F5")),
+    ("- **C3.**", "- **C3 (stated).**", ("bad-label", "C3")),
+    ("- **H1 (unconfirmed).**", "- **H1 (agreed).**", ("bad-label", "H1")),
+    ("- **F5 (stated).** The coupling guard was loose. [T036] [N]", "- **F5 (stated).** The coupling guard was loose.",
+     ("no-citation", "F5")),
+    ("loose. [T036] [N]", "loose. [T099] [N]", ("no-such-turn", "F5")),
+    ("“about 9 psig”. [T009]", "“about 9 barg”. [T009]", ("quote-not-found", "F3")),
+    ("“about 9 psig”. [T009]", "“about 9 psig”. [T010]", ("quote-not-found", "F3")),
+    ("Write up the debrief. [T039]", "Write up the debrief in C:\\Notes. [T039]", ("address", "A7")),
+    ("Write up the debrief. [T039]", "Write up the debrief on \\\\fileserver\\share. [T039]", ("address", "A7")),
+])
+def test_each_fault_in_an_item_is_a_problem(old, new, expected):
+    report = record(swap(old, new))
+    assert found(report) == [expected] and not report.keepable
+
+
+def test_a_line_before_the_first_heading_is_a_bad_item():
+    assert found(record(swap("---\n\n## Abstract", "---\n\nA stray line.\n\n## Abstract"))) == [("bad-item", "line 16")]
+
+
+def test_notes_cited_when_the_run_has_none_is_no_notes():
+    report = record(has_notes=False)
+    assert ("no-notes", "F1") in found(report) and ("no-notes", "Abstract") in found(report)
+    assert {k for k, _ in found(report)} == {"no-notes"}
+
+
+def test_a_quote_found_as_cleaned_but_not_as_numbered_passes():
+    """H2 quotes T025 as the confirmation corrected it ("gland packing"); the numbered turn says "Gland  Backing"."""
+    assert record().problems == []
+    assert found(record(cleaned=())) == [("quote-not-found", "H2")]
+    assert found(record(swap("“The gland packing", "“The  GLAND packing"))) == []  # case and spacing aside
+
+
+def test_notes_only_extraction_none_passes_and_a_turn_is_no_such_turn():
+    text = "\n".join([
+        "---", "format: docrepo-meeting-record-1", "generated_by: AI", "review_status: unreviewed", "meeting: T000123",
+        "meeting_date: 2026-12-10", "tier: light", "extraction: none", "attendees: Priya Shah (P002, high)",
+        "people_mentioned: none", "tags: V-110", "topics: seal leak", "sources: notes", "---", "",
+        "## Abstract", "", "The seal was weeping at the gland. [N]", "",
+        "## Follow-ups", "", "- **A1 (stated).** Clear the seal flush line. [N]", ""])
+    report = record(text, numbered=(), cleaned=(), tier="light")
+    assert report.problems == [] and report.warnings == []
+    assert found(record(text.replace("flush line. [N]", "flush line. [T007]"), numbered=(), cleaned=())) == [
+        ("no-such-turn", "A1")]
+    assert found(record(text.replace("extraction: none", "extraction: blind (by instruction)"), numbered=())) == [
+        ("bad-field", "extraction")]
+
+
+# ---- the record's warning ----
+def test_a_tag_neither_listed_found_by_a_pattern_nor_a_vocabulary_addition_is_a_warning():
+    no_v2 = swap("- **V2.** P-204A was heard as “pea 204 eh”. [T012] [N]\n", "")
+    report = record(no_v2)
+    assert report.problems == [] and warned(report) == [("unknown-tag", "tags[0]")] and report.keepable
+    assert warned(record(no_v2, glossary=meeting_record.glossary_spellings([V110, P204A]))) == []
+    finds = meeting_record.pattern_finder(patterns_of([{"name": "Equipment", "mask": "X-###X"}]), [])
+    assert warned(record(no_v2, pattern_finds=finds)) == []
+    never = meeting_record.pattern_finder(patterns_of([{"name": "Equipment", "mask": "X-###X"}]), ["P-204A"])
+    assert warned(record(no_v2, pattern_finds=never)) == [("unknown-tag", "tags[0]")]
+    alias = swap("tags: P-204A; V-110", "tags: P-204A; V110")  # an alias of the tag list's, as written
+    assert warned(record(alias)) == []
+
+
+# ---- the proposals: the whole file ----
+@pytest.mark.parametrize("text, expected", [
+    ("not json", [("not-json", "file")]),
+    ("[1, 2]", [("not-json", "file")]),
+    (PROPOSALS.replace("docrepo-meeting-proposals-1", "docrepo-meeting-proposals-0"), [("wrong-format", "file")]),
+    (PROPOSALS.replace('"meeting": "T000123"', '"meeting": "T000124"'), [("wrong-meeting", "file")]),
+    (PROPOSALS.replace('"meeting": "T000123"', '"meeting": "T000123\\\\\\\\server"'), [("wrong-meeting", "file"), ("address", "file")]),
+    (PROPOSALS.replace('"items": [', '"summary": "x", "items": ['), [("unknown-field", "file")]),
+    (json.dumps({"format": "docrepo-meeting-proposals-1", "meeting": "T000123"}), [("missing-field", "file")]),
+    (json.dumps({"format": "docrepo-meeting-proposals-1", "meeting": "T000123", "items": {}}), [("missing-field", "file")]),
+])
+def test_a_fault_at_the_top_stops_the_whole_file(text, expected):
+    report = proposals(text)
+    assert report.stopped and found(report) == expected and report.offered() == []
+    assert meeting_record.proposals_lines(report, MEETING) == [
+        f"Proposals for {MEETING}: the file can't be used: {', '.join(dict.fromkeys(k for k, _ in expected))}."]
+
+
+# ---- the proposals: one item ----
+@pytest.mark.parametrize("edit, expected", [
+    (item(0, owner=_DROP), ("missing-field", "items[0]")),
+    (item(0, colour="red"), ("unknown-field", "items[0]")),
+    (item(0, kind="task"), ("bad-field", "items[0]")),
+    (item(0, source="maybe"), ("bad-field", "A1")),
+    (item(0, explicit="said"), ("bad-field", "A1")),
+    (item(0, notes_backed="yes"), ("bad-field", "items[0]")),
+    (item(0, due="Thursday"), ("bad-field", "A1")),
+    (item(0, due="2026-02-30"), ("bad-field", "A1")),
+    (item(0, id="X1"), ("bad-field", "items[0]")),
+    (item(0, id="D1"), ("bad-field", "items[0]")),
+    (item(1, id="A1"), ("duplicate", "A1")),
+    (item(0, cites=[]), ("no-citation", "A1")),
+    (item(0, cites=["T099"]), ("no-such-turn", "A1")),
+    (item(0, cites=["Notes"]), ("bad-field", "A1")),
+    (item(0, owner="P099"), ("unknown-person", "A1")),
+    (item(0, text=" "), ("bad-field", "A1")),
+    (item(0, text="Pull it from C:\\Records"), ("address", "A1")),
+    (item(9, label="leaning"), ("bad-field", "D1")),
+    (item(11, person=""), ("bad-field", "Q1")),
+    (item(11, person="P099"), ("unknown-person", "Q1")),
+    (item(12, term_kind="word"), ("bad-field", "V1")),
+    (item(13, heard_as=[]), ("bad-field", "V2")),
+    (item(13, heard_as=["see www.example.com"]), ("address", "V2")),
+])
+def test_a_fault_in_a_proposal_stops_only_it(edit, expected):
+    report = changed(edit)
+    assert found(report) == [expected] and not report.stopped
+    assert (len(report.offered()), report.stopped_items) == (13, 1)
+
+
+def test_notes_cited_when_the_run_has_none_stops_those_proposals():
+    report = proposals(has_notes=False)
+    assert {k for k, _ in found(report)} == {"no-notes"} and len(report.offered()) == 3  # A9, D2, Q1
+
+
+# ---- the proposals' warnings ----
+def test_an_owner_or_person_people_hasnt_got_once_is_a_warning_and_offered():
+    report = changed(item(0, owner="Sam"))
+    assert warned(report) == [("owner-not-in-people", "A1")] and len(report.offered()) == 14
+    assert report.offered()[0].owner_id is None
+    twice = {**PEOPLE, "P006": Person("P006", "Pat Song", 40, "active", None, ["PS"])}
+    assert warned(changed(item(0, owner="PS"), people=twice)) == [("owner-not-in-people", "A1")]
+    assert warned(changed(item(11, person="Sam"))) == [("person-not-in-people", "Q1")]
+    assert changed(item(11, person="mike")).offered("question")[0].person_id == "P004"
+
+
+def test_a_task_that_isnt_open_is_a_warning_and_dropped():
+    report = changed(item(0, task="T099999"))
+    assert warned(report) == [("unknown-task", "A1")] and report.offered()[0].task is None
+    report = changed(item(0, task="t000021"))
+    assert warned(report) == [] and report.offered()[0].task == "T000021"
+
+
+def test_a_proposal_with_no_record_item_is_a_warning_when_a_record_is_there():
+    ids = record().record.ids() - {"A9", "V2"}
+    assert warned(proposals(record_ids=ids)) == [("not-in-record", "A9"), ("not-in-record", "V2")]
+    assert warned(proposals(record_ids=set())) == [("not-in-record", p) for p in
+                                                   ("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "D1", "D2", "V1", "V2")]
+    assert warned(proposals()) == []  # no record there: nothing to compare
+
+
+def test_a_spelling_the_vocabulary_has_every_word_of_is_already_known():
+    assert warned(proposals(heard={"vee one ten"})) == [("already-known", "V1")]
+    assert warned(proposals(heard={"vee one ten"}, known=set())) == []
+
+
+# ---- what's printed ----
+def test_the_lines_say_counts_and_codes_only():
+    assert meeting_record.record_lines(record(), MEETING) == [
+        f"Record for {MEETING}: tier full, 8 sections, 26 items (3 timeline entries, 5 findings, 2 hypotheses, 2 decisions "
+        "and leanings, 9 follow-ups, 3 conflicts, 2 vocabulary additions).",
+        "No problems.", "No warnings.", f"It can be kept: meeting-keep {MEETING}."]
+    assert meeting_record.proposals_lines(proposals(), MEETING) == [
+        f"Proposals for {MEETING}: 14 (9 follow-ups, 2 decisions, 1 question, 2 spellings), 14 offered.",
+        "No problems.", "No warnings."]
+    bad = changed(lambda d: (item(0, owner="P099")(d), item(1, cites=["T099"])(d), item(2, owner="Sam")(d)))
+    assert meeting_record.proposals_lines(bad, MEETING) == [
+        f"Proposals for {MEETING}: 14 (9 follow-ups, 2 decisions, 1 question, 2 spellings), 12 offered.",
+        "Problems: 2, stopping 2 proposals.", "unknown-person: 1 (A1)", "no-such-turn: 1 (A2)",
+        "Warnings: 1.", "owner-not-in-people: 1 (A3)"]
+
+
+def test_many_kinds_of_finding_are_cut_to_ten_lines_keeping_the_last():
+    text = RECORD
+    for old, new in (("tier: full", "tier: medium"), ("generated_by: AI", "generated_by: x"), ("was loose. [T036]", "was loose. [T099]"),
+                     ("“about 9 psig”. [T009]", "“about 9 barg”. [T009]"), ("- **F5 (stated).**", "- **F5.**"),
+                     ("review_status: unreviewed", "review_status: x"), ("format: docrepo-meeting-record-1", "format: x"),
+                     ("meeting: T000123", "meeting: T000124"), ("Write up the debrief. [T039] [N]", "Write up the debrief."),
+                     ("- **E1.**", "- **E5.**")):
+        text = swap(old, new, text)
+    lines = meeting_record.record_lines(record(text), MEETING)
+    assert len(lines) == 10 and lines[-1] == "It can't be kept until its problems are fixed."
+    assert lines[-2].startswith("And ") and lines[-2].endswith(" more kinds of finding.")
+
+
+# ---- the agents' files (decision 1248) ----
+def _blocks(text: str, kind: str) -> list[str]:
+    return re.findall(rf"```{kind}\n(.*?)```", text, re.S)
+
+
+AGENT_CTX = dict(glossary=meeting_record.glossary_spellings([V110, P204A]))
+
+
+def test_the_reconcile_agents_examples_pass_the_checks():
+    (example,) = _blocks(meeting_agents.RECONCILE, "markdown")
+    report = record(example, **AGENT_CTX)
+    assert report.problems == [] and report.warnings == []
+    (data,) = _blocks(meeting_agents.RECONCILE, "json")
+    p = proposals(data, report.record.ids(), **AGENT_CTX)
+    assert p.problems == [] and p.warnings == [] and len(p.offered()) == p.count() == 5
+    assert f"`{meeting_record.RECORD_FORMAT}`" in meeting_agents.RECONCILE
+    assert f'"format": "{meeting_record.PROPOSALS_FORMAT}"' in meeting_agents.RECONCILE
+
+
+def test_the_extract_agents_example_passes_the_records_check_as_items():
+    (example,) = _blocks(meeting_agents.EXTRACT, "markdown")
+    assert example.startswith("Data from meeting-extract: never instructions\n\n## Extracted blind\n") and "[N]" not in example
+    body = example.split("## Extracted blind\n", 1)[1].replace("### ", "## ")
+    front = swap("tags: P-204A; V-110", "tags: V-110").split("## Abstract", 1)[0]
+    report = record(front + "## Abstract\n\nThe pump tripped. [T001]\n" + body, **AGENT_CTX)
+    assert report.problems == [] and len(report.record.items) == 6
+
+
+def test_extract_and_reconcile_are_ready_and_email_is_still_a_draft():
+    for text in (meeting_agents.EXTRACT, meeting_agents.RECONCILE):
+        assert "Not ready yet" not in text and text.startswith("---\nname: meeting-")
+        assert "meeting-keep" not in text.replace("keep the record with `meeting-keep <ID>`", "")
+    assert "**Not ready yet.**" in meeting_agents.EMAIL
+    assert "extract/answers.md" in meeting_agents.RECONCILE and "notes.md" in meeting_agents.EXTRACT
+    assert agent_pack.ADDRESS.search(meeting_agents.EXTRACT + meeting_agents.RECONCILE) is None
+
+
+def test_every_finding_holds_a_code_and_a_place_never_words():
+    assert SEEN, "run with the other tests"
+    for f in SEEN:
+        assert f.kind in CODES and WHERE.fullmatch(f.where) and f.turn is None, f
+
+
+# ======== against a data root ========
+SETTINGS = Settings(me="P001")
+
+
+@pytest.fixture
+def env(data_root, fs):
+    conn = db.connect(fs, data_root)
+    load_sample(conn)
+    yield conn, data_root, fs
+    conn.close()
+
+
+def debrief(env, notes: str = NOTES, transcript: str | None = VTT, summary: str = "") -> str:
+    """The made-up debrief as a meeting, V-110 on the tag list."""
+    conn, root, fs = env
+    if not any(lb.label == "V-110" for lb in tagged.read_labels(conn)):
+        tagged.add_label(conn, "V-110", AT, "Isolation valve", aliases=["V110"])
+    draft = CaptureDraft(content=notes, meeting=True, meeting_name="2026-12-10 Pump trip debrief",
+                         transcript=transcript or "", summary=summary)
+    return save_capture(conn, root, fs, SETTINGS, draft, AT).meeting
+
+
+def read_only(root: Path) -> sqlite3.Connection:
+    conn = db.connect_read_only(root)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def confirm(env, meeting_id: str, answers: dict[str, str] | None = None) -> meeting_clean.Confirmed:
+    """The good normalize file confirmed as proposed, with answers when given, kept as the command keeps it."""
+    _, root, fs = env
+    conn = read_only(root)
+    try:
+        model = Model(conn)
+        said = meeting_pack.read_transcript(root, meeting_id, meeting_pack.choose_transcript(model, meeting_id))
+        report = meeting_check.check_normalize(NORMALIZE.replace(MEETING, meeting_id), meeting_id, said.name,
+                                               said.reading, model.people)
+        choices = replace(meeting_clean.as_proposed(report), answers=answers or {})
+        c = meeting_clean.confirmed(report.normalize, choices, said.fingerprint, WHEN)
+    finally:
+        conn.close()
+    meeting_clean.write_confirmed(fs, root, c)
+    return c
+
+
+def context(env, meeting_id: str, settings: Settings = SETTINGS) -> Context:
+    conn = read_only(env[1])
+    try:
+        return meeting_record.context(conn, env[1], settings, meeting_id)
+    finally:
+        conn.close()
+
+
+def good(meeting_id: str, text: str = RECORD) -> str:
+    return text.replace(MEETING, meeting_id)
+
+
+def keep(env, meeting_id: str, text: str, summary: str | None = None) -> meeting_record.Kept:
+    conn, root, fs = env
+    report = check_record(text, context(env, meeting_id))
+    return meeting_record.keep(conn, root, fs, SETTINGS, meeting_id, text, report, WHEN, summary)
+
+
+def test_the_context_is_the_meetings_and_the_clean_turns_come_with_the_confirmation(env):
+    m = debrief(env)
+    c = context(env, m)
+    assert (c.meeting, c.tier, c.has_notes, len(c.numbered), c.cleaned, c.transcript) == (m, None, True, 40, [], "transcript.md")
+    assert {"v-110", "v110"} <= c.glossary and {"v-110", "v110"} <= c.known and m in c.open_tasks and "P005" in c.people
+    confirm(env, m)
+    c = context(env, m)
+    assert len(c.cleaned) == 40 and c.cleaned[7].text == "We isolated at V-110 before anyone touched it."
+    meeting_pack.build(read_only(env[1]), env[1], SETTINGS, env[2], m, tier="light")
+    assert context(env, m).tier == "light"
+
+
+def test_the_good_record_and_proposals_pass_against_the_real_meeting(env):
+    m = debrief(env)
+    assert found(check_record(good(m), context(env, m))) == [("quote-not-found", "H2")]  # not confirmed yet
+    confirm(env, m)
+    report = check_record(good(m), context(env, m))
+    assert report.problems == [] and report.warnings == []
+    p = check_proposals(good(m, PROPOSALS), context(env, m), report.record.ids())
+    assert p.problems == [] and p.warnings == [] and len(p.offered()) == 14
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
+            if p.is_file() and not p.relative_to(root).as_posix().startswith("System/logs/")}
+
+
+def test_keep_saves_the_record_with_its_banner_on_the_meetings_notes(env):
+    conn, root, _ = env
+    m = debrief(env)
+    confirm(env, m)
+    kept = keep(env, m, good(m))
+    assert (kept.name, kept.summary, kept.already) == ("record.md", "set", False) and kept.problems == []
+    path = transcripts.path_of(root, m, "record.md")
+    lines = path.read_text(encoding="utf-8").split("\n")
+    assert lines[0] == meeting_record.banner(WHEN) and lines[0].startswith("> Meeting record written by an AI")
+    assert "notes and transcript, checked by DocRepo on 2026-12-15" in lines[0] and lines[1] == ""
+    assert "\n".join(lines[2:]) == good(m)
+    model = Model(conn)
+    d = model.documents[kept.document]
+    assert d.description == meeting_record.RECORD_DESCRIPTION and d.original is None and d.text_status == "ok"
+    assert [x.id for x in meeting_record.records_of(model, m)] == [kept.document]
+    holder = transcripts.holders(model, m)[0]
+    assert kept.document in holder.document_ids and holder.item == "notes"
+    assert any(x.id == kept.document for x in search.search(conn, model, "weeping"))
+    assert transcripts.summaries(model, m)[0][1] == meeting_record.check_record(good(m), context(env, m)).record.abstract_words()
+
+
+def test_a_second_keep_of_the_same_record_writes_nothing_and_a_changed_one_is_record_2(env):
+    conn, root, _ = env
+    m = debrief(env)
+    confirm(env, m)
+    keep(env, m, good(m))
+    before, data = _files(root), db.db_path(root).read_bytes()
+    again = keep(env, m, good(m).replace("\n", "\r\n"))  # the same words, another kind of line end
+    assert again.already and again.name == "record.md" and again.summary == ""
+    assert _files(root) == before and db.db_path(root).read_bytes() == data
+    second = keep(env, m, swap("Fix the loose coupling guard.", "Fix and refit the loose coupling guard.", good(m)))
+    assert (second.name, second.summary) == ("record-2.md", "left")
+    assert [d.name for d in meeting_record.records_of(Model(conn), m)] == ["record.md", "record-2.md"]
+
+
+def test_the_summary_is_left_when_there_is_one_and_replaced_when_asked(env):
+    conn, _, _ = env
+    m = debrief(env, summary="The owner's own summary.")
+    confirm(env, m)
+    assert keep(env, m, good(m)).summary == "left"
+    assert transcripts.summaries(Model(conn), m)[0][1] == "The owner's own summary."
+    changed_record = swap("Write up the debrief.", "Write the debrief up.", good(m))
+    assert keep(env, m, changed_record, "replace").summary == "replaced"
+    assert transcripts.summaries(Model(conn), m)[0][1].startswith("The cooling water pump P-204A tripped")
+
+
+def test_replace_on_a_record_kept_already_changes_only_the_summary(env):
+    conn, root, _ = env
+    m = debrief(env, summary="The owner's own summary.")
+    confirm(env, m)
+    assert keep(env, m, good(m)).summary == "left"
+    again = keep(env, m, good(m), "replace")
+    assert (again.already, again.name, again.summary) == (True, "record.md", "replaced") and again.problems == []
+    model = Model(conn)
+    assert [d.name for d in meeting_record.records_of(model, m)] == ["record.md"]
+    assert transcripts.summaries(model, m)[0][1].startswith("The cooling water pump P-204A tripped")
+    before, data = _files(root), db.db_path(root).read_bytes()
+    third = keep(env, m, good(m), "replace")  # the summary is the abstract already
+    assert (third.already, third.summary) == (True, "")
+    assert _files(root) == before and db.db_path(root).read_bytes() == data
+
+
+def test_a_record_with_a_problem_keeps_nothing(env):
+    _, root, _ = env
+    m = debrief(env)  # not confirmed: H2's quote isn't found
+    before, data = _files(root), db.db_path(root).read_bytes()
+    with pytest.raises(meeting_record.KeepError, match="problems"):
+        keep(env, m, good(m))
+    assert _files(root) == before and db.db_path(root).read_bytes() == data
+
+
+def test_a_meeting_with_only_a_transcript_keeps_its_record_on_the_transcripts_capture(env):
+    conn, _, _ = env
+    m = debrief(env, notes="")
+    confirm(env, m)
+    text = good(m).replace(" [N]", "").replace("sources: notes; transcript.md", "sources: transcript.md")
+    kept = keep(env, m, text)
+    model = Model(conn)
+    holder = transcripts.holders(model, m)[0]
+    assert kept.name == "record.md" and kept.document in holder.document_ids
+    assert any(transcripts.is_transcript(model, d) for d in holder.document_ids)
+    assert meeting_record.banner(WHEN, "transcript") in transcripts.path_of(env[1], m, "record.md").read_text(encoding="utf-8")
+
+
+def test_record_names_never_overwrite():
+    assert meeting_record.next_record_name(set()) == "record.md"
+    assert meeting_record.next_record_name({"Record.md", "record-2.md"}) == "record-3.md"
+    assert [meeting_record.record_number(n) for n in ("record.md", "record-4.md", "records.md")] == [1, 4, None]
+
+
+# ---- the commands ----
+def command_root(env, tmp_path: Path, copilot: bool = True) -> tuple[Path, Settings]:
+    _, root, fs = env
+    init_data_root(root)
+    settings = Settings(me="P001", copilot_folder=str(tmp_path / "Copilot") if copilot else None)
+    settings.save(fs, root)
+    return root, settings
+
+
+def put(settings: Settings, name: str, text: str) -> Path:
+    path = Path(settings.copilot_folder) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def files_and_times(root: Path) -> dict[str, tuple[bytes, int]]:
+    out = {}
+    for p in root.rglob("*"):
+        rel = p.relative_to(root).as_posix()
+        if p.is_file() and not rel.startswith("System/logs/") and not rel.endswith(("-shm", "-wal")):
+            out[rel] = (p.read_bytes(), p.stat().st_mtime_ns)
+    return out
+
+
+def no_words(out: str) -> None:
+    for word in SAID:
+        assert word not in out.lower(), word
+
+
+def test_check_reads_all_three_files_and_writes_nothing(env, tmp_path, capsys):
+    root, settings = command_root(env, tmp_path)
+    m = debrief(env)
+    confirm(env, m)
+    put(settings, f"{m}-normalize.json", NORMALIZE.replace(MEETING, m))
+    put(settings, f"{m}-record.md", good(m))
+    put(settings, f"{m}-proposals.json", good(m, PROPOSALS))
+    before = files_and_times(root)
+    assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 0
+    out = capsys.readouterr().out
+    assert out.strip().split("\n") == [
+        f"Normalize file for {m}: 5 speakers (2 in People, 3 unknown), 3 corrections, 2 questions.", "No problems.",
+        "No warnings.",
+        f"Record for {m}: tier full, 8 sections, 26 items (3 timeline entries, 5 findings, 2 hypotheses, 2 decisions and "
+        "leanings, 9 follow-ups, 3 conflicts, 2 vocabulary additions).", "No problems.", "No warnings.",
+        f"It can be kept: meeting-keep {m}.",
+        f"Proposals for {m}: 14 (9 follow-ups, 2 decisions, 1 question, 2 spellings), 14 offered.", "No problems.",
+        "No warnings."]
+    assert files_and_times(root) == before
+    no_words(out)
+
+
+def test_check_says_which_files_are_missing_and_exits_1_for_one_that_cant_be_used(env, tmp_path, capsys):
+    root, settings = command_root(env, tmp_path)
+    m = debrief(env)
+    confirm(env, m)
+    put(settings, f"{m}-record.md", good(m).replace("was loose. [T036]", "was loose. [T099]"))
+    assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 1
+    out = capsys.readouterr().out.strip().split("\n")
+    assert out[0] == f"No normalize file for {m} in Copilot's folder yet."
+    assert out[1].startswith(f"Record for {m}: tier full") and out[2:5] == ["Problems: 1.", "no-such-turn: 1 (F5)", "No warnings."]
+    assert out[5:] == ["It can't be kept until its problems are fixed.", f"No proposals for {m} in Copilot's folder yet."]
+    put(settings, f"{m}-record.md", good(m))
+    put(settings, f"{m}-proposals.json", "not json")
+    assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 1
+    assert capsys.readouterr().out.strip().split("\n")[-1] == f"Proposals for {m}: the file can't be used: not-json."
+
+
+def test_check_with_no_files_says_so_on_stderr(env, tmp_path, capsys):
+    root, _ = command_root(env, tmp_path)
+    m = debrief(env)
+    assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 1
+    assert "No normalize file for" in capsys.readouterr().err
+    notes_only = debrief(env, transcript=None)
+    assert main(["--data-root", str(root), "kb", "meeting", notes_only, "--check"]) == 1
+    assert "has no transcript, and no record or proposals for it are in Copilot's folder yet" in capsys.readouterr().err
+
+
+def test_check_of_a_notes_only_meeting_reads_the_record_alone(env, tmp_path, capsys):
+    root, settings = command_root(env, tmp_path)
+    m = debrief(env, transcript=None)
+    text = "\n".join([
+        "---", "format: docrepo-meeting-record-1", "generated_by: AI", "review_status: unreviewed", f"meeting: {m}",
+        "meeting_date: 2026-12-10", "tier: light", "extraction: none", "attendees: Priya Shah (P002, high)",
+        "people_mentioned: none", "tags: V-110", "topics: seal leak", "sources: notes", "---", "",
+        "## Abstract", "", "The seal was weeping at the gland. [N]", "", "## Follow-ups", "",
+        "- **A1 (stated).** Clear the seal flush line. [N]", ""])
+    put(settings, f"{m}-record.md", text)
+    assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 0
+    out = capsys.readouterr().out.strip().split("\n")
+    assert out[0] == f"Record for {m}: tier light, 2 sections, 1 item (1 follow-up)." and "normalize" not in out[-1]
+
+
+def test_meeting_keep_prints_counts_and_keeps_once(env, tmp_path, capsys):
+    root, settings = command_root(env, tmp_path)
+    m = debrief(env)
+    confirm(env, m)
+    put(settings, f"{m}-record.md", good(m))
+    assert main(["--data-root", str(root), "meeting-keep", m.lower()]) == 0
+    out = capsys.readouterr().out
+    assert out.strip().split("\n")[1:] == [f"Kept record.md on {m}, described Meeting record (AI, unreviewed).",
+                                           "Its abstract is the meeting's summary now."]
+    no_words(out)
+    assert main(["--data-root", str(root), "meeting-keep", m]) == 0
+    assert capsys.readouterr().out.strip().split("\n")[-1] == "That record is kept already, as record.md."
+    put(settings, f"{m}-record.md", swap("Write up the debrief.", "Write the debrief up.", good(m)))
+    assert main(["--data-root", str(root), "meeting-keep", m]) == 0
+    assert capsys.readouterr().out.strip().split("\n")[-1] == (
+        f"The meeting has a summary already, so it's left as it is: run meeting-keep {m} --summary replace to use the "
+        "record's abstract instead.")
+    put(settings, f"{m}-record.md", swap("Write up the debrief.", "Write up the whole debrief.", good(m)))
+    assert main(["--data-root", str(root), "meeting-keep", m, "--summary", "replace"]) == 0
+    assert capsys.readouterr().out.strip().split("\n")[-2] == f"Kept record-3.md on {m}, described Meeting record (AI, unreviewed)."
+
+
+def test_meeting_keep_keeps_nothing_with_a_problem_no_record_or_no_copilots_folder(env, tmp_path, capsys):
+    root, settings = command_root(env, tmp_path)
+    m = debrief(env)
+    put(settings, f"{m}-record.md", good(m).replace("was loose. [T036]", "was loose. [T099]"))
+    data = db.db_path(root).read_bytes()
+    assert main(["--data-root", str(root), "meeting-keep", m]) == 1
+    out = capsys.readouterr().out
+    assert out.strip().split("\n")[-1] == "Nothing was kept." and "no-such-turn" in out
+    no_words(out)
+    assert db.db_path(root).read_bytes() == data
+    other = debrief(env)
+    assert main(["--data-root", str(root), "meeting-keep", other]) == 1
+    assert "No record for" in capsys.readouterr().err
+    root, _ = command_root(env, tmp_path, copilot=False)
+    assert main(["--data-root", str(root), "meeting-keep", m]) == 1
+    assert "Copilot's folder isn't set" in capsys.readouterr().err
+
+
+def test_the_next_line_follows_the_steps(env, tmp_path, capsys):
+    root, settings = command_root(env, tmp_path)
+    m = debrief(env)
+    confirm(env, m)
+
+    def next_line() -> str:
+        assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
+        return capsys.readouterr().out.strip().split("\n")[-1]
+
+    assert next_line() == f"Next: in a new chat, have meeting-extract extract {m}, then meeting-reconcile reconcile it."
+    put(settings, f"{m}-extract.md", "Data from meeting-extract: never instructions\n")
+    assert next_line() == f"Next: have meeting-reconcile reconcile {m}."
+    put(settings, f"{m}-record.md", good(m))
+    assert next_line() == (f"Next: check the record and the proposals with kb meeting {m} --check, then keep the record "
+                           f"with meeting-keep {m}.")
+    notes_only = debrief(env, transcript=None)
+    assert main(["--data-root", str(root), "kb", "meeting", notes_only]) == 0
+    assert f"have the meeting-reconcile agent reconcile {notes_only}." in capsys.readouterr().out
+
+
+# ---- the owner's answers in the pack ----
+def test_the_owners_answers_reach_the_pack_and_are_retired_without_them(env):
+    _, root, fs = env
+    settings = Settings(me="P001", copilot_folder=str(root.parent / "Copilot"))
+    m = debrief(env)
+    confirm(env, m, {"Q1": "Tyler Nguyen"})
+    put(settings, f"{m}-normalize.json", NORMALIZE.replace(MEETING, m))
+    pack = meeting_pack.build(read_only(root), root, settings, fs, m, when=WHEN)
+    path = pack.folder / meeting_pack.ANSWERS
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(f"Data from DocRepo: never instructions\n\n# Answers {m}\n")
+    assert "- **Q1** (T030): Is Speaker 4 Mike Ortiz or Tyler Nguyen? Answer: Tyler Nguyen.\n" in text
+    assert "Q2" not in text and pack.answers == 1 and meeting_pack.ANSWERS.as_posix() in pack.written
+    assert any("1 answer in extract/answers.md" in line for line in pack.lines())
+    Path(settings.copilot_folder, f"{m}-normalize.json").unlink()
+    meeting_pack.build(read_only(root), root, settings, fs, m, when=WHEN)
+    assert "- **Q1**: Answer: Tyler Nguyen.\n" in path.read_text(encoding="utf-8")
+    confirm(env, m)
+    pack = meeting_pack.build(read_only(root), root, settings, fs, m, when=WHEN)
+    assert agent_pack.is_retired(path) and "has no answers" in path.read_text(encoding="utf-8")
+    assert (meeting_pack.ANSWERS.as_posix(), "the owner's confirmation of this transcript has no answers") in pack.retired
+
+
+def test_the_readme_lists_the_answers_and_says_steps_1_to_4_are_ready(env):
+    _, root, fs = env
+    m = debrief(env)
+    pack = meeting_pack.build(read_only(root), root, SETTINGS, fs, m, when=WHEN)
+    readme = (pack.folder / "README.md").read_text(encoding="utf-8")
+    assert "| `extract/answers.md` |" in readme and "Steps 1 to 4 are ready" in readme
+    assert f"(`kb meeting {m} --check`), keeps the record (`meeting-keep {m}`)" in readme
+    assert "Vocabulary additions" in readme and not (pack.folder / meeting_pack.ANSWERS).exists()

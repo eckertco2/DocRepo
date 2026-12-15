@@ -3,11 +3,11 @@
   "meeting": "T000123",
   "transcript": "transcript.md",
   "speakers": [
-    {"label": "Speaker 1", "person": "P002", "name": "Priya Shah", "basis": "Thanked by name in T004, and goes through the seal findings the notes give her", "confidence": "high"},
+    {"label": "Speaker 1", "person": "P002", "name": "Priya Shah", "basis": "Thanked by name in T004, and goes through the seal findings in the notes", "confidence": "high"},
     {"label": "Speaker 2", "person": null, "name": "unknown", "basis": "Chairs the meeting; nothing names them", "confidence": "low"},
     {"label": "Speaker 3", "person": "P003", "name": "Tom Becker", "basis": "Asked by name for the work order history in T010, and answers in T011", "confidence": "high"},
     {"label": "Speaker 4", "person": null, "name": "unknown", "basis": "Isolated the valve and checks stores; nothing names them", "confidence": "low"},
-    {"label": "Speaker 5", "person": null, "name": "unknown", "basis": "Speaks four times; nothing names them", "confidence": "low"}
+    {"label": "Speaker 5", "person": null, "name": "unknown", "basis": "Speaks five times; nothing names them", "confidence": "low"}
   ],
   "corrections": [
     {"turn": "T008", "original": "vee one ten", "corrected": "V-110", "basis": "vocabulary"},

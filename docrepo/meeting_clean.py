@@ -178,9 +178,9 @@ def read_confirmed(data_root: Path, meeting_id: str) -> Confirmed | None:
 
 
 # ---- the clean transcript ----
-def clean(meeting_id: str, transcript_name: str, turn_list: list[turns.Turn], c: Confirmed) -> Cleaned:
-    """The clean transcript (decision 1032): the turns as ``transcript_numbered.md`` has them, with the same IDs, the
-    speakers named and the ticked corrections made, under a line saying it's from the owner's confirmation.
+def clean_turns(turn_list: list[turns.Turn], c: Confirmed) -> tuple[list[turns.Turn], int, int]:
+    """The clean turns themselves (release 5.267, so the record's check can find a quote in a turn as cleaned), and how
+    many of the confirmation's corrections were made and how many skipped.
 
     A label is replaced by the name confirmed for it, except a label left unnamed and every turn from ``degraded_from``
     on, which keep the transcript's label; a turn with no speaker is as it is. A ticked correction changes only its own
@@ -208,6 +208,16 @@ def clean(meeting_id: str, transcript_name: str, turn_list: list[turns.Turn], c:
         if speaker and (cut is None or i < cut):
             speaker = _one_line(names.get(fold(speaker), speaker))
         out.append(turns.Turn(t.id, speaker, t.time, text, t.line))
+    return out, made, skipped
+
+
+def clean(meeting_id: str, transcript_name: str, turn_list: list[turns.Turn], c: Confirmed) -> Cleaned:
+    """The clean transcript (decision 1032): the turns as ``transcript_numbered.md`` has them, with the same IDs, the
+    speakers named and the ticked corrections made (``clean_turns``), under a line saying it's from the owner's
+    confirmation."""
+    out, made, skipped = clean_turns(turn_list, c)
+    ids = [t.id for t in turn_list]
+    cut = ids.index(c.degraded_from) if c.degraded_from in ids else None
     line = (f"The turns of {transcript_name} as in transcript_numbered.md, with the same IDs: the speakers named and the "
             f"ticked corrections made, from the owner's confirmation of {c.confirmed_at} ({c.how}).")
     if cut is not None:

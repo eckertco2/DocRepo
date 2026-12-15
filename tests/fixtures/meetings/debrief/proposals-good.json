@@ -1,0 +1,32 @@
+{
+  "format": "docrepo-meeting-proposals-1",
+  "meeting": "T000123",
+  "items": [
+    {"kind": "follow-up", "id": "A1", "text": "Pull the pump's work order history", "source": "both", "cites": ["T010", "T011", "N"],
+     "owner": "P003", "due": "2026-12-17", "explicit": "stated", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A2", "text": "Ask the vendor about the seal kit's elastomer grade", "source": "both", "cites": ["T015", "T017", "N"],
+     "owner": null, "due": null, "explicit": "stated", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A3", "text": "Replace the strainer's torn basket gasket", "source": "both", "cites": ["T020", "T021", "N"],
+     "owner": null, "due": null, "explicit": "stated", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A4", "text": "Check stores for packing", "source": "both", "cites": ["T022", "T023", "N"],
+     "owner": null, "due": "2026-12-10", "explicit": "stated", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A5", "text": "Replace the V-110 packing at the next outage", "source": "both", "cites": ["T021", "T028", "N"],
+     "owner": null, "due": null, "explicit": "stated", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A6", "text": "Fix the loose coupling guard", "source": "both", "cites": ["T036", "N"],
+     "owner": null, "due": null, "explicit": "implied", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A7", "text": "Write up the debrief", "source": "both", "cites": ["T039", "N"],
+     "owner": null, "due": null, "explicit": "stated", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A8", "text": "Clear the seal's partly blocked flush line", "source": "both", "cites": ["T007", "N"],
+     "owner": null, "due": null, "explicit": "implied", "notes_backed": true, "task": null},
+    {"kind": "follow-up", "id": "A9", "text": "Run the pipe rating calculation at the new temperature and share it", "source": "transcript only",
+     "cites": ["T031", "T032"], "owner": "Priya Shah", "due": null, "explicit": "stated", "notes_backed": false, "task": null},
+    {"kind": "decision", "id": "D1", "text": "Replace the packing at the next outage", "source": "both", "cites": ["T028", "T030", "N"], "label": "agreed"},
+    {"kind": "decision", "id": "D2", "text": "Put the strainer on the list of actions", "source": "transcript only", "cites": ["T021", "T037"], "label": "agreed"},
+    {"kind": "question", "id": "Q1", "text": "Do you know the pipe's rating at the new temperature?", "source": "transcript only",
+     "cites": ["T033"], "person": "P004"},
+    {"kind": "spelling", "id": "V1", "text": "V-110 is also written V110, and was heard as vee one ten", "source": "both", "cites": ["T008", "N"],
+     "term": "V-110", "term_kind": "tag", "also_written": ["V110"], "heard_as": ["vee one ten"]},
+    {"kind": "spelling", "id": "V2", "text": "P-204A was heard as pea 204 eh", "source": "both", "cites": ["T012", "N"],
+     "term": "P-204A", "term_kind": "tag", "also_written": [], "heard_as": ["pea 204 eh"]}
+  ]
+}

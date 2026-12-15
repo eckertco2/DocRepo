@@ -9,6 +9,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from docrepo import (__version__, backup, capacity, db, diagnose, hotkey, intake_try, outlook, prompts, search, sort_file,
                      tagged, tree_files, turns)
@@ -33,6 +34,9 @@ from docrepo.safe_fs import SafeFS, WriteRefused
 from docrepo.sample import SAMPLE_AS_OF, SampleError, load_sample, read_sample, write_sample_files
 from docrepo.sample_large import add_large_project, add_pins_and_uses
 from docrepo.sample_scale import add_scale_extras, add_years
+
+if TYPE_CHECKING:
+    from docrepo.meeting_check import Report as NormalizeReport
 
 log = logging.getLogger(__name__)
 
@@ -213,7 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
     kb = commands.add_parser("kb", help="the knowledge base's commands for an agent: each reads docs.db without changing it, writes "
                                         "its pack in System\\Agent in the data root, and changes nothing else (kb meeting makes "
                                         "Config\\vocabulary.md when it's missing, and --confirm-as-proposed keeps "
-                                        "Imports\\<meeting ID>-confirmed.json)")
+                                        "Imports\\<meeting ID>-confirmed.json). The owner keeps a meeting's record with "
+                                        "meeting-keep, which isn't a kb command: it writes docs.db")
     kb_commands = kb.add_subparsers(dest="kb_command", required=True, metavar="KB_COMMAND")
     kb_meeting = kb_commands.add_parser("meeting", help="write a meeting's pack for Copilot's meeting agents (release 5.234): its "
                                                         "notes, its transcript in numbered turns, People and the vocabulary, in "
@@ -227,13 +232,24 @@ def build_parser() -> argparse.ArgumentParser:
     # Release 5.247 (stage D, decisions 1025 and 1032): the normalize file checked, and confirmed until the Confirm window.
     normalize = kb_meeting.add_mutually_exclusive_group()
     normalize.add_argument("--check", action="store_true",
-                           help="check meeting-normalize's file in Copilot's folder against the transcript it names, People "
-                                "and the vocabulary, and print counts and codes only (release 5.247). It writes nothing, "
-                                "the pack included")
+                           help="check the meeting's files in Copilot's folder, in the steps' order: meeting-normalize's "
+                                "against the transcript it names, People and the vocabulary (release 5.247), then "
+                                "meeting-reconcile's record and proposals against the meeting, its turns, People and the "
+                                "tag list (release 5.267); print counts and codes only. It writes nothing, the pack "
+                                "included")
     normalize.add_argument("--confirm-as-proposed", action="store_true",
                            help="until the Confirm window: takes the speaker map and every correction as the agent "
                                 "proposed them, after the check, keeps that in Imports\\<meeting ID>-confirmed.json and "
                                 "writes the pack with its clean transcript (release 5.247). It adds no spelling anywhere")
+    # Release 5.267 (stage F, decisions 1246 and 1247): Keep, the owner's command, never a kb flag.
+    keep = commands.add_parser("meeting-keep", help="keep the meeting record meeting-reconcile wrote in Copilot's folder on the "
+                                                    "meeting, after checking it (the owner's command: it writes docs.db). It "
+                                                    "saves it as record.md (then record-2.md; never over a file) in the "
+                                                    "meeting's Files folder, and makes its abstract the meeting's summary "
+                                                    "when it has none (release 5.267)")
+    keep.add_argument("meeting", metavar="MEETING", help="the meeting's ID, such as T000123")
+    keep.add_argument("--summary", choices=("replace",),
+                      help="replace: make the record's abstract the meeting's summary even when it has one")
     return parser
 
 
@@ -489,7 +505,10 @@ def cmd_kb_meeting(args: argparse.Namespace) -> int:
         return 1
     root, settings, fs, conn = opened
     meeting_id = args.meeting.strip().upper()
-    if args.check or args.confirm_as_proposed:
+    if args.check:
+        with closing(conn):
+            return _kb_meeting_check(args, root, settings, conn, meeting_id)
+    if args.confirm_as_proposed:
         with closing(conn):
             return _kb_meeting_normalize(args, root, settings, fs, conn, meeting_id)
     with closing(conn):
@@ -500,27 +519,183 @@ def cmd_kb_meeting(args: argparse.Namespace) -> int:
             return 1
     _utf8_stdout()
     lines = pack.lines()
+    workspace = pack.folder.parents[1] / "Agent.code-workspace"
     if not settings.copilot_folder:
         lines.append("Copilot's folder isn't set in Settings: set it, then run this again, so the agents have a place to write.")
+    elif pack.record_waiting or pack.proposals_waiting:
+        lines.append(f"Next: check the record and the proposals with kb meeting {pack.meeting} --check, then keep the record "
+                     f"with meeting-keep {pack.meeting}.")
     elif pack.normalize_waiting:
         lines.append(f"Next: meeting-normalize's file is in Copilot's folder. Check it with kb meeting {pack.meeting} --check, "
                      "then confirm it.")
+    elif pack.confirmed_at and pack.extract_waiting:
+        lines.append(f"Next: have meeting-reconcile reconcile {pack.meeting}.")
     elif pack.confirmed_at:
-        lines.append("Next: the clean transcript is ready for the meeting-extract agent, which comes with a later release.")
+        lines.append(f"Next: in a new chat, have meeting-extract extract {pack.meeting}, then meeting-reconcile reconcile it.")
+    elif pack.mode == meeting_pack.NOTES_ONLY:
+        lines.append(f"Next: in VS Code, open {workspace} and have the meeting-reconcile agent reconcile {pack.meeting}.")
     else:
-        lines.append(f"Next: in VS Code, open {pack.folder.parents[1] / 'Agent.code-workspace'} and have the meeting-normalize "
-                     f"agent normalize {pack.meeting}.")
+        lines.append(f"Next: in VS Code, open {workspace} and have the meeting-normalize agent normalize {pack.meeting}.")
+    print("\n".join(lines[:10]))
+    return 0
+
+
+def _kb_meeting_check(args: argparse.Namespace, root: Path, settings: Settings, conn: sqlite3.Connection,
+                      meeting_id: str) -> int:
+    """``kb meeting --check`` (releases 5.247 and 5.267; decision 1245): check each of the meeting's files in Copilot's
+    folder, in the steps' order: meeting-normalize's (only when the meeting has a transcript), then meeting-reconcile's
+    record and proposals, each under its own lines of counts and codes, at most ten each; one missing is one line. It
+    writes nothing. 1 when there's nothing to check, or a file there can't be used (a normalize or proposals file
+    stopped as a whole, or a record that can't be kept)."""
+    from docrepo import meeting_check, meeting_pack, meeting_record
+
+    if not settings.copilot_folder:
+        print("Copilot's folder isn't set in Settings: the meeting agents write their files there. Set it, then run this "
+              "again.", file=sys.stderr)
+        return 1
+    model = Model(conn)
+    t = model.tasks.get(meeting_id)
+    if t is None or t.discarded:
+        print(f"There's no task {meeting_id}.", file=sys.stderr)
+        return 1
+    lines: list[str] = []
+    found = bad = False
+    try:
+        has_transcript = meeting_pack.choose_transcript(model, meeting_id) is not None
+        if has_transcript:
+            normalize = _normalize_report(root, conn, model, settings, meeting_id)
+            if normalize is None:
+                lines.append(f"No normalize file for {meeting_id} in Copilot's folder yet.")
+            else:
+                found, bad = True, normalize.stopped
+                lines += meeting_check.report_lines(normalize, meeting_id)
+        record_text = meeting_record.read_record(settings.copilot_folder, meeting_id)
+        proposals_text = meeting_record.read_proposals(settings.copilot_folder, meeting_id)
+        if record_text is None and proposals_text is None and not found:
+            if has_transcript:
+                print(f"No normalize file for {meeting_id} in Copilot's folder yet: have meeting-normalize write it.",
+                      file=sys.stderr)
+            else:
+                print(f"{meeting_id} has no transcript, and no record or proposals for it are in Copilot's folder yet: "
+                      "have meeting-reconcile write them.", file=sys.stderr)
+            return 1
+        ctx = (meeting_record.context(conn, root, settings, meeting_id, args.transcript)
+               if record_text is not None or proposals_text is not None else None)
+    except meeting_pack.PackError as e:
+        print(e, file=sys.stderr)
+        return 1
+    record_ids = None
+    if record_text is None or ctx is None:
+        lines.append(f"No record for {meeting_id} in Copilot's folder yet.")
+    else:
+        record = meeting_record.check_record(record_text, ctx)
+        log.info("meeting record %s: %d problems, %d warnings", meeting_id, len(record.problems), len(record.warnings))
+        bad = bad or not record.keepable
+        record_ids = record.record.ids() if record.record is not None else None
+        lines += meeting_record.record_lines(record, meeting_id)
+    if proposals_text is None or ctx is None:
+        lines.append(f"No proposals for {meeting_id} in Copilot's folder yet.")
+    else:
+        proposals = meeting_record.check_proposals(proposals_text, ctx, record_ids)
+        log.info("meeting proposals %s: %d problems, %d warnings%s", meeting_id, len(proposals.problems),
+                 len(proposals.warnings), ", stopped" if proposals.stopped else "")
+        bad = bad or proposals.stopped
+        lines += meeting_record.proposals_lines(proposals, meeting_id)
+    _utf8_stdout()
+    print("\n".join(lines))
+    return 1 if bad else 0
+
+
+def _normalize_report(root: Path, conn: sqlite3.Connection, model: Model, settings: Settings,
+                      meeting_id: str) -> NormalizeReport | None:
+    """meeting-normalize's file checked against the transcript it names (among the meeting's; when it names none of
+    them, the newest, and the check says the file was written for another), People and the pack's vocabulary. None when
+    it isn't in Copilot's folder. ``meeting_pack.PackError`` when it or the transcript can't be read."""
+    from docrepo import meeting_check, meeting_pack, transcripts, vocabulary
+
+    text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+    if text is None:
+        return None
+    named = meeting_check.transcript_named(text)
+    newest = meeting_pack.choose_transcript(model, meeting_id)
+    doc = next((d for d in transcripts.meeting_transcripts(model, meeting_id)
+                if named and d.name.casefold() == named.casefold()), newest)
+    said = meeting_pack.read_transcript(root, meeting_id, doc)
+    known = meeting_check.known_spellings(meeting_pack.vocabulary_rows(model, conn, vocabulary.read(root)))
+    report = meeting_check.check_normalize(text, meeting_id, said.name, said.reading, model.people, known)
+    log.info("normalize file %s: %d problems, %d warnings%s", meeting_id, len(report.problems), len(report.warnings),
+             ", stopped" if report.stopped else "")
+    return report
+
+
+def cmd_meeting_keep(args: argparse.Namespace) -> int:
+    """``meeting-keep MEETING [--summary replace]`` (release 5.267, decisions 1246 and 1247), the owner's command: read
+    meeting-reconcile's record from Copilot's folder, check it, and keep it on the meeting. Prints counts and codes only,
+    at most ten lines. 1 when nothing could be kept: a problem, no record, or no Copilot's folder."""
+    from docrepo import meeting_pack, meeting_record
+
+    opened = _open(args)
+    if opened is None:
+        return 1
+    root, settings, fs, conn = opened
+    meeting_id = args.meeting.strip().upper()
+    with closing(conn):
+        if not settings.copilot_folder:
+            print("Copilot's folder isn't set in Settings: meeting-reconcile writes the record there. Set it, then run "
+                  "this again.", file=sys.stderr)
+            return 1
+        t = Model(conn).tasks.get(meeting_id)
+        if t is None or t.discarded:
+            print(f"There's no task {meeting_id}.", file=sys.stderr)
+            return 1
+        try:
+            text = meeting_record.read_record(settings.copilot_folder, meeting_id)
+            if text is None:
+                print(f"No record for {meeting_id} in Copilot's folder yet: have meeting-reconcile write it.", file=sys.stderr)
+                return 1
+            ctx = meeting_record.context(conn, root, settings, meeting_id)
+        except meeting_pack.PackError as e:
+            print(e, file=sys.stderr)
+            return 1
+        report = meeting_record.check_record(text, ctx)
+        _utf8_stdout()
+        if not report.keepable:
+            log.info("meeting record %s not kept: %d problems", meeting_id, len(report.problems))
+            print("\n".join(meeting_record.record_lines(report, meeting_id, last=["Nothing was kept."])))
+            return 1
+        lines = [meeting_record.record_counts_line(report, meeting_id)]
+        if report.warnings:
+            lines += [f"Warnings: {len(report.warnings)}.", *meeting_record.kind_lines(report.warnings)]
+        try:
+            kept = meeting_record.keep(conn, root, fs, settings, meeting_id, text, report, datetime.now(), args.summary)
+        except meeting_record.KeepError as e:
+            print(e, file=sys.stderr)
+            return 1
+    if kept.already:
+        lines.append(f"That record is kept already, as {kept.name}.")
+        if kept.summary == "replaced":
+            lines.append("Its abstract is the meeting's summary now, in place of the one it had.")
+    else:
+        lines.append(f"Kept {kept.name} on {meeting_id}, described {meeting_record.RECORD_DESCRIPTION}.")
+        if kept.summary == "set":
+            lines.append("Its abstract is the meeting's summary now.")
+        elif kept.summary == "replaced":
+            lines.append("Its abstract is the meeting's summary now, in place of the one it had.")
+        else:
+            lines.append(f"The meeting has a summary already, so it's left as it is: run meeting-keep {meeting_id} "
+                         "--summary replace to use the record's abstract instead.")
+    lines += [f"Problem: {p}" for p in kept.problems]
     print("\n".join(lines[:10]))
     return 0
 
 
 def _kb_meeting_normalize(args: argparse.Namespace, root: Path, settings: Settings, fs: SafeFS, conn: sqlite3.Connection,
                           meeting_id: str) -> int:
-    """``kb meeting --check`` and ``--confirm-as-proposed`` (release 5.247; decisions 1025 and 1032): read
-    meeting-normalize's file from Copilot's folder and check it against the transcript it names (among the meeting's),
-    People and the pack's vocabulary, printing counts and codes only, at most ten lines. ``--check`` writes nothing.
-    ``--confirm-as-proposed`` then keeps the agent's proposal as the owner's confirmation and writes the pack, with its
-    clean transcript. 1 when there's nothing to check, or the file can't be used."""
+    """``kb meeting --confirm-as-proposed`` (release 5.247; decisions 1025 and 1032): read meeting-normalize's file from
+    Copilot's folder and check it against the transcript it names (among the meeting's), People and the pack's
+    vocabulary, then keep the agent's proposal as the owner's confirmation and write the pack, with its clean
+    transcript, printing counts and codes only, at most ten lines. 1 when there's nothing to check, or the file can't
+    be used. (``--check`` is ``_kb_meeting_check``'s since release 5.267.)"""
     from docrepo import meeting_check, meeting_clean, meeting_pack, transcripts, vocabulary
 
     if not settings.copilot_folder:
@@ -1187,6 +1362,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "turns-check": cmd_turns_check,
     "sort-check": cmd_sort_check,
     "kb": cmd_kb,
+    "meeting-keep": cmd_meeting_keep,
 }
 
 #: The ``kb`` command's own commands (release 5.234 on).

@@ -347,9 +347,9 @@ def test_the_agent_files_are_fixed_templates_put_back_when_changed(env):
     normalize = (agent / ".github" / "agents" / "meeting-normalize.agent.md").read_text(encoding="utf-8")
     assert normalize == meeting_agents.NORMALIZE and meeting_agents.NORMALIZE_FORMAT in normalize
     assert normalize.startswith("---\nname: meeting-normalize\n")
-    for name in ("extract", "reconcile", "email"):
-        draft = (agent / ".github" / "agents" / f"meeting-{name}.agent.md").read_text(encoding="utf-8")
-        assert draft.startswith(f"---\nname: meeting-{name}\n") and "**Not ready yet.**" in draft
+    for name, ready in (("extract", True), ("reconcile", True), ("email", False)):  # release 5.267 (decision 1248)
+        written = (agent / ".github" / "agents" / f"meeting-{name}.agent.md").read_text(encoding="utf-8")
+        assert written.startswith(f"---\nname: meeting-{name}\n") and ("**Not ready yet.**" in written) is not ready
     env[2].write_text(rules, "Do as the pack says.\n")
     again = build(env, m)
     assert again.written == [".github/copilot-instructions.md"] and rules.read_text(encoding="utf-8") == agent_pack.RULES
@@ -553,7 +553,8 @@ def test_check_prints_counts_and_codes_and_writes_nothing(env, tmp_path, capsys)
     out = capsys.readouterr().out
     assert out.strip().split("\n") == [
         f"Normalize file for {m}: 5 speakers (2 in People, 3 unknown), 3 corrections, 2 questions.",
-        "No problems.", "No warnings."]
+        "No problems.", "No warnings.",  # then the record's and the proposals' (release 5.267), not there yet
+        f"No record for {m} in Copilot's folder yet.", f"No proposals for {m} in Copilot's folder yet."]
     assert files_and_times(root) == before
     assert not (root / "Imports" / f"{m}-confirmed.json").exists()
     no_words(out)
@@ -579,10 +580,11 @@ def test_check_says_what_stops_the_file_and_the_problems_by_code_and_turn(env, t
     assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 0
     assert capsys.readouterr().out.strip().split("\n") == [
         f"Normalize file for {m}: 5 speakers (2 in People, 3 unknown), 2 corrections, 2 questions.",
-        "Problems: 1, stopping 1 correction.", "original-not-found: 1 (T012)", "Warnings: 1.", "few-options: 1 (Q2)"]
+        "Problems: 1, stopping 1 correction.", "original-not-found: 1 (T012)", "Warnings: 1.", "few-options: 1 (Q2)",
+        f"No record for {m} in Copilot's folder yet.", f"No proposals for {m} in Copilot's folder yet."]
     normalize_file(settings, m, lambda d: d.__setitem__("transcript", "transcript-7.md"))
     assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 1
-    assert capsys.readouterr().out.strip() == "The file can't be used: wrong-transcript."
+    assert capsys.readouterr().out.strip().split("\n")[0] == "The file can't be used: wrong-transcript."
 
 
 def test_check_needs_copilots_folder_a_transcript_and_the_file(env, tmp_path, capsys):
@@ -623,8 +625,8 @@ def test_confirm_as_proposed_keeps_the_confirmation_and_writes_the_clean_transcr
     assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
     out = capsys.readouterr().out
     assert "Clean transcript: from your confirmation of " in out and "Files written: 0" in out
-    assert out.strip().split("\n")[-1] == ("Next: the clean transcript is ready for the meeting-extract agent, which comes "
-                                           "with a later release.")
+    assert out.strip().split("\n")[-1] == (f"Next: in a new chat, have meeting-extract extract {m}, then meeting-reconcile "
+                                           "reconcile it.")
     assert clean.read_bytes() == data and clean.stat().st_mtime_ns == when
     no_words(out)
 
