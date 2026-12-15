@@ -58,9 +58,9 @@ FOLDER = "meetings"
 #: The record's two tiers (decision 1028): light by default without a transcript, full with one.
 TIERS = ("light", "full")
 TIER_SECTIONS = {
-    "light": "Abstract, Decisions and leanings, Follow-ups, and Conflicts and unresolved details",
+    "light": "Abstract, Decisions and leanings, Follow-ups, Conflicts and unresolved details, and Vocabulary additions",
     "full": "Abstract, Timeline (when the meeting recounts events), Findings, Hypotheses, Decisions and leanings, "
-            "Follow-ups, and Conflicts and unresolved details",
+            "Follow-ups, Conflicts and unresolved details, and Vocabulary additions",
 }
 #: What a run has to work from.
 BOTH, NOTES_ONLY, TRANSCRIPT_ONLY = "notes and transcript", "notes only", "transcript only"
@@ -68,6 +68,8 @@ BOTH, NOTES_ONLY, TRANSCRIPT_ONLY = "notes and transcript", "notes only", "trans
 README, MEETING, NOTES, NUMBERED, PEOPLE, VOCABULARY = (
     "README.md", "meeting.md", "notes.md", "transcript_numbered.md", "people.md", "vocabulary.md")
 CLEAN = Path("extract") / "transcript_clean.md"
+#: The owner's answers to meeting-normalize's questions, for meeting-reconcile (release 5.267, decision 1248).
+ANSWERS = Path("extract") / "answers.md"
 #: How many of the notes' first lines an Attendees line is looked for in (decision 1021).
 ATTENDEE_LINES = 10
 
@@ -124,6 +126,13 @@ class Pack:
     corrections_skipped: int = 0
     #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept.
     normalize_waiting: bool = False
+    #: How many of the owner's answers ``extract/answers.md`` holds (release 5.267).
+    answers: int = 0
+    #: meeting-reconcile's record and proposals, and meeting-extract's extraction, are in Copilot's folder (release
+    #: 5.267). The extraction is only looked for, never read.
+    record_waiting: bool = False
+    proposals_waiting: bool = False
+    extract_waiting: bool = False
 
     def lines(self) -> list[str]:
         """At most ten lines, with no title, name or words of the meeting (decision 1020)."""
@@ -146,7 +155,8 @@ class Pack:
         if self.clean in ("made", "kept") and self.confirmed_at:
             skipped = (f"; {_n(self.corrections_skipped, 'correction')} no longer found, skipped"
                        if self.corrections_skipped else "")
-            out.append(f"Clean transcript: from your confirmation of {self.confirmed_at}{skipped}.")
+            answered = f"; {_n(self.answers, 'answer')} in {ANSWERS.as_posix()}" if self.answers else ""
+            out.append(f"Clean transcript: from your confirmation of {self.confirmed_at}{skipped}{answered}.")
         elif self.clean == "other transcript":
             out.append("Your confirmation is for an earlier transcript: confirm again.")
         return out[:10]
@@ -310,20 +320,23 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             "People's aliases, the tag list and the owner's vocabulary file |",
             f"| `{CLEAN.as_posix()}` | The transcript with its speakers named and corrections made, written by DocRepo when the "
             "owner confirms the speaker map. Not there until then |",
+            f"| `{ANSWERS.as_posix()}` | The owner's answers to meeting-normalize's questions, from the same confirmation: each "
+            "question, its turn and the answer. Not there when there are none |",
             "", "## The steps", "",
             f"1. **meeting-normalize** reads this pack and writes `{meeting_id}-normalize.json` in Copilot's folder: the "
             "speaker map, corrections and questions.",
             f"2. The owner checks and confirms them in DocRepo (`kb meeting {meeting_id} --check`, then the Confirm window; "
             f"until it comes, `--confirm-as-proposed`), which writes `{CLEAN.as_posix()}` here.",
-            f"3. **meeting-extract**, in a new chat, reads only `extract/` and writes `{meeting_id}-extract.md` in Copilot's "
-            "folder.",
-            f"4. **meeting-reconcile** reads the notes, the clean transcript and the extraction, and writes "
-            f"`{meeting_id}-record.md` and `{meeting_id}-proposals.json`.",
-            "5. The owner keeps the record and settles the proposals in DocRepo.",
+            f"3. **meeting-extract**, in a new chat, reads only `{CLEAN.as_posix()}`, blind to the notes, and writes "
+            f"`{meeting_id}-extract.md` in Copilot's folder.",
+            f"4. **meeting-reconcile** reads the notes, the clean transcript, the owner's answers and the extraction, and "
+            f"writes `{meeting_id}-record.md` and `{meeting_id}-proposals.json` in Copilot's folder.",
+            f"5. The owner checks them (`kb meeting {meeting_id} --check`), keeps the record (`meeting-keep {meeting_id}`), "
+            "and settles the proposals in DocRepo (from a later release).",
             f"6. **meeting-email**, when asked, drafts from the kept record and the settled proposals into "
             f"`{meeting_id}-email.json`.", "",
-            "Steps 1 to 3 are skipped when the meeting has no transcript. In this version of DocRepo only step 1 is ready; "
-            "the other agents' files say so."]
+            "Steps 1 to 3 are skipped when the meeting has no transcript. Steps 1 to 4 are ready; settling the proposals "
+            "and the email agent come with later releases."]
     return "\n".join(out) + "\n"
 
 
@@ -482,6 +495,71 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         pack.clean = "kept"
 
 
+def _questions(settings: Settings, model: Model, meeting_id: str, said: Said) -> dict[str, meeting_check.Question]:
+    """meeting-normalize's questions, by ID, read again from its file in Copilot's folder and checked as ``--check``
+    checks them: only those no problem stopped. None when the file is gone, can't be read or can't be used."""
+    if not settings.copilot_folder:
+        return {}
+    try:
+        text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+    except PackError:
+        return {}
+    if text is None:
+        return {}
+    report = meeting_check.check_normalize(text, meeting_id, said.name, said.reading, model.people, set())
+    if report.normalize is None:
+        return {}
+    return {q.id.upper(): q for q in report.normalize.questions if q.ok}
+
+
+def _one_line(text: str) -> str:
+    return " ".join(str(text).split())
+
+
+def answers_text(meeting_id: str, answers: dict[str, str], questions: dict[str, meeting_check.Question]) -> str:
+    """``extract/answers.md`` (decision 1248): the data line, a heading, and a line for each question the owner answered,
+    in the questions' order: "**Q1** (T030): the question? Answer: the answer." The question's words and turn are the
+    normalize file's, when it's still in Copilot's folder; without it, the question's ID alone."""
+    def order(qid: str) -> tuple[int, str]:
+        digits = "".join(ch for ch in qid if ch.isdigit())
+        return (int(digits) if digits else 0, qid)
+
+    out = _head(f"Answers {meeting_id}")
+    out += ["The owner's answers to meeting-normalize's questions, from their confirmation of this transcript. Each is the "
+            "owner's word: cite it as the turn its question names.", ""]
+    for qid in sorted((q for q, a in answers.items() if _one_line(a)), key=order):
+        answer = _one_line(answers[qid])
+        if answer[-1] not in ".?!":
+            answer += "."
+        q = questions.get(qid.upper())
+        if q is not None and q.question.strip() and not agent_pack.ADDRESS.search(q.question):
+            turn = f" ({q.turn})" if q.turn else ""
+            out.append(f"- **{_one_line(qid)}**{turn}: {_one_line(q.question)} Answer: {answer}")
+        else:
+            out.append(f"- **{_one_line(qid)}**: Answer: {answer}")
+    return "\n".join(out) + "\n"
+
+
+def _answers(pack: Pack, fs: SafeFS, data_root: Path, settings: Settings, model: Model, said: Said | None,
+             when: datetime) -> None:
+    """The owner's answers (decision 1248, release 5.267): from a confirmation of this transcript with answers,
+    ``extract/answers.md``, written through ``write_pack_file``; otherwise an earlier one is retired, as the clean
+    transcript is."""
+    path = pack.folder / ANSWERS
+    kept = meeting_clean.read_confirmed(data_root, pack.meeting)
+    ours = said is not None and kept is not None and kept.fingerprint == said.fingerprint
+    answered = {q: a for q, a in kept.answers.items() if _one_line(a)} if ours and kept is not None else {}
+    if said is not None and answered:
+        text = answers_text(pack.meeting, answered, _questions(settings, model, pack.meeting, said))
+        if agent_pack.write_pack_file(fs, path, text):
+            pack.written.append(ANSWERS.as_posix())
+        pack.answers = len(answered)
+        return
+    why = "the owner's confirmation of this transcript has no answers" if ours else "there's no confirmation of this transcript"
+    if agent_pack.retire(fs, path, why, when):
+        pack.retired.append((ANSWERS.as_posix(), why))
+
+
 # ---- making one ----
 def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: SafeFS, meeting_id: str,
           tier: str | None = None, transcript: str | None = None, when: datetime | None = None) -> Pack:
@@ -521,9 +599,16 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     who, pack.attendees_from = attendees(model, t, page)
     pack.attendees, pack.attendees_known = len(who), sum(1 for a in who if a.person)
     _clean_transcript(pack, fs, data_root, said, when)
+    _answers(pack, fs, data_root, settings, model, said, when)
     if said is not None and settings.copilot_folder:
         waiting = meeting_check.normalize_path(settings.copilot_folder, meeting_id).is_file()
         pack.normalize_waiting = waiting and not pack.confirmed_at  # no confirmation of this transcript is kept
+    if settings.copilot_folder:
+        from docrepo import meeting_record  # it reads this module's files
+
+        pack.record_waiting = meeting_record.record_path(settings.copilot_folder, meeting_id).is_file()
+        pack.proposals_waiting = meeting_record.proposals_path(settings.copilot_folder, meeting_id).is_file()
+        pack.extract_waiting = meeting_record.extract_path(settings.copilot_folder, meeting_id).is_file()
 
     people_text, pack.people = _people(model, settings.me)
     file = vocabulary.read(data_root)

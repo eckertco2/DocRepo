@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.267, built and waiting for the owner's word to commit, merge and push (decision 1041): stage F of meeting processing (the design workspace's `docs/mods/meeting-processing-plan.md`), the meeting record and the proposals checked, and Keep. No schema change (docs.db stays at 34), no new setting, no new package; one new command, `meeting-keep`; version 5.267.
+
+| Release | Date | What |
+|---|---|---|
+| 5.267 | 2026-12-15 | The meeting record and its proposals, checked, and the record kept (stage F of the design workspace's `docs/mods/meeting-processing-plan.md`, decisions 1242 to 1250): the meeting-extract and meeting-reconcile agents written in full, each with an example of the made-up debrief that DocRepo's check passes (the email agent stays a draft); `kb meeting MEETING --check` now checks meeting-reconcile's `<meeting ID>-record.md` (its front matter, sections in order and by tier, item IDs and labels, every turn cited, quotes found in their turns as numbered or cleaned, People, the tag list, no address or path) and `<meeting ID>-proposals.json` (follow-ups, decisions, questions and spellings, each stopped or offered alone, with warnings for an owner, person or task DocRepo can't find, an item the record hasn't got, and a spelling it knows already) after the normalize file, printing counts and codes only, and still writes nothing; `meeting-keep MEETING [--summary replace]`, the owner's command, keeps a record with no problem on the meeting as `record.md` (then `record-2.md`, never over a file), headed as an AI's, described "Meeting record (AI, unreviewed)" and found by search, its abstract the meeting's summary when it has none; the pack gains `extract\answers.md`, the owner's answers to meeting-normalize's questions, and the plain run's next step follows the agents. One new glossary term, **proposals** |
+
 ## Third train of 2026-12-14
 
 Release 5.266 alone, pushed to GitHub on Monday 2026-12-14 at the owner's word ("Ship it"), after the second train of 2026-12-14 (5.265): release K of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`), a project's notes, the last of its editor lane. A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 5.265's 34), no new setting, no new package.

@@ -1561,6 +1561,21 @@ def write_transcript(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, sett
     problems.extend(holder.problems)
 
 
+def write_meeting_record(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, doc: str,
+                         name: str, text: str, problems: list[str]) -> None:
+    """Write a kept meeting record's file in the meeting's Files folder and read its text for search, as a transcript's is
+    (release 5.267, decision 1247). A failure is a problem said, never its words in the log."""
+    try:
+        path = fs.write_text(transcripts.path_of(data_root, task_id, name), text)
+    except OSError as e:
+        problems.append(f"The meeting record couldn't be saved as {name} ({type(e).__name__}).")
+        log.warning("meeting record %s not written: %s", doc, type(e).__name__)
+        return
+    holder = SaveResult(None, None, None, [], [], "")
+    _record_text(conn, data_root, fs, settings, doc, path, holder, cap=transcripts.TEXT_CAP)
+    problems.extend(holder.problems)
+
+
 def _record_text(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, doc: str, source: Path, result: SaveResult,
                  picture: bool = False, shown: str = "", cap: int | None = None, fresh: bool = False) -> str:
     """Pull a document's plain text into Documents/<id>/extracted.txt, and note its size, time and checksum. A picture has
