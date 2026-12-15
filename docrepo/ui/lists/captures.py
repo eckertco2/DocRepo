@@ -9,6 +9,7 @@ from docrepo.ui.empty_state import FIRST, LEFT, Empty, say  # empty states (rele
 from docrepo.detail import esc
 from docrepo.ui.tree_view import Line
 from docrepo.views import (
+    INTAKE_CHIP,
     VIEW_IDS,
     discarded_rows,
     unfiled_rows,
@@ -32,7 +33,8 @@ class CaptureLists:
         rows = unfiled_rows(self.model(), self.today())
         for r in rows:  # one line: its source's icon, its title and how many documents; no ID (decision L4)
             name, colour = SOURCE_ICONS.get(r.source, ("note", "text2"))
-            line = Line(r.title, icon=name, icon_colour=colour, icon_tip=r.source, context=r.sub)
+            line = Line(r.title, icon=name, icon_colour=colour, icon_tip=r.source, context=r.sub,
+                        chips=((INTAKE_CHIP, "st-ns"),) if r.intake else ())  # release 5.265 (decision 1198)
             self.tree.add_row(None, ("capture", r.id), [line, f'<p align="right">{esc(r.saved)}</p>'], tip=f"{r.id} · {r.source}")
         if not rows and not self.model().captures:
             say(self, Empty(FIRST, "Unfiled holds captures saved without a task, until you file them. Your capture hotkey makes "

@@ -137,6 +137,8 @@ def test_day_one_marks_release_5_219s_projects_over_three_years(scale_root: Path
         conn.execute("ALTER TABLE tasks DROP COLUMN project")
         conn.execute("DROP TABLE sort_items")  # and schema 33's tables (release 5.264), as a 31 database has none
         conn.execute("DROP TABLE sorts")
+        conn.execute("DROP TABLE intake_emails")  # and schema 34's (release 5.265)
+        conn.execute("DROP TABLE intake_folders")
         conn.execute("PRAGMA user_version = 31")
         db._ensure_schema(conn)
         m = Model(conn)

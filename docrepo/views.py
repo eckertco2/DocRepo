@@ -505,6 +505,8 @@ def _shown(nodes: list[Node], expanded: set[str]):
 
 # ---- unfiled captures ----
 SOURCE_NAMES = {"typed": "Typed", "outlook_email": "Email", "file_path": "File path"}
+#: What a capture the email intake made says, in the Unfiled view and on its page (release 5.265, decision 1198).
+INTAKE_CHIP = "From email intake"
 
 
 @dataclass(frozen=True)
@@ -514,16 +516,21 @@ class CaptureRow:
     sub: str
     source: str
     saved: str
+    #: Made by the email intake (release 5.265, the design workspace's docs/mods/email-intake-plan.md, decision 1198): the
+    #: row says "From email intake", so the owner can tell it from one they captured by hand.
+    intake: bool = False
 
 
 def unfiled_rows(m: Model, today: date) -> list[CaptureRow]:
-    """Unfiled captures, newest first."""
+    """Unfiled captures, newest first, each the email intake made marked (release 5.265)."""
     rows = []
-    for c in reversed(m.unfiled_captures()):
+    unfiled = m.unfiled_captures()
+    pulled = m.pulled() if any(c.emails for c in unfiled) else {}
+    for c in reversed(unfiled):
         n = len(c.documents)
         sub = f"{n} document{'s' if n > 1 else ''}" if n else ""  # no ID: rows don't show one (decision L4)
         saved = c.saved[11:16] if c.saved[:10] == today.isoformat() else short(to_date(c.saved), today)
-        rows.append(CaptureRow(c.id, c.title, sub, SOURCE_NAMES.get(c.source, c.source), saved))
+        rows.append(CaptureRow(c.id, c.title, sub, SOURCE_NAMES.get(c.source, c.source), saved, c.id in pulled))
     return rows
 
 

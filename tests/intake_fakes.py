@@ -2,9 +2,14 @@
 ``docs/mods/email-intake-plan.md``, release A). Classic Outlook isn't on this computer. Each item fails the test if it's
 asked for anything but its kind, the time its folder is sorted by, its conversation index and its place (EntryID, and its
 folder's StoreID): never its subject, sender, recipients or body. A copy (``outlook.save_whole``) is made as Outlook makes
-one: the item attached to a new email that's closed without saving, that attachment saved as the item's made-up .msg."""
+one: the item attached to a new email that's closed without saving, that attachment saved as the item's made-up .msg.
+
+Release 5.265 (the intake, release B) adds what its walk asks of Outlook: ``Items.Restrict`` with a filter of one time
+(``[ReceivedTime] < '2026-12-10 09:15'``, the tests giving ``outlook.restrict_stamp`` ISO's form), and
+``Session.GetItemFromID`` for an email it held back."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 import pywintypes
@@ -53,6 +58,14 @@ class FolderItems:
     def __init__(self, items: list[FolderItem], time_field: str) -> None:
         self.items, self.time_field, self.sorted, self.at = list(items), time_field, None, 0
         self.Count = len(items)  # noqa: N815 - Outlook's name
+        self.restricts: list[str] = []
+
+    def Restrict(self, text: str):  # noqa: N802 - the items before one time, as the intake's walk asks (release 5.265)
+        found = re.fullmatch(r"\[(\w+)\] < '(\d{4}-\d\d-\d\d \d\d:\d\d)'", text)
+        assert found and found.group(1) == self.time_field, f"a filter the fake doesn't know: {text}"
+        bound = datetime.fromisoformat(found.group(2))
+        self.restricts.append(text)
+        return FolderItems([m for m in self.items if m._values[self.time_field] < bound], self.time_field)
 
     def Sort(self, key: str, descending: bool) -> None:  # noqa: N802
         assert (key, descending) == (f"[{self.time_field}]", True)
@@ -134,6 +147,23 @@ class CopyDraft:
 class MailSession:
     def __init__(self, inbox: MailFolder, sent: MailFolder) -> None:
         self.inbox, self.sent = inbox, sent
+        self.root: MailFolder | None = None
+        self.found: list[str] = []
+
+    def GetItemFromID(self, entry: str, store: str = ""):  # noqa: N802 - an item found again by its place (release 5.265)
+        def walk(folder: MailFolder):
+            for item in folder.Items.items:
+                if item._values.get("EntryID") == entry:
+                    yield item
+            for sub in folder.Folders.folders:
+                yield from walk(sub)
+
+        assert self.root is not None
+        self.found.append(entry)
+        for item in walk(self.root):
+            assert store in ("", StoreParent.StoreID)
+            return item
+        raise com_error(NOT_FOUND)
 
     def GetDefaultFolder(self, number: int):  # noqa: N802
         if number == outlook.OL_FOLDER_INBOX:
@@ -148,6 +178,7 @@ class MailApp:
     def __init__(self, inbox: MailFolder, sent: MailFolder, *others: MailFolder) -> None:
         self.root = MailFolder("Mailbox - Dana Example", subfolders=[inbox, sent, *others])
         self.Session = MailSession(inbox, sent)  # noqa: N815
+        self.Session.root = self.root
         self.drafts: list[CopyDraft] = []
 
     def CreateItem(self, kind):  # noqa: N802
