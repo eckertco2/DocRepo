@@ -42,7 +42,9 @@ def test_a_version_1_database_is_brought_up_to_date(data_root, fs):
     old.close()
     conn = db.connect(fs, data_root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 33
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 34
+        assert conn.execute("SELECT count(*) FROM intake_emails").fetchone()[0] == 0  # version 34 (release 5.265): nothing pulled yet
+        assert conn.execute("SELECT count(*) FROM intake_folders").fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM sorts").fetchone()[0] == 0  # version 33 (release 5.264): no sort yet
         assert conn.execute("SELECT count(*) FROM sort_items").fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM tasks WHERE project = 1").fetchone()[0] == 0  # version 32 (release 5.220): no tasks

@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -162,6 +164,14 @@ class Settings:
     #: docs/mods/group-c-2026-12-03-plan.md, decisions 1139 to 1143). On by default, whatever ``progress_category`` and
     #: ``outlook_categories`` say.
     reply_category: bool = True
+    #: The email intake (release 5.265, the design workspace's docs/mods/email-intake-plan.md, decisions 1189 and 1197):
+    #: whether DocRepo pulls the owner's email from Outlook into captures while DocRepo and Outlook both run (off until the
+    #: owner turns it on), the folders it pulls besides the default Inbox and Sent Items, each a path under the default
+    #: mailbox as Outlook's folder pane shows it (``Inbox\Vendors``), and how many days back it looks the first time it
+    #: reads a folder (1 to 365).
+    email_intake: bool = False
+    intake_folders: list[str] = field(default_factory=list)
+    intake_days: int = 90
     backup_dir: str | None = None
     backup_every_days: int = 7
     backup_keep: int = 8
@@ -295,6 +305,20 @@ class Settings:
             if len(kept) < len(names):
                 log.warning("Leaving %d names out of summary_names in %s: they aren't pinned combinations", len(names) - len(kept), file)
             data["summary_names"] = kept
+        folders = data.get("intake_folders")  # release 5.265: the intake's folders, one path each; anything else is left out
+        if folders is not None:
+            if not (isinstance(folders, list) and all(isinstance(x, str) for x in folders)):
+                log.warning("Ignoring intake_folders in %s: it isn't a list of folder paths", file)
+                del data["intake_folders"]
+            else:
+                data["intake_folders"] = intake_paths(folders)
+        days = data.get("intake_days")
+        if days is not None and not (isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= INTAKE_MAX_DAYS):
+            log.warning("Ignoring intake_days in %s: it isn't a number of days from 1 to %d", file, INTAKE_MAX_DAYS)
+            del data["intake_days"]
+        if "email_intake" in data and not isinstance(data["email_intake"], bool):
+            log.warning("Ignoring email_intake in %s: it isn't true or false", file)
+            del data["email_intake"]
         quiet = data.get("quiet_days")
         if quiet is not None and not (isinstance(quiet, int) and not isinstance(quiet, bool) and 1 <= quiet <= 365):
             log.warning("Ignoring quiet_days in %s: it isn't a number of days from 1 to 365", file)
@@ -360,6 +384,9 @@ class Settings:
         for key in ("progress_sends", "progress_category", "reply_category"):  # releases 5.139, 5.237 and 5.251: written once turned off
             if data[key]:
                 del data[key]
+        for key, default in (("email_intake", False), ("intake_folders", []), ("intake_days", 90)):  # release 5.265: written once changed
+            if data[key] == default:
+                del data[key]
         if data["quiet_days"] == 21:  # release 5.131: written once it's changed from its default, as the optional ones are
             del data["quiet_days"]
         for key in ("today_meetings", "task_cards"):  # releases 5.127 and 5.218: on by default, so written only once turned off
@@ -376,6 +403,27 @@ class Settings:
             if data[key] == default:
                 del data[key]
         return fs.write_text(data_root / SETTINGS_FILE, json.dumps(data, indent=2) + "\n")
+
+
+#: The longest look back the email intake takes (release 5.265, decision 1197).
+INTAKE_MAX_DAYS = 365
+
+
+def intake_path(text: str) -> str:
+    """A folder's path as the email intake keeps it (release 5.265): its names, trimmed, with one ``\\`` between them, as
+    Outlook's folder pane shows them; "" for a path with no name in it."""
+    return "\\".join(name.strip() for name in re.split(r"[\\/]", text) if name.strip())
+
+
+def intake_paths(lines: Iterable[str]) -> list[str]:
+    """The intake's folders from Settings' box: each line's path (``intake_path``), blank lines and repeats (in any case)
+    left out, in their order."""
+    out: list[str] = []
+    for line in lines:
+        path = intake_path(line)
+        if path and path.casefold() not in {x.casefold() for x in out}:
+            out.append(path)
+    return out
 
 
 def _stock_defaults() -> list[dict]:

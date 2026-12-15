@@ -753,10 +753,11 @@ def cmd_outlook_check(args: argparse.Namespace) -> int:
     if opened is None:
         return 1
     root, _settings, fs, conn = opened
-    from docrepo import reply_watch
+    from docrepo import intake, reply_watch
 
     with closing(conn):
         replies = reply_watch.report(conn, _settings, None)  # the Replies line, from docs.db (release 5.251, decision 1145)
+        pulled = intake.report(conn, _settings, datetime.now())  # the email intake's lines, from docs.db (release 5.265)
     now = datetime.now()
     trying = bool(getattr(args, "try_category", False))
     t_mail = bool(getattr(args, "try_t_mail", False))
@@ -765,7 +766,7 @@ def cmd_outlook_check(args: argparse.Namespace) -> int:
     reply_to = diagnose.newest_saved_email(root) if t_mail else None  # the try-outs' saved email (release 5.101)
     text = diagnose.build_report(root, now, drags=None, check_outlook=lambda: diagnose.outlook_check(
         try_category=trying, scratch=scratch, colour=_settings.outlook_category_colour, try_t_mail=t_mail, reply_to=reply_to,
-        try_inbox=try_inbox), replies=replies)
+        try_inbox=try_inbox), replies=replies, intake=pulled)
     path = diagnose.save_report(fs, root, text, now)
     _utf8_stdout()
     print(text)

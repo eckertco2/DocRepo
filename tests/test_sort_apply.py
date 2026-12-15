@@ -538,7 +538,7 @@ def test_schema_32_comes_up_to_33_after_a_copy_to_the_backup_folder(tmp_path):
     settings.save(fs, root)
     conn = db.connect(fs, root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 33
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 34 since release 5.265
         assert conn.execute("SELECT count(*) FROM sorts").fetchone()[0] == 0
         cols = [r[1] for r in conn.execute("PRAGMA table_info(sort_items)")]
         assert cols == ["sort", "part", "pos", "capture", "proposal", "state", "chosen", "made", "moved", "at"]

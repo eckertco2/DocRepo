@@ -36,7 +36,8 @@ from PySide6.QtWidgets import (
 
 from docrepo import __version__, backup, capacity, db, diagnose, hotkey, layer0, outlook, prompts, search, startup, stock_headings, tagged, wheels_config
 from docrepo import tagged_masks as masks
-from docrepo.config import OPEN_TASKS_IN, REVIEW_DAYS, THEMES, Settings, data_root_problem, init_data_root, make_safe_fs, resolve_data_root, save_location
+from docrepo.config import (INTAKE_MAX_DAYS, OPEN_TASKS_IN, REVIEW_DAYS, THEMES, Settings, data_root_problem, init_data_root, intake_paths,
+                            make_safe_fs, resolve_data_root, save_location)
 from docrepo.dates import WEEKDAYS, long_date, stamp
 from docrepo.links import check_link_template
 from docrepo.markup import esc
@@ -142,6 +143,10 @@ def check_values(ctx: AppContext, values: dict[str, Any]) -> dict[str, Any]:
         raise SettingsProblem("Projects come up every 1, 2 or 4 weeks.")
     if "quiet_days" in out and not (isinstance(out["quiet_days"], int) and 1 <= out["quiet_days"] <= 365):
         raise SettingsProblem("Gone quiet is after 1 to 365 days.")
+    if "intake_folders" in out:  # release 5.265: each folder's path, tidied, blank lines and repeats left out
+        out["intake_folders"] = intake_paths(str(x) for x in out["intake_folders"])
+    if "intake_days" in out and not (isinstance(out["intake_days"], int) and 1 <= out["intake_days"] <= INTAKE_MAX_DAYS):
+        raise SettingsProblem(f"The email intake looks back 1 to {INTAKE_MAX_DAYS} days.")
     if out.get("open_tasks_in", "workspace") not in OPEN_TASKS_IN:  # release 5.174
         raise SettingsProblem("A task opens in its work window or its page.")
     if out.get("theme", "light") not in THEMES:  # release 5.194
@@ -797,6 +802,22 @@ class SettingsView(QWidget):
                                        "conversation and when it came) and gives a reply to a conversation Log progress sent on its "
                                        "task's name as a category. Emails that came while DocRepo was closed are marked when it next "
                                        "starts, up to a week back.")
+        # The email intake (release 5.265, the design workspace's docs/mods/email-intake-plan.md, decision 1197): its switch,
+        # the folders it pulls besides the Inbox and Sent Items, how far back it looks, and a line saying how it's going.
+        self.intake_on = QCheckBox("Pull my email into DocRepo")
+        self.intake_on.setToolTip("While DocRepo and Outlook are both open, DocRepo saves each new email in the Inbox, Sent Items and "
+                                  "the folders below as a capture, filing on its task one whose conversation is on one open task")
+        self.intake_folders = SiteList("Folders to pull", (), "Such as Inbox\\Vendors\nor Projects\\Alpha")
+        self.intake_folders.restore.setText("Clear")
+        self.intake_folders.restore.setToolTip("Empties the list: the Inbox and Sent Items only")
+        self.intake_folders.restore.setAccessibleName("Clear the folders to pull")
+        self.intake_days = QSpinBox()
+        self.intake_days.setRange(1, INTAKE_MAX_DAYS)
+        self.intake_days.setSuffix(" days")
+        self.intake_days.setAccessibleName("Look back")
+        self.intake_days.setFixedWidth(120)
+        self.intake_status = QLabel()
+        self.intake_status.setWordWrap(True)
         # The email link filter (release 5.146, decisions 635 to 637 and 639): two lists of sites and Other links.
         self.links_keep = SiteList("Always keep", (), "Such as example.sharepoint.com\nor intranet.example.com")
         self.links_drop = SiteList("Never keep", layer0.DEFAULT_DROP, "Such as zoom.us")
@@ -806,6 +827,16 @@ class SettingsView(QWidget):
             self.other_links.addItem(words, value)
         self.other_links.setFixedWidth(240)
         self._card(lay, "Outlook", [
+            ("Email intake", "With this on, DocRepo pulls your email into captures while it and Outlook are both open: the Inbox, "
+                             "Sent Items and the folders below, through Outlook's own copy of each, as Add selected Outlook email "
+                             "copies one. An email whose conversation is on one open task is saved on that task; the rest wait in "
+                             "Unfiled, marked From email intake, for the sort. It pulls only while you haven't typed or clicked in "
+                             "DocRepo for 10 seconds, and never starts Outlook or changes an email, but for Categories below.",
+             self.intake_on),
+            ("Folders to pull", "Besides the Inbox and Sent Items, each folder by its path under your mailbox, as Outlook's folder "
+                                "pane shows it: Inbox\\Vendors, or Projects\\Alpha. One a line.", self.intake_folders),
+            ("Look back", "How far back it pulls the first time it reads a folder, newest first. Try 7 days first.", self.intake_days),
+            (self.intake_status, "", _row()),
             ("Categories", "When a capture with an Outlook email is saved on a task, DocRepo adds the task's name to the email in "
                            "Outlook as a category, so Outlook's search finds it (category:\"Pump trial\"). Nothing else on the email "
                            "changes, and nobody on the email sees it.", self.categories),
@@ -1031,6 +1062,10 @@ class SettingsView(QWidget):
         self.progress_sends.setChecked(s.progress_sends)
         self.progress_category.setChecked(s.progress_category)  # release 5.237
         self.reply_category.setChecked(s.reply_category)  # release 5.251
+        self.intake_on.setChecked(s.email_intake)  # release 5.265
+        self.intake_folders.set(s.intake_folders)
+        self.intake_days.setValue(s.intake_days)
+        self.show_intake_status()
         self.show_link_lists()
         self.other_links.setCurrentIndex(max(0, self.other_links.findData(s.other_links)))
         self.startup_status.setText(f"<b>Start when you sign in:</b> {startup.status()}")
@@ -1058,8 +1093,21 @@ class SettingsView(QWidget):
             "task_cards": self.cards_on.isChecked(),
             "progress_sends": self.progress_sends.isChecked(), "progress_category": self.progress_category.isChecked(),
             "reply_category": self.reply_category.isChecked(),
+            "email_intake": self.intake_on.isChecked(), "intake_folders": self.intake_folders.lines(), "intake_days": self.intake_days.value(),
             "links_keep": self.links_keep.lines(), "links_drop": self.links_drop.lines(), "other_links": self.other_links.currentData(),
         }
+
+    def show_intake_status(self) -> None:
+        """The email intake's line (release 5.265, decision 1197): pulled today, filed by their conversation, waiting
+        unfiled, how far it has looked back, and the last problem."""
+        from docrepo import intake
+
+        try:
+            words = intake.status(self.ctx.conn, self.ctx.settings, self.ctx.now())
+        except Exception:  # noqa: BLE001 - the line must never stop Settings from showing
+            log.exception("the email intake's line couldn't be made")
+            words = "Its state couldn't be read."
+        self.intake_status.setText(f"<b>Email intake:</b> {esc(words)}")
 
     def show_link_lists(self) -> None:
         """Always keep and Never keep as saved (release 5.146): also when a link row's right-click menu changed one."""
@@ -1157,7 +1205,9 @@ class SettingsView(QWidget):
             reply_to = diagnose.newest_saved_email(self.ctx.data_root) if t_mail else None
             waits = self.ctx.t_mail_report() if self.ctx.t_mail_report is not None else None
             replies = self.ctx.reply_report() if self.ctx.reply_report is not None else None  # release 5.251
+            intake = self.ctx.intake_report() if self.ctx.intake_report is not None else None  # release 5.265
             text = diagnose.build_report(self.ctx.data_root, now, list(diagnose.DRAGS), drops=list(diagnose.DROPS), t_mails=waits, replies=replies,
+                                         intake=intake,
                                          check_outlook=lambda: diagnose.outlook_check(try_category=trying, scratch=scratch, colour=colour,
                                                                                       try_t_mail=t_mail, reply_to=reply_to))
             try:

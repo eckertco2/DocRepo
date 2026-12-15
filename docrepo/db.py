@@ -26,7 +26,7 @@ from docrepo.safe_fs import SafeFS
 log = logging.getLogger(__name__)
 
 DB_FILE = Path("System") / "docs.db"
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 #: How long, in seconds, a statement waits for docs.db while another connection holds it (SQLite's busy timeout, release
 #: 5.102) before it gives up with "database is locked". A backup's copy holds it for as long as the copy takes. Python's
 #: own default is 5 seconds.
@@ -800,6 +800,45 @@ CREATE TABLE sort_items (
 );
 CREATE INDEX sort_items_capture ON sort_items (capture);
 CREATE INDEX sort_items_state ON sort_items (state);
+""",
+    34: """
+-- The email intake (release 5.265, the design workspace's docs/mods/email-intake-plan.md, decision 1196): each email it
+-- pulled from Outlook, by its place there (EntryID and its store's ID), so it's pulled once. folder is its folder's path
+-- as the intake names it (Inbox, Sent Items, or a path from Settings), received when it was received or sent, and at when
+-- the row was written. capture is the capture made of it, and filed the task its conversation filed it on (decision
+-- 1195), NULL when it waits unfiled. skipped is why none was made: refused and a COM code (Outlook wouldn't copy it),
+-- not read (its copy couldn't be read), not saved (its capture failed three sweeps running), gone (it had left the
+-- folder), captured (a capture already held it, as a T-mail watch saves one) or held (a T-mail watch still waits for
+-- its conversation, decision 1230, tried again at the next sweep: conversation is its key for that). Written only by
+-- docrepo.intake.
+CREATE TABLE intake_emails (
+    entry_id     TEXT NOT NULL,
+    store_id     TEXT NOT NULL DEFAULT '',
+    folder       TEXT NOT NULL,
+    received     TEXT,
+    conversation TEXT,
+    capture      TEXT REFERENCES captures(id),
+    filed        TEXT,
+    skipped      TEXT,
+    at           TEXT NOT NULL,
+    PRIMARY KEY (entry_id, store_id)
+);
+CREATE INDEX intake_emails_capture ON intake_emails (capture);
+CREATE INDEX intake_emails_at ON intake_emails (at);
+CREATE INDEX intake_emails_skipped ON intake_emails (skipped);
+-- Each folder the intake pulls from, by its path: everything received (or sent) from oldest to newest is done, and the
+-- newest emails are pulled from the top down to newest, fill_top the top they started from and fill_at how far down
+-- they've come (both NULL between sweeps). error is the last thing that went wrong there, as a phrase and a code, and
+-- error_at when.
+CREATE TABLE intake_folders (
+    path     TEXT PRIMARY KEY COLLATE NOCASE,
+    newest   TEXT,
+    oldest   TEXT,
+    fill_top TEXT,
+    fill_at  TEXT,
+    error    TEXT,
+    error_at TEXT
+);
 """,
 }
 
