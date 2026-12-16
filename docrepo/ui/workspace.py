@@ -31,17 +31,19 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
+from bisect import bisect_left
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from docrepo import all_notes, db, edits, file_edits, meeting_rows, meetings, notes_page, progress, task_tile, topics, waits
 from docrepo import workspace as ws
 from docrepo.dates import days_words, long_date, short, to_date
-from docrepo.detail import PageState, esc, link
+from docrepo.detail import PageState, esc, link, write_line_html
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
@@ -52,6 +54,7 @@ from docrepo.ui.page_view import PageView
 from docrepo.ui.progress_form import ProgressForm, guarded, said_after
 from docrepo.ui.status_block import StatusBlock, StatusFacts
 from docrepo.ui.style import page_css
+from docrepo.ui.task_pane import AllNotesView, LineClick
 from docrepo.ui.workspace_parts import RESOURCES_WIDTH, ChainCard, ChainColumn, DatesView, WorkPane, search_box, status_line
 
 if TYPE_CHECKING:
@@ -103,6 +106,11 @@ class Workspace(QWidget):
         #: Where a double-click on this task's own lines left the project's notes or All notes, for Alt+Left back (decision
         #: 899): the switch's place and the scroll.
         self.came_from_notes: tuple[str, int] | None = None
+        #: A click on this task's own lines just wrote (release 5.269, CW9: decision 1308): when, and where the pointer was,
+        #: so the rest of a double-click there is that click's, not a word picked on the page (``_eats_click``).
+        self._wrote: tuple[float, QPoint] | None = None
+        #: The height (global) the clicked line is kept at, and until when: the page's height settles as it's laid out (CW9).
+        self._keep: tuple[int, float] | None = None
         self.folded: set[str] = set()
         self.show_earlier = False
         self.show_closed = False
@@ -256,6 +264,8 @@ class Workspace(QWidget):
         self.pane.rename_topic = self.rename_topic  # Rename topic… in its All notes, on its own line (release 5.260)
         self.pane.place_picked.connect(self.go_place)
         self.pane.banner_link.connect(self.on_link)
+        self.pane.notes.viewport().installEventFilter(self)  # the rest of a double-click whose click wrote (release 5.269)
+        self.pane.verticalScrollBar().rangeChanged.connect(self._range_changed)  # the clicked line kept as the page settles
         # The status block with its quick entry bar: the task page's block (release 5.229, decision 1014), its History kept
         # per task with the page's.
         self.card = StatusBlock(css, entry=True)
@@ -500,6 +510,8 @@ class Workspace(QWidget):
         mode, whose = self.notes_shown(m)
         self.state.notes_group = self.browse.notes_group_of(whose)
         self.state.notes_acting = acting  # its own blocks under a soft edge in All notes (decision 899)
+        # A click on them writes there, and Enter at the page's end (release 5.269, CW9 and CW11: decisions 1308 and 1310).
+        pane.all_view.writes_for = acting if mode in ("project", "all") else ""
         modes = ws.notes_modes(m, self.here)
         switch = self.picked == self.here and not self.meeting and len(modes) > 1  # a lone task has This page alone
         # Include inner projects (5.222), for the task in view: a parent picked in the chain has its own.
@@ -561,10 +573,12 @@ class Workspace(QWidget):
         pages = self.browse.meetings_ready(whose, self.state, pages)  # a project's Meetings heading (release 5.266)
         if self.state.notes_group != "day":  # By meeting or By topic (release 5.157)
             html, g = pages.grouped_notes(whose, self.state)
+            html = self._with_write_line(m, html, whose, g)  # release 5.269 (CW10)
             entries, targets, counts = grouped_outline(m, g, today, self.state.notes_folded)
             places = [(*target, level + 1, quiet, words) for target, (_n, level, quiet, words) in zip(targets, entries, strict=True)]
         else:
             html, an = pages.all_notes(whose, self.state)
+            html = self._with_write_line(m, html, whose)  # release 5.269 (CW10)
             places = [("anchor", f"day:{day.isoformat()}", 2, True, notes_page.day_title(day)) for day, _blocks in an.days]
             if an.inner and not an.only:  # each inner project's folded entry, after the days (release 5.222, decision 986)
                 places.append(("anchor", "inner", 2, True, "Projects inside"))
@@ -583,6 +597,26 @@ class Workspace(QWidget):
             entries.append((len(targets), 1, False, "Dates"))
             targets.append(("dates",))
         self.pane.show_all_notes(html, entries, targets, -1, shown_counts)
+
+    def _with_write_line(self, m, html: str, whose: str, g: topics.Grouped | None = None) -> str:
+        """All notes with the write line for the acting task (release 5.269, CW10: decision 1309, ``detail.write_line_html``).
+        By day (``g`` None), after the last day's lines, before Projects inside: the end of the notes, the newest being last.
+        By meeting and By topic, at the end of the acting task's band (``topics.home_band``: a meeting's page is in its home
+        task's), before the next band or inner project; at the end of All notes when its lines aren't in view (its band
+        folded, or no band with anything in it)."""
+        acting = self.acting
+        line = write_line_html(acting, m.task(acting).title)
+        if g is None:
+            return _put_before(html, "inner", line)
+        scope, bands = topics.band_tasks(m, whose, self.state.stop_at_projects)
+        home = topics.home_band(m, acting, set(bands), set(scope), whose)
+        places = g.places()
+        n = next((i for i, x in enumerate(places) if isinstance(x, topics.Band) and x.task == home), None)
+        if n is None or home in self.state.notes_folded or n + 1 == len(places):
+            return html + line
+        after = places[n + 1]
+        nxt = topics.band_anchor(after.task) if isinstance(after, topics.Band) else topics.inner_anchor(after)
+        return _put_before(html, nxt, line, start=html.find(f'<a name="{esc(topics.band_anchor(home))}">'))
 
     def _date_cell(self, m, row: ws.DateRow) -> str:
         """A date's words: a task's own date (its Due, its Reminder, a meeting) is its title, marked ↑ when it's above the
@@ -727,33 +761,95 @@ class Workspace(QWidget):
             self.mode = self.came_from_notes[0]
             self.came_from_notes = None
 
-    def edit_in_place(self, capture: str, line: str = "") -> None:
-        """A double-click, or the pencil, on this task's own lines in the project's notes or All notes (release 5.202,
-        decision 899): its page in the middle to write in, in place, at that capture's block (``NotesEdit.go_to``) and the
-        line double-clicked in it (``line``; for lines typed on the page, that line from the top); Alt+Left goes back. Not
-        kept: the switch stays as it was."""
+    def edit_in_place(self, capture: str, line: str = "", spot: LineClick | None = None, at_end: bool = False) -> None:
+        """A click (since release 5.269), a double-click, or the pencil, on this task's own lines in the project's notes or
+        All notes (release 5.202, decision 899): its page in the middle to write in, in place, at that capture's block
+        (``NotesEdit.go_to``) and the line clicked in it (``line``; for lines typed on the page, that line from the top);
+        Alt+Left goes back. Not kept: the switch stays as it was.
+
+        Since release 5.269 (the design workspace's ``docs/mods/notes-tasks-plan.md``, release M): with ``spot``, where the
+        click was (CW9, decision 1308), the caret goes to the same place in the line's words (``place_in_line``) and the page
+        is scrolled so the caret's line sits at the height that was clicked; ``at_end``, the write line or Enter (CW10 and
+        CW11, decisions 1309 and 1310), puts the caret at the end of the page's last line that shows, so Enter starts the
+        next."""
         b = self.browse
         mode, _whose = self.notes_shown(b.model())
         self.came_from_notes = (mode, self.pane.verticalScrollBar().value())
         self.mode = "page"
         self.render()
         notes = self.pane.notes
-        found = bool(capture) and notes.go_to(capture, b._refs_of(capture))
-        # The line double-clicked, from its block on (lines typed after a capture's are in its block), or the page's top.
-        at = self._line_after(notes.textCursor().block() if found else notes.document().begin(), line) if line else None
+        if at_end:
+            at, found = self._last_line(), True
+        else:
+            found = bool(capture) and notes.go_to(capture, b._refs_of(capture))
+            # The line clicked, from its block on (lines typed after a capture's are in its block), or the page's top.
+            at = self._line_after(notes.textCursor().block() if found else notes.document().begin(), line) if line else None
         if at is not None:
             notes.reveal(at)
             c = QTextCursor(at)
-            c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            c.setPosition(at.position() + (len(at.text()) if at_end else place_in_line(at.text(), spot)))
             notes.setFocus()
             notes.setTextCursor(c)
             found = True
-        if found:
+        elif found and spot is not None:  # the line wasn't found: at the end of the block's line, nothing picked (CW9)
+            c = notes.textCursor()
+            c.clearSelection()
+            notes.setTextCursor(c)
+        if found and spot is not None:
+            self._keep = (spot.y, time.monotonic() + KEEP_LINE_FOR)
+            self._keep_line(spot.y)
+            QTimer.singleShot(0, lambda: self._keep_line(spot.y))
+            self._wrote = (time.monotonic(), spot.point)
+        elif found:
             QTimer.singleShot(0, self.pane.scroll_to_caret)
         else:
             self.pane.scroll_to(self.pane.notes_head)
             notes.setFocus()
         self.host.say(f"Writing in {b.model().task(self.here).title}'s notes here. Alt+Left goes back to {notes_name(mode)}.")
+
+    def _last_line(self):
+        """The page's last line that shows (the quiet page leaves some out, ``NotesEdit.hidden_here``): where the write line
+        and Enter write (CW10); the page's one line when it's empty."""
+        notes = self.pane.notes
+        b = notes.document().lastBlock()
+        while b.isValid() and notes.hidden_here(b) and b.previous().isValid():
+            b = b.previous()
+        return b
+
+    def _keep_line(self, y: int) -> None:
+        """Scroll so the caret's line sits at ``y`` on the screen (global): where the clicked line of All notes was (CW9)."""
+        notes, bar = self.pane.notes, self.pane.verticalScrollBar()
+        if not notes.isVisible():
+            return
+        now = notes.viewport().mapToGlobal(notes.cursorRect().center()).y()
+        bar.setValue(bar.value() + now - y)
+
+    def _range_changed(self, *_range) -> None:
+        """The page grows as Qt lays it out after it's shown, after the caret was put: the clicked line is put back at its
+        height each time, for a moment (``KEEP_LINE_FOR``)."""
+        if self._keep is None:
+            return
+        y, until = self._keep
+        if time.monotonic() > until or self.pane.all_mode:
+            self._keep = None
+            return
+        self._keep_line(y)
+
+    def _eats_click(self, event) -> bool:
+        """The rest of a double-click whose first click wrote (CW9): its second press, the double-click and their release
+        reach the page now under the pointer, where they'd pick a word or move the caret; they're the click's, so nothing
+        more happens. Only within the double-click time and near where the click was."""
+        kinds = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease)
+        if self._wrote is None or event.type() not in kinds:
+            return False
+        when, at = self._wrote
+        near = (event.globalPosition().toPoint() - at).manhattanLength() <= QApplication.startDragDistance()
+        if time.monotonic() - when > QApplication.doubleClickInterval() / 1000 or not near:
+            self._wrote = None
+            return False
+        if event.type() == QEvent.Type.MouseButtonRelease:
+            self._wrote = None
+        return True
 
     def _line_after(self, start, line: str):
         """The first line of the page being edited, from ``start`` on, whose words are ``line`` and that shows; or None."""
@@ -1178,14 +1274,15 @@ class Workspace(QWidget):
             self._draw_chain(b.model(), b.pages(), b.today())
         elif kind == "notesgo":  # Edit there (668): that page at those lines, in the browse window (since release 5.227)
             task_id, _, capture = rest.partition(":")
-            line = self.pane.all_view.take_clicked()
+            line, spot = self.pane.all_view.take_clicked(), self.pane.all_view.take_spot()
             if task_id not in b.model().tasks:
                 return
+            end = capture == AllNotesView.END  # the write line or Enter: at the page's end (release 5.269, CW10 and CW11)
             if task_id == self.acting and self.pane.all_mode and not self.reading():  # its own lines: here (decision 899)
-                self.edit_in_place(capture, line)
+                self.edit_in_place("" if end else capture, line, spot, at_end=end)
                 return
             m = b.model()  # its page in the browse window, brought forward; this window stays open (release 5.227, decision 1007)
-            self.host.show_elsewhere("task", task_id, capture or None,
+            self.host.show_elsewhere("task", task_id, None if end else capture or None,
                                      said=f"Editing {m.task(task_id).title}'s notes on its own page. "
                                           f"The work window of {m.task(self.here).title} is still open.")
         elif kind == "allnotes":
@@ -1229,20 +1326,30 @@ class Workspace(QWidget):
         self.host.show_elsewhere("task", self.here)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
-        """Esc in the search box clears it (679), and only then closes the window."""
+        """Esc in the search box clears it (679), and only then closes the window. On the page being written in, the rest
+        of a double-click whose click wrote is that click's (release 5.269, ``_eats_click``)."""
         if watched is self.search and event.type() == event.Type.KeyPress and event.key() == Qt.Key.Key_Escape and self.search.text():
             self.search.clear()
+            return True
+        if watched is self.pane.notes.viewport() and self._eats_click(event):
             return True
         return super().eventFilter(watched, event)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt's name
-        """Esc closes its window (release 5.227, decision 967); a day being typed in Dates is left first."""
+        """Esc closes its window (release 5.227, decision 967); a day being typed in Dates is left first. Enter, while its
+        All notes shows and the keyboard is on the window rather than in a box or a list, writes at the end of the acting
+        task's page, as it does in All notes itself (release 5.269, CW11: decision 1310)."""
         if e.key() == Qt.Key.Key_Escape:
             e.accept()
             if self.editing:
                 self._day_left()
             else:
                 self.host.leave()
+            return
+        enter = e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
+        if enter and self.pane.all_mode and self.pane.all_view.writes_for and QApplication.focusWidget() in (self, self.pane):
+            e.accept()
+            self.on_link(f"notesgo:{self.pane.all_view.writes_for}:{AllNotesView.END}")
             return
         super().keyPressEvent(e)
 
@@ -1254,14 +1361,70 @@ class Workspace(QWidget):
         return "\n".join(x for x in parts if x)
 
 
+#: For how long, in seconds, after a click writes, the clicked line is put back at its height as the page settles (CW9).
+KEEP_LINE_FOR = 1.0
+
+
+def _put_before(html: str, anchor: str, piece: str, start: int = 0) -> str:
+    """``piece`` put in All notes' ``html`` before the paragraph whose named anchor is ``anchor`` (the first after
+    ``start``), or at the end when there's none (release 5.269, the write line's place)."""
+    at = html.find(f'<a name="{esc(anchor)}">', max(0, start))
+    p = html.rfind("<p ", 0, at) if at >= 0 else -1
+    return html[:p] + piece + html[p:] if p >= 0 else html + piece
+
+
 def notes_name(mode: str) -> str:
     """The notes the switch shows, as Alt+Left's words say them: "All notes", or "the project's notes"."""
     return "All notes" if mode == "all" else "the project's notes"
 
 
+#: The marks a line's words leave off their front (``_words``): a bullet, a box or a tick, as either side may draw them.
+_MARKS = "•◦▪‣-*☐☑✓ "
+
+
+def _word_places(text: str) -> tuple[str, list[int]]:
+    """A line's words (``_words``) and where each of their characters is in ``text``, as Qt has the line: no picture, a
+    run of spaces one space between words, none at either end, no bullet, box or tick in front (release 5.269, CW9:
+    decision 1308). A place in one line's words is the same place in another line with the same words."""
+    chars: list[str] = []
+    places: list[int] = []
+    gap = -1  # where a run of spaces after a word started
+    for i, ch in enumerate(text):
+        if ch == "\ufffc":
+            continue
+        if ch.isspace():
+            if chars and gap < 0:
+                gap = i
+            continue
+        if gap >= 0:
+            chars.append(" ")
+            places.append(gap)
+            gap = -1
+        chars.append(ch)
+        places.append(i)
+    n = 0
+    while n < len(chars) and chars[n] in _MARKS:
+        n += 1
+    return "".join(chars[n:]), places[n:]
+
+
 def _words(text: str) -> str:
     """A line's words as the page being edited and All notes both show them: no bullet, box or picture, spacing aside."""
-    return " ".join(text.replace("\ufffc", "").split()).lstrip("•◦▪‣-*☐☑✓ ")
+    return _word_places(text)[0]
+
+
+def place_in_line(text: str, spot: LineClick | None) -> int:
+    """Where in a page's line (``text``, as Qt has it) the caret goes for a click on All notes (CW9, decision 1308): the
+    click's place in its line's words, matched by its position in those words, so a word that's on the line twice is never
+    taken for the other; at the line's end with no click, or where the two lines' words aren't the same."""
+    if spot is None:
+        return len(text)
+    words, places = _word_places(spot.text)
+    mine, at = _word_places(text)
+    if words != mine:
+        return len(text)
+    n = bisect_left(places, spot.at)
+    return at[n] if n < len(at) else len(text)
 
 
 # ---- the work windows (release 5.227, decisions 965, 966 and 1005) ----

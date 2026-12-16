@@ -1478,6 +1478,26 @@ their workspaces through `workspaces()`.
   kept. Another task's line keeps Edit there. While Project shows, the outline is what All notes gives it (its bands and
   topics, or its days) and Dates, else it's hidden; This page and All notes keep the chain's outline. A parent picked in
   the chain is still read alone, a subtask still edited in place.
+  Since release 5.269 (the design workspace's `docs/mods/notes-tasks-plan.md`, release M: CW9 to CW11, decisions 1308 to
+  1310) one click writes, the work window still opening on its notes as before (5.202):
+  - **A click** (CW9, decision 1308) on one of its own lines, in the words beside the soft edge (not on the edge itself),
+    switches the middle to its page in place, as the double-click does, the caret at the same place in the line's words
+    (matched by position in those words, so a word on the line twice is never taken for the other; at the line's end when
+    the line isn't found) and the page scrolled so that line sits at the height that was clicked (as far as the page can be
+    scrolled; kept for a second as the page is laid out). It's a click when the press and release are less than Qt's drag
+    distance apart (`QApplication.startDragDistance`), with the left button, no Ctrl or Shift, and not on a link (Qt's
+    `anchorAt`): a drag selects, as before, a link is followed, Ctrl and Shift select. The rest of a double-click whose
+    click wrote is that click's: it picks no word on the page. Another task's line only selects on a click; its
+    double-click keeps Edit there. The pointer is the text cursor over its own lines, the arrow over the rest and a link's
+    hand over a link. The double-click on its own lines does what the click does.
+  - **The write line** (CW10, decision 1309), "✎ Write in Seal inventory's notes", in the small size and the third grey as the
+    Add a heading line (5.266): By meeting and By topic at the end of its band (its home band, a meeting's page being in
+    its task's), before the next band or inner project; By day at the end of the days, before Projects inside; at the end of
+    the notes when its lines aren't in view (its band folded, or nothing of its own shown). Its link (`notesgo:<task>:end`)
+    opens its page in place, the caret at the end of its last line that shows, so Enter starts a new one.
+  - **Enter** (CW11, decision 1310) in All notes, or on the window itself while it shows, does what the write line does,
+    unless Qt would follow a link there (one Tab picked); then the link is followed.
+  Alt+Left still comes back to where the notes were. The task page's All notes and the side panel's are unchanged.
 - **Dates** (681, 698, 699): every date of what's gathered, soonest first, a day's in the order Deadline, Due, Next,
   Meeting, Key date, Plant event, Follow-up, Reminder: a task's Due, a routine task's next occurrence when it isn't its
   Due's day ("Next", since release 5.200, decision 885: changed in Edit task, as it moves with its series), its Deadline

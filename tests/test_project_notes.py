@@ -254,3 +254,12 @@ def test_the_list_is_read_once_per_model(sample_root, monkeypatch):
 def test_a_typed_meetings_heading_is_matched_at_level_one_only():
     assert project_notes.is_meetings(1, "meetings ") and project_notes.is_meetings(1, "MEETINGS")
     assert not project_notes.is_meetings(2, "Meetings") and not project_notes.is_meetings(1, "Meetings notes")
+
+
+def test_the_write_line_names_its_task_and_writes_at_the_end_of_its_page():
+    """Release 5.269 (the design workspace's notes-tasks-plan.md, release M, CW10: decision 1309): the write line, with
+    K's Add a heading line's look (the small size, the third grey) and the pencil; its link writes at the page's end."""
+    html = detail.write_line_html("T000024", "Seal inventory <P-204A & B>")
+    assert 'href="notesgo:T000024:end"' in html and 'src="lk:edit"' in html and 'class="rel"' in html
+    assert "Write in Seal inventory &lt;P-204A &amp; B&gt;&#x27;s notes" in html
+    assert "<P-204A" not in html  # the title is escaped

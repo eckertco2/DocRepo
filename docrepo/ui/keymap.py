@@ -193,7 +193,11 @@ WORK_WINDOW_KEYS = (
     ("Ctrl+F", "Searches its resources"),
     ("Ctrl+Shift+F", "The browse tool, in front, with Search everything"),
     ("F5", "Reads docs.db again"),
-    ("Alt+Left", "Back to this task's notes, from a parent, a subtask or a meeting picked"),
+    # Release 5.269 (the design workspace's docs/mods/notes-tasks-plan.md, release M: CW9 to CW11, decisions 1308 to 1310).
+    ("Click your task's lines, or Enter", "Write in its notes: a click on its own lines in All notes (under the soft edge) opens its "
+                                          "page there, the caret where you clicked and the line where it was; Enter, or the write "
+                                          "line under them, at the end of its page. Alt+Left goes back"),
+    ("Alt+Left", "Back to this task's notes, from a parent, a subtask or a meeting picked, or to All notes after writing in it"),
     ("Esc", "Closes it. In the search box the first Esc clears it; in a day being typed, the first Esc leaves the day; in "
             "its notes, an open drawer closes first, then a zoomed topic comes back out (release 5.260)"),
     ("Ctrl+W", "Closes it, as the title bar does; its notes are saved and its size and place kept"),

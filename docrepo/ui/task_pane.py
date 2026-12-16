@@ -17,11 +17,13 @@ way back: "‹ Line 2 coating trial" all the way out, a topic zoomed into on the
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 
 from PySide6.QtCore import QEasingCurve, QEvent, QMimeData, QPoint, QPropertyAnimation, QRect, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QShortcut, QTextCursor
+from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QShortcut, QTextCursor, QTextLength, QTextTable
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QScrollArea, QScrollBar,
                                QSizePolicy, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
@@ -32,7 +34,7 @@ from docrepo.ui.icons import icon
 from docrepo.ui.checklist_summary import ChecklistSummary
 from docrepo.ui.notes_edit import LEFT, NotesEdit
 from docrepo.ui.notes_outline import NUMBER, OUTLINE_MIN_TEXT, OUTLINE_WIDTH, NotesOutline, OutlineSlot
-from docrepo.detail import RAIL, SIDE_BY_SIDE
+from docrepo.detail import OWN_EDGE_GAP, OWN_EDGE_WIDTH, RAIL, SIDE_BY_SIDE
 from docrepo.ui.page_view import FitPageView, layout_of
 from docrepo.ui.task_header import GROUND_IN, GROUND_PAD, Expander, TaskHeader
 from docrepo.ui.rich_edit import FormatBar
@@ -97,23 +99,165 @@ class LandmarkBar(QScrollBar):
         return super().event(event)
 
 
+@dataclass(frozen=True)
+class LineClick:
+    """Where a click (or a double-click) on All notes' line was (release 5.269, the design workspace's
+    ``docs/mods/notes-tasks-plan.md``, release M, CW9: decision 1308): the line's words as Qt has them (``text``), the
+    click's place in them (``at``, a position in ``text``), the line's middle on the screen (``y``, global) and where the
+    pointer was (``point``, global)."""
+
+    text: str
+    at: int
+    y: int
+    point: QPoint
+
+
 class AllNotesView(FitPageView):
     """All notes (release 5.140, the notes consolidation plan's decisions 602 to 605): the pages read as one, read only,
     as tall as its HTML. A double-click on a line opens the page it's on at its block: ``edit_there`` carries the task and
-    the block's capture (empty for lines typed on the page), read from the nearest "block:" anchor above the line."""
+    the block's capture (empty for lines typed on the page), read from the nearest "block:" anchor above the line.
+
+    Since release 5.269 (the design workspace's ``docs/mods/notes-tasks-plan.md``, release M: CW9 to CW11, decisions 1308
+    to 1310), in the work window's All notes, whose acting task its window names (``writes_for``), one click writes:
+
+    - **The click** (CW9, 1308): a left press and release on a line under the soft edge (``own_at``: in the edge's words,
+      not its bar, and on ``writes_for``'s page), moved less than Qt's drag distance, not on a link, with no Ctrl or Shift
+      held, sends ``edit_there`` as the double-click does, with where it was (``take_spot``). A drag selects as before; a
+      link is followed; another task's line selects, and its double-click edits there. The double-click that follows a
+      click that wrote is that click's, so it does nothing more.
+    - **The pointer** (CW9): the text cursor over the task's own lines, the arrow over the rest, a link's hand over a link.
+    - **Enter** (CW11, 1310): writes at the end of the task's page (``edit_there`` with ``END``), as the write line does,
+      unless Qt would follow a link on it (one chosen by Tab); then the link is followed.
+
+    Elsewhere (the task page's All notes, the side panel's) ``writes_for`` is "" and nothing changes."""
 
     edit_there = Signal(str, str)
+    #: The capture word ``edit_there`` and the write line's link (``detail.write_line_html``) carry for "at the end of the
+    #: page" (CW10 and CW11, decisions 1309 and 1310).
+    END = "end"
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("allNotes")
         #: The words of the line last double-clicked, for the workspace to find it on its page (release 5.202); ``take_clicked``.
         self.clicked_line = ""
+        #: The acting task whose own lines a click writes in (release 5.269): its work window's; "" where a click only selects.
+        self.writes_for = ""
+        #: Where the line last clicked or double-clicked to write was (CW9); ``take_spot``.
+        self.clicked_spot: LineClick | None = None
+        self._down: QPoint | None = None  # a left press on the task's own lines, not on a link: a click that may write
+        self._wrote_at = -1.0  # when a click last wrote (``time.monotonic``): the double-click that follows is its own
 
     def take_clicked(self) -> str:
         """The words of the line a double-click left, read once."""
         words, self.clicked_line = self.clicked_line, ""
         return words
+
+    def take_spot(self) -> LineClick | None:
+        """Where the line a click or double-click left was (CW9), read once."""
+        spot, self.clicked_spot = self.clicked_spot, None
+        return spot
+
+    # ---- the task's own lines (release 5.269, CW9) ----
+    @staticmethod
+    def is_edge(frame) -> bool:
+        """Whether a frame is the soft edge's table (``detail.own_edge``): three columns, the bar's and the gap's fixed at
+        their widths, the bar's cell filled. Read from the table, so it holds in either theme."""
+        if not isinstance(frame, QTextTable) or frame.columns() != 3:
+            return False
+        widths = frame.format().columnWidthConstraints()
+        fixed = QTextLength.Type.FixedLength
+        return (len(widths) == 3 and widths[0].type() == fixed and widths[0].rawValue() == OWN_EDGE_WIDTH
+                and widths[1].type() == fixed and widths[1].rawValue() == OWN_EDGE_GAP
+                and frame.cellAt(0, 0).format().background().style() != Qt.BrushStyle.NoBrush)
+
+    def in_edge(self, cursor: QTextCursor) -> bool:
+        """Whether a place is in the words beside a soft edge (its third cell, at any depth inside it), not its bar or gap."""
+        frame = cursor.currentFrame()
+        while frame is not None:
+            if self.is_edge(frame):
+                cell = frame.cellAt(cursor)
+                return cell.isValid() and cell.column() == 2
+            frame = frame.parentFrame()
+        return False
+
+    def own_at(self, pos: QPoint) -> tuple[str, str] | None:
+        """The page and capture of the line at a point on the view, when it's ``writes_for``'s own (under the soft edge);
+        None for any other line, or where nothing writes."""
+        if not self.writes_for or not self.in_edge(self.cursorForPosition(pos)):
+            return None
+        found = self.block_at(pos)
+        return found if found is not None and found[0] == self.writes_for else None
+
+    def _keep_spot(self, pos: QPoint, point: QPoint) -> None:
+        """The line at ``pos`` and the click's place in it, for its page to put the caret there and keep the line where it is."""
+        cur = self.cursorForPosition(pos)
+        middle = self.viewport().mapToGlobal(self.cursorRect(cur).center()).y()
+        self.clicked_spot = LineClick(cur.block().text(), cur.positionInBlock(), middle, point)
+
+    def _clicked_words(self, pos: QPoint) -> None:
+        words = self.cursorForPosition(pos).block().text().replace("￼", "")
+        self.clicked_line = " ".join(words.split())
+
+    def _just_wrote(self) -> bool:
+        return time.monotonic() - self._wrote_at <= QApplication.doubleClickInterval() / 1000
+
+    def _pointer(self, pos: QPoint) -> None:
+        """The text cursor over the task's own lines and the arrow elsewhere (CW9); over a link, Qt's hand stays."""
+        if not self.writes_for or self.anchorAt(pos):
+            return
+        shape = Qt.CursorShape.IBeamCursor if self.own_at(pos) is not None else Qt.CursorShape.ArrowCursor
+        if self.viewport().cursor().shape() != shape:
+            self.viewport().setCursor(shape)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        pos = event.position().toPoint()
+        mods = event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        self._down = (pos if event.button() == Qt.MouseButton.LeftButton and not mods and not self.anchorAt(pos)
+                      and self.own_at(pos) is not None else None)
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        pos = event.position().toPoint()
+        if self._down is not None and (pos - self._down).manhattanLength() >= QApplication.startDragDistance():
+            self._down = None  # a drag: it selects
+        super().mouseMoveEvent(event)
+        self._pointer(pos)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        down, self._down = self._down, None
+        pos = event.position().toPoint()
+        super().mouseReleaseEvent(event)
+        if (down is None or event.button() != Qt.MouseButton.LeftButton or (pos - down).manhattanLength() >= QApplication.startDragDistance()
+                or self.anchorAt(pos)):
+            return
+        found = self.own_at(pos)
+        if found is None:
+            return
+        self._clicked_words(pos)
+        self._keep_spot(pos, event.globalPosition().toPoint())
+        self._wrote_at = time.monotonic()
+        self.edit_there.emit(*found)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Enter writes at the end of the task's page (CW11), unless Qt follows a link on it."""
+        enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
+        if enter and self.writes_for and not self.link_chosen():
+            event.accept()
+            self.clicked_line, self.clicked_spot = "", None
+            self.edit_there.emit(self.writes_for, self.END)
+            return
+        super().keyPressEvent(event)
+
+    def link_chosen(self) -> str:
+        """The link Enter follows here, as Qt finds it (``QWidgetTextControl``'s: only with a selection, which Tab makes of a
+        link, the character after its start); "" for none."""
+        c = QTextCursor(self.textCursor())
+        if not c.hasSelection():
+            return ""
+        c.setPosition(c.selectionStart())
+        c.movePosition(QTextCursor.MoveOperation.NextCharacter)
+        return c.charFormat().anchorHref()
 
     @staticmethod
     def anchors_of(block) -> list[str]:
@@ -146,10 +290,15 @@ class AllNotesView(FitPageView):
         return None
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        found = self.block_at(event.position().toPoint())
+        if self.writes_for and self._just_wrote():  # the click before it wrote already (CW9): it's that click's
+            event.accept()
+            return
+        pos = event.position().toPoint()
+        found = self.block_at(pos)
         if found is not None:
-            words = self.cursorForPosition(event.position().toPoint()).block().text().replace("￼", "")
-            self.clicked_line = " ".join(words.split())
+            self._clicked_words(pos)
+            if self.own_at(pos) is not None:  # on the task's own lines it does what the click does (CW11)
+                self._keep_spot(pos, event.globalPosition().toPoint())
             self.edit_there.emit(*found)
             event.accept()
             return
