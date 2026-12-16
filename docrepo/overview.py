@@ -20,7 +20,7 @@ from pathlib import Path
 
 from docrepo import markup, notes_page
 from docrepo.captures import capture_folder, held_files
-from docrepo.links import is_folder, is_link, link_lines
+from docrepo.links import document_lines, is_folder, is_link, listed_name
 from docrepo.model import Capture, Model
 from docrepo.tasks import shown_name
 
@@ -147,13 +147,15 @@ def capture_texts(conn: sqlite3.Connection, capture_ids: Iterable[str]) -> dict[
 def file_texts(conn: sqlite3.Connection, model: Model, document_ids: Iterable[str]) -> dict[str, str]:
     """Each document's extracted text, as written, from the search index: the search's second tier and the preview
     (release 5.35). The index keeps the ID, name, description and original first; they're taken off."""
+    from docrepo.search import document_head  # search reads overview
+
     ids = list(document_ids)
     out: dict[str, str] = {}
     for i in range(0, len(ids), 500):
         chunk = ids[i:i + 500]
         for r in conn.execute(f"SELECT id, body FROM search_text WHERE kind = 'document' AND id IN ({','.join('?' * len(chunk))})", chunk):  # noqa: S608 - a column or table name of DocRepo's own; values are parameters
             d = model.documents.get(r["id"])
-            head = "\n".join(x for x in (d.id, d.name, d.description or "", d.original or "") if x) if d else ""
+            head = "\n".join(x for x in document_head(d) if x) if d else ""
             body = r["body"]
             out[r["id"]] = body[len(head):].lstrip("\n") if head and body.startswith(head) else body
     return out
@@ -197,6 +199,15 @@ def _changes(model: Model) -> dict[str, list[str]]:
     return out
 
 
+def _names_of(model: Model, document_ids: Iterable[str]) -> list[str]:
+    """The names a capture's documents are found by: each one's own, and a link's name as it's listed and the name the owner
+    gave it with Rename… too (release 5.270, decisions 1322 and 1324)."""
+    out: list[str] = []
+    for d in (model.documents[x] for x in document_ids if x in model.documents):
+        out += [d.name, listed_name(d), d.own_name or ""] if is_link(d.original) else [d.name]
+    return [x for x in out if x]
+
+
 def build(model: Model, data_root: Path, task_id: str, texts: dict[str, str]) -> list[Record]:
     """Every record of the task and the tasks under it. ``texts`` is each capture's indexed text (``capture_texts``)."""
     fam = family(model, task_id)
@@ -220,7 +231,7 @@ def build(model: Model, data_root: Path, task_id: str, texts: dict[str, str]) ->
             r = Record("email", c.id, tid, c.saved, c.title, f"From {sender or 'an unknown sender'}" + (f" · {about}" if about else "")
                        + (f" · {n} attachment{'s' * (n != 1)}" if n else ""),
                        _HEAD.sub("", text, count=1), "mail", sender=sender, capture=c.id, attachments=list(c.document_ids))
-            r.fold(" ".join([*(model.documents[d].name for d in c.document_ids if d in model.documents), about]))
+            r.fold(" ".join([*_names_of(model, c.document_ids), about]))
             out.append(r)
         else:
             body = on_pages[tid][0].get(c.id) if tid in on_pages else None
@@ -289,8 +300,8 @@ def _file(model: Model, data_root: Path, c: Capture, tid: str, doc_id: str, copi
         came = "the notes page"
     else:
         came = "an Update" if c.has("update") else "a Note"
-    # A link is named for what it is, the owner's description or its host under it (release 5.204, decisions 906 and 907).
-    title, desc = link_lines(d.original or "", d.name, d.description) if kind == "link" else (d.name, d.description or "")
+    # A link is named for what it is, its second line under it (release 5.270, decision 1322, amending 5.204's 906 and 907).
+    title, desc = document_lines(d) if kind == "link" else (d.name, d.description or "")
     r = Record("file", doc_id, tid, c.saved, title, desc, "", kind, source, came, sender, c.id, path, copy_path)
     # Its subtask and the folders it's in are found too: people look for a file where they put it.
     r.fold(f"{model.tasks[tid].title if tid in model.tasks else 'Unfiled'} "

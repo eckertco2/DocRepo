@@ -84,7 +84,8 @@ def test_all_notes_by_day_draws_only_the_notes(sample_root):
     assert any(b.capture == q.note_update for b in an.blocks()) and not any(b.capture == q.update_only for b in an.blocks())
     assert notes_page.get(conn, q.ex.project) == before  # display only (890)
     loud, _an = pages_of(conn, root, quiet=False).all_notes(q.ex.project, PageState())
-    assert UPDATE_WORDS in shown(loud) and "Fan deck GA" in shown(loud) and "8:30 am" in shown(loud)  # the switch on: as before
+    # The switch on: as before, the link by the name the lists give it (release 5.270): the owner's words, its title under it.
+    assert UPDATE_WORDS in shown(loud) and "the general arrangement" in shown(loud) and "8:30 am" in shown(loud)
 
 
 def test_all_notes_by_topic_draws_no_tags_or_counts(sample_root):
@@ -142,8 +143,10 @@ def test_attached_text_lists_files_then_links_without_a_made_up_description(samp
         FileRow("Vendor page", "https://example.com/vendor-b", "vendor B's page"), FileRow("Fill spec.txt", str(sheet), "")]),
         datetime(2026, 11, 13, 9, 0)).capture_id
     m = Model(conn)
-    assert detail.attached_text(m, q.with_files) == "Fan deck GA — the general arrangement\nPanel detail"
-    assert detail.attached_text(m, both) == "Fill spec.txt\nVendor page — vendor B's page"  # its files first, then its links
+    # A link by its two lines as the lists show them (release 5.270, decision 1322): the owner's words lead the title it came
+    # with when its address names nothing, and a link with neither has its host under it.
+    assert detail.attached_text(m, q.with_files) == "the general arrangement — Fan deck GA\nPanel detail — example.com"
+    assert detail.attached_text(m, both) == "Fill spec.txt\nvendor B's page — Vendor page"  # its files first, then its links
     assert detail.attached_text(m, q.update_only) == "" and detail.attached_text(m, "C999999") == ""
 
 
@@ -153,7 +156,8 @@ def test_a_run_of_files_leaves_out_a_made_up_description(sample_root):
     m = Model(conn)
     lines = [x for x in notes_page.lines_of(m.pages[q.ex.project]) if x.kind == "file"]
     files, end = detail.run_files(m.documents, lines, 0)
-    assert [(n, d) for _id, n, d in files] == [("Fan deck GA", "the general arrangement"), ("Panel detail", "")] and end == 2
+    # A link by its two lines as the lists show them (release 5.270, decision 1322), as ``attached_text`` has them.
+    assert [(n, d) for _id, n, d in files] == [("the general arrangement", "Fan deck GA"), ("Panel detail", "example.com")] and end == 2
     alone, _end = detail.run_files({}, lines, 0)  # without the documents (the editor before it has them): from the lines' words
     assert [(n, d) for _id, n, d in alone] == [("Fan deck GA", "the general arrangement"), ("Panel detail", "")]
 
@@ -170,7 +174,7 @@ def test_a_page_read_in_place_draws_no_files_saved_to_it_and_is_quiet(sample_roo
     assert UPDATE_WORDS not in words and NOTE_UPDATE_WORDS in words and "Fan deck GA" not in words and "files:" not in html  # 5.266
     assert "Thu 12 Nov 2026" in words and "Note ·" not in words  # its days stay, as By day's do; no caption's words
     loud, _places = ws.read_html(pages_of(conn, root, quiet=False), q.ex.project)
-    assert UPDATE_WORDS in shown(loud) and "Fan deck GA" in shown(loud) and "File: Fan deck GA" not in shown(loud)  # one line of files
+    assert UPDATE_WORDS in shown(loud) and "the general arrangement" in shown(loud) and "File: Fan deck GA" not in shown(loud)  # one line
 
 
 def test_files_saved_to_a_task_aren_t_in_the_quiet_blocks(sample_root):

@@ -499,7 +499,7 @@ def test_schema_33_comes_up_to_34_with_the_intakes_record(tmp_path):
         z.extractall(root)
     conn = db.connect(SafeFS([root]), root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 34 == db.SCHEMA_VERSION
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 34, and 35 since release 5.270
         assert [r[1] for r in conn.execute("PRAGMA table_info(intake_emails)")] == [
             "entry_id", "store_id", "folder", "received", "conversation", "capture", "filed", "skipped", "at"]
         assert [r[1] for r in conn.execute("PRAGMA table_info(intake_folders)")] == [

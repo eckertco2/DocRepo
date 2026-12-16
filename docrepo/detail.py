@@ -28,7 +28,7 @@ from docrepo.colours import colour
 from docrepo.dates import ago, days_words, long_date, monday_of, short, to_date
 from docrepo.file_rows import dated_name, type_name
 from docrepo.markup import esc, page_title
-from docrepo.links import FOLDER_TEXT, NO_TEXT, is_folder, is_link, link_lines, reference_link
+from docrepo.links import FOLDER_TEXT, NO_TEXT, document_lines, is_folder, is_link, link_type, listed_name, reference_link
 from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Document, Model, Task, TMail, is_person
 from docrepo.overview import file_type, sender_of
 from docrepo.pages import num
@@ -291,7 +291,9 @@ def box(inner: str, cls: str = "box") -> str:
 def run_files(documents: Mapping[str, Document], lines: list[notes_page.Line], i: int) -> tuple[list[tuple[str, str, str]], int]:
     """The run of file, attachment and picture lines from ``i``, each with the description line under it: each file's
     document, name and description (its own words, or its document's), and where the run ends. A description DocRepo made
-    up is left out (``notes_page.made_up``). The notes page's paperclip (``NotesEdit``) and All notes both read a run so."""
+    up is left out (``notes_page.made_up``). The notes page's paperclip (``NotesEdit``) and All notes both read a run so.
+    Since release 5.270 (decision 1322) a link is named as the lists name it (``links.document_lines``), with its second
+    line as its description when it has no other words than its name."""
     out: list[tuple[str, str, str]] = []
     while i < len(lines) and lines[i].kind in FILE_KINDS:
         x = lines[i]
@@ -312,6 +314,9 @@ def run_files(documents: Mapping[str, Document], lines: list[notes_page.Line], i
             desc = ""
         if not desc and d is not None and not notes_page.made_up(d.description, d.name):
             desc = " ".join((d.description or "").split())
+        if d is not None and is_link(d.original):  # by the name it's listed by, as the History has it (release 5.270)
+            name, second = document_lines(d)
+            desc = desc if desc and desc != name else (second if second != name else "")
         out.append((x.ref, name, desc))
     return out, i
 
@@ -324,7 +329,8 @@ def files_text(files: Iterable[tuple[str, str]]) -> str:
 def attached_text(m: Model, capture_id: str) -> str:
     """The files and links a capture brought, as hover text (release 5.201, decision 891): its files, then its links, a line
     each, "name — description", a description DocRepo made up left out (``files_text``). "" when it brought none. The marks
-    beside the History's updates (release 5.203, decision 904) read it too."""
+    beside the History's updates (release 5.203, decision 904) read it too. Since release 5.270 (decision 1322) a link is its
+    two lines as the lists show them (``links.document_lines``)."""
     c = m.captures.get(capture_id)
     if c is None:
         return ""
@@ -334,8 +340,11 @@ def attached_text(m: Model, capture_id: str) -> str:
         d = m.documents.get(document_id)
         if d is None:
             continue
+        if is_link(d.original):  # named for what it is, its second line after (release 5.270, decision 1322)
+            links.append(document_lines(d))
+            continue
         desc = "" if notes_page.made_up(d.description, d.name) else " ".join((d.description or "").split())
-        (links if is_link(d.original) else files).append((d.name, desc))
+        files.append((d.name, desc))
     return files_text(files + links)
 
 
@@ -1139,7 +1148,8 @@ class Pages:
         """The task's links in one place (release 5.67, round 6's decision 316): its reference fields' links, then its
         pinned links, then the newest, SHOWN at most; each name opens it (a folder in File Explorer), with its host and
         Copy. With more, a link to Find files' Link type, named for what it lists (decision 323). Since release 5.204 a link
-        is named for what it is, and the owner's description of it is in its host's place (decisions 906 and 907)."""
+        is named for what it is, and the owner's description of it is in its host's place (decisions 906 and 907); since
+        release 5.270 (decision 1322) a link document's mark is its file's type or its app's."""
         xs = links_of(self.m, t.id, self.reference_links)
         if not xs:
             return ""
@@ -1149,7 +1159,8 @@ class Pages:
             href = f"opendoc:{x.document}" if x.document else "openurl:" + quote(x.address, safe="")
             pin = ' <img src="lk:pin" width="12" height="12" title="Pinned on this task">' if x.pinned else ""
             copy = link("copyaddr:" + quote(x.address, safe=""), "Copy path" if x.kind == "folder" else "Copy", f"Copy {x.address}", "tq")
-            rows.append(f'<tr><td valign="top" width="18"><img src="lk:{marks[x.kind]}" width="14" height="14"></td>'
+            mark = f"ft:{x.mark}" if x.mark else f"lk:{marks[x.kind]}"
+            rows.append(f'<tr><td valign="top" width="18"><img src="{mark}" width="14" height="14"></td>'
                         f'<td valign="top">{link(href, x.name, x.opens)}{pin} <span class="sub">{esc(x.where)}</span> &nbsp;{copy}</td></tr>')
         more = ""
         if len(xs) > SHOWN:
@@ -1262,11 +1273,11 @@ class Pages:
                 seen.add(key)
                 listed.append(f)
         def lines(f) -> tuple[str, str | None]:
-            """The row's name and the line under it (None: the description): a link named for what it is, the owner's
-            description or its host under it (release 5.204, decisions 906 and 907)."""
+            """The row's name and the line under it (None: the description): a link named for what it is, its second line
+            under it (release 5.270, decision 1322, amending 5.204's 906 and 907)."""
             d = self.m.documents.get(f.document)
             if f.kind == "Link" and d is not None:
-                return link_lines(d.original or "", f.name, d.description)
+                return document_lines(d)
             return (dated_name(f.name)[1] if f.kind in ("Saved file", "Old version") else f.name), None
 
         names = Counter(lines(f)[0] for f in listed)
@@ -1275,6 +1286,7 @@ class Pages:
             d = self.m.documents.get(f.document)
             original = d.original if d and d.original else ""
             kind = file_type(f.name, original)
+            kind = link_type(original) if kind == "link" else kind  # its file's type or its app's (release 5.270)
             day = dated_name(f.name)[0] if f.kind in ("Saved file", "Old version") else ""
             shown, under = lines(f)
             day = day or came.get((f.task, f.document), "")[:10]
@@ -1978,11 +1990,15 @@ class Pages:
             if d is None:
                 continue
             kind = file_type(d.name, d.original)
-            if is_link(d.original) or is_folder(d.original):
-                name = link(f"opendoc:{d.id}", d.name, ("Opens in your browser: " if is_link(d.original) else "Opens in File Explorer: ") + (d.original or ""), "tl")
+            shown, said = document_lines(d)  # a link named for what it is (release 5.270, decision 1322)
+            if is_link(d.original):
+                kind = link_type(d.original or "")
+                name = link(f"opendoc:{d.id}", shown, "Opens in your browser: " + (d.original or ""), "tl")
+            elif is_folder(d.original):
+                name = link(f"opendoc:{d.id}", d.name, "Opens in File Explorer: " + (d.original or ""), "tl")
             else:
                 name = link(f"show:doc:{d.id}", d.name, f"{type_name(kind)} · Email attachment. Click to show it in File Explorer.", "tl")
-            desc = f' <span class="sub">{esc(d.description)}</span>' if d.description else ""
+            desc = f' <span class="sub">{esc(said)}</span>' if said else ""
             rows.append(f'<tr><td valign="top" width="22"><img src="ft:{kind}" width="16" height="16"></td><td valign="top">{name}{desc}</td></tr>')
         return f'<table cellspacing="0" cellpadding="2" style="margin-top: 6px">{"".join(rows)}</table>' if rows else ""
 
@@ -2318,7 +2334,7 @@ class Pages:
                 # Saved or linked (release 5.145, decision 630), as its row said when it was saved.
                 choices = (" · Link" if is_link(d.original) else " · Folder" if is_folder(d.original) else " · Saved" if cd.save_a_copy
                            else " · Linked" if d.original else "") + (" · Extract information" if cd.extract else "")
-                files.append(f'{link(f"doc:{d.id}", d.name, quiet="tl")} <span class="sub">{d.id}{choices}</span>'
+                files.append(f'{link(f"doc:{d.id}", listed_name(d), quiet="tl")} <span class="sub">{d.id}{choices}</span>'
                              + (f'<br><span class="sub">{esc(d.description)}</span>' if d.description else ""))
             rows.append(("Files", "<br>".join(files)))
         if c.summary:
@@ -2358,7 +2374,7 @@ class Pages:
             rows = [("File description", esc(d.description) if d.description else none_text("None yet")), ("ID", d.id),
                     ("Link", f"<span>{esc(d.original)}</span>"), ("Text", esc(f"No text: {NO_TEXT}")),
                     ("Tasks", ", ".join(self.task_link(x, "tl") for x in tasks) or none_text("Not filed yet")), *self.tagged_rows("document", d.id)]
-            return (f'<p class="crumbs">Link {d.id}</p>{page_title(esc(d.name))}{fields_table(rows)}'
+            return (f'<p class="crumbs">Link {d.id}</p>{page_title(esc(listed_name(d)))}{fields_table(rows)}'
                     '<p class="note">Open link hands it to your default browser, only when you click it (release 5.67). Copy link puts the address on the clipboard. DocRepo never fetches it.</p>')
         if is_folder(d.original):
             # A folder (release 5.66, round 6's decision 318): kept by where it is, with no text, checks or saved file.
@@ -2459,7 +2475,8 @@ class Pages:
         if u.kind == "document":
             d = m.documents[u.id]
             when = min((c.saved for c in m.captures.values() if u.id in c.document_ids), default="")
-            return f'{link(f"doc:{d.id}", d.name, quiet="tl")} <span class="sub">{d.id} · Document</span>', when, m.document_holders(d.id)
+            # A link by the name it's listed by (release 5.270, decision 1322).
+            return f'{link(f"doc:{d.id}", listed_name(d), quiet="tl")} <span class="sub">{d.id} · Document</span>', when, m.document_holders(d.id)
         t = m.task(u.id)
         if u.kind == "page":
             return f'{link(f"task:{t.id}", f"Notes of {t.title}", quiet="tl")} <span class="sub">{t.id} · its notes page</span>', "", [t.id]

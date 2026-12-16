@@ -253,9 +253,9 @@ def test_all_notes_draws_no_files_saved_to_the_task(setup):
     pane.group_buttons["day"].click()
     QApplication.processEvents()
     html, text = pane.all_view.toHtml(), pane.all_view.toPlainText()
-    assert 'href="files:' not in html and "Fan deck GA" not in text and FILES_WORDS in text
+    assert 'href="files:' not in html and "the general arrangement" not in text and FILES_WORDS in text
     assert not hasattr(w, "files_menu")
     pane.added_action.trigger()
     QApplication.processEvents()
-    assert "Fan deck GA" in pane.all_view.toPlainText()
+    assert "the general arrangement" in pane.all_view.toPlainText()  # the owner's words name it over its title (release 5.270)
     pane.added_action.trigger()

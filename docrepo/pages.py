@@ -50,7 +50,7 @@ from urllib.parse import quote
 from docrepo import decisions, glossaries, meeting_rows, repeats, stock_headings, tagged, ties
 from docrepo.agent_pack import DATA_LINE
 from docrepo.dates import day_diff, days_text, minutes, to_date
-from docrepo.links import reference_link
+from docrepo.links import listed_name, reference_link
 from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, FileEntry, Model, RawEntry, StatusEntry, Task, is_person
 from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_work
@@ -329,7 +329,7 @@ class Pages:
                    f"_Showing the newest {notes_months.CAPTURES_LIMIT} of {len(raw):,}. Each month's are at the end of its notes file._"]
         out += ["## Captures", "", *(raw or ["_None._"]), ""]
         # The Task view's pinned files (release 5.35, decision 160): its key documents, first under Files.
-        pinned = [self.m.documents[d].name for d in self.m.pins.get(t.id, []) if d in self.m.documents]
+        pinned = [listed_name(self.m.documents[d]) for d in self.m.pins.get(t.id, []) if d in self.m.documents]
         key_docs = [f"Key documents: {', '.join(pinned)}", ""] if pinned else []
         out += ["## Files", "", *key_docs, *([self._file_line(here, f) for f in self.files_of(t.id)] or ["_None._"]), ""]
         # Its links in one place (release 5.67, decision 316), each a Markdown link, when it has any.
@@ -436,7 +436,7 @@ class Pages:
         if f.kind == "Linked file":  # release 5.145, decision 631: read where it is
             return f"- Linked file: `{d.original}` · {d.id} · {text_link}"
         if f.kind == "Link":  # as code, not a Markdown link: DocRepo's pages never open a link (round 1 plan, decision 5)
-            return f"- Link: {_text(f.name)} · `{d.original}` · {d.id}"
+            return f"- Link: {_text(listed_name(d))} · `{d.original}` · {d.id}"  # by its listed name (release 5.270)
         if f.kind == "Folder":  # release 5.66: where it is, with no text
             return f"- Folder: `{d.original}` · {d.id}"
         capture = self.m.captures[d.capture]
@@ -567,6 +567,16 @@ def write_task_page(model: Model, data_root: Path, fs: SafeFS, task_id: str, tod
     wrote, _ = _write_task_files(pages, data_root, fs, model.task(task_id))
     file_cards.write_cards(pages, data_root, fs, [task_id])
     return wrote
+
+
+def write_card(model: Model, data_root: Path, fs: SafeFS, document_id: str, today: date, generated_at: datetime) -> bool:
+    """Write one document's card, ``Documents\\<document ID>\\card.md``, when its text changed, as a save writes its files'
+    (release 5.270: a link renamed, decision 1324, whether or not it's on a task yet). Says whether it was written."""
+    from docrepo import file_cards
+
+    pages = Pages(model, today, generated_at, reference_links_of(data_root), _reader(model, data_root))
+    pages.data_root = data_root
+    return bool(file_cards.write_card(pages, data_root, fs, document_id))
 
 
 def _write_task_files(pages: Pages, data_root: Path, fs: SafeFS, t: Task) -> tuple[bool, int]:
