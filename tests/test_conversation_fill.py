@@ -75,8 +75,8 @@ def own_entry(window, e):
 def test_a_reply_fills_the_picker_from_its_conversation(window):
     window._add_email(email())
     assert window.task == RIGGING and window.task_conv and not window.task_auto
-    assert window.task_button.text().endswith("Rigging plan  (from conversation)")
-    assert f"filed to Rigging plan on 2026-10-07 ({window.filed_from})" in window.task_button.toolTip()
+    assert window.task_box.text().endswith("Rigging plan  (from conversation)")
+    assert f"filed to Rigging plan on 2026-10-07 ({window.filed_from})" in window.task_box.toolTip()
     window.save()
     saved = Model(window.ctx.conn)
     newest = max(saved.captures.values(), key=lambda c: c.id)
@@ -88,7 +88,7 @@ def test_taking_the_email_off_empties_the_picker(window):
     window._add_email(e)
     assert window.task == RIGGING
     window._remove_file(own_entry(window, e))
-    assert window.task is None and not window.task_conv and window.task_button.text() == "None: keep it unfiled"
+    assert window.task is None and not window.task_conv and window.task_box.text() == "None: keep it unfiled"
 
 
 def test_a_hand_pick_wins_and_stays(window):
@@ -115,7 +115,7 @@ def test_emails_of_conversations_on_different_tasks_fill_nothing(window):
     window._add_email(email())
     window._add_email(email("Re: reactor inspection", OTHER, message_id="<x2@example.com>"))
     assert window.task is None and not window.task_conv
-    assert window.task_button.text().startswith("None: these emails belong to ") and "pick the task" in window.task_button.text()
+    assert window.task_box.text().startswith("None: these emails belong to ") and "pick the task" in window.task_box.text()
 
 
 def test_an_email_of_a_new_conversation_leaves_the_picker_alone(window):

@@ -110,9 +110,12 @@ def read(data_root: Path, draft_id: str) -> dict[str, Any] | None:
 
 
 def holds_anything(data: dict[str, Any]) -> bool:
-    """Whether a kept draft holds words, a title, files, meeting notes or Make it a task."""
+    """Whether a kept draft holds words, a title, files, meeting notes or Make it a task; since release 5.268 (decision
+    1305) a chain with a task to make, or words typed in the task box."""
+    chain = data.get("chain") if isinstance(data.get("chain"), list) else []
     return bool(str(data.get("content") or "").strip() or str(data.get("title") or "").strip() or data.get("files")
-                or data.get("file_names") or data.get("meeting") or data.get("from_capture"))
+                or data.get("file_names") or data.get("meeting") or data.get("from_capture")
+                or any(isinstance(x, dict) and x.get("make") for x in chain) or str(data.get("task_words") or "").strip())
 
 
 def listed(data_root: Path, but: str | Collection[str] | None = None) -> list[Draft]:

@@ -147,6 +147,10 @@ class TaskRowDelegate(QStyledItemDelegate):
         mark = self.popup.mark(o)
         return self.bold if head or (mark and mark[0]) else self.font
 
+    def ink(self, o: Row) -> str:
+        """A row's name's colour: the text's (the capture window's task box marks its Make rows, release 5.268)."""
+        return tokens.colour("text")
+
     def natural_width(self, o: Row, head: bool) -> int:
         """The row's width with nothing shortened."""
         mark, kid, sub, right = self.parts(o, head)
@@ -258,7 +262,7 @@ class TaskRowDelegate(QStyledItemDelegate):
         name = o.label if name_w <= name_room else fit_title(o.label, name_room, fn.horizontalAdvance,
                                                                   lambda t, w: fn.elidedText(t, Qt.TextElideMode.ElideRight, int(w)))
         p.setFont(self.name_font(o, head))
-        p.setPen(QColor(tokens.colour("text")))
+        p.setPen(QColor(self.ink(o)))
         p.drawText(QPoint(left, base), name)
         if sub_room:
             shown = sub if sub_w <= sub_room else fs.elidedText(sub, Qt.TextElideMode.ElideMiddle, sub_room)

@@ -85,6 +85,14 @@ SIZE = {
     # lane D, release 5.200: a task's preview on hover, its width and how far it stands off the row it's beside
     "preview_width": 280,
     "preview_gap": 6,
+    # lane D, release 5.268: the capture window's top line (the design workspace's notes-tasks-plan.md, release E, decisions
+    # 1300 to 1304): the type switch's padding and segment height, the task box's height, a crumb's, and its list's width
+    "switch_pad": 2,
+    "switch_segment": 32,
+    "task_box": 36,
+    "crumb": 24,
+    "crumb_max": 240,
+    "task_box_list": 430,
 }
 
 
@@ -647,6 +655,21 @@ QFrame#sortRow[done="true"] QLabel { color: $text3; }
 QFrame#sortDone { background: $head; border: none; border-radius: ${radius_s}px; }
 QWidget#sortList { background: $content; }
 QScrollArea#sortScroll { background: $content; border: none; }
+/* release 5.268 (the design workspace's notes-tasks-plan.md, release E, decisions 1300 to 1305), lane D: the capture window's
+   top line. The type switch draws its own track and segments (ui/type_switch.py); the task box is a field, its accent edge
+   when it has the cursor, with the chain picked as crumbs in it, a task to make dashed; its list is the # list's. */
+QLabel#joinWord { color: $text3; }
+QFrame#taskBox { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; }
+QFrame#taskBox[focused="true"] { border: 2px solid $accent; }
+QLineEdit#taskBoxEdit, QLineEdit#taskBoxEdit:focus { border: none; background: transparent; padding: 0; min-height: 24px; max-height: 24px; }
+QLabel#crumb { background: $sunken; color: $text; border: 1px solid transparent; border-radius: ${radius_s}px; padding: 0 8px; }
+QLabel#crumb[make="true"] { background: $info_bg; color: $accent; border: 1px dashed $stroke_strong; }
+QLabel#crumb[ghost="true"] { background: transparent; color: $text3; border: 1px dashed $stroke_strong; }
+QLabel#crumbSep, QLabel#crumbNote { color: $text3; }
+QFrame#chainCard { background: $content; border: 1px solid $stroke; border-radius: ${radius}px; }
+QLineEdit#chainName { border: 1px solid transparent; background: transparent; padding: 0 2px; min-height: 22px; max-height: 22px; }
+QLineEdit#chainName:focus { border: 1px solid $accent; background: $content; padding: 0 2px; }
+QLabel#chainUnder { color: $text3; font-size: ${caption}pt; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */

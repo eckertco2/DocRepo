@@ -663,6 +663,8 @@ class ChipPicker(QWidget):
         self._options = options
         self._create_text = create_text
         self._chips: list[Chip] = []
+        #: Its narrow and wide widths, when it fits itself (``fit_widths``); None keeps whatever width it's given.
+        self._widths: tuple[int, int] | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
@@ -685,6 +687,17 @@ class ChipPicker(QWidget):
         layout.addWidget(self.box)
         layout.addWidget(self.list)
         self.box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+
+    def fit_widths(self, narrow: int, wide: int) -> None:
+        """Narrow while nothing's picked and the box hasn't the keyboard, wide once it has either (release 5.268, the
+        capture window's top line: its Agenda as small as board A draws it, so the task box has the room)."""
+        self._widths = (narrow, wide)
+        self._fit()
+
+    def _fit(self) -> None:
+        if self._widths is not None:
+            narrow, wide = self._widths
+            self.setFixedWidth(wide if self._chips or self.edit.hasFocus() else narrow)
 
     # ---- the chips ----
     def chips(self) -> list[Chip]:
@@ -723,6 +736,7 @@ class ChipPicker(QWidget):
             self._flow.insert_widget(i, button)  # before the search box, which stays last
             button.show()
         self.box.updateGeometry()
+        self._fit()
 
     def _chip_widget(self, i: int, chip: Chip) -> QWidget:
         """A chip: a click takes it off."""
@@ -761,10 +775,12 @@ class ChipPicker(QWidget):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         if watched is self.edit:
             if event.type() == event.Type.FocusIn:
+                self._fit()
                 self._suggest()
             elif event.type() == event.Type.FocusOut:
                 if not self.list.underMouse():
                     self.list.hide()
+                self._fit()
             elif event.type() == event.Type.KeyPress and isinstance(event, QKeyEvent):
                 key = event.key()
                 if key in (Qt.Key.Key_Down, Qt.Key.Key_Up) and self.list.isVisible():

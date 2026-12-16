@@ -327,6 +327,7 @@ class ItemCards(QFrame):
     changed = Signal(str, str, object)
     go = Signal(int)
     open_capture = Signal(str)  # an email's capture, from its Already captured line (release 5.93)
+    chain_renamed = Signal(int, str)  # a chain's task to make renamed on its card (release 5.268): its place, its new name
 
     def __init__(self) -> None:
         super().__init__(objectName="items")
@@ -340,6 +341,13 @@ class ItemCards(QFrame):
         self.count = QLabel(objectName="hint")
         head.addWidget(self.count)
         lay.addLayout(head)
+        # The task box's chain (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1305): a card for
+        # each task to make, the lowest first, before the text's tiles: its name, which renames it, and where it goes.
+        self.chain_box = QVBoxLayout()
+        self.chain_box.setSpacing(6)
+        lay.addLayout(self.chain_box)
+        self.chain_cards: list[QFrame] = []
+        self._chain_shown: list[tuple[int, str, str]] = []
         self.cards_box = QVBoxLayout()
         self.cards_box.setSpacing(6)
         lay.addLayout(self.cards_box)
@@ -385,6 +393,35 @@ class ItemCards(QFrame):
         self.before_box.setSpacing(4)
         lay.insertLayout(lay.indexOf(self.hint), self.before_box)
         self.before_notes: list[QLabel] = []
+
+    def show_chain(self, cards: list[tuple[int, str, str]]) -> None:
+        """The chain's tasks to make (release 5.268, decision 1305), as ``TaskBox.cards`` gives them: (its place, its name,
+        where it goes). Each card's name is a field, whose edit renames its task to make; "under …" is its second line. No
+        Due, Who or Today: those are set on the task after Save. Not rebuilt while one is being renamed."""
+        if cards == self._chain_shown or any(c.isAncestorOf(self.focusWidget() or self) for c in self.chain_cards):
+            return
+        for card in self.chain_cards:
+            _take_out(self.chain_box, card)
+        self.chain_cards = []
+        for index, name, where in cards:
+            card = QFrame(objectName="chainCard")
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(10, 6, 10, 6)
+            cl.setSpacing(1)
+            edit = QLineEdit(name, objectName="chainName")
+            edit.setFrame(False)
+            edit.setAccessibleName("A task to make")
+            edit.setToolTip("A task Save makes: type to rename it")
+            edit.editingFinished.connect(lambda e=edit, i=index: self.chain_renamed.emit(i, e.text()))
+            cl.addWidget(edit)
+            cl.addWidget(QLabel(where, objectName="chainUnder"))
+            self.chain_box.addWidget(card)
+            self.chain_cards.append(card)
+        self._chain_shown = list(cards)
+        if cards and self.property("empty"):
+            self.setProperty("empty", False)
+            self.style().unpolish(self)
+            self.style().polish(self)
 
     def editing(self) -> bool:
         """Whether a card's title or due date has the keyboard: the cards aren't rebuilt under you."""
@@ -455,7 +492,7 @@ class ItemCards(QFrame):
             "<b>#Rigging plan</b> files a note to that task, and <b>**closed,</b>, <b>**u,</b>, <b>**n,</b>, <b>**t,</b>, <b>**decision,</b> "
             "or <b>**event,</b> say what a line is. <b>**due, 5 Nov.</b> or <b>**key date, trial run 1 to 5 Dec, plant activity.</b> fills in "
             "a field: any field, by its name. Type @ or # for a list.")
-        empty = not its and said is None and not self.unread_cards and not self.people_ticks
+        empty = not its and said is None and not self.unread_cards and not self.people_ticks and not self._chain_shown
         if self.property("empty") != empty:
             self.setProperty("empty", empty)
             self.style().unpolish(self)
