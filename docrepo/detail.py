@@ -271,6 +271,17 @@ class Edged:
             self.run = []
 
 
+def write_line_html(task: str, title: str) -> str:
+    """The write line under the acting task's lines in the work window's All notes (release 5.269, the design workspace's
+    ``docs/mods/notes-tasks-plan.md``, release M, CW10: decision 1309): "Write in Seal inventory's notes", in the small size
+    and the third grey with the pencil, as release 5.266's Add a heading line is drawn. Its link, ``notesgo:<task>:end``,
+    writes at the end of the task's page, the caret at the end of its last line (``Workspace.edit_in_place``)."""
+    words = f"Write in {title}'s notes"
+    tip = "Write at the end of its notes page, here in place (Enter does too); Alt+Left comes back"
+    return (f'<p class="nl" style="margin-top: 10px; margin-bottom: 6px"><a href="notesgo:{esc(task)}:end" title="{esc(tip)}">'
+            f'<img src="lk:edit" width="14" height="14" style="vertical-align: middle"> <span class="rel">{esc(words)}</span></a></p>')
+
+
 def box(inner: str, cls: str = "box") -> str:
     """HTML inside a full-width box of class ``cls``."""
     return f'<table width="100%" cellspacing="0" cellpadding="7"><tr><td class="{cls}">{inner}</td></tr></table>'

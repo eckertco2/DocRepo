@@ -1,7 +1,10 @@
 """Release 5.202 in the browse window, offscreen (the design workspace's notes history plan, decisions 897 to 900): the
 workspace opens on its project's notes, read only, this task's own lines under a soft edge; a double-click on one writes
 there in place, Alt+Left back; the switch Project · All notes · This page, kept per task apart from the task page's.
-``test_project_notes.py`` has the rest, without Qt. Over the workspace's made-up work (``workspace_example``)."""
+Since release 5.269 (the design workspace's notes-tasks-plan.md, release M: CW9 to CW11, decisions 1308 to 1310) one click
+on its own lines writes there, the caret at the word clicked and the line kept at its height; the write line and Enter
+write at the end of its page. ``test_project_notes.py`` has the rest, without Qt. Over the workspace's made-up work
+(``workspace_example``)."""
 from __future__ import annotations
 
 import json
@@ -10,20 +13,21 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import colours, db, edits  # noqa: E402
+from docrepo import colours, db, edits, tasks, topics  # noqa: E402
 from docrepo import workspace as ws  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
-from docrepo.save import add_quick_task  # noqa: E402
+from docrepo.save import CaptureDraft, NewTaskFields, add_quick_task, save_capture  # noqa: E402
 from docrepo.ui import tokens  # noqa: E402
 from docrepo.ui import workspace as workspace_ui  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
+from docrepo.ui.task_pane import LineClick  # noqa: E402
 from workspace_example import AT, make  # noqa: E402
 
 SETTINGS = Settings(me="P001")
@@ -231,3 +235,304 @@ def test_the_edge_is_lane_cs_rule_in_both_themes(qapp):
     lane = tokens._CSS.template.split("/* ---- lane C (the pages) ---- */")[1].split("/* ---- end lane C ---- */")[0]
     assert ".ownedge { background-color: $own_edge; }" in lane
     assert set(colours.THEMES) == {"light", "dark"} and all("own_edge" in t for t in colours.THEMES.values())
+
+
+# ---- one click writes (release 5.269, release M: CW9 to CW11, decisions 1308 to 1310) ----
+def line_of(view, words: str):
+    """The block of All notes (or a page) whose line says ``words``."""
+    b = view.document().begin()
+    while b.isValid() and words not in b.text():
+        b = b.next()
+    assert b.isValid(), words
+    return b
+
+
+def spot(view, words: str, at: str = "", step: int = 2) -> QPoint:
+    """A point on the viewport inside the line saying ``words``: ``step`` characters into the first ``at`` on it (its
+    middle with no ``at``)."""
+    b = line_of(view, words)
+    i = (b.text().index(at) + step) if at else len(b.text()) // 2
+    c = QTextCursor(b)
+    c.setPosition(b.position() + i)
+    r = view.cursorRect(c)
+    return QPoint(r.x() + 2, r.center().y())
+
+
+def click(view, p: QPoint, mods=Qt.KeyboardModifier.NoModifier) -> None:
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, mods, p)
+    settle()
+
+
+def caret(w) -> tuple[str, int]:
+    c = w.pane.notes.textCursor()
+    return c.block().text(), c.positionInBlock()
+
+
+def screen_y(view, p: QPoint) -> int:
+    return view.viewport().mapToGlobal(p).y()
+
+
+def caret_y(w) -> int:
+    notes = w.pane.notes
+    return notes.viewport().mapToGlobal(notes.cursorRect().center()).y()
+
+
+def test_a_click_on_its_own_lines_writes_there_the_caret_at_the_word_clicked(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    assert view.writes_for == work.crane
+    line = "Crane vendor's booking page: https://crane.example.com/booking"
+    click(view, spot(view, "Crane vendor's booking page", "booking"))  # the first "booking", not the link's
+    assert workspace_ui.opened(browse) is w and not w.pane.all_mode and w.pane.task_id == work.crane
+    text, at = caret(w)
+    assert text.startswith("Crane vendor's booking page") and at == line.index("booking") + 2  # the word on the line twice
+    assert not w.pane.notes.textCursor().hasSelection() and w.pane.notes.hasFocus()
+    assert "to write in here" in w.pane.banner.text() and w.came_from_notes[0] == "project"
+    assert db.get_state(browse.conn, ws.NOTES_KEY + work.crane) is None  # only for the while
+
+
+def test_the_clicked_line_keeps_its_height_and_alt_left_comes_back_to_the_same_scroll(setup):
+    browse, work = setup
+    conn, root, fs = browse.conn, browse.ctx.data_root, browse.ctx.fs
+    page = browse.model().pages[work.crane]
+    steps = "\n".join(f"Lift plan step {n}: check the slings and shackles" for n in range(1, 41))
+    edits.save_page(conn, root, fs, work.crane, steps + "\n" + page, AT)  # a long page, so there's room to scroll it
+    browse.refresh()
+    w = opened(browse, work.crane)
+    w.window().resize(1280, 700)
+    settle()
+    view, bar = w.pane.all_view, w.pane.verticalScrollBar()
+    w.pane.scroll_to_anchor(topics.band_anchor(work.crane))
+    settle()
+    p = spot(view, "Lift plan step 30:", "shackles")
+    y, scroll = screen_y(view, p), bar.value()
+    assert 0 < view.viewport().mapTo(w.pane.viewport(), p).y() < w.pane.viewport().height()  # on the screen
+    click(view, p)
+    assert not w.pane.all_mode
+    text, at = caret(w)
+    assert text.startswith("Lift plan step 30:") and at == text.index("shackles") + 2
+    assert abs(caret_y(w) - y) <= 3  # where it was clicked
+    QApplication.sendEvent(w, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Left, Qt.KeyboardModifier.AltModifier))
+    w.back()
+    settle()
+    assert w.pane.all_mode and bar.value() == scroll
+
+
+def test_a_drag_selects_and_doesnt_write(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    a, b = spot(view, "Crane vendor's booking page", "Crane", 0), spot(view, "Crane vendor's booking page", "page", 2)
+    QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, a)
+    for x in range(a.x() + 6, b.x() + 1, 6):
+        QTest.mouseMove(view.viewport(), QPoint(x, a.y()), 5)
+    QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b, 5)
+    settle()
+    assert w.pane.all_mode and view.textCursor().selectedText().startswith("Crane vendor")
+
+
+FORM = "https://crane.example.com/form"
+
+
+def with_a_link(browse, work) -> None:
+    """A line on the crane's page with a link on its words (release 5.257)."""
+    conn, root, fs = browse.conn, browse.ctx.data_root, browse.ctx.fs
+    page = browse.model().pages[work.crane]
+    edits.save_page(conn, root, fs, work.crane, page + f'\nThe <a href="{FORM}">booking form</a> is filled in', AT)
+    browse.refresh()
+
+
+def test_a_click_on_a_link_in_its_own_lines_follows_it_and_ctrl_click_doesnt_write(setup):
+    browse, work = setup
+    with_a_link(browse, work)
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    followed: list[str] = []
+    w.on_link = followed.append  # the link's address, as All notes' click gives it (the browser isn't started)
+    href = view.anchorAt(spot(view, "booking form is filled", "form", 1))
+    assert href.startswith("openurl:")
+    click(view, spot(view, "booking form is filled", "form", 1))
+    assert followed == [href] and w.pane.all_mode
+    click(view, spot(view, "Crane vendor's booking page", "booking"), Qt.KeyboardModifier.ControlModifier)
+    click(view, spot(view, "Crane vendor's booking page", "booking"), Qt.KeyboardModifier.ShiftModifier)
+    assert w.pane.all_mode and followed == [href]
+
+
+def test_a_click_on_another_tasks_line_doesnt_write_and_its_double_click_still_edits_there(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    before = browse.sel
+    click(view, spot(view, "Fan deck is worse"))
+    assert w.pane.all_mode and browse.sel == before and w.came_from_notes is None
+    double_click(view, "Fan deck is worse")
+    assert browse.sel == ("task", work.kickoff) and w.pane.all_mode
+
+
+def test_a_double_click_on_its_own_lines_does_what_the_click_does(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    QTest.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                      spot(view, "Crane vendor's booking page", "vendor's"))
+    settle()
+    text, at = caret(w)
+    assert not w.pane.all_mode and at == text.index("vendor's") + 2
+
+
+def test_the_rest_of_a_double_click_whose_click_wrote_picks_no_word(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    p = spot(view, "Crane vendor's booking page", "booking")
+    point = view.viewport().mapToGlobal(p)
+    click(view, p)
+    notes = w.pane.notes
+    here, sel = caret(w), browse.sel
+    QTest.mouseDClick(notes.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, notes.viewport().mapFromGlobal(point))
+    settle()
+    assert not notes.textCursor().hasSelection() and caret(w) == here  # without it, the page would pick "booking"
+    QTest.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, p)  # All notes, hidden: nothing
+    settle()
+    assert browse.sel == sel and not w.pane.all_mode and caret(w) == here
+
+
+def test_the_pointer_is_the_text_cursor_over_its_own_lines_and_the_arrow_elsewhere(setup):
+    browse, work = setup
+    with_a_link(browse, work)
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    port = view.viewport()
+
+    def shape(p: QPoint):
+        QTest.mouseMove(port, p)
+        settle()
+        return port.cursor().shape()
+
+    assert shape(spot(view, "Crane vendor's booking page", "vendor's")) == Qt.CursorShape.IBeamCursor
+    assert shape(spot(view, "Fan deck is worse")) == Qt.CursorShape.ArrowCursor
+    assert shape(spot(view, "Crane vendor's booking page", "vendor's")) == Qt.CursorShape.IBeamCursor
+    assert shape(spot(view, "booking form is filled", "form", 1)) == Qt.CursorShape.PointingHandCursor
+
+
+def write_words(w) -> str:
+    return f"Write in {browse_title(w)}'s notes"
+
+
+def browse_title(w) -> str:
+    return w.browse.model().task(w.acting).title
+
+
+def test_the_write_line_ends_its_band_by_topic_and_by_meeting_and_ends_all_notes_by_day(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    words = write_words(w)
+    assert words == "Write in Crane for the fan lift's notes"
+    for group in ("topic", "meeting"):
+        w.pane.group_buttons[group].click()
+        settle()
+        text = w.pane.all_view.toPlainText()
+        assert text.count(words) == 1
+        # After its own lines, before the next band (Rig the east cell first, under it).
+        assert text.index("Crane vendor's booking page") < text.index(words) < text.index("Crane for the fan lift ›"), group
+    w.pane.group_buttons["day"].click()
+    settle()
+    assert w.pane.all_view.toPlainText().rstrip().endswith(words)  # By day, the newest last
+    w.pane.group_buttons["topic"].click()
+    w.state.notes_folded = {work.crane}  # its band folded: its lines aren't in view
+    w.render()
+    assert w.pane.all_view.toPlainText().rstrip().endswith(words)
+
+
+def test_the_write_line_and_enter_write_at_the_end_of_its_page(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    click(view, spot(view, words := write_words(w), "Write", 2))  # the write line is a link
+    notes = w.pane.notes
+    assert not w.pane.all_mode and notes.hasFocus() and "to write in here" in w.pane.banner.text()
+    c = notes.textCursor()
+    assert c.atBlockEnd() and c.block().text().startswith("Crane vendor's booking page")  # its last line that shows
+    b = c.block().next()
+    while b.isValid():
+        assert notes.hidden_here(b)  # nothing after it shows (a Log progress update's block is left out)
+        b = b.next()
+    w.back()
+    settle()
+    assert w.pane.all_mode and words in view.toPlainText()
+    view.setFocus()
+    QTest.keyClick(view, Qt.Key.Key_Return)
+    settle()
+    assert not w.pane.all_mode and notes.textCursor().atBlockEnd() and notes.textCursor().block().text().startswith("Crane vendor's")
+    w.back()
+    settle()
+    w.setFocus()  # the keyboard on the window itself, as it opens
+    QTest.keyClick(w, Qt.Key.Key_Enter, Qt.KeyboardModifier.KeypadModifier)
+    settle()
+    assert not w.pane.all_mode
+
+
+def test_enter_on_a_link_chosen_by_tab_follows_it(setup):
+    browse, work = setup
+    w = opened(browse, work.crane)
+    view = w.pane.all_view
+    followed: list[str] = []
+    w.on_link = followed.append
+    view.setFocus()
+    QTest.keyClick(view, Qt.Key.Key_Tab)  # Qt picks All notes' first link
+    chosen = view.link_chosen()
+    assert chosen
+    QTest.keyClick(view, Qt.Key.Key_Return)
+    settle()
+    assert followed == [chosen] and w.pane.all_mode
+
+
+def test_a_task_with_nothing_in_view_has_the_write_line_at_the_end_and_writes_on_its_empty_page(setup):
+    browse, work = setup
+    conn, root, fs = browse.conn, browse.ctx.data_root, browse.ctx.fs
+    beam = save_capture(conn, root, fs, SETTINGS, CaptureDraft(content="Order the lifting beam", types={"new_task"},
+                                                               new_task=NewTaskFields(title="Order the lifting beam")), AT).created_task
+    tasks.add_parent(conn, beam, work.project, at=AT, via="test")
+    browse.refresh()
+    w = opened(browse, beam)
+    view = w.pane.all_view
+    assert w.notes_shown(browse.model()) == ("project", work.project)
+    assert view.toPlainText().rstrip().endswith("Write in Order the lifting beam's notes")
+    click(view, spot(view, "Write in Order the lifting beam's notes", "Write", 2))
+    notes = w.pane.notes
+    assert not w.pane.all_mode and w.pane.task_id == beam and notes.hasFocus()
+    QTest.keyClicks(notes, "Beam rated for 12 t")
+    notes.save_now()
+    assert "Beam rated for 12 t" in browse.model().pages.get(beam, "")
+
+
+def test_the_task_pages_all_notes_doesnt_write_on_a_click(setup):
+    browse, work = setup
+    browse.go_task(work.crane)
+    settle()
+    browse._set_notes_mode("all")
+    settle()
+    view = browse.task_pane.all_view
+    assert view.writes_for == "" and "Write in" not in view.toPlainText()
+    click(view, spot(view, "Crane vendor's booking page", "booking"))
+    assert browse.task_pane.all_mode
+
+
+def test_the_caret_goes_to_the_same_place_in_the_same_words():
+    line = "Crane vendor's booking page: https://crane.example.com/booking"
+    shown = "\u2022  Crane  vendor's booking \ufffcpage: https://crane.example.com/booking"  # a bullet, spaces, a picture
+    assert workspace_ui.place_in_line(line, LineClick(shown, shown.index("booking") + 1, 0, QPoint())) == line.index("booking") + 1
+    assert workspace_ui.place_in_line(line, LineClick(shown, shown.rindex("booking"), 0, QPoint())) == line.rindex("booking")
+    assert workspace_ui.place_in_line(line, LineClick(shown, len(shown), 0, QPoint())) == len(line)
+    assert workspace_ui.place_in_line(line, LineClick(shown, 0, 0, QPoint())) == 0  # before the bullet: the first word
+    assert workspace_ui.place_in_line(line, None) == len(line)
+    assert workspace_ui.place_in_line(line, LineClick("Other words", 3, 0, QPoint())) == len(line)  # not the same: its end
+    assert workspace_ui._words(shown) == " ".join(shown.replace("\ufffc", "").split()).lstrip("•◦▪‣-*☐☑✓ ")
+
+
+def test_the_write_line_goes_before_projects_inside_by_day():
+    html = '<p>Tue 3 Nov</p><p class="anday"><a name="inner"><span class="anday">Projects inside</span></a></p><p>Pump skid</p>'
+    put = workspace_ui._put_before(html, "inner", "<p>W</p>")
+    assert put == '<p>Tue 3 Nov</p><p>W</p><p class="anday"><a name="inner"><span class="anday">Projects inside</span></a></p><p>Pump skid</p>'
+    assert workspace_ui._put_before("<p>Tue 3 Nov</p>", "inner", "<p>W</p>") == "<p>Tue 3 Nov</p><p>W</p>"  # none: at the end
