@@ -267,13 +267,13 @@ def cursor_to(window, line: int) -> None:
 def test_one_hash_task_fills_the_task_picker(window):
     type_text(window, "#Installation\nCrane booked for Tuesday.")
     assert window.task == INSTALLATION and window.task_auto
-    assert window.task_button.text().endswith("Installation  (from #)")
+    assert window.task_box.text().endswith("Installation  (from #)")
     assert "adds this to the notes of <b>Installation</b>, under <b>Thu 8 Oct 2026</b>" in window.does.text()  # release 5.69
     assert window.item_cards.cards == []  # the heading's lines are the capture's own note, not an item
     type_text(window, "#Rigging plan\nSling approved.")  # the # changed: the picker follows
     assert window.task == RIGGING
     type_text(window, "#Installation\nCrane booked.\n#Rigging plan\nSling approved.")  # a second # task: no task, a split
-    assert window.task is None and window.task_button.text() == "None: split by #task"
+    assert window.task is None and window.task_box.text() == "None: split by #task"
     assert window.does.text() == "Save splits this by #task: a part on the notes of <b>Installation</b> and a part on the notes of <b>Rigging plan</b>."
     type_text(window, "Crane booked.")  # the # gone: no task
     assert window.task is None and not window.task_auto

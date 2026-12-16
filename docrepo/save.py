@@ -292,6 +292,11 @@ class CaptureDraft:
     #: Waiting on a reply picked in a State list (release 5.166, decision 762): who the saved task (the new task, else the
     #: updated one) waits on, by person ID; None when it wasn't picked. The wait's follow-up is the task's Reminder.
     waiting_on: list[str] | None = None
+    #: A chain of tasks to make (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1305): their
+    #: titles, top down, typed in the capture window's task box. Save makes them first, in its one transaction, the top
+    #: one under ``task`` (top level when it's None), each next one under the one before; the capture then acts on the
+    #: lowest as its picked task: a note goes on it, a new task goes under it. An update has no chain.
+    chain: list[str] = field(default_factory=list)
 
     def words(self) -> str:
         """The content text's words, without its marks: what titles, descriptions and Parse and populate read."""
@@ -306,11 +311,15 @@ class CaptureDraft:
     def agenda_shown(self) -> bool:
         """Add to agenda applies with New task, with Update on a picked task, or with no task picked, and to each capture
         a split note makes."""
-        return "new_task" in self.types or ("update" in self.types and bool(self.task)) or not self.task or self.split_part
+        return ("new_task" in self.types or ("update" in self.types and bool(self.task)) or (not self.task and not self.chain)
+                or self.split_part)
 
     def own_task(self) -> str | None:
         """The capture's own task, whose page its note goes on: a note's or an update's picked task, not a new task's
-        parent, nor a meeting's (items.read's ``own``)."""
+        parent, nor a meeting's (items.read's ``own``). None while a chain's tasks are still to make: the lowest is its own
+        once Save makes it (release 5.268)."""
+        if self.chain:
+            return None
         return self.task if self.task and not self.meeting and ("new_task" not in self.types or "update" in self.types) else None
 
 
@@ -347,6 +356,8 @@ class SaveResult:
     #: The documents whose saved file this save replaced (release 5.206, decision 917): each old one is in its task's
     #: ``Files\_old versions``.
     replaced: list[str] = field(default_factory=list)
+    #: The tasks a chain made (release 5.268, decision 1305), top down: the capture's picked task is the last.
+    chain_made: list[str] = field(default_factory=list)
 
 
 #: The reason a capture undone after its save is discarded with (release 5.91).
@@ -356,11 +367,12 @@ UNDONE = "undone"
 def can_undo(r: SaveResult) -> bool:
     """Whether Save's Undo can take a save back whole (release 5.91): a capture that made no task, changed no field, put
     nothing on an agenda, made no items, wasn't split, discussed nothing and replaced no saved file (release 5.206: the
-    old one is in ``_old versions``, which discarding the capture wouldn't undo). Discarding it then leaves nothing behind
-    but the capture in the Discarded view. A save that did more has no Undo: the owner's choice on what it should take
-    back is still to make."""
+    old one is in ``_old versions``, which discarding the capture wouldn't undo) and made no chain's tasks (release 5.268).
+    Discarding it then leaves nothing behind but the capture in the Discarded view. A save that did more has no Undo: the
+    owner's choice on what it should take back is still to make."""
     return bool(r.capture_id) and not (r.created_task or r.updated_task or r.changes or r.agenda_targets or r.items or r.parts
-                                       or r.discussed or r.noted_on or r.filed_capture or r.added_people or r.replaced)
+                                       or r.discussed or r.noted_on or r.filed_capture or r.added_people or r.replaced
+                                       or r.chain_made)
 
 
 def meeting_case(model: Model, task_id: str | None) -> str:
@@ -545,7 +557,7 @@ def split_parts(draft: CaptureDraft, reading: items.Reading, read_part: Callable
     """A note that names several # tasks, with no task picked and outside meeting notes, as one draft per task, then one
     for the lines and files under no # task, when there are any (decisions 29 and 30). None when it isn't split.
     ``read_part`` reads a part's items, so the item cards' changes carry over to them."""
-    if draft.task or draft.meeting or draft.from_capture or draft.split_part or draft.types != {"note"}:
+    if draft.task or draft.chain or draft.meeting or draft.from_capture or draft.split_part or draft.types != {"note"}:
         return None
     if len(items.named_tasks(reading)) < 2:
         return None
@@ -631,6 +643,8 @@ def _save_split(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
 
 def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, draft: CaptureDraft, at: datetime) -> SaveResult:
     """Save what's in the capture window. Raises SaveError, changing nothing, if something is missing."""
+    if draft.chain:
+        return _save_chain(conn, data_root, fs, settings, draft, at)
     if draft.from_capture:
         draft.types = {"new_task"}
     for row in draft.files:
@@ -1058,6 +1072,41 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     if moved:
         result.message += f" {moved}"
     log.info("capture %s saved: %s", capture_id or "(none kept)", _log_line(draft, result, targets, [d for d, _, _ in documents]))
+    return result
+
+
+def _save_chain(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, draft: CaptureDraft, at: datetime) -> SaveResult:
+    """A capture on a chain of tasks to make (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision
+    1305): the tasks are made top down, each with its title only and no capture of its own, the top one under the
+    draft's task (top level with none), each next one under the one before; then the capture is saved as if the lowest
+    were picked. All in one transaction: Save's own joins it, so a failure anywhere, before or after the tasks are made,
+    makes none of them."""
+    names = [" ".join(n.split()) for n in draft.chain]
+    if any(not n for n in names):
+        raise SaveError("A task to make needs a name.", "task")
+    if "update" in draft.types:
+        raise SaveError("An update is to a task that's there: pick it in the task box.", "task")
+    if draft.from_capture:
+        raise SaveError("Make it a task makes one task: pick its parent in the task box.", "task")
+    top = draft.task
+    if top and conn.execute("SELECT 1 FROM tasks WHERE id = ?", (top,)).fetchone() is None:
+        raise SaveError(f"There's no task {top}.", "task")
+    made: list[str] = []
+    with transaction(conn):
+        parent = top
+        for name in names:
+            parent = tasks.create_task(conn, settings, title=name, at=at, created_by="Capture window", parents=[parent] if parent else [])
+            made.append(parent)
+        result = save_capture(conn, data_root, fs, settings, replace(draft, task=made[-1], chain=[]), at)
+    result.chain_made = made
+    titles = {top: tasks.get_task(conn, top).title} if top else {}
+    said = []
+    for i, (task_id, name) in enumerate(zip(made, names, strict=True)):
+        above = names[i - 1] if i else titles.get(top)
+        said.append(f"{name} ({task_id}), " + (f"under {above}" if above else "at the top level"))
+    # Each part has a comma of its own, so the last is joined with ", and".
+    result.message = f"Made {said[0] if len(said) == 1 else ', '.join(said[:-1]) + ', and ' + said[-1]}. " + result.message
+    log.info("chain made: %s", ", ".join(made))
     return result
 
 

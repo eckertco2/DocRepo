@@ -595,7 +595,7 @@ def test_a_quick_task_from_the_capture_window(window, ctx):
 
     window.open_with_hotkey("today")  # Ctrl+Shift+D
     assert window.types == {"new_task"} and window.today_on and window._quick()
-    assert window.task_button.text() == "None: a quick task, under Quick tasks"
+    assert window.task_box.text() == "None: a quick task, under Quick tasks"
     assert "a quick task, under <b>Quick tasks</b>" in window.does.text()
     window.title.setText("Order seal kits")
     window.save()
@@ -611,7 +611,7 @@ def test_new_task_with_today_ticked_by_hand_is_an_ordinary_task_on_today(window,
     window.show_capture(mode="new_task")
     window._alt_today()
     assert window.types == {"new_task"} and window.today_on and not window._quick()
-    assert window.task_button.text() == "None: a new top-level task" and "a top-level task" in window.does.text()
+    assert window.task_box.text() == "None: a new top-level task" and "a top-level task" in window.does.text()
     window.title.setText("Order gasket kits")
     window.save()
     m = Model(ctx.conn)

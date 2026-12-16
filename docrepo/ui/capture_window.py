@@ -1,7 +1,7 @@
 """The capture window: the hotkey window where everything enters DocRepo.
 
-Top to bottom: the task picker, the capture types (Note, New task, Update) with
-Agenda and Today beside them, a line saying what Save will do, then the title
+Top to bottom: the top line (release 5.268: the type switch, the task box, Today and Agenda), a line saying what Save
+will do, then the title
 (New task only) and the content text, with what Parse and populate found beside
 them, then the files, Copy prompt and the summary, and the New task and Update
 fields. A "?" button opens the mods log. Esc closes the window, and anything
@@ -35,13 +35,14 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QCursor,
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
+    QKeyEvent,
     QKeySequence,
     QShortcut,
     QTextBlockFormat,
@@ -70,7 +71,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import captures, conversations, diagnose, drafts, edits, items, key_dates, meeting_topics, msg, notes_page, outlook, timeline, topics
+from docrepo import captures, conversations, current, diagnose, drafts, edits, items, key_dates, meeting_topics, msg, notes_page, outlook, timeline, topics
 from docrepo.dates import short, workday_numbers
 from docrepo.duplicates import REPLACE, USE
 from docrepo.db import RECURRENCES, STATES
@@ -109,7 +110,7 @@ from docrepo.save import (
 )
 from docrepo.schedule import is_open, length_of, start_of, week_of
 from docrepo.tasks import KeyDateRow, hours_values, stated
-from docrepo.ui import capture_facts, confirm, text_pictures, tokens
+from docrepo.ui import capture_facts, confirm, text_pictures, tile_edit, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
@@ -133,8 +134,10 @@ from docrepo.ui.palette import GLOSSARY_LOOKUP, RECENT_CAPTURES, Command, Comman
 from docrepo.ui.rich_edit import KEYS as FORMAT_KEYS, FormatBar, RichEdit
 from docrepo.ui.style import style_sheet
 from docrepo.ui.task_forms import BAD_DURATION, HoursRow, days_valid, typed_days
+from docrepo.ui.task_box import TaskBox
 from docrepo.ui.task_list import projects_first, subtask_options, task_mark
-from docrepo.ui.task_picker import TaskPicker, full_path, path_text
+from docrepo.ui.task_picker import TaskPicker, path_text
+from docrepo.ui.type_switch import TYPES, TypeSwitch
 from docrepo.ui.widgets import (
     Chip,
     ChipPicker,
@@ -199,8 +202,13 @@ CONTENT_PLACEHOLDER = "Type a note. @name makes a task, #task files it on a task
 MEETING_PLACEHOLDER = "Discussion or meeting notes. @name makes a task, #task files a line on a task, ** says what a line is: type ** for the list."
 #: The items' and the agenda's column, beside the content text.
 SIDE_WIDTH = 300
-#: The new look's shortest window: it grows with the content, up to most of the screen.
-MIN_HEIGHT = 380
+#: The top line's Agenda: narrow while it's empty and hasn't the keyboard, as wide as before (220) once it has either
+#: (release 5.268, ``ChipPicker.fit_widths``): its "Agenda" hint shows whole, and the task box has the room.
+AGENDA_NARROW = 132
+AGENDA_WIDE = 220
+#: The content text's least height, in lines of its font (release 5.268, decision 1306): the window opens small, with
+#: room for this many, and grows as the text does, up to most of the screen.
+TEXT_LINES = 6
 #: The placeholder in the found list, before Parse and populate runs (shown with Show hints).
 #: More fields than this filled by Parse and populate, and each shows only its dot.
 MOST_FILLED = 2
@@ -335,6 +343,26 @@ class ContentEdit(RichEdit):
     #: Called with read_drop's answer when a drag comes in (release 5.33): an email or a file with no path on disk puts
     #: up the window's DropOverlay, for DocRepo's own drop target; files from File Explorer, its two zones (release 5.145).
     drag_entered: Callable[[str, list[str]], None] | None = None
+    #: Shift+Tab on a plain line goes back to the field before (release 5.268, decision 1303), as the capture window's Tab
+    #: order has it; the pinned window's box keeps Qt's own.
+    backtab_leaves = False
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        # Its size follows its words (release 5.268, decision 1306): the layout asks again whenever the text's height changes.
+        self.document().documentLayout().documentSizeChanged.connect(lambda _size: self.updateGeometry())
+
+    def least_height(self) -> int:
+        """Room for ``TEXT_LINES`` lines of its font, with its margins: its height when the window opens."""
+        frame = 2 * self.frameWidth() + self.contentsMargins().top() + self.contentsMargins().bottom()
+        return int(self.fontMetrics().lineSpacing() * TEXT_LINES + 2 * self.document().documentMargin()) + frame
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt's name
+        """As tall as its words (release 5.268, decision 1306), and at least ``TEXT_LINES`` lines: the window's ``_fit``
+        follows it, so the window grows and shrinks with the text, keeping its top, until the text scrolls."""
+        base = super().sizeHint()
+        frame = 2 * self.frameWidth() + self.contentsMargins().top() + self.contentsMargins().bottom()
+        return QSize(base.width(), max(self.least_height(), int(self.document().size().height()) + frame))
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt's name
         if kind := note_drag("enter", event.mimeData(), self.take_links):
@@ -458,7 +486,22 @@ class ContentEdit(RichEdit):
         if self.list_keys and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier and self.list_keys(event.key()):
             event.accept()
             return
+        if self.backtab_leaves and self._backtab_out(event):
+            event.accept()
+            return
         super().keyPressEvent(event)
+
+    def _backtab_out(self, event) -> bool:
+        """Shift+Tab where it does nothing in the text (release 5.268, decision 1303): not a list item, which it takes out a
+        level, not a tile, which it nests, and no list open. Qt would type a tab there when Windows sends Shift+Tab with
+        its tab character, so it goes back along the Tab order to the field before."""
+        back = event.key() == Qt.Key.Key_Backtab or (event.key() == Qt.Key.Key_Tab and event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if not back or event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
+            return False
+        block = self.textCursor().block()
+        if block.textList() is not None or (self.takes_tiles and tile_edit.is_tile(block)):
+            return False
+        return QWidget.focusNextPrevChild(self, False)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802
         super().focusOutEvent(event)
@@ -725,39 +768,51 @@ class CaptureWindow(QWidget):
         self.mods.back.connect(lambda: self.show_mods(False))
         self.pages.addWidget(self.mods)
 
-        # ---- row 1: what the capture is, Today and Agenda, then Meeting notes, Expand and the mods log ----
+        # ---- the top line: the type switch, the task box, Today and Agenda, then Meeting notes, Expand and the mods log ----
         self._build_type_row()
-        # ---- row 2: the task picker, with State beside it for an update, or the meeting's name ----
+        # ---- row 2: State for an update, or the meeting's name ----
         self._build_task_row()
         # ---- the title and the content text on the left; the agenda and the items beside them (M0042, release 5.8) ----
         self._build_editor()
+        self._set_tab_order()
 
     def _build_type_row(self) -> None:
-        """Row 1: what the capture is, Today and Agenda, then Meeting notes, Expand and the mods log (part of ``_build``, release 5.95)."""
+        """The top line (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1300): the type switch,
+        its join word, the task box taking the spare width, Today and Agenda, then the divider and the Meeting notes, Expand,
+        Pin and mods log buttons (part of ``_build``). It took the place of release 5.95's two rows' type boxes and task
+        button; meeting notes put their heading where the switch is."""
         b = self.body
         row1 = QHBoxLayout()
         row1.setSpacing(8)
-        types_box = self.types_box = QWidget(objectName="typeStrip")
-        types = QHBoxLayout(types_box)
-        types.setContentsMargins(2, 2, 2, 2)
-        types.setSpacing(2)
-        self.type_boxes: dict[str, QCheckBox] = {}
-        for key, label, letter in (("note", "Note", "N"), ("new_task", "New task", "T"), ("update", "Update", "U")):
-            box = QCheckBox(label, objectName="typeToggle")
-            tip(box, {"note": "Reference information, or a note on the picked task", "new_task": "A new task, from this text",
-                      "update": "An update to the picked task"}[key], f"Alt+{letter}")
-            box.clicked.connect(lambda checked, k=key: self.set_type(k, checked))
-            self.type_boxes[key] = box
-            types.addWidget(box)
-            types.addWidget(KeyBadge(f"Alt+{letter}"))
-            self.keytips.add(box, letter)
-        row1.addWidget(types_box)
+        # The type switch (decision 1301): the three tick boxes are its segments, kept as type_boxes.
+        self.type_switch = TypeSwitch()
+        self.types_box = self.type_switch  # what meeting notes hide, as they hid the type boxes
+        self.type_boxes: dict[str, QCheckBox] = self.type_switch.type_boxes
+        for key, _words, letter in TYPES:
+            self.keytips.add(self.type_boxes[key], letter)  # holding Alt still shows each one's letter
+        self.type_switch.chosen.connect(self.choose_type)
+        self.type_switch.ticked.connect(self.set_type)
+        self.type_switch.entered.connect(lambda: self.task_box.edit.setFocus(Qt.FocusReason.TabFocusReason))
+        self.type_switch.typed.connect(self._type_on)
+        row1.addWidget(self.type_switch)
         types_note = QLabel()
         row1.addWidget(InfoButton("types", types_note))
-        self.meeting_title = QLabel("Discussion or meeting notes", objectName="heading")  # release 5.170 (decision 794)  # meeting notes take the capture types' place
+        self.meeting_title = QLabel("Discussion or meeting notes", objectName="heading")  # release 5.170 (decision 794)  # meeting notes take the switch's place
         self.meeting_title.hide()
         row1.addWidget(self.meeting_title)
-        row1.addStretch(1)
+        self.join_word = QLabel("on", objectName="joinWord")  # "under" for New task: the task is its parent
+        row1.addWidget(self.join_word)
+        # The task box (decisions 1304 and 1305): typed in, its list the # list's rows, and a chain of tasks to make.
+        self.task_box = TaskBox(self, self.ctx.model, lambda: current.listed(self.ctx.conn, self.ctx.model()))
+        self.task_box.picked.connect(self._picked)
+        self.task_box.unpicked.connect(lambda: self.set_task(None, keep_update=True))
+        self.task_box.links_changed.connect(self._links_changed)
+        self.task_box.go_on.connect(self._after_box)
+        self.task_box.left.connect(self._box_left)
+        self.task_box.edit.textEdited.connect(self._box_typed)
+        row1.addWidget(self.task_box, 1)
+        task_note = QLabel()
+        row1.addWidget(InfoButton("task", task_note))
         agenda_note = QLabel()
         row1.addWidget(InfoButton("agenda", agenda_note))
         self.today_button = QPushButton("Today", objectName="today")
@@ -767,7 +822,9 @@ class CaptureWindow(QWidget):
         self.keytips.add(self.today_button, "D")
         row1.addWidget(self.today_button)
         self.agenda = ChipPicker(self._agenda_options, "Agenda")
-        self.agenda.setFixedWidth(220)
+        # Narrow until an agenda's picked or it has the keyboard (release 5.268, the top line as board A draws it: the
+        # task box takes the room; at 940 px it was about 190 px wide beside a 220 px Agenda).
+        self.agenda.fit_widths(AGENDA_NARROW, AGENDA_WIDE)
         self.agenda.changed.connect(self.refresh)
         self.keytips.add(self.agenda, "A")
         row1.addWidget(self.agenda)
@@ -786,27 +843,20 @@ class CaptureWindow(QWidget):
                                             "F12", "F12")
         self.pin_button.clicked.connect(self.pin)
         row1.addWidget(self.pin_button)
-        mods_button = self._icon_button("feedback", "Mods log: note a change you want in DocRepo")
-        mods_button.clicked.connect(lambda: self.show_mods(True))
-        row1.addWidget(mods_button)
+        self.mods_button = self._icon_button("feedback", "Mods log: note a change you want in DocRepo")
+        self.mods_button.clicked.connect(lambda: self.show_mods(True))
+        row1.addWidget(self.mods_button)
         b.addLayout(row1)
         b.addWidget(types_note)
+        b.addWidget(task_note)
         b.addWidget(agenda_note)
 
     def _build_task_row(self) -> None:
-        """Row 2: the task picker, with State beside it for an update, or the meeting's name (part of ``_build``, release 5.95)."""
+        """Row 2, under the top line: Update's State, or the meeting's name, then the waiting row and the help lines (part of
+        ``_build``; since release 5.268 the task box is on the top line)."""
         b = self.body
         row2 = QHBoxLayout()
         row2.setSpacing(8)
-        self.task_button = QPushButton()
-        self.task_button.setStyleSheet("text-align: left; padding-left: 10px;")
-        self.task_button.setIcon(icon("chevron-down"))
-        self.task_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the arrow at the right end
-        tip(self.task_button, "The task this capture belongs to")
-        self.task_button.clicked.connect(self._open_picker)
-        task_note = QLabel()
-        row2.addWidget(self.task_button, 1)
-        row2.addWidget(InfoButton("task", task_note))
         self.u_state = QComboBox()
         self.u_state.addItems(list(STATES))
         capture_waiting.add_waiting(self.u_state)  # release 5.166, decision 762
@@ -819,7 +869,7 @@ class CaptureWindow(QWidget):
         self.u_state.setFixedWidth(170)  # room for Waiting on a reply (release 5.166)
         sr.addWidget(self.u_state)
         self.state_row.hide()
-        row2.addWidget(self.state_row)
+        row2.addWidget(self.state_row, 0, Qt.AlignmentFlag.AlignLeft)
         self.meeting_row = QWidget()
         mr = QHBoxLayout(self.meeting_row)
         mr.setContentsMargins(0, 0, 0, 0)
@@ -836,12 +886,23 @@ class CaptureWindow(QWidget):
         self.u_waiting = capture_waiting.WaitingRow(self.ctx.model, lambda: self.ctx.settings.me)  # decision 762
         self.u_waiting.hide()
         b.addWidget(self.u_waiting)
-        b.addWidget(task_note)
         self.meet_what = Help()
         b.addWidget(self.meet_what)
         b.addWidget(meet_note)
         self.meet_what.hide()
         self._meet_name_typed = False
+
+    def _set_tab_order(self) -> None:
+        """Tab moves through the fields, and nothing else (release 5.268, decision 1303): the switch, the task box, Update's
+        State and its waiting row, the meeting's name, the new task's title, then the text; Shift+Tab goes back. Today,
+        the agenda's box, the "i" buttons and the icon buttons take the mouse only, each keeping its key."""
+        order = [self.type_switch, self.task_box.edit, self.u_state, self.u_waiting.box, self.meet_name, self.title, self.content]
+        for a, b in zip(order, order[1:], strict=False):
+            QWidget.setTabOrder(a, b)
+        for w in (self.today_button, self.agenda.edit, self.meeting_button, self.expand_button, self.pin_button, self.mods_button,
+                  *self.findChildren(InfoButton)):
+            w.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.content.backtab_leaves = True
 
     def _build_editor(self) -> None:
         """The title and the content text on the left; the agenda and the items beside them (M0042, release 5.8) (part of ``_build``, release 5.95)."""
@@ -898,6 +959,9 @@ class CaptureWindow(QWidget):
         self.format_bar.show_on_use(editor)
         # In Discussions and meetings, Notes, Summary and Transcript tabs over it (release 5.170, decision 795).
         self.tabs = MeetingTabs(editor)
+        # The tabs' other pages don't size the text's place (release 5.268, decision 1306): it's as tall as the notes' words.
+        for page in (self.tabs.summary_page, self.tabs.transcript):
+            page.setSizePolicy(page.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Ignored)
         self.content_field = field("Content text", self.tabs, "content")
         self.content_field.property("label").setVisible(LOOK.show_help)  # the editor speaks for itself; its placeholder says what to type
         lc.addWidget(self.content_field, 1)
@@ -974,6 +1038,7 @@ class CaptureWindow(QWidget):
         self.item_cards.info_slot.insertWidget(1, InfoButton("items", items_note))
         self.item_cards.changed.connect(self._item_changed)
         self.item_cards.open_capture.connect(lambda cid: self.ctx.open_capture_page(cid))  # release 5.93
+        self.item_cards.chain_renamed.connect(lambda i, name: self.task_box.rename(i, name))  # release 5.268, decision 1305
         self.item_cards.go.connect(self._go_line)
         self.item_cards.rewrite_in(self.content)  # release 5.246: Who and Today on a task's row rewrite its line
         sl.addWidget(self.item_cards)
@@ -1129,7 +1194,7 @@ class CaptureWindow(QWidget):
                Command("Capture", "Update", lambda: self._alt_type("update"), "Alt+U"),
                Command("Capture", "Today", self._alt_today, "Alt+D"),
                Command("Capture", "Put it on an agenda", self._alt_agenda, "Alt+A"),
-               Command("Capture", "Pick its task", self._open_picker),
+               Command("Capture", "Pick its task", self.ask_task),
                Command("Capture", "Parse and populate", self.parse, "Alt+P"),
                Command("Capture", "Discussion or meeting", self.toggle_meeting, "Alt+M"),
                Command("Capture", "Expand", self.toggle_expand, "F11"),
@@ -1537,7 +1602,7 @@ class CaptureWindow(QWidget):
             self._place()
             bring_to_front(self)  # restored if it was minimized (release 5.106, decision 405)
             target = (self.mods.text if mods else self.agenda.edit if agenda_focus else self.meet_name if self._meet_name_first()
-                      else self.title if "new_task" in self.types and not self.title.text() else self.content)
+                      else self._opening_target())
             target.setFocus()
             if target is self.meet_name:  # a discussion's name as it started, selected so typing replaces it (release 5.241)
                 self.meet_name.selectAll()
@@ -1547,6 +1612,16 @@ class CaptureWindow(QWidget):
             self.draft_label.setText(note)
         if self.host is not None:
             self.host.shown(self)  # the last-used window, and the one the next cascades from (decisions 1157 and 1160)
+
+    def _opening_target(self) -> QWidget:
+        """Where the cursor starts when nothing else says (release 5.268, decision 1302): the type switch, so a typed letter
+        goes on to the text; the text for an update on a task, and in meeting notes; the title for Make it a task (its
+        title read from the capture, to check)."""
+        if self.from_capture:
+            return self.title
+        if self.meeting_on or ("update" in self.types and self.task):
+            return self.content
+        return self.type_switch
 
     def _used(self) -> None:
         """This window, or its pinned window, was activated or pinned: the last-used window now (release 5.253, decision
@@ -1578,7 +1653,7 @@ class CaptureWindow(QWidget):
             return
         self.show_capture(keep=True)
         self._after_pick = kind
-        QTimer.singleShot(0, self._open_picker)  # once the window is placed, so the picker opens under the task button
+        QTimer.singleShot(0, self.ask_task)  # once the window is placed, so the list opens under the task box (decision 1302)
 
     def open_quick_task(self) -> None:
         """Ctrl+Shift+D's command, the keyboard way to a quick task (release 5.99, the consolidation plan's decision 393),
@@ -1588,6 +1663,7 @@ class CaptureWindow(QWidget):
         self.show_capture(mode="new_task", agenda=[TODAY, *self.agenda.values()], keep=True)
         self.quick_mode = True
         self.refresh()
+        self.title.setFocus()  # the title, as before (release 5.268, decision 1302)
 
     def open_blank(self, mode: str | None = None) -> None:
         """The Capture wheel's blank capture window (release 5.41, decision 215), an ordinary open since release 5.77
@@ -1628,9 +1704,17 @@ class CaptureWindow(QWidget):
         self.move(area.x() + (area.width() - width) // 2, area.y() + max(16, int(area.height() * 0.05)))
 
     def _fitting_height(self, area) -> int:
-        """The window fits its content, up to most of the screen."""
+        """The window fits its content, up to most of the screen: since release 5.268 (decision 1306) the text's words too,
+        as the content text's height follows them."""
         inner = self.scroll.widget().sizeHint().height() + self._footer.sizeHint().height() + 4
-        return min(int(area.height() * 0.88), max(MIN_HEIGHT, inner))
+        return min(int(area.height() * 0.88), max(self.least_height(), inner))
+
+    def least_height(self) -> int:
+        """The window's least height (release 5.268, decision 1306, in place of 380 px): the top line, ``TEXT_LINES`` lines
+        of text and the foot, measured."""
+        m = self.body.contentsMargins()
+        top = max(self.type_switch.sizeHint().height(), self.task_box.sizeHint().height())
+        return m.top() + top + self.body.spacing() + self.content.least_height() + m.bottom() + self._footer.sizeHint().height() + 4
 
     def _fit(self) -> None:
         """Grow or shrink to the content as capture types and fields come and go, keeping the window's top where it is."""
@@ -1689,6 +1773,7 @@ class CaptureWindow(QWidget):
             return
         self.meeting_on = not self.meeting_on
         if self.meeting_on:
+            self.task_box.clear_chain()  # meeting notes go on a meeting under a task that's there (release 5.268)
             self.types, self.note_auto, self.today_on = {"note"}, True, False
             self.agenda.set_chips([])
             self.agenda_ticks: dict[int, bool] = {}
@@ -1833,9 +1918,12 @@ class CaptureWindow(QWidget):
             follow = self._follow_up_home_name()
             self.item_cards.show_items(self.reading, own, lambda it: where_text(it, home, self.names(), self.reading, follow), self.names(),
                                        self._stripe)
+            m = self.ctx.model()
+            top = m.tasks[self.task].title if self.task in m.tasks else None
+            self.item_cards.show_chain(self.task_box.cards(top))  # the chain's tasks to make (release 5.268, decision 1305)
         cards = self.item_cards
-        self.item_cards.setVisible(not self.from_capture and (bool(cards.cards or cards.unread_cards or cards.people_ticks or cards.before_notes)
-                                                              or LOOK.show_help))
+        self.item_cards.setVisible(not self.from_capture and (bool(cards.cards or cards.unread_cards or cards.people_ticks or cards.before_notes
+                                                                   or cards.chain_cards) or LOOK.show_help))
         self._show_agenda()
         self.side.setVisible(not self.item_cards.isHidden() or not self.agenda_panel.isHidden())
         self.refresh()
@@ -1844,10 +1932,11 @@ class CaptureWindow(QWidget):
         """The content text's items, as Save will read them."""
         m = self.ctx.model()
         new = "new_task" in self.types and not self.meeting_on and not self.from_capture
-        own = self.task if self.task and not self.meeting_on and (not new or "update" in self.types) else None
+        makes = self.task_box.makes  # a chain's lowest task is the capture's, once Save makes it (release 5.268)
+        own = self.task if self.task and not makes and not self.meeting_on and (not new or "update" in self.types) else None
         return items.read(self.content.plain(), self.names(), self.ctx.now().date(), labels=self.ctx.parse_labels(m),
-                          events=self.ctx.settings.event_words, home=bool(self.task) or new or self.meeting_on, new_task=new,
-                          overrides=self.item_ov, own=own)
+                          events=self.ctx.settings.event_words, home=bool(self.task) or bool(makes) or new or self.meeting_on,
+                          new_task=new, overrides=self.item_ov, own=own)
 
     def _follow_hash(self) -> bool:
         """One # task in the content text fills the task picker, until a task is picked by hand; the # going, or a second
@@ -1893,7 +1982,7 @@ class CaptureWindow(QWidget):
     def split(self) -> list[CaptureDraft] | None:
         """The captures Save makes when several # tasks split this note (the knowledge base's decision 29, release 5.32),
         as save_capture's split_parts makes them, or None when it isn't split."""
-        if self.task or self.meeting_on or self.from_capture or self.types != {"note"} or not self.reading:
+        if self.task or self.task_box.makes or self.meeting_on or self.from_capture or self.types != {"note"} or not self.reading:
             return None
         if len(items.named_tasks(self.reading)) < 2:
             return None
@@ -1970,7 +2059,7 @@ class CaptureWindow(QWidget):
     def heading_task(self) -> str | None:
         """The task whose topic headings the heading list offers (decision 704): in Meeting notes the meeting's home task
         (decision 610), else the picked task; None with no task, or for a saved capture being looked at."""
-        if self.from_capture or not self.task:
+        if self.from_capture or not self.task or self.task_box.makes:  # a chain's lowest isn't made yet (release 5.268)
             return None
         return follow_up_home(self.ctx.model(), self.task) if self.meeting_on else self.task
 
@@ -1995,6 +2084,8 @@ class CaptureWindow(QWidget):
             return self.meet_name.text().strip() or "the meeting"
         if "new_task" in self.types:
             return f"“{self.title.text().strip()}”" if self.title.text().strip() else "the new task"
+        if self.task_box.makes:  # the chain's lowest task to make (release 5.268)
+            return self.task_box.makes[0]
         t = self.ctx.model().tasks.get(self.task) if self.task else None
         return t.title if t else ""
 
@@ -2100,7 +2191,9 @@ class CaptureWindow(QWidget):
                 "types": sorted(self.types), "title": self.title.text(),
                 "content": content, "formatted": formatted, "meeting": self.meeting_on,
                 "meeting_name": self.meet_name.text() if self._meet_name_typed else "", "refs": self.ref_ids,
-                "quick": self.quick_mode}
+                "quick": self.quick_mode,
+                # The task box's chain, the lowest first, and the words typed there and not picked (release 5.268, decision 1305).
+                "chain": self.task_box.chain(), "task_words": self.task_box.words()}
 
     def holds_draft(self) -> bool:
         """Whether the window holds something worth keeping as a draft (decision 333): a picked task alone isn't."""
@@ -2300,6 +2393,10 @@ class CaptureWindow(QWidget):
         self.by_hand = bool(data.get("by_hand"))
         self.types = {k for k in data.get("types") or [] if k in self.type_boxes} or {"note"}
         self.note_auto = self.types == {"note"}
+        # The chain (release 5.268): a task that's gone is dropped from it, and the box asks Under which task? again.
+        chain = data.get("chain")
+        self.task_box.set_chain(chain if isinstance(chain, list) else [], task_there=self.task is not None)
+        self.task_box.edit.setText(str(data.get("task_words") or ""))
         self.title.setText(str(data.get("title") or ""))
         self.content.set_value(str(data["content"]), bool(data.get("formatted")))
         self.ref_ids = {str(k): str(v) for k, v in (data.get("refs") or {}).items()}
@@ -2417,7 +2514,7 @@ class CaptureWindow(QWidget):
         """A quick task, under Quick tasks (mods log round 2, M0039): since release 5.99 (decision 393) only from Ctrl+Shift+D's
         command (``quick_mode``), still a new task with no task picked that goes on Today. New task with Today ticked by
         hand is an ordinary new task on Today."""
-        return (self.quick_mode and "new_task" in self.types and not self.task and not self.from_capture
+        return (self.quick_mode and "new_task" in self.types and not self.task and not self.task_box.makes and not self.from_capture
                 and TODAY in self._targets())
 
     # ---- pinned (mods log round 3, M0053, M0054) ----
@@ -2630,6 +2727,8 @@ class CaptureWindow(QWidget):
         """Clear the window for a new capture."""
         self._setting = True
         self.task: str | None = None
+        self.task_box.reset()  # no chain, nothing typed (release 5.268)
+        self._after_pick = None  # nor a hotkey's wait for a pick (decision 1304)
         # The task came from the content text's one # task, and follows it; by_hand: a task (or none) was picked by hand,
         # so the text no longer picks it (the knowledge base's decision 28, release 5.32).
         self.task_auto = False
@@ -2741,9 +2840,10 @@ class CaptureWindow(QWidget):
         self.title.setText(title or c.title)
         self.refresh()
 
-    def set_task(self, task_id: str | None, auto: bool = False) -> None:
+    def set_task(self, task_id: str | None, auto: bool = False, keep_update: bool = False) -> None:
         """Pick the capture's task: by hand, or (``auto``) from the content text's one # task, which it then follows until
-        a task, or none, is picked by hand (the knowledge base's decision 28, release 5.32)."""
+        a task, or none, is picked by hand (the knowledge base's decision 28, release 5.32). ``keep_update``: a task taken off
+        in the task box keeps Update chosen, as the switch may choose it with no task (release 5.268, decision 1301)."""
         was = self.task_auto
         self.task_auto = auto and bool(task_id)
         self.by_hand = self.by_hand or not auto
@@ -2753,7 +2853,7 @@ class CaptureWindow(QWidget):
                 self.refresh()
             return
         before, self.task = self.task, task_id
-        if not task_id and "update" in self.types and not auto:  # the # going doesn't uncheck Update: it may come back
+        if not task_id and "update" in self.types and not auto and not keep_update:  # the # going doesn't uncheck Update: it may come back
             self._drop_type("update")
         if "update" in self.types:
             self.prefill()
@@ -2771,8 +2871,10 @@ class CaptureWindow(QWidget):
         """Check or uncheck a capture type. Checking New task or Update unchecks Note, unless Note was checked by hand."""
         if key == "update" and checked and not self.task:
             self.type_boxes["update"].setChecked(False)
-            self._fail("Pick a task to update first.", self.task_button)
+            self._fail("Pick a task to update first.", self.task_box)
             return
+        if key == "update" and checked:
+            self.task_box.clear_chain()  # an update has no chain (decision 1305)
         if checked:
             self.types.add(key)
             if key != "note" and self.note_auto:
@@ -2788,6 +2890,32 @@ class CaptureWindow(QWidget):
         self.read_items()  # with New task, the first line is the new task itself
         if key == "new_task" and checked:
             self.title.setFocus()
+
+    def choose_type(self, key: str) -> None:
+        """One type chosen alone, by the switch's arrows or a click (release 5.268, decision 1301), as ``show_capture(mode=…)``
+        sets it: Update may be chosen with no task, the Save line then asking for one. The cursor stays where it is."""
+        if self.from_capture or self.meeting_on or self.pages.currentIndex() != 0 or self.types == {key}:
+            return
+        self.types, self.note_auto = {key}, key == "note"
+        if key == "update":
+            self.task_box.clear_chain()  # an update has no chain (decision 1305)
+            self.prefill()
+        self.error.hide()
+        self._clear_found()
+        self.read_items()
+
+    def _type_on(self, event: QKeyEvent) -> None:
+        """A key that types a character, pressed on the switch (decision 1301): typed into the new task's title while it's
+        empty, else into the text at its end, as that field takes it, so ``#``, ``@``, ``- `` and ``[] `` do what they do
+        there. The cursor stays in that field."""
+        target = self.title if "new_task" in self.types and not self.title.text() and not self.title_field.isHidden() else self.content
+        if target is self.content:
+            cursor = self.content.textCursor()
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            self.content.setTextCursor(cursor)
+        target.setFocus(Qt.FocusReason.OtherFocusReason)
+        copy = QKeyEvent(event.type(), event.key(), event.modifiers(), event.text(), event.isAutoRepeat(), event.count())
+        QCoreApplication.sendEvent(target, copy)
 
     def _drop_type(self, key: str) -> None:
         self.types.discard(key)
@@ -2842,26 +2970,18 @@ class CaptureWindow(QWidget):
         t = m.tasks.get(self.task) if self.task else None
         new, upd = "new_task" in self.types, "update" in self.types
         self._setting = True
-        for key, box in self.type_boxes.items():
-            box.setChecked(key in self.types)
-            box.setEnabled(not self.from_capture)
+        self.type_switch.sync(self.types, not self.from_capture)  # every type ticked is lit (release 5.268)
         self._setting = False
         self._show_during(m)
         parts = self.split()
-        self.task_button.setText(full_path(m, t.id) + ("  (from #)" if self.task_auto else
-                                                       "  (from conversation, closed)" if self.task_conv and self.conv_closed else
-                                                       "  (from conversation)" if self.task_conv else "") if t else
-                                 ("None: a quick task, under Quick tasks" if self._quick() else "None: a new top-level task" if new
-                                  else "None: split by #task" if parts else
-                                  f"None: these emails belong to {' and '.join(self.conv_mixed)}, so pick the task" if self.conv_mixed
-                                  else "None: keep it unfiled"))
-        self.task_button.setToolTip(self.conv_note if t and self.task_conv else "The task this capture belongs to")
+        self._show_task_box(m, t, new, parts)
         self._show_goes(parts)
         self.title_field.setVisible(new)
         self.content_field.property("label").setText("Content text" + (f"  <span style='color:{C.text2}'>becomes the new task's description</span>" if new else ""))
         self.parse_button.setEnabled(new or upd or bool(t))
         self.new_group.setVisible(new)
-        self.new_heading.setText(f"New task under {t.title}" if t else "New top-level task")
+        makes = self.task_box.makes
+        self.new_heading.setText(f"New task under {makes[0]}" if makes else f"New task under {t.title}" if t else "New top-level task")
         inherited = [name for name, _ in m.labels_of(t.id)] if t else []
         self.n_inherit_row.setVisible(bool(t))
         self.n_inherited.setText(("Inherited: " + ", ".join(inherited) if inherited else "The parent has none.") if self.n_inherit.isChecked() else "")
@@ -2953,13 +3073,30 @@ class CaptureWindow(QWidget):
         if self.pinned:
             self.pin_window.sync()
 
+    def _show_task_box(self, m: Model, t: Task | None, new: bool, parts: list[CaptureDraft] | None) -> None:
+        """The task box's words, where the task button's were (release 5.268, decision 1304): the task's path as crumbs, then
+        "from #" or "from conversation"; with none, the None words as its placeholder. Its join word, "under" for New task."""
+        path = [m.task(x).title for x in m.chains_of(t.id)[0]] if t else []
+        note = ("from #" if self.task_auto else "from conversation, closed" if self.task_conv and self.conv_closed else
+                "from conversation" if self.task_conv else "") if t else ""
+        none = ("None: a quick task, under Quick tasks" if self._quick() else "None: a new top-level task" if new
+                else "None: split by #task" if parts else
+                f"None: these emails belong to {' and '.join(self.conv_mixed)}, so pick the task" if self.conv_mixed
+                else "None: keep it unfiled")
+        kind = "update" if self._after_pick or "update" in self.types else "new_task" if new else "note"
+        ghost = (self.title.text().strip() or "the new task") if new and not self.meeting_on else None
+        self.task_box.show_task(t.id if t else None, path, note, none, kind, quick=self.quick_mode, ghost=ghost,
+                                make=not self.meeting_on and not self.from_capture,
+                                tip=self.conv_note if t and self.task_conv else "")
+        self.join_word.setText("under" if new and not self.meeting_on else "on")
+
     @staticmethod
     def _short(value: Any) -> str:
         text = ", ".join(w.name if isinstance(w, Who) else str(w) for w in value) if isinstance(value, list) else "none" if value in (None, "") else str(value)
         return text if len(text) <= 40 else text[:40] + "…"
 
     def _agenda_shown(self) -> bool:
-        return "new_task" in self.types or ("update" in self.types and bool(self.task)) or not self.task
+        return "new_task" in self.types or ("update" in self.types and bool(self.task)) or (not self.task and not self.task_box.makes)
 
     def _does(self, m: Model, n_changes: int) -> str:
         t = m.tasks.get(self.task) if self.task else None
@@ -2980,6 +3117,9 @@ class CaptureWindow(QWidget):
             return (f"Save keeps these notes on {name}{with_files}." if case == "oneoff" else
                     f"Save makes {meeting}, a meeting {'under ' + name if t else 'at the top level'}, In progress until you close it, and keeps "
                     f"these notes on it{with_files}.") + items_text + (f" {done} agenda item{'s close' if done > 1 else ' closes'} as Discussed." if done else "")
+        chain = self._chain_does(m, items_text)
+        if chain:
+            return chain
         split = self.split()
         if split:
             said = []
@@ -3029,14 +3169,76 @@ class CaptureWindow(QWidget):
             return "Pick a task, or uncheck Update."
         return "Save " + parts[0] + "." + (" It also " + and_list(parts[1:]) + "." if len(parts) > 1 else "") + items_text
 
-    # ================= the task picker and other pickers =================
+    def _chain_does(self, m: Model, items_text: str) -> str:
+        """The Save line for the task box (release 5.268, decisions 1304 and 1305): words typed and not picked, a chain still
+        asking what it goes under, an update with no task, or what a chain makes; "" when none of those."""
+        box, new = self.task_box, "new_task" in self.types
+        if box.words() and not box.edit.hasFocus():
+            return f"“{esc(box.words())}” isn't picked: Enter in the task box picks it."
+        if box.asking():
+            return f"Still to say what “{esc(box.makes[-1])}” goes under. Enter with nothing typed: top level."
+        if "update" in self.types and not self.task:
+            return "Pick the task to update."
+        if not box.makes:
+            return ""
+        n = len(box.makes)
+        lowest, more = f"<b>{esc(box.makes[0])}</b>", f"{n} more task{'s' if n > 1 else ''} above it"
+        words = f"Save makes the new task under {lowest}, and {more}." if new else f"Save puts the note on {lowest}. It makes {more}."
+        targets = self._targets()
+        if targets:
+            others = [f"<b>{esc(m.target_name(x))}</b>" for x in targets if x != TODAY]
+            where = ["<b>Today</b>"] * (TODAY in targets) + [f"the agenda of {and_list(others)}"] * bool(others)
+            words += f" It puts the new task on {' and '.join(where)}."
+        return words + items_text
+
+    # ================= the task box, the task picker and other pickers =================
+    def ask_task(self) -> None:
+        """The cursor in the task box with its list open (release 5.268, decision 1304): Ctrl+K's Pick its task, and Update's
+        or Add to agenda's hotkey with no task."""
+        if self.pinned and self.pin_window is not None:  # the pinned window keeps its picker (mods log round 3, M0062)
+            self._open_picker(self.pin_window.task_button)
+            return
+        self.refresh()
+        self.task_box.edit.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.task_box.open_list()
+
+    def _after_box(self) -> None:
+        """On from the task box to the next field in the Tab order (decision 1303): Update's State, the meeting's name, the
+        title or the text, whichever shows first."""
+        for w in (self.u_state, self.meet_name, self.title, self.content):
+            if w.isVisibleTo(self) and w.isEnabled():
+                w.setFocus(Qt.FocusReason.TabFocusReason)
+                return
+
+    def _box_left(self) -> None:
+        """The cursor left the task box for another place in the window: a hotkey's wait for a pick is over (decision 1304,
+        mending the fault where a later pick by hand switched the window to Update), and the Save line says whether words
+        were left there."""
+        self._after_pick = None
+        self.refresh()
+
+    def _box_typed(self, _text: str) -> None:
+        self.draft_dirty = True
+        self.refresh()
+
+    def _links_changed(self) -> None:
+        """The chain's tasks to make changed (decision 1305): a pick by hand, so the text's # no longer picks the task."""
+        if self.task_box.makes:
+            self.by_hand = True
+        self.draft_dirty = True
+        self.error.hide()
+        self.read_items()
+
     def _open_picker(self, anchor: QWidget | None = None) -> None:
-        """The task picker, under the task button, or under ``anchor`` (the pinned window's, mods log round 3, M0062)."""
-        anchor = anchor or self.task_button
+        """The task picker, under the task box, or under ``anchor`` (the pinned window's, mods log round 3, M0062). Since
+        release 5.268 the capture window's own task is typed in its task box; the pinned window keeps this."""
+        # Under the task box, as wide as the text, as it was under the task button's full row.
+        wide = self.content.width() if anchor is None else 0
+        anchor = anchor or self.task_box
         none = ("None", "A new top-level task" if "new_task" in self.types else "Keep it unfiled")
         self.picker = TaskPicker(self, self.ctx.model, none)
         self.picker.picked.connect(self._picked)
-        self.picker.setMinimumWidth(max(300, anchor.width()))
+        self.picker.setMinimumWidth(max(300, anchor.width(), wide))
         self.picker.popup(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     def _picked(self, task_id: str | None) -> None:
@@ -3048,7 +3250,7 @@ class CaptureWindow(QWidget):
         if self.pinned:  # picked on the pinned window: the cursor goes back to its box
             self.pin_window.text.setFocus()
             return
-        (self.title if "new_task" in self.types else self.content).setFocus()
+        self._after_box()  # on to the next field (release 5.268, decision 1302)
 
     def _label_options(self, text: str, picked: list[str]) -> list[Option]:
         return label_options(self.ctx.model(), text, picked)
@@ -4121,6 +4323,18 @@ class CaptureWindow(QWidget):
                 return False
         return True
 
+    def _check_task_box(self) -> bool:
+        """Words left in the task box, or a chain still asking what it goes under, stop Save with the cursor in the box
+        (release 5.268, decisions 1304 and 1305)."""
+        box = self.task_box
+        if box.words():
+            self._fail(f"“{box.words()}” isn't picked: Enter in the task box picks it.", box)
+            return False
+        if box.asking():
+            self._fail(f"Say what “{box.makes[-1]}” goes under first.", box)
+            return False
+        return True
+
     def update_key_dates(self) -> list[KeyDateRow] | None:
         """Update's key dates when they differ from the task's own (release 5.31), else None."""
         rows = self.u_keydates.rows()
@@ -4160,6 +4374,7 @@ class CaptureWindow(QWidget):
             agenda_ticks=dict(self.agenda_ticks),
             agenda_from=self.agenda_from, transcript=self.tabs.transcript_text(),
             item_overrides={k: dict(v) for k, v in self.item_ov.items()}, refs=dict(self.ref_ids), waiting_on=self.waiting_on(),
+            chain=list(reversed(self.task_box.makes)),  # top down (release 5.268, decision 1305)
         )
 
     # ---- Waiting on a reply (release 5.166, decision 762; docrepo.ui.capture_waiting) ----
@@ -4194,7 +4409,7 @@ class CaptureWindow(QWidget):
                 self._path_timer.stop()
                 self._sync_paths()
             self._keep_unfound_paths(everywhere=True)
-            if not self._check_fields():
+            if not self._check_fields() or not self._check_task_box():
                 return
             draft = self.draft()
             # A file DocRepo holds already, or likely a version of one, is asked about first (release 5.206, decisions 915 and
@@ -4211,7 +4426,7 @@ class CaptureWindow(QWidget):
                 result = save_capture(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, draft, self.ctx.now())
             except SaveError as e:
                 QGuiApplication.restoreOverrideCursor()
-                self._fail(str(e), {"task": self.task_button, "title": self.title, "content": self.content, "meeting": self.meet_name}.get(e.focus))
+                self._fail(str(e), {"task": self.task_box, "title": self.title, "content": self.content, "meeting": self.meet_name}.get(e.focus))
                 return
             QGuiApplication.restoreOverrideCursor()
         finally:

@@ -54,6 +54,23 @@ OTHER_KEYS = (
                             "goes back to the All notes it left; in a work window, back to this task's notes"),
     ("F1", "This list, and the Syntax tab: every ** name, with examples"),
 )
+#: The capture window's top line (release 5.268, the design workspace's notes-tasks-plan.md, release E, decisions 1300 to
+#: 1305): the type switch, where the window opens, and the task box beside it.
+CAPTURE_TOP_KEYS = (
+    ("Left, Right (on the type)", "Chooses Note, New task or Update, that one alone; the cursor stays on the type. Alt and a "
+                                  "type's letter, or Ctrl and a click, ticks a second one beside it"),
+    ("Enter or Tab (on the type)", "Goes on to the task box"),
+    ("A letter (on the type)", "Starts the capture: it goes into the text, or into a new task's empty title, so # and - "
+                               "do what they do there. Space does nothing on the type"),
+    ("Typing (in the task box)", "Finds a task, as the # list does, with + Make at the foot for a task to make"),
+    ("Up, Down (in the task box)", "Moves through its list; Right and Left go into a task's subtasks and back"),
+    ("Enter or Tab (in the task box)", "Picks the row and goes on to the next field; with nothing typed, Tab just goes on. "
+                                       "Under which task?, Enter with nothing typed: the top level"),
+    ("Backspace (in the empty task box)", "Takes the chain's last link off: the task it ended on, then each task to make"),
+    ("> (in the task box)", "Types a whole chain at once, top down: Reactor impeller upgrade > pump trials > order seals"),
+    ("Esc (in the task box)", "Shuts its list; again, closes the window"),
+    ("Shift+Tab (in the text)", "Back to the field before it; on a list item, takes the item out a level"),
+)
 #: Find files' keys (releases 5.34 and 5.35, as the Task view). Since release 5.98 the task's letters aren't there: its
 #: commands are on its task page (the consolidation plan's decision 390), and typing in the list goes to the box.
 TASK_VIEW_KEYS = (
@@ -237,6 +254,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
     rows = "".join(f"<tr><td><b>{k}</b></td>{cell(topic)}{cell(g)}{cell(b)}{cell(c)}</tr>" for k, topic, g, b, c in KEY_MAP)
     other = "".join(f"<tr><td><b>{esc(main_hotkey if k == 'Ctrl+Shift+Space' else k)}</b></td><td>{esc(w)}</td></tr>" for k, w in OTHER_KEYS)
     editor = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in EDITOR_KEYS)
+    top = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in CAPTURE_TOP_KEYS)
     task_view = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in TASK_VIEW_KEYS)
     wheels = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in (*WHEEL_KEYS, *SEARCH_KEYS))
     panel = "".join(f"<tr><td><b>{esc(k)}</b></td><td>{esc(w)}</td></tr>" for k, w in PANEL_KEYS)
@@ -249,6 +267,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
             "<table cellspacing='0' cellpadding='4' width='100%'><tr><th align='left'>Key</th><th align='left'>Topic</th>"
             "<th align='left'>Global hotkey</th><th align='left'>Browse tool</th><th align='left'>Capture window</th></tr>"
             f"{rows}</table><p></p><table cellspacing='0' cellpadding='4'>{other}</table>"
+            f"<p><b>On the capture window's top line</b>: the type and the task box</p><table cellspacing='0' cellpadding='4'>{top}</table>"
             f"<p><b>In the content text</b>, as in OneNote</p><table cellspacing='0' cellpadding='4'>{editor}</table>"
             f"<p><b>In the markup window</b> (a picture's double-click)</p><table cellspacing='0' cellpadding='4'>{markup}</table>"
             f"<p><b>In a work window</b> (W)</p><table cellspacing='0' cellpadding='4'>{work}</table>"
