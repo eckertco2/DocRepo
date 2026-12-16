@@ -8,7 +8,9 @@ when it came in, and the batch Undo), two tabs and a footer.
 - **Emails**, grouped SURE (a sure one whose step failed, or a sure new task), LIKELY, UNSURE, NOT WORK? and THE CHECK
   DROPPED: Enter does the proposal; typing opens the ``#`` list's picker on the row, its last line a new task named the
   words under a task or project picked next; F2 retypes a proposed new task's title; Delete leaves it unfiled; Space shows
-  the email's capture in the browse tool. Done rows fold to one line each with Undo; past three, into one line.
+  the email's capture in the browse tool. Done rows fold to one line each with Undo; past three, into one line. The review's
+  pickers find closed tasks too, marked "(closed)", for an email whose work has closed since (``ReviewPicker``, release
+  5.271).
 - **Decisions and tasks**: none ticked at first; Space ticks, F2 edits the words, Who (the people list's names) and Due (in
   words) are changed in their boxes, Task or Wait switched, typing moves it to another task; Ctrl+Enter or Make the N
   ticked makes them, with the toast's ten-second Undo. Delete leaves one, not made.
@@ -34,7 +36,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit
 from docrepo import edits, items, sort_apply, sort_file, unfiled_page
 from docrepo.dates import WEEKDAYS
 from docrepo.due_words import shown_iso
-from docrepo.model import Capture, Model
+from docrepo.model import Capture, Model, Task
 from docrepo.sort_apply import DECISION, EMAIL, TASK, WAITING, Item
 from docrepo.ui.due_edit import DueEdit
 from docrepo.ui.page_tasks import WhoEdit
@@ -138,7 +140,8 @@ def done_words(m: Model, x: Item) -> str:
         return "Put aside as not work"
     if x.made:
         return f"New task {_title(m, x.made)}, filed there"
-    return f"Filed to {_title(m, x.filed_to)}"
+    t = m.tasks.get(x.filed_to or "")
+    return f"Filed to {_title(m, x.filed_to)}" + (" (closed)" if t is not None and t.state == "Closed" else "")
 
 
 def done_here_words(done: list[Item]) -> str:
@@ -326,14 +329,37 @@ def add_band(browse: BrowseWindow) -> None:
 
 
 # ---- the review's pickers ----
-class EmailPicker(TaskPicker):
+def subtask_words(t: Task) -> str:
+    """A subtask's row under Right in the review: its name, marked when it's parked or closed."""
+    return t.title + (" (parked)" if t.state == "Parked" else "") + (" (closed)" if t.state == "Closed" else "")
+
+
+class ReviewPicker(TaskPicker):
+    """The ``#`` list's picker in the review, for each of its three lists: an email's task, a new task's parent and a
+    proposal's task (release 5.271, decisions 1334 and 1335). An email may be months old and its work closed since, so a
+    search finds closed tasks too, marked "(closed)", as Task search does (``closed_too``); and Right lists every subtask of
+    a task that isn't discarded, parked and closed ones marked, where other pickers list only the open ones. Recent and the
+    tree before anything is typed are as in every picker: open work only."""
+
+    def __init__(self, parent: QWidget | None, model_fn: Callable[[], Model]) -> None:
+        super().__init__(parent, model_fn, none_entry=None)
+        self.closed_too = True
+
+    def _subtasks(self, task_id: str) -> list[items.Option]:
+        if task_id not in self.model.tasks:
+            return []
+        kids = (self.model.task(x) for x in self.model.children_of(task_id))
+        return [items.Option(k.title, subtask_words(k), ref=k.id) for k in kids if not k.discarded and self._kept(k.id)]
+
+
+class EmailPicker(ReviewPicker):
     """The ``#`` list's picker for an email's row (decision 1222): its last line, once words are typed, makes a new task
     named them (``new_task``), under a task or project picked next."""
 
     new_task = Signal(str)
 
     def __init__(self, parent: QWidget | None, model_fn: Callable[[], Model]) -> None:
-        super().__init__(parent, model_fn, none_entry=None)
+        super().__init__(parent, model_fn)
         self._new: items.Option | None = None
 
     def list_rows(self, query: str):
@@ -1033,7 +1059,7 @@ class SortReview(QWidget):
             picker.new_task.connect(lambda words, x=x, at=at: self._new_task(x, words, at))
             picker.picked.connect(lambda task, x=x: task and self._file_to(x, task))
         else:
-            picker = TaskPicker(self, self.model, none_entry=None)
+            picker = ReviewPicker(self, self.model)
             picker.picked.connect(lambda task, x=x: task and self._move_proposal(x, task))
         picker.setMinimumWidth(420)
         self.picker = picker
@@ -1047,7 +1073,7 @@ class SortReview(QWidget):
 
     def _new_task(self, x: Item, words: str, at: QPoint) -> None:
         """The list's last line: the task or project it goes under, picked from a second ``#`` list."""
-        picker = TaskPicker(self, self.model, none_entry=None)
+        picker = ReviewPicker(self, self.model)
         picker.hint = f"Under which task or project does “{words}” go?"
         picker.setMinimumWidth(420)
         picker.picked.connect(lambda parent, x=x, words=words: parent and self._made_under(x, words, parent))
