@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.271, built and waiting for the owner's word to commit, merge and push (decision 1041): closed tasks in Review the sort's task lists, from the owner's voice memo of 2026-12-16 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`). No schema change (docs.db stays at 34), no new setting, no new package; version 5.271.
+
+| Release | Date | What |
+|---|---|---|
+| 5.271 | 2026-12-16 | Closed tasks in Review the sort (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, decisions 1334 and 1335, at the owner's "Yes, build it"): an email months old can be filed onto the closed task or project its work was, and a decision or task moved onto one. The review's three task lists (an email's task, a new task's parent, a proposal's task) find closed tasks when you type, marked "(closed)", as Task search does, and Right lists every subtask of a task that isn't discarded, parked and closed ones marked; Recent and the tree before you type stay open work only. A done row filed onto a closed task says "(closed)". Filing leaves the task closed. Every other task list is unchanged. |
+
 ## Train of 2026-12-16
 
 Releases 5.268 and 5.269 together, pushed to GitHub on Wednesday 2026-12-16 at the owner's word ("Yes, ship both"), after the train of 2026-12-15 (5.267): releases E and M of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`), the capture window worked by keys, with a chain of tasks to make, and writing in the work window's All notes with one click. A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 34), no new setting, no new package; one new term, **task box**.

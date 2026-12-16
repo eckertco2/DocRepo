@@ -24,7 +24,7 @@ from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
 from test_sort_apply import sort_text  # noqa: E402
-from unfiled_emails import INSTALLATION, REACTOR, RIGGING, make  # noqa: E402
+from unfiled_emails import FAN_GEARBOX, INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, make  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 7, 45)
 
@@ -319,3 +319,84 @@ def test_the_wheel_s_review_the_sort_opens_it(world):
     review = sort_review.review_of(world.browse)
     assert review is not None and review.isVisible()
     assert sort_review.open_review(world.browse) is review  # one at a time: a second open raises it
+
+
+# ---- closed tasks in the review's pickers (release 5.271, decisions 1334 and 1335) ----
+def labels(picker) -> list[str]:
+    return [r.label for r in picker.rows()]
+
+
+def test_an_email_s_picker_finds_a_closed_task_and_files_it_there(world):
+    f = found(world)
+    review = review_open(world)
+    key(review.body, None, text="o")
+    picker = review.picker
+    assert isinstance(picker, sort_review.ReviewPicker) and picker.closed_too
+    picker.search.setText("Order spare")
+    assert "Order spare mechanical seal (closed)" in labels(picker)
+    picker.pick(SEAL_ORDER)
+    item = sort_apply.get_item(world.conn, f.sort, "email", 2)
+    m = world.ctx.model()
+    assert (item.state, item.chosen) == ("changed", SEAL_ORDER)
+    assert m.captures[world.made.seals].filed_to == SEAL_ORDER and m.task(SEAL_ORDER).state == "Closed"  # filing reopens nothing
+    assert "Filed to Order spare mechanical seal (closed)" in texts(review.body)
+
+
+def test_a_closed_top_level_task_is_found_and_right_lists_closed_subtasks(world):
+    found(world)
+    review = review_open(world)
+    key(review.body, None, text="c")
+    picker = review.picker
+    picker.search.setText("Cooling tower")
+    assert labels(picker) == ["Cooling tower fan gearbox (closed)", "New task “Cooling tower” under a task or project…"]
+    picker.search.setText("Reactor impeller")
+    assert picker.list.current().ref == REACTOR
+    QTest.keyClick(picker.search, Qt.Key.Key_Right)
+    assert picker.list.depth == 1
+    assert labels(picker)[1:] == ["Order spare mechanical seal (closed)", "Installation", "Vendor drawing package", "Draft monitoring plan"]
+
+
+def test_other_pickers_still_leave_closed_tasks_out(world):
+    from docrepo.ui.task_picker import NO_MATCH, TaskPicker
+
+    picker = TaskPicker(world.browse, world.ctx.model, none_entry=None)
+    picker._opening()
+    picker.search.setText("Order spare")
+    assert labels(picker) == [NO_MATCH]
+    picker.search.setText("Reactor impeller")
+    QTest.keyClick(picker.search, Qt.Key.Key_Right)
+    assert "Order spare mechanical seal (closed)" not in labels(picker) and "Installation" in labels(picker)
+    picker.close()
+    picker.deleteLater()
+
+
+def test_a_new_task_s_parent_may_be_closed(world):
+    f = found(world)
+    review = review_open(world)
+    key(review.body, None, text="O")
+    review.picker.search.setText("Old seal returns")
+    review.picker._chosen(review.picker.rows()[-1])
+    second = review.picker
+    assert isinstance(second, sort_review.ReviewPicker) and not isinstance(second, sort_review.EmailPicker)
+    second.search.setText("Cooling tower")
+    assert labels(second) == ["Cooling tower fan gearbox (closed)"]
+    second.pick(FAN_GEARBOX)
+    item = sort_apply.get_item(world.conn, f.sort, "email", 2)
+    m = world.ctx.model()
+    assert m.task(item.made).title == "Old seal returns" and m.parents_of(item.made) == [FAN_GEARBOX]
+
+
+def test_a_proposal_moves_onto_a_closed_task(world):
+    f = found(world)
+    review = review_open(world)
+    review.tabs.setCurrentIndex(1)
+    key(review.body, None, text="c")
+    picker = review.picker
+    assert isinstance(picker, sort_review.ReviewPicker) and not isinstance(picker, sort_review.EmailPicker)
+    picker.search.setText("Cooling tower")
+    picker.pick(FAN_GEARBOX)
+    assert "on Cooling tower fan gearbox" in " ".join(texts(review.body))
+    key(review.body, Qt.Key.Key_Space)
+    review.make_ticked()
+    item = sort_apply.get_item(world.conn, f.sort, "decision", 0)
+    assert item.state == "made" and item.changes["task"] == FAN_GEARBOX
