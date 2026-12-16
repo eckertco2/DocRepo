@@ -63,6 +63,61 @@ def recent_tasks(model: Model) -> list[str]:
     return out
 
 
+#: The line a search that matches nothing lists.
+NO_MATCH = "No open or parked task matches."
+
+
+def task_rows(model: Model, query: str, *, none_entry: tuple[str, str] | None = None, first: Callable[[], list[str]] | None = None,
+              keep: Callable[[str], bool] | None = None, findable: Callable[[str], bool] | None = None) -> list[Row]:
+    """A task list's rows for what's typed (the picker's, taken out of ``TaskPicker.list_rows`` by release 5.268, the design
+    workspace's notes-tasks-plan.md, decision 1304, so the capture window's task box lists the same, shared rather than
+    copied): the matches, up to 12, each with its path; or, with nothing typed, Now (``first``'s tasks, the owner's order),
+    Recent, ``none_entry`` (its words and its grey part), the projects and the other top-level tasks. ``keep`` leaves out what
+    a caller can't take, everywhere; ``findable`` says which tasks a search finds (by default the open and parked ones that
+    ``keep`` lets through)."""
+    kept = keep or (lambda _x: True)
+
+    def finds(task_id: str) -> bool:
+        if findable is not None:
+            return findable(task_id)
+        t = model.task(task_id)
+        return not t.discarded and t.state != "Closed" and kept(task_id)
+
+    if query:
+        found = items.task_matches(query, [(t.id, t.title) for t in model.tasks.values() if finds(t.id)],
+                                   lambda i: items.ancestor_titles(model, i))
+        rows: list[Row] = [task_option(model, x) for x in found[:SEARCH_LIMIT]]
+        return rows or [Words(NO_MATCH, heading=False)]
+    rows = []
+    # Now first, in the owner's order, its first row current (release 5.252, decision 1147); Recent without them.
+    now = [x for x in dict.fromkeys(first()) if x in model.tasks and finds(x)] if first is not None else []
+    if now:
+        rows.append(Words(NOW))
+        rows += [task_option(model, x) for x in now]
+    recent = [x for x in recent_tasks(model) if kept(x) and x not in now]
+    if recent:
+        rows.append(Words("Recent"))
+        rows += [task_option(model, x) for x in recent]
+    if none_entry:
+        rows.append(items.Option("", *none_entry))
+    # The open projects first, at any depth in the tree's order, then the other top-level tasks (release 5.221, decision
+    # 992), where "Tasks" listed the top-level tasks.
+    projects, tops = projects_then_tops(model)
+    for heading, ids in ((PROJECTS, projects), (OTHER_TOPS, tops)):
+        shown = [x for x in ids if is_open(model.task(x)) and kept(x)]
+        if shown:
+            rows.append(Words(heading))
+            rows += [task_option(model, x) for x in shown]
+    return rows or [Words("No open tasks.", heading=False)]
+
+
+def task_option(model: Model, task_id: str) -> items.Option:
+    """A task's row: its name, marked when it's parked or closed, with its path as its grey part."""
+    t = model.task(task_id)
+    words = t.title + (" (parked)" if t.state == "Parked" else "") + (" (closed)" if t.state == "Closed" else "")
+    return items.Option(t.title, words, path_text(model, task_id) or "Top-level task", ref=task_id)
+
+
 class TaskPicker(QFrame):
     """The picker's popup. ``picked`` sends a task ID, or None for the None entry. ``modifiers`` holds the keys held with
     Enter, for a caller that does something else on Ctrl+Enter (Task search)."""
@@ -158,9 +213,7 @@ class TaskPicker(QFrame):
 
     def _option(self, task_id: str) -> items.Option:
         """A task's row: its name, marked when it's parked or closed, with its path as its grey part."""
-        t = self.model.task(task_id)
-        words = t.title + (" (parked)" if t.state == "Parked" else "") + (" (closed)" if t.state == "Closed" else "")
-        return items.Option(t.title, words, path_text(self.model, task_id) or "Top-level task", ref=task_id)
+        return task_option(self.model, task_id)
 
     def _subtasks(self, task_id: str) -> list[items.Option]:
         """A task's open subtasks, for Right: Not started or In progress, and kept."""
@@ -168,42 +221,14 @@ class TaskPicker(QFrame):
 
     def list_rows(self, query: str) -> list[Row]:
         """The rows for what's typed: the matches; or, with nothing typed, Now (with ``first``), Recent, None, the projects
-        and the other top-level tasks."""
-        m = self.model
-        self._none = self._everything = None
-        if query:
-            found = items.task_matches(query, [(t.id, t.title) for t in m.tasks.values() if self._findable(t.id)],
-                                       lambda i: items.ancestor_titles(m, i))
-            rows: list[Row] = [self._option(x) for x in found[:SEARCH_LIMIT]]
-            if not rows and self.no_match is not None:
-                self._everything = items.Option(query, f"No task matches. Search everything for “{query}”")
-                rows = [self._everything]
-            elif not rows:
-                rows = [Words("No open or parked task matches.", heading=False)]
-            return rows
-        rows = []
-        # Now first, in the owner's order, its first row current (release 5.252, decision 1147); Recent without them.
-        now = [x for x in dict.fromkeys(self.first()) if x in m.tasks and self._findable(x)] if self.first is not None else []
-        if now:
-            rows.append(Words(NOW))
-            rows += [self._option(x) for x in now]
-        recent = [x for x in recent_tasks(m) if self._kept(x) and x not in now]
-        if recent:
-            rows.append(Words("Recent"))
-            rows += [self._option(x) for x in recent]
-        if self.none_entry:
-            title, note = self.none_entry
-            self._none = items.Option("", title, note)
-            rows.append(self._none)
-        # The open projects first, at any depth in the tree's order, then the other top-level tasks (release 5.221, decision
-        # 992), where "Tasks" listed the top-level tasks.
-        projects, tops = projects_then_tops(m)
-        for heading, ids in ((PROJECTS, projects), (OTHER_TOPS, tops)):
-            shown = [x for x in ids if is_open(m.task(x)) and self._kept(x)]
-            if shown:
-                rows.append(Words(heading))
-                rows += [self._option(x) for x in shown]
-        return rows or [Words("No open tasks.", heading=False)]
+        and the other top-level tasks (``task_rows``, which the capture window's task box shares, release 5.268)."""
+        self._none = items.Option("", *self.none_entry) if self.none_entry and not query else None
+        self._everything = None
+        rows = task_rows(self.model, query, none_entry=self.none_entry, first=self.first, keep=self._kept, findable=self._findable)
+        if query and self.no_match is not None and rows == [Words(NO_MATCH, heading=False)]:
+            self._everything = items.Option(query, f"No task matches. Search everything for “{query}”")
+            rows = [self._everything]
+        return rows
 
     def _refill(self) -> None:
         self.ensurePolished()  # the style sheet's border is in frameWidth only once it's polished

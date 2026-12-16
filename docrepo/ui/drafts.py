@@ -46,10 +46,11 @@ ID_FIELDS = ("conversation_index", "conversation_id", "conversation_topic", "con
 
 
 def holds_draft(c: CaptureWindow) -> bool:
-    """Whether the window holds something worth keeping: words, a title, files, meeting notes or Make it a task. A task
-    picked and nothing else isn't (decision 333)."""
+    """Whether the window holds something worth keeping: words, a title, files, meeting notes or Make it a task; since
+    release 5.268 a chain with a task to make, or words typed in the task box (decision 1305). A task picked and nothing
+    else isn't (decision 333)."""
     return bool(c.content.value()[0].strip() or c.title.text().strip() or c.files or c.meeting_on or c.from_capture
-                or c.tabs.transcript.toPlainText().strip())
+                or c.tabs.transcript.toPlainText().strip() or c.task_box.makes or c.task_box.words())
 
 
 # ---- the form ----

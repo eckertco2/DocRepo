@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.268, built and waiting for the owner's word to commit, merge and push (decision 1041): release E of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`), the capture window worked by keys, with a chain of tasks to make. No schema change (docs.db stays at 34), no new setting, no new package; one new term, **task box**; version 5.268.
+
+| Release | Date | What |
+|---|---|---|
+| 5.268 | 2026-12-15 | The capture window worked by keys, with a chain of tasks to make (release E of the design workspace's `docs/mods/notes-tasks-plan.md`, decisions 1300 to 1307 and 1316's part for it, taken as recommended at the owner's "Yes, build E and M"): one top line, the **type switch** (`docrepo/ui/type_switch.py`; Left and Right choose a type alone, Enter or Tab goes on, a typed letter starts the capture in the text or a new task's empty title, Alt and a letter or Ctrl+click tick one beside), its join word, and the **task box** (`docrepo/ui/task_box.py`) in place of the task button: typed in, its list the task picker's rows (`task_picker.task_rows`, shared), Enter or Tab picking and going on, unpicked words stopping Save; the window opens on the type; Tab goes through the fields only, Today and the icon buttons taking the mouse; Shift+Tab on a plain line of the text goes back a field, where Qt typed a tab; **+ Make** and Under which task? make a chain of tasks to make, also typed with `>`, made top down at Save in its one transaction (`save._save_chain`, `CaptureDraft.chain`, `SaveResult.chain_made`), with a card for each in the Items panel and kept in drafts; the window opens at its least height, measured, and grows with the text; and the fault where Update's hotkey left a later pick by hand switching the window to Update, mended. |
+
 ## Train of 2026-12-15
 
 Release 5.267 alone, pushed to GitHub on Tuesday 2026-12-15 at the owner's word ("Yes please"), after the third train of 2026-12-14 (5.266): stage F of meeting processing (the design workspace's `docs/mods/meeting-processing-plan.md`), the meeting record and the proposals checked, and Keep. A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 34), no new setting, no new package; one new command, `meeting-keep`.

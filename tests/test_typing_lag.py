@@ -134,7 +134,7 @@ def test_a_saved_task_shows_at_once_in_the_next_capture(window, ctx):
     assert ctx.model().tasks[TASK].title != "Renamed while it was open"
     window.ctx.conn.execute("UPDATE tasks SET title = 'Renamed while it was open' WHERE id = ?", (TASK,))
     window.set_task(TASK)
-    assert "Renamed while it was open" in window.task_button.text()
+    assert "Renamed while it was open" in window.task_box.text()
 
 
 # ---- the wait ----

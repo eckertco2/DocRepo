@@ -106,7 +106,7 @@ def test_two_emails_in_one_drop_from_two_tasks_empty_the_picker(window, ctx):
     captured(ctx, reply, INSTALLATION, datetime(2026, 10, 8, 9, 0))
     window._read_emails(lambda: [first, reply], "a test drop")
     assert window.task is None and not window.task_conv
-    assert window.task_button.text().startswith("None: these emails belong to ") and "pick the task" in window.task_button.text()
+    assert window.task_box.text().startswith("None: these emails belong to ") and "pick the task" in window.task_box.text()
 
 
 def test_two_emails_in_one_drop_of_one_task_fill_it(window, ctx):
@@ -119,8 +119,8 @@ def test_two_emails_in_one_drop_of_one_task_fill_it(window, ctx):
 def test_a_reply_with_a_changed_subject_fills_the_picker_from_the_email_it_answers(window, ctx):
     cid = captured(ctx, email(), RIGGING)
     window._add_email(email("Crane moved to Thursday", OTHER, message_id="<b1@example.com>", in_reply_to="<a1@example.com>"))
-    assert window.task == RIGGING and window.task_button.text().endswith("Rigging plan  (from conversation)")
-    assert window.task_button.toolTip().startswith(f"The email this one answers was filed to Rigging plan on 2026-10-07 ({cid})")
+    assert window.task == RIGGING and window.task_box.text().endswith("Rigging plan  (from conversation)")
+    assert window.task_box.toolTip().startswith(f"The email this one answers was filed to Rigging plan on 2026-10-07 ({cid})")
 
 
 # ================= the task page's New T-mail =================
