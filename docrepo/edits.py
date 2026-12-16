@@ -808,6 +808,42 @@ def edit_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_
     return out
 
 
+# ---- a link's own name (release 5.270, the design workspace's docs/mods/file-navigation-plan.md, decision 1324) ----
+def rename_link(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, document_id: str, name: str, at: datetime,
+                model: Model | None = None) -> Outcome:
+    """Give a link the name it's listed by (Rename…): ``name`` on one line, cut to ``links.NAME_CHARS``; an empty one takes
+    the name it was given off, so it's named as DocRepo reads it again. It's kept in ``own_name``, beside the title the
+    link came with, which stays. A document that isn't a link is refused. Its search entry is indexed again, where its own
+    name is searched as its name is, and its card and the pages of the tasks it's on are written again. The outcome's
+    ``undo`` is the name it had ("" when none), which a second rename puts back."""
+    from docrepo.links import document_lines, is_link, short_name
+    from docrepo.pages import write_card
+
+    before = model_now(conn, model)
+    d = before.documents.get(document_id)
+    if d is None:
+        raise EditError(f"There's no document {document_id}.")
+    if not is_link(d.original):
+        raise EditError(f"{document_id} isn't a link: only a link can be renamed.")
+    new, old = short_name(name), d.own_name or ""
+    if new == old:
+        return Outcome("Nothing changed.", undo=old)
+    with transaction(conn):
+        conn.execute("UPDATE documents SET own_name = ? WHERE id = ?", (new or None, document_id))
+    search.index_items(conn, data_root, documents=[document_id])
+    out = Outcome("", undo=old)
+    after = write_touched_pages(conn, data_root, fs, at, out.problems, before.document_holders(document_id), None)
+    shown = document_lines(after.documents[document_id])[0]
+    out.message = f"Renamed to {shown}." if new else f"Back to {shown}, the name DocRepo reads."
+    try:
+        write_card(after, data_root, fs, document_id, at.date(), at)
+    except OSError as e:
+        out.problems.append(f"Its card wasn't updated ({type(e).__name__}).")
+    hand_back(out, after)
+    log.info("document %s: %s", document_id, "renamed" if new else "its own name taken off")
+    return out
+
+
 # ---- tasks and agendas ----
 def clear_reminder(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, at: datetime,
                    via: str = "Reminders list", model: Model | None = None) -> Outcome:

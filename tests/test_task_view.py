@@ -101,7 +101,8 @@ def test_it_opens_on_overview_with_the_status_and_the_key_documents(view):
     assert view.count.text() == "Overview"
     assert [view.kinds.tabText(i) for i in range(5)] == ["All  883", "Files  504", "Emails  75", "Notes and updates  288", "Subtasks  16"]
     rows = titles(view)
-    assert rows[:5] == ["Pinned", "Scope of work v3.docx", "Line 2 master schedule rev F.xlsx", "Pump curve rev C.pdf", "Line 2 team site"]
+    # The team site's link by the owner's words for it, ahead of the title it came with (release 5.270, decision 1322).
+    assert rows[:5] == ["Pinned", "Scope of work v3.docx", "Line 2 master schedule rev F.xlsx", "Pump curve rev C.pdf", "The project's SharePoint site."]
     assert "Recent" in rows and "Latest updates" in rows and rows[-1] == "Show all 504 files"
     assert chosen(view) == "Scope of work v3.docx"  # the first row is chosen
     head = view.head.toPlainText()
@@ -242,7 +243,8 @@ def test_p_pins_and_task_md_lists_the_key_documents(view, browse, root):
     names = [browse.conn.execute("SELECT name FROM documents WHERE id = ?", (d,)).fetchone()[0] for d in pins.pins_of(browse.conn, pid)]
     assert names[-1] == "Bid tab rev C.xlsx"
     task_md = (data_root / "Tasks" / pid / "Task.md").read_text(encoding="utf-8")
-    assert "Key documents: Scope of work v3.docx, Line 2 master schedule rev F.xlsx, Pump curve rev C.pdf, Line 2 team site, Bid tab rev C.xlsx" in task_md
+    assert ("Key documents: Scope of work v3.docx, Line 2 master schedule rev F.xlsx, Pump curve rev C.pdf, The project's SharePoint site., "
+            "Bid tab rev C.xlsx") in task_md  # the link as it's listed (5.270)
     view.act("pin")
     assert len(pins.pins_of(browse.conn, pid)) == 4
 

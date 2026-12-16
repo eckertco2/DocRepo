@@ -16,6 +16,7 @@ from docrepo.dates import days_words, long_date, to_date
 from docrepo.detail import Pages, chip, esc, label_href, link, multiline, state_chip
 from docrepo.markup import page_title
 from docrepo.file_rows import folder_of
+from docrepo.links import listed_name
 from docrepo.model import Model, Task
 from docrepo.overview import KIND_NAMES, TYPE_NAMES, Record, ago, family
 
@@ -116,7 +117,7 @@ def preview(model: Model, r: Record | None, today: date, words: list[str], slips
         return head + warn + table(rows) + body
     if r.kind == "email":
         rows += [("Sent", esc(long_date(to_date(r.at), today)) + " " + esc(r.at[11:16])), ("In", link(f"scope:{r.task}", model.task(r.task).title)),
-                 ("Files", "<br>".join(link(f"pick:file:{d}", model.documents[d].name) for d in r.attachments if d in model.documents) or none())]
+                 ("Files", "<br>".join(link(f"pick:file:{d}", listed_name(model.documents[d])) for d in r.attachments if d in model.documents) or none())]
         return title + f'<p class="desc">From {esc(r.sender or "an unknown sender")}</p>' + table(rows) + text_part(r.text, words, "Its text")
     if r.kind == "note":
         what = "On the notes page" if r.type == "page" else "Update" if r.type == "update" else "Note"

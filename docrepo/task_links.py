@@ -7,6 +7,10 @@ words, each once. A subtask's are on its own page, and in the Task view, which c
 The order, as mocked and approved: reference fields first, then the task's pinned links, then the newest. The task
 page shows the first ``SHOWN``, then a button to the Task view, whose Link type lists the link documents.
 
+Since release 5.270 (the file navigation plan's decision 1322) a link document is named by ``links.document_lines``: the
+name the owner gave it with Rename…, what its address names, their description, the title it came with less its app's
+tail, then where it is; its second line says its type and app, and its mark is its file's type or its app's.
+
 Since release 5.204 (decisions 906 to 908) a link is named for what it is: a link document by ``links.link_lines``
 (its name read from its address unless it was given one, the owner's description under it), and an address in a note's
 words by the label it was written with on its line ("Pump spec <https://…>", or "Pump spec: https://…"), else by what
@@ -21,7 +25,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from docrepo import markup, notes_page
-from docrepo.links import ADDRESS, display_name, is_folder, is_link, link_lines, read_address, reference_link, short_name
+from docrepo.links import ADDRESS, display_name, document_lines, is_folder, is_link, link_type, read_address, reference_link, short_name
 from docrepo.model import Model
 from docrepo.text import is_file_line
 
@@ -49,6 +53,14 @@ class TaskLink:
     at: str = ""
     pinned: bool = False
     second: str = ""
+
+    @property
+    def mark(self) -> str:
+        """A link document's type mark (release 5.270, decision 1322): its file's type or its app's (``links.link_type``);
+        "" for any other link, which keeps the link mark it had ("as now", the plan says), and for a reference, a folder or an
+        address in a note's words, which keep their own marks."""
+        kind = link_type(self.address) if self.kind == "link" else ""
+        return "" if kind == "link" else kind
 
     @property
     def where(self) -> str:
@@ -178,7 +190,7 @@ def links_of(model: Model, task_id: str, reference_links: Mapping[str, str] | No
                 continue
             if is_link(d.original):
                 address = d.original.strip()
-                name, second = link_lines(address, d.name, d.description)
+                name, second = document_lines(d)  # its name and second line (release 5.270, decision 1322)
                 host = urlsplit(address).hostname or ""
                 found.append(TaskLink("link", name, address, doc_id, c.saved, doc_id in pinned, "" if second == host else second))
             elif is_folder(d.original):

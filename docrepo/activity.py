@@ -20,6 +20,7 @@ from datetime import date, timedelta
 
 from docrepo.dates import long_date, monday_of, short, to_date
 from docrepo.kinds import NOT_IN_A_PROJECT
+from docrepo.links import listed_name
 from docrepo.model import TODAY, Capture, Model, StatusEntry, is_person
 from docrepo.schedule import start_of
 from docrepo.stories import Stories, clip, is_none, state_words
@@ -124,7 +125,7 @@ class Activity:
         docs = [d for d in c.document_ids if d in self.m.documents]
         if not docs or (len(docs) == 1 and c.title == self.m.documents[docs[0]].name):
             return []
-        names = ", ".join(self.m.documents[d].name for d in docs)
+        names = ", ".join(listed_name(self.m.documents[d]) for d in docs)  # a link by its listed name (release 5.270)
         return [f"{'A document' if len(docs) == 1 else f'{len(docs)} documents'}: {names}"]
 
     def lines(self, start: date, end: date) -> list[Line]:

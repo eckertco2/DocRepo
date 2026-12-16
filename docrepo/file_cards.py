@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 from docrepo import agent_pack
 from docrepo.dates import minutes
 from docrepo.file_rows import DocPlace, doc_places
-from docrepo.links import is_folder, is_link, own_words
+from docrepo.links import document_lines, is_folder, is_link, kept_title, listed_name, own_words
 from docrepo.model import TYPE_NAMES, Capture, Document, FileEntry, Model, SavedCopy, Version
 from docrepo.pages import TASK_FILE, _cell, _text, _write, capture_dir, cut, head_lines, rel_link, task_dir
 from docrepo.safe_fs import SafeFS
@@ -255,6 +255,10 @@ def card(pages: Pages, d: Document) -> str:
     tasks = live_tasks(m, place)
     kind = kind_of(pages, d, tasks[0] if tasks else None)
     rows = [("ID", d.id), ("Kind", kind)]
+    name = listed_name(d)  # a link by the name it's listed by (release 5.270, decision 1322), its title kept below
+    title = kept_title(d.original or "", d.name) if is_link(d.original) else ""  # a title, not DocRepo's reading or the address
+    if title and title != name:
+        rows.append(("Its title", title))
     of = _transcript_of(pages, d, here)
     if of:
         rows.append(("Transcript of", of))
@@ -271,7 +275,7 @@ def card(pages: Pages, d: Document) -> str:
     from docrepo.transcripts import TEXT_CAP  # transcripts imports what pages does
 
     rows.append(("Text", _text_words(d, TEXT_CAP if of else None)))
-    out = [f"# {d.name}", "", *head_lines(pages.generated, "Change the file in the browse tool."),
+    out = [f"# {name}", "", *head_lines(pages.generated, "Change the file in the browse tool."),
            "| Field | Value |", "|---|---|", *[f"| {a} | {_cell(b)} |" for a, b in rows], ""]
     versions = sorted(ix.versions.get(d.id, []), key=lambda v: (v.at, v.id), reverse=True)
     if versions:
@@ -306,7 +310,7 @@ def _transcript_of(pages: Pages, d: Document, here: list[str]) -> str:
 # ---- a file's line, and a project's files ----
 def _file_link(m: Model, here: list[str], d: Document, entry: FileEntry | None) -> str:
     """A file's name, a link to the file when DocRepo holds it (a saved file or an attachment), plain text otherwise."""
-    name = _text(d.name)
+    name = _text(listed_name(d))
     if entry is not None and entry.kind in ("Saved file", "Old version"):
         parts = ["Tasks", entry.task, "Files", *(["_old versions"] if entry.kind == "Old version" else []), entry.name]
         return f"[{_text(entry.name)}]({rel_link(here, parts)})"
@@ -324,7 +328,8 @@ def line(pages: Pages, here: list[str], d: Document, task: str) -> str:
     entry = next((f for f in pages.files_of(task) if f.document == d.id), None)
     kind = entry.kind if entry is not None else kind_of(pages, d, None)
     parts = [came_in(ix, m, d.id)[:10] or "undated", kind, _file_link(m, here, d, entry)]
-    words = description(d)
+    # A link's second line, as every list has it (release 5.270, decision 1322): the owner's words when they aren't its name.
+    words = document_lines(d)[1] if is_link(d.original) else description(d)
     if words:
         parts.append(cut(words, DESCRIPTION_CUT))
     c = came_with(m, d, ix)
@@ -403,6 +408,12 @@ def files_page(pages: Pages, t) -> str:
 
 
 # ---- writing the cards ----
+def write_card(pages: Pages, data_root: Path, fs: SafeFS, document_id: str) -> int:
+    """Write one document's card when its text changed (release 5.270: a link renamed). Returns 1 when it was written."""
+    d = pages.m.documents.get(document_id)
+    return _write(fs, data_root.joinpath(*card_parts(document_id)), card(pages, d)) if d is not None else 0
+
+
 def write_cards(pages: Pages, data_root: Path, fs: SafeFS, task_ids: list[str] | None, all_cards: bool = False) -> int:
     """Write the cards, each only when its text changed. With ``task_ids``, those of the files of the tasks written. On a
     whole write (``task_ids`` None) with ``all_cards`` (``rebuild``), every one, retiring each whose file has no place any

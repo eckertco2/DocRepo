@@ -194,7 +194,8 @@ def test_files_and_links_get_a_paperclip_and_an_update_with_nothing_keeps_its_no
     plain = update(env, "Lift points marked", AT + timedelta(minutes=5), RIGGING)
     m = Model(conn)
     picture, said = detail.brought(m, with_files)
-    assert picture == "lk:attach" and said.splitlines() == ["Sling sizes.xlsx — Sizes for the two lifts", "Crane vendor"]  # files, then links
+    # Files, then links; a link with its second line, its host here, since release 5.270.
+    assert picture == "lk:attach" and said.splitlines() == ["Sling sizes.xlsx — Sizes for the two lifts", "Crane vendor — example.com"]
     assert detail.brought(m, plain) == ("", "")
     html, _ = pages(env).history_log(RIGGING, PageState())
     lines = {x.split(" <a", 1)[0]: x for x in html.split("<p>")[1:]}

@@ -12,11 +12,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from docrepo.links import APP_MARKS
 from docrepo.model import Model
 from docrepo.overview import TYPE_NAMES
 
 #: The types with a colour of their own; the rest are drawn in ``type_other``'s.
-_COLOURED = frozenset({"doc", "sheet", "slides", "pdf", "picture", "mail", "drawing", "link"})
+_COLOURED = frozenset({"doc", "sheet", "slides", "pdf", "picture", "mail", "drawing", "link",
+                       # a link's app (release 5.270, decision 1322: ``links.link_type``), each with its own icon and colour
+                       *APP_MARKS.values()})
+#: A link's app's mark, by its name: "teams" is Teams.
+_APP_NAMES = {mark: app for app, mark in APP_MARKS.items()}
 #: Search's groups as their headings say them, plural, with how many follow (decision 430).
 GROUP_NAMES = {"Tagged label": "Tagged labels", "Task": "Tasks", "Notes": "Notes pages", "Capture": "Captures", "Decision": "Decisions", "Document": "Documents",
                "Saved file": "Saved files", "Person": "People", "Label": "Labels"}
@@ -35,8 +40,8 @@ def type_colour(kind: str) -> str:
 
 
 def type_name(kind: str) -> str:
-    """A file type in words, for a tooltip: "PDF", "Excel"."""
-    return TYPE_NAMES.get(kind, "Other")
+    """A file type in words, for a tooltip: "PDF", "Excel"; a link's app's name, "Teams" (release 5.270)."""
+    return TYPE_NAMES.get(kind) or _APP_NAMES.get(kind, "Other")
 
 
 @dataclass

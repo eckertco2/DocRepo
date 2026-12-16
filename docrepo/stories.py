@@ -20,6 +20,7 @@ from datetime import date
 
 from docrepo import items, markup
 from docrepo.dates import long_date, short, to_date
+from docrepo.links import document_lines
 from docrepo.model import TODAY, AgendaItem, Capture, Model, StatusEntry, Version, is_person
 from docrepo.text import is_file_line, plain_text, sentences
 
@@ -534,7 +535,8 @@ class Stories:
         did = ("Started this task" if c.created_task == task_id
                else ("" if c.source == "typed" else "Update: ") + update if is_update
                else f"Filed {short(to_date(c.filed), self.today)}" if c.filed_to == task_id and c.filed else "")
-        docs = tuple((d, self.m.documents[d].name, self.m.documents[d].description or "") for d in c.document_ids if d in self.m.documents)
+        # A link by the name it's listed by, its second line as its words (release 5.270, decision 1322).
+        docs = tuple((d, *document_lines(self.m.documents[d])) for d in c.document_ids if d in self.m.documents)
         notes = self.m.captures.get(c.from_notes) if c.from_notes else None
         held = self.m.capture_tasks(notes) if notes else []
         return RawItem(c.saved, " · ".join(x for x in (kind, did) if x), c.title, c.id, None, self.capture_body(c), c.summary,
