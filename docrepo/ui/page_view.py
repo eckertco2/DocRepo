@@ -11,7 +11,8 @@ page names its pictures and this view draws them:
 - ``chev:right`` and ``chev:down``, the icons' chevrons for a fold or a menu (release 5.59);
 - ``lk:link``, ``lk:folder``, ``lk:note``, ``lk:ref`` and ``lk:pin``, the marks of the Links group's rows (release 5.67), and
   ``lk:decision``, a decision's in the Decisions section (release 5.124);
-- ``ft:pdf``, ``ft:sheet`` and the other file types, a file's mark in its type's colour, for the Files group (release 5.114).
+- ``ft:pdf``, ``ft:sheet`` and the other file types, a file's mark in its type's colour, for the Files group (release 5.114);
+  ``ftr:sheet``, a link to a file's: the same mark with the work window's ring round it (release 5.278, decision 1333).
 
 Since release 5.243 (decision 1081) a file's link drags out of the page into another program as a copy, when its owner
 says what the link carries (``drag_out``, through ``docrepo/ui/file_drag.py``).
@@ -31,7 +32,7 @@ from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QS
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QTextCursor, QTextDocument
 from PySide6.QtWidgets import QApplication, QTextBrowser, QToolTip
 
-from docrepo.detail import PROGRESS_WIDTH, SIDE_BY_SIDE, WIDE_PAGE
+from docrepo.detail import PROGRESS_WIDTH, RING_MARK, SIDE_BY_SIDE, WIDE_PAGE
 from docrepo.file_rows import type_colour, type_icon
 from docrepo.ui import file_drag, tokens
 from docrepo.ui.icons import tinted
@@ -114,6 +115,23 @@ FILE_MARK = 16
 def file_mark(kind: str, scale: float) -> QImage:
     image, p = _canvas(FILE_MARK, FILE_MARK, scale)
     p.drawPixmap(QPointF(0, 0), tinted(type_icon(kind), tokens.colour(type_colour(kind)), FILE_MARK, scale))
+    p.end()
+    return image
+
+
+def ringed_file_mark(kind: str, scale: float) -> QImage:
+    """A link to a file's mark on the task page (release 5.278, the design workspace's docs/mods/file-navigation-plan.md,
+    decision 1333): the ``ft:`` mark with the ring the work window's Files table draws round it (``tree_view``'s, decision
+    1323), a 1 px circle in the third grey, ``RING_GAP`` off the mark; ``RING_MARK`` square, the mark in its middle."""
+    from docrepo.ui.tree_view import RING_GAP
+
+    image, p = _canvas(RING_MARK, RING_MARK, scale)
+    off = (RING_MARK - FILE_MARK) / 2
+    p.drawPixmap(QPointF(off, off), tinted(type_icon(kind), tokens.colour(type_colour(kind)), FILE_MARK, scale))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(_colour("text3"), 1))
+    centre = RING_MARK / 2
+    p.drawEllipse(QPointF(centre, centre), FILE_MARK / 2 + RING_GAP, FILE_MARK / 2 + RING_GAP)
     p.end()
     return image
 
@@ -291,6 +309,8 @@ def picture(url: QUrl, scale: float) -> QImage | None:
         return link_mark(key, scale)
     if kind == "ft" and key.isalpha():
         return file_mark(key, scale)
+    if kind == "ftr" and key.isalpha():
+        return ringed_file_mark(key, scale)
     return None
 
 

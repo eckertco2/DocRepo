@@ -36,6 +36,9 @@ SHOWN = 5
 _BRACKETED = re.compile(r"([^<>]*?)\s*<(https?://[^\s<>\"]+)>")
 #: A line that is a label, a colon and an address: "Crane vendor's booking page: https://…".
 _COLON = re.compile(r"^(.*?[^\s:])\s*:\s+(https?://[^\s<>\"]+)$")
+#: What every web address holds (``links.ADDRESS``, ``markup.is_web``): a page or line without it has none, and isn't read
+#: line by line (release 5.278, which reads every subtask's notes for the parent's Links group).
+_HTTP = re.compile("http", re.IGNORECASE)
 #: What's taken off a label's ends: spaces, dashes, colons and the like that only part it from its address.
 _LABEL_ENDS = " \t-–—:·|,;\"'“”"
 
@@ -150,8 +153,10 @@ def labelled_addresses(page: str) -> list[tuple[str, str]]:
     file lines, which are documents, nor a link on a line of its own, which is one too. Each tidied as
     ``links.read_address`` tidies a link."""
     out: dict[str, str] = {}
+    if not _HTTP.search(page or ""):
+        return []
     for line in notes_page.lines_of(page):
-        if line.kind not in ("text", "row") or is_file_line(line.text.strip()):
+        if line.kind not in ("text", "row") or not _HTTP.search(line.text) or is_file_line(line.text.strip()):
             continue
         labels = labels_in(line.text) if "http" in line.text else {}
         for raw in addresses_of(line.text):

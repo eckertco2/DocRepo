@@ -35,7 +35,7 @@ from typing import Any
 
 from docrepo import agent_pack, meeting_agents, meeting_check, meeting_clean, tagged, turns
 from docrepo.config import Settings
-from docrepo.meeting_check import Finding, fold, kind_lines, words_pattern
+from docrepo.meeting_check import Finding, fold, kind_lines, quote_pattern, words_pattern
 from docrepo.model import Document, Model, Person
 from docrepo.safe_fs import SafeFS
 
@@ -206,7 +206,7 @@ def _pack_tier(data_root: Path, meeting_id: str) -> str | None:
 def context(conn: sqlite3.Connection, data_root: Path, settings: Settings, meeting_id: str,
             transcript: str | None = None) -> Context:
     """The meeting as the checks read it: from docs.db (which may be read-only: nothing is written), the transcript the
-    pack reads (its newest, or the one named), the owner's kept confirmation (its clean turns, when it's of this
+    pack reads (the one named, else the confirmed one, else the newest: release 5.276), the owner's kept confirmation (its clean turns, when it's of this
     transcript), the pack's tier, Settings' tag patterns and the pack's vocabulary. A task that isn't there, or a
     transcript that can't be read, raises ``meeting_pack.PackError``."""
     from docrepo import meeting_pack, vocabulary
@@ -215,7 +215,7 @@ def context(conn: sqlite3.Connection, data_root: Path, settings: Settings, meeti
     t = model.tasks.get(meeting_id)
     if t is None or t.discarded:
         raise meeting_pack.PackError(f"There's no task {meeting_id}.")
-    doc = meeting_pack.choose_transcript(model, meeting_id, transcript)
+    doc = meeting_pack.run_transcript(model, data_root, meeting_id, transcript)
     numbered: list[turns.Turn] = []
     cleaned: list[turns.Turn] = []
     name = None
@@ -520,7 +520,7 @@ class _RecordCheck:
             self.problem(NO_SUCH_TURN, where)
         words = [t.text for c in cited_turns for t in (self.turns.get(c), self.clean.get(c)) if t is not None]
         for m in _QUOTE.finditer(text):
-            pattern = words_pattern(m.group(1) or m.group(2))
+            pattern = quote_pattern(m.group(1) or m.group(2))
             if pattern is not None and not any(pattern.search(w) for w in words):
                 self.problem(QUOTE_NOT_FOUND, where)
                 break

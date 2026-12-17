@@ -160,6 +160,24 @@ def test_an_old_versions_row_has_remove_only(browse, ctx, tmp_path, monkeypatch)
     assert shown == [[REMOVE]]
 
 
+SHEET_LINK = "https://example.sharepoint.com/sites/line2/Shared%20Documents/Tie-in%20list%20rev%20C.xlsx"
+
+
+def test_a_link_s_menu_has_details_first(browse, ctx, monkeypatch):
+    """Release 5.278: a link's row on the task page has only Copy link after its name, so Details (its page) is first on
+    its right-click menu, before Rename… and Remove."""
+    c = captures.add_capture(ctx.conn, saved="2026-11-02 09:30:00", source="typed", types=["note"], title="The live list", task=RIGGING)
+    d = captures.add_document(ctx.conn, name="Tie-in list rev C.xlsx", description=None, original=SHEET_LINK)
+    captures.link_document(ctx.conn, c, d, save_a_copy=False, extract=False)
+    browse.refresh()
+    browse.go_task(RIGGING)
+    assert f'href="opendoc:{d}"' in browse.pages().task_parts(RIGGING, browse.state)["files"]  # a link to a file: a Files row
+    shown = clicking(monkeypatch, browse, "Details")
+    assert browse.page_link_menu(f"opendoc:{d}", QPoint(0, 0))
+    assert shown == [["Details", "Rename…", REMOVE]]
+    assert browse.sel[0] == "doc" and browse.sel[1] == d
+
+
 def test_a_task_link_keeps_the_tile_menu(browse, monkeypatch):
     browse.go_task(INSTALLATION)
     shown = showing(monkeypatch, browse)

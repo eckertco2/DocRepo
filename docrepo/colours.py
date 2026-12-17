@@ -81,6 +81,10 @@ LIGHT = {
     # Release 5.270 (lane C, the file navigation plan's decision 1322): a link's app's mark, a rounded square in its colour
     # with the app's letters in white, so each is 4:1 or more under white and 3:1 or more on white. Icons only, never text.
     "type_teams": "#5b5fc7", "type_onenote": "#7719aa", "type_powerbi": "#9a7700", "type_sharepoint": "#0f6cbd", "type_onedrive": "#1c7fc4",
+    # Release 5.277 (lane C, the file navigation plan's decision 1329): a conversation's branches on the work window's Emails
+    # page, their rails and dots, four in turn: the accent first, then the mock's orange, a teal and a violet, each 3:1 or
+    # more on ``content``, ``now`` (an opened conversation's ground) and ``selected``. Lines and dots only, never text.
+    "branch1": "#4a54d1", "branch2": "#d4583a", "branch3": "#1d8a6e", "branch4": "#9a4fc4",
 }
 #: The dark theme's values (decision 14): the same names. Not offered yet; release 5.194 settles how dark looks.
 DARK = {
@@ -113,6 +117,8 @@ DARK = {
     "head": "#222224", "head_critical": "#2b1e1f", "head_high": "#29241a", "head_medium": "#1c2632",
     # Release 5.270: the apps' marks, white letters 3.5:1 or more on each, each 3:1 or more on ``content``.
     "type_teams": "#6a6fd6", "type_onenote": "#9248c6", "type_powerbi": "#a07f00", "type_sharepoint": "#2b7ccc", "type_onedrive": "#2f8fd2",
+    # Release 5.277: a conversation's branches, 5:1 or more on ``content``, ``now`` and ``selected``.
+    "branch1": "#8f97f7", "branch2": "#f08a69", "branch3": "#56c2b0", "branch4": "#c08ef0",
 }
 
 #: The themes by name.

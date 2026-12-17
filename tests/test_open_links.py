@@ -139,19 +139,25 @@ def test_a_tasks_links_in_their_order(linked):
     assert addresses_in("See https://example.com/a.\n[Spec](document:D000001)\nhttps://example.com/b") == ["https://example.com/a"]
 
 
-def test_the_task_page_shows_them(linked):
+def test_the_task_page_shows_them(linked, sample_root):
     conn, root, _, _ = linked
     m = Model(conn)
     pages = DetailPages(m, datetime(2026, 10, 8).date(), lambda c: "", "P001", conn, reference_links=LINKS)
+    lift = next(d.id for d in m.documents.values() if d.original == LIFT)
     for width in (600, 900):  # under When and Who, or in the rail
         page = pages.task_page(INSTALLATION, PageState(), width, "top")
-        assert '<p class="sec">Links<span class="secx"> <span class="sub">6</span></span></p>' in page  # the count regular (5.83, R10)
+        # Since release 5.278 (decision 1333) a link to a file is among the files: the lift study's PDF isn't a link here.
+        assert '<p class="sec">Links<span class="secx"> <span class="sub">5</span></span></p>' in page  # the count regular (5.83, R10)
         assert 'href="openurl:' + quote("https://changes.example.com/record/4471", safe="") + '"' in page
-        lift = next(d.id for d in m.documents.values() if d.original == LIFT)
-        assert f'href="opendoc:{lift}"' in page and 'src="lk:pin"' in page and 'title="Opens in your browser: ' + LIFT + '"' in page
-        assert page.count('src="lk:') == 5 and 'src="ft:pdf"' in page  # five rows' marks and a pin, the PDF's its type's (5.270)
-        assert "Torque.aspx" not in page  # the sixth isn't shown
-        assert re.search(r'href="taskviewlinks:T000008"[^>]*>Show link files in Find files</a>', page)  # decision 323: not all are files
+        assert f'href="opendoc:{lift}"' not in page and page.count('src="lk:') == 5  # five rows' marks
+        assert "Torque" in page and "taskviewlinks" not in page  # five, all shown
+        files = pages.task_page(INSTALLATION, PageState(tab="files"), width)
+        assert f'href="opendoc:{lift}"' in files and 'src="ftr:pdf"' in files and 'title="A link: the file isn&#x27;t held in DocRepo. Opens in your browser: ' + LIFT in files
+        assert '<span class="month">Pinned</span>' in files  # pinned on the task, first among the files
+    _save(sample_root, "2026-10-07 17:30", "The crane's rigging page.", [FileRow("Rigging page", "https://example.com/rigging", "How it's rigged.")])
+    page = DetailPages(Model(conn), datetime(2026, 10, 8).date(), lambda c: "", "P001", conn, reference_links=LINKS).task_page(INSTALLATION, PageState(), 600, "top")
+    assert "Torque.aspx" not in page  # the sixth isn't shown
+    assert re.search(r'href="taskviewlinks:T000008"[^>]*>Show link files in Find files</a>', page)  # decision 323: not all are files
     details = pages.task_page(INSTALLATION, PageState(details=True), 600, "top")
     assert ">4471</a>" in details and "Copy link" in details and "copyref:Change%20record" in details
     plain = DetailPages(m, datetime(2026, 10, 8).date(), lambda c: "", "P001", conn)

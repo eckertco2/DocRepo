@@ -17,6 +17,8 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from docrepo.colours import DARK, LIGHT, THEMES, C, LiveList, LiveMap, active, colour, theme, use  # noqa: F401 - re-exported: docrepo.ui reads them here
 
 GROUP_KEYS = ("g1", "g2", "g3", "g4")
+#: A conversation's branches (release 5.277, lane C, the file navigation plan's decision 1329), in turn: ``branch_colour``.
+BRANCH_KEYS = ("branch1", "branch2", "branch3", "branch4")
 
 # ---- type (decisions 1 and 2): Windows 11's ramp, in points for Qt (1 pt is 1.333 px at 100%) ----
 #: The type scale (release 5.181, the redesign's decision 849), still Segoe UI Variable: one large title a screen, smaller and
@@ -98,12 +100,26 @@ SIZE = {
     "page_tab": 28,
     "filter_box": 240,
     "at_hand": 270,
+    # lane C, release 5.277: the Emails page (the file navigation plan's release C, decisions 1328 to 1330): the list's
+    # width to start, a tree row's height, a level's step in, the rail's column, a dot and the rail's width
+    "email_list": 410,
+    "email_tree_row": 36,
+    "email_level": 20,
+    "email_rail": 18,
+    "email_dot": 10,
+    "email_rail_width": 2,
 }
 
 
 def group_colour(group: int) -> str:
     """A top-level task's colour: the four categories in turn, grey for none."""
     return colour("stroke_strong") if group < 0 else colour(GROUP_KEYS[group % len(GROUP_KEYS)])
+
+
+def branch_colour(lane: int) -> str:
+    """A conversation's branch's colour (release 5.277, decision 1329): the four in turn, the hairline's grey before the
+    first fork (lane -1)."""
+    return colour("stroke_strong") if lane < 0 else colour(BRANCH_KEYS[lane % len(BRANCH_KEYS)])
 
 
 # ---- fonts (decision 1): Segoe UI Variable where Windows has it, Segoe UI otherwise; numbers in Segoe UI ----

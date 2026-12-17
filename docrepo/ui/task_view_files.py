@@ -133,17 +133,13 @@ def branch(rows: list[FileRow], family: set[str], pinned: list[str], here: str) 
     files' records are the task and every task under it, not its parents, so a row on a task above the branch goes, a
     version above it isn't kept under a file of the branch, and a file of the branch folded under a newer version above it
     stands in its place. ``pinned`` is Find files' task's pins (``Model.pins``), which come first, whatever the branch: the
-    rows are pinned from them and folded again (``file_list._fold``, which never folds a pinned row), so a version pinned on
-    Find files' task stands as its own row in a subtask's branch, and one pinned only on the subtask folds. ↳ marks a row
-    on a task under Find files' task, as the plan has it; none is above it. The rows gathered are left as they were."""
-    at = {d: i for i, d in enumerate(pinned)}
-    flat: list[FileRow] = []
-    for r in rows:
-        for x in (r, *r.older):
-            if x.task in family:
-                flat.append(replace(x, older=[], pin=at.get(x.document, -1) if x.document else -1,
-                                    arrow="" if x.task == here else "↳"))
-    return file_list._fold(flat)  # the work window's fold, as file_list.rows folds them
+    rows are pinned from them as ``file_list.rows`` pins its own (``file_list.pin_rows``: an old version on its file's
+    document isn't pinned with it) and folded again (``file_list._fold``, which never folds a pinned row), so a version
+    pinned on Find files' task stands as its own row in a subtask's branch, and one pinned only on the subtask folds. ↳
+    marks a row on a task under Find files' task, as the plan has it; none is above it. The rows gathered are left as they
+    were."""
+    flat = [replace(x, older=[], arrow="" if x.task == here else "↳") for r in rows for x in (r, *r.older) if x.task in family]
+    return file_list._fold(file_list.pin_rows(flat, pinned))  # the work window's pins and fold, as file_list.rows has them
 
 
 class TableRows:

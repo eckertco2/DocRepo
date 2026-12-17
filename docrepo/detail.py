@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -26,7 +25,7 @@ from docrepo import (all_notes, capacity, decisions, email_conversations, items,
                      tagged, task_tile, ties, topics, transcripts, waits)
 from docrepo.colours import colour
 from docrepo.dates import ago, days_words, long_date, monday_of, short, to_date
-from docrepo.file_rows import dated_name, type_name
+from docrepo.file_rows import type_name
 from docrepo.markup import esc, page_title
 from docrepo.links import FOLDER_TEXT, NO_TEXT, document_lines, is_folder, is_link, link_type, listed_name, reference_link
 from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Document, Model, Task, TMail, is_person
@@ -35,7 +34,7 @@ from docrepo.pages import num
 from docrepo.kinds import is_work
 from docrepo.schedule import due_of, held_on, is_open, start_of
 from docrepo.stories import Event, RawItem, Stories, clip
-from docrepo.task_links import SHOWN, all_documents, links_of
+from docrepo.task_links import SHOWN
 from docrepo.tasks import review_every_words, shown_name
 from docrepo.views import INTAKE_CHIP, CapacityRow, label_tasks, markers
 
@@ -160,8 +159,67 @@ PAGE_MAX = 1040
 SIDE_BY_SIDE = 540
 #: A description longer than this folds, with More (decision 67).
 DESC_CHARS = 180
+#: A file's or a link's words after its name on the task page's Files and Links rows, one line each (release 5.278, the
+#: design workspace's docs/mods/file-navigation-plan.md, release D, decision 1333): cut here, the whole in its tooltip.
+ROW_DESC_CHARS = 70
+#: The task page's Files rows' two days at the right (decision 1333, as the work window's Files table has them): their
+#: columns' widths, named once on the first group's head.
+OPENED_WIDTH, ADDED_WIDTH = 80, 56
+#: A row's words after its name, fewer than this many characters of room left: left out (the whole is on the file's card);
+#: a name is never cut shorter than NAME_LEAST.
+ROW_WORDS_LEAST, NAME_LEAST = 16, 10
+#: About how wide a character of the page's text is, in pixels, for ``row_room`` (Segoe UI at the page's size, with room
+#: to spare, as ``summary``'s changed lines count their room in characters).
+CHAR_PX = 6.6
+#: A link to a file's mark on the task page (decision 1333): the ``ft:`` mark's 16 px with the work window's ring round it,
+#: two pixels off it and a pixel wide, on each side (``ftr:``, drawn by ``ui/page_view.py``).
+RING_MARK = 22
+#: The Links group's order (release 5.67, decision 316; kept by release 5.278): the reference fields' links, then the
+#: links and folders, then the links in the notes.
+LINK_ORDER = {"Reference": 0, "Link": 1, "Folder": 1, "Text link": 2}
+#: A Links row's mark, by its kind; a link's is its file's type or its app's (release 5.270), else the link mark.
+LINK_MARKS = {"Reference": "lk:ref", "Text link": "lk:note", "Folder": "lk:folder"}
 PROGRESS_WIDTH = 72
 MARKS = {"Not started": "ns", "In progress": "ip", "Parked": "pk", "Closed": "cl", "Collection": "co"}
+
+
+def row_room(width: int | None) -> int:
+    """The characters a Files row's name cell holds on one line on a page ``width`` wide (release 5.278, decision 1333):
+    the width less the mark, the two days and the cells' padding. No width: a wide page's (``WIDE_PAGE``). The page is
+    drawn again at any change, and when a resize changes its layout; a page narrowed within its layout keeps its rows'
+    words until then, so a row may wrap meanwhile."""
+    width = WIDE_PAGE if width is None else width
+    return max(24, int((width - 22 - OPENED_WIDTH - ADDED_WIDTH - 40) / CHAR_PX))
+
+
+def link_room(width: int | None) -> int:
+    """The characters a Links row's cell holds on one line on a page, or the wide page's rail, ``width`` wide (release
+    5.278): the width less the mark and the cells' padding, as ``row_room`` without the two days."""
+    width = WIDE_PAGE if width is None else width
+    return max(24, int((width - 18 - 48) / CHAR_PX))
+
+
+#: A name's type at its end, kept when the name is cut (release 5.278): a dot and up to five letters or digits.
+_TYPE_END = re.compile(r"\.[A-Za-z0-9]{1,5}\Z")
+#: A cut name ends at a word when one ends this near the cut, else mid-word (release 5.278).
+CUT_BACK = 10
+
+
+def cut_name(name: str, limit: int) -> str:
+    """A file's or a link's name cut to ``limit`` characters for its one line (release 5.278, decision 1333), its type kept:
+    "2026 Q3 Vendor_data_book_for_the_new_pump.pdf" to 30 is "2026 Q3 Vendor_data_book….pdf". It's cut at a word when one
+    ends within CUT_BACK characters of the cut, else mid-word, so a name whose last space is far back isn't cut to its first
+    words. The whole is in the row's tooltip."""
+    if len(name) <= limit:
+        return name
+    m = _TYPE_END.search(name)
+    end = m.group(0) if m and m.start() > 0 else ""
+    keep = max(1, limit - len(end) - 1)
+    head = name[: len(name) - len(end)][:keep]
+    space = head.rfind(" ")
+    if space > 0 and keep - space <= CUT_BACK:
+        head = head[:space]
+    return head.rstrip(" .,;:-_") + "…" + end
 
 
 def section(title: str, extra: str = "") -> str:
@@ -581,7 +639,7 @@ class Pages:
         history (its links and Details, ``tests/test_open_links.py`` and ``tests/test_link_names.py``)."""
         if part == "bottom":
             t = self.m.task(task_id)
-            history = self.history(t, state)
+            history = self.history(t, state, width=min(width, PAGE_MAX))
             return (f'<table width="{min(width, PAGE_MAX)}" cellspacing="0" cellpadding="0"><tr><td>{history}</td></tr></table>'
                     if width >= WIDE_PAGE else history)
         if part == "top":
@@ -593,19 +651,27 @@ class Pages:
         head = (self.discarded_box(t.discarded, t.discard_reason, "the task tree, the lists, the pickers, search and the capacity calendar")
                 if t.discarded else "") + self.page_head(t, state)  # mods log round 1, M0021
         when, who = group("When", self.when_rows(t)) + self.key_dates_block(t), group("Who", self.who_rows(t))
-        links = self.links_group(t)  # release 5.67, decision 316: after When and Who, in the rail on a wide page
+        # The Files and Links rows over the page's tasks, built once (release 5.278): the Links group's, and the history's
+        # Files tab's.
+        ids = self.m.scope_ids(t.id, state.scope, state.stop_at_projects)
+        rows = self.page_rows(t, ids)
+        wide = width >= WIDE_PAGE
+        # Release 5.67, decision 316: after When and Who, in the rail on a wide page, its rows cut to the rail's width.
+        links = self.links_group(t, self.page_links(t, ids, rows), RAIL if wide else width)
         inner = self.projects_inside(t, state)  # release 5.222 (decision 986): after Subtasks
         inside = section("Projects inside", f' <span class="rel">{esc(inner[0])}</span>') + inner[2] if inner else ""
-        if width >= WIDE_PAGE:
+        files = self.page_files(t, ids, rows)
+        if wide:
+            column = min(width, PAGE_MAX) - 24 - 1 - 20 - RAIL  # the main column's, beside the rail
             main = (head + self.status_block(t) + self.agenda_section(t) + self.subtask_section(t, state) + inside
-                    + (self.history(t, state) if history else ""))
+                    + (self.history(t, state, width=column, files=files) if history else ""))
             return (f'<table width="{min(width, PAGE_MAX)}" cellspacing="0" cellpadding="0"><tr><td valign="top">{main}</td>'
                     f'<td width="24"></td><td width="1" class="rule"></td><td width="20"></td>'
                     f'<td width="{RAIL}" valign="top">{when}{who}{links}{self.details(t, state, rail=True)}</td></tr></table>')
         facts = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: 8px"><tr><td width="50%" valign="top">{when}</td>'
                  f'<td width="50%" valign="top">{who}</td></tr></table>' if width >= SIDE_BY_SIDE else when + who)
         return (head + self.status_block(t) + facts + links + self.agenda_section(t) + self.subtask_section(t, state) + inside
-                + self.details(t, state) + (self.history(t, state) if history else ""))
+                + self.details(t, state) + (self.history(t, state, width=width, files=files) if history else ""))
 
     # ---- the page in parts (release 5.84, the task pane review's T2: R1, R2, R6 and decisions P1, P4, P10; release 5.113's
     # facts grid took the fact line's and the When and who group's place, the task panel plan's decision 422) ----
@@ -695,21 +761,25 @@ class Pages:
             out["emails_short"] = f"{len(convs)} · {n} email{'s' if n != 1 else ''}"
             out["emails_summary"] = section_head(out["emails_short"], link(f"tmail:{t.id}", "New T-mail", NEW_T_MAIL_TIP, "cmd"))
             out["emails"] = self.conversation_rows(t, convs, ids, state)
-        links = self.links_group(t)
+        # Since release 5.278 (release D, decision 1333) the Files and Links groups share one build of the work window's
+        # rows over the page's tasks: the links that aren't files are the Links group's, the rest the Files group's.
+        rows = self.page_rows(t, ids)
+        xs = self.page_links(t, ids, rows)
+        links = self.links_group(t, xs, width)
         if links:
-            out["links_short"] = str(len(links_of(self.m, t.id, self.reference_links)))
+            out["links_short"] = str(len(xs))
             out["links_summary"], out["links"] = section_head(out["links_short"]), split_section(links)[1]
-        files = self.files_in(ids)
+        files = self.page_files(t, ids, rows)
         # Find files opens from here (release 5.98, the consolidation plan's decision 389), and with O; so the group shows
         # with no files too, as the mock has it, and Find files always has a way in by the mouse.
-        out["files"] = self.files_body(t, files, FILES_SHOWN, intro=False)
+        out["files"] = self.files_body(t, ids, FILES_SHOWN, intro=False, rows=files, width=width)
         out["files_short"] = str(len(files)) if files else "none yet"
         out["files_summary"] = section_head(out["files_short"], link(f"taskview:{t.id}", "Find files", FIND_FILES_TIP, "cmd"))
         out["details"] = grid_column(self.details_rows(t))
         out["details_short"] = " · ".join(f"{k} {v}" for k, v in t.references.items())
         out["details_summary"] = section_head(out["details_short"])
-        out["history"] = self.history(t, state, HISTORY_TABS)
-        n = self.history_counts(ids)["notes"]
+        out["history"] = self.history(t, state, HISTORY_TABS, width=width, files=files)
+        n = self.history_counts(ids, files=files)["notes"]
         out["history_short"] = f"{n} capture{'s' if n != 1 else ''}"
         out["history_summary"] = section_head(out["history_short"])
         return out
@@ -1144,29 +1214,77 @@ class Pages:
         return (f'{link("openurl:" + quote(address, safe=""), value, f"Opens in your browser: {address}")} &nbsp;{copy}'
                 f' &nbsp;{link("copyaddr:" + quote(address, safe=""), "Copy link")}')
 
-    def links_group(self, t: Task) -> str:
+    def page_links(self, t: Task, ids: list[str] | None = None, rows: list | None = None) -> list:
+        """The links the Links group lists (release 5.278, release D, decision 1333): the work window's rows over the
+        page's tasks ``ids`` (``page_rows``; ``rows`` when they're built already) whose chip is Links, so only the links
+        that aren't files (a link to a file is listed among the files, decision 1323): a link to a page, a channel, a report
+        or a library, a folder, a reference field's link and a link in the notes, on the task or on a task the page
+        gathers. In the Links group's order (release 5.67, decision 316): the reference fields' links, then the links and
+        folders, those pinned on the task first, the newest first, then the links in the notes. No ``ids``: the page's
+        own scope as it opens (``PageState``)."""
+        if rows is None:
+            st = PageState()
+            ids = self.m.scope_ids(t.id, st.scope, st.stop_at_projects) if ids is None else ids
+            rows = self.page_rows(t, ids)
+        xs = sorted((r for r in rows if r.chip == "Links"), key=lambda r: r.added, reverse=True)
+        xs.sort(key=lambda r: (LINK_ORDER.get(r.kind, 1), not r.pinned, r.pin))  # stable: each part newest first
+        return xs
+
+    def link_row(self, t: Task, r, room: int) -> str:
+        """A link's row in the Links group (release 5.278, decision 1333), one line: its mark, its name (a click opens it, a
+        folder in File Explorer), the pin when it's pinned on the task, ↑ or ↳ when it's on another task the page gathers
+        (``arrow_chip``), its second line in grey, then Copy link (Copy path for a folder). ``room``: the characters its
+        line holds (``link_room``); a name longer than the room is cut (``cut_name``), the whole in its tooltip, and the
+        second line is cut to what's left, or left out."""
+        folder = r.kind == "Folder"
+        d = self.m.documents.get(r.document) if r.document else None
+        address = (d.original if d is not None and d.original else "") if folder else r.address
+        mark = (LINK_MARKS.get(r.kind) or (f"ft:{r.type}" if r.type and r.type != "link" else "lk:link"))
+        opens = f"Opens in File Explorer: {address}" if folder else f"Opens in your browser: {address}"
+        pin = ' <img src="lk:pin" width="12" height="12" title="Pinned on this task">' if r.pinned else ""
+        arrow = self.arrow_chip(r.task, r.arrow)
+        words = "Copy path" if folder else "Copy link"
+        copy = link("copyaddr:" + quote(address, safe=""), words, f"Copy {address}", "tq")
+        extras = len(words) + 2 + (2 if pin else 0) + (2 if arrow else 0)
+        fits = max(NAME_LEAST, room - extras - 1)
+        shown = cut_name(r.name, fits)
+        tip = f"{r.name} · {opens}" if shown != r.name else opens
+        left = min(ROW_DESC_CHARS, room - len(shown) - extras - 1)
+        second = r.description or ("Folder" if folder else "")
+        words_html = self.row_words(second, limit=left) if left >= ROW_WORDS_LEAST else ""
+        line = link(r.href, shown, tip) + pin + arrow + (" " + words_html if words_html else "") + " &nbsp;" + copy
+        return f'<tr><td valign="top" width="18"><img src="{mark}" width="14" height="14"></td><td valign="top">{line}</td></tr>'
+
+    def links_group(self, t: Task, xs: list | None = None, width: int | None = None) -> str:
         """The task's links in one place (release 5.67, round 6's decision 316): its reference fields' links, then its
         pinned links, then the newest, SHOWN at most; each name opens it (a folder in File Explorer), with its host and
         Copy. With more, a link to Find files' Link type, named for what it lists (decision 323). Since release 5.204 a link
         is named for what it is, and the owner's description of it is in its host's place (decisions 906 and 907); since
-        release 5.270 (decision 1322) a link document's mark is its file's type or its app's."""
-        xs = links_of(self.m, t.id, self.reference_links)
+        release 5.270 (decision 1322) a link document's mark is its file's type or its app's. Since release 5.278 (release
+        D, decision 1333) the links that aren't files on the tasks the page gathers (``page_links``, its rows ``xs``), one
+        line each (``link_row``), cut to the page's ``width`` (or the wide page's rail's), and the count beside Links
+        counts them."""
+        xs = self.page_links(t) if xs is None else xs
         if not xs:
             return ""
-        marks = {"reference": "ref", "link": "link", "folder": "folder", "text": "note"}
-        rows = []
-        for x in xs[:SHOWN]:
-            href = f"opendoc:{x.document}" if x.document else "openurl:" + quote(x.address, safe="")
-            pin = ' <img src="lk:pin" width="12" height="12" title="Pinned on this task">' if x.pinned else ""
-            copy = link("copyaddr:" + quote(x.address, safe=""), "Copy path" if x.kind == "folder" else "Copy", f"Copy {x.address}", "tq")
-            mark = f"ft:{x.mark}" if x.mark else f"lk:{marks[x.kind]}"
-            rows.append(f'<tr><td valign="top" width="18"><img src="{mark}" width="14" height="14"></td>'
-                        f'<td valign="top">{link(href, x.name, x.opens)}{pin} <span class="sub">{esc(x.where)}</span> &nbsp;{copy}</td></tr>')
+        room = link_room(width)
+        rows = [self.link_row(t, r, room) for r in xs[:SHOWN]]
         more = ""
         if len(xs) > SHOWN:
-            words = f"All {len(xs)} links" if all_documents(xs) else "Show link files in Find files"
+            words = f"All {len(xs)} links" if all(r.document for r in xs) else "Show link files in Find files"
             more = f'<p>{link(f"taskviewlinks:{t.id}", words, "Find files, showing only links")}</p>'
         return section("Links", f' <span class="sub">{len(xs)}</span>') + f'<table cellspacing="0" cellpadding="2">{"".join(rows)}</table>' + more
+
+    @staticmethod
+    def row_words(words: str, cls: str = "faint", limit: int = ROW_DESC_CHARS) -> str:
+        """A file's or a link's words after its name on the task page's rows (release 5.278, decision 1333): in grey, cut
+        to ROW_DESC_CHARS at a word (or ``limit``, less when the row has less room), the whole in its tooltip when cut."""
+        words = " ".join((words or "").split())
+        if not words:
+            return ""
+        shown = clip(words, min(limit, ROW_DESC_CHARS))
+        tip = f' title="{esc(words)}"' if shown != words else ""
+        return f'<span class="{cls}"{tip}>{esc(shown)}</span>'
 
     def details_rows(self, t: Task) -> list[tuple[str, str]]:
         """The record's rows: the ID, when and from what the task was made, a passed start, the recurrence, every parent
@@ -1202,20 +1320,28 @@ class Pages:
             return f'<p class="sec">{fold_link("fold:details", "Details", False)} &nbsp;<span class="rel">{esc(line)}</span></p>'
         return f'<p class="sec">{fold_link("fold:details", "Details", True)}</p>{fact_rows(rows)}'
 
-    def history_counts(self, ids: list[str], state: PageState | None = None) -> dict[str, int]:
+    def history_counts(self, ids: list[str], state: PageState | None = None, files: list | None = None) -> dict[str, int]:
         """How many raw text log entries, History entries (as ``state`` shows them: the owner's updates, or with Show every
-        change every one, release 5.203), summaries and files these tasks have, for the tabs."""
+        change every one, release 5.203), summaries and files these tasks have, for the tabs. ``files``: the Files tab's
+        rows when the caller has them (``page_files``, release 5.278), counted as they're listed; else the tasks' files."""
         state = state or PageState()
         raw = {r.capture or f"V{r.document}{r.at}" for x in ids for r in self.stories.raw_items(x)}
         return {"notes": len(raw), "log": sum(len(self.history_of(x, state)) for x in ids),
-                "summaries": sum(len(self.m.summaries_of(x)) for x in ids), "files": len(self.files_in(ids))}
+                "summaries": sum(len(self.m.summaries_of(x)) for x in ids),
+                "files": len(files) if files is not None else len(self.files_in(ids))}
 
-    def history(self, t: Task, state: PageState, tabs: tuple = TABS) -> str:
+    def history(self, t: Task, state: PageState, tabs: tuple = TABS, width: int | None = None, files: list | None = None) -> str:
         """The tabs with their counts for the scope, and the scope and order as two menus on the same line. ``tabs`` is
-        HISTORY_TABS on the pane since release 5.84; a tab that isn't there shows the captures."""
+        HISTORY_TABS on the pane since release 5.84; a tab that isn't there shows the captures. Since release 5.278 the Files
+        tab counts what it lists and lists it at ``width``, its rows ``files`` when the page has built them (``page_files``),
+        else built here once for both."""
         tab = "notes" if state.tab == "subtasks" or state.tab not in {k for k, _ in tabs} else state.tab
         ids = self.m.scope_ids(t.id, state.scope, state.stop_at_projects)
-        counts = self.history_counts(ids, state)
+        if any(key == "files" for key, _ in tabs):  # the Files tab counts what it lists (release 5.278, decision 1333)
+            files = self.page_files(t, ids) if files is None else files
+        else:
+            files = []  # not counted, as no tab shows it
+        counts = self.history_counts(ids, state, files)
         cells = "".join(f'<td class="tabon">{esc(label)} <span class="rel">{counts[key]}</span></td>' if key == tab
                         else f'<td><a href="tab:{key}"><span class="tab">{esc(label)}</span></a> <span class="rel">{counts[key]}</span></td>'
                         for key, label in tabs)
@@ -1226,7 +1352,7 @@ class Pages:
         strip = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: 16px; margin-bottom: 4px"><tr>'
                  f'<td><table cellspacing="0" cellpadding="5"><tr>{cells}</tr></table></td>'
                  f'<td align="right" valign="middle" class="rel">{controls}</td></tr></table>')
-        return strip + self.tab_body(t, state, tab, ids)
+        return strip + self.tab_body(t, state, tab, ids, width, files)
 
     def files_in(self, ids: list[str]) -> list:
         """These tasks' files, each once, in the tasks' order."""
@@ -1238,8 +1364,10 @@ class Pages:
                     out.append(f)
         return out
 
-    def tab_body(self, t: Task, state: PageState, tab: str, ids: list[str]) -> str:
-        """The body of the task page's history tab ``tab`` over these tasks."""
+    def tab_body(self, t: Task, state: PageState, tab: str, ids: list[str], width: int | None = None,
+                 files: list | None = None) -> str:
+        """The body of the task page's history tab ``tab`` over these tasks; the Files tab's at ``width``, its rows
+        ``files`` when they're built already (release 5.278)."""
         if tab in ("notes", "log"):
             return self.story_tab(t, state, ids, tab)
         if tab == "summaries":
@@ -1252,70 +1380,116 @@ class Pages:
                 rows.append(f'<tr><td class="day" valign="top" width="60">{self.day(s.at)}</td><td>{src}{self.from_chip(s.task, t.id)}'
                             f"<br>{multiline(s.text)}</td></tr>")
             return f'<table cellspacing="0" cellpadding="4">{"".join(rows)}</table>'
-        return self.files_body(t, self.files_in(ids))
+        return self.files_body(t, ids, rows=files, width=width)
 
-    def files_body(self, t: Task, files: list, limit: int | None = None, intro: bool = True) -> str:
-        """The files as rows, each opening in File Explorer (a link in the browser, a folder in File Explorer), with Find
-        files for searching, previewing and opening them (decision 166; the Task view until release 5.98, decision 389).
-        ``limit`` shows the first so many, with the rest's count (the Files group, release 5.84). Without ``intro`` (the
-        Files section since release 5.113, whose head has Find files at its right) the line about Find files is left out,
-        and only "Show all n in Find files" follows the rows, when some aren't shown."""
-        # Release 5.114 (the file rows review's decision 429): each file as a row of a list, not a run of blue links: its type's
-        # mark, its name in the text's colour, the subtask it's on, its description under it, and the day it came in at the
-        # end. Where it came from ("Saved file", "Linked file", "Email attachment") is its tooltip; only an old version says so.
-        came = {(c.task, d): c.saved for tid in dict.fromkeys(f.task for f in files) for c in self.m.notes_of(tid) for d in c.document_ids}
-        # Each file once: a saved file stands for its original on the same task (both are one document), so the list doesn't
-        # show every name twice; an old version is a file of its own.
-        listed, seen = [], set()
-        for f in files:
-            key = (f.kind, f.name, f.task) if f.kind == "Old version" else (f.document, f.task)
-            if key not in seen:
-                seen.add(key)
-                listed.append(f)
-        def lines(f) -> tuple[str, str | None]:
-            """The row's name and the line under it (None: the description): a link named for what it is, its second line
-            under it (release 5.270, decision 1322, amending 5.204's 906 and 907)."""
-            d = self.m.documents.get(f.document)
-            if f.kind == "Link" and d is not None:
-                return document_lines(d)
-            return (dated_name(f.name)[1] if f.kind in ("Saved file", "Old version") else f.name), None
+    def page_rows(self, t: Task, ids: list[str]) -> list:
+        """The work window's Files rows (``file_list.rows``) over the page's tasks, ``ids`` in their order (release 5.278,
+        release D, decision 1333): the Files group's and the Links group's, built once for a page (``page_files``,
+        ``page_links``); each file once, its versions folded under the newest (1321), a link to a file among the files
+        with its ring (1323), and the last time each was opened (``pins.last_uses``)."""
+        from docrepo import file_list, pins  # file_list reads Pages
 
-        names = Counter(lines(f)[0] for f in listed)
-        rows = []
-        for f in listed[:limit]:
-            d = self.m.documents.get(f.document)
-            original = d.original if d and d.original else ""
-            kind = file_type(f.name, original)
-            kind = link_type(original) if kind == "link" else kind  # its file's type or its app's (release 5.270)
-            day = dated_name(f.name)[0] if f.kind in ("Saved file", "Old version") else ""
-            shown, under = lines(f)
-            day = day or came.get((f.task, f.document), "")[:10]
-            if f.kind == "Link":  # it opens in the browser, on a click (release 5.67, decision 315)
-                name = (f'{link(f"opendoc:{f.document}", shown, "Opens in your browser: " + original, "tl")} &nbsp;'
-                        f'{link(f"copylink:{f.document}", "Copy link", "", "tq")} &nbsp;{link(f"doc:{f.document}", "Details", "", "tq")}')
-            elif f.kind == "Folder":  # release 5.66: it opens in File Explorer
-                name = (f'{link(f"opendoc:{f.document}", shown, "Opens in File Explorer: " + original, "tl")} &nbsp;'
-                        f'{link("copyaddr:" + quote(original, safe=""), "Copy path", "", "tq")}')
-            elif f.kind == "Linked file":  # release 5.145, decision 631: the link mark, and where it's read
-                name = (link(self.show_key(f), shown, f"{type_name(kind)} · Linked: read where it is, {original}. Click to show it in File Explorer.", "tl")
-                        + ' <img src="lk:link" width="12" height="12" title="Linked: read where it is">')
-            else:
-                name = link(self.show_key(f), shown, f"{type_name(kind)} · {f.kind}. Click to show it in File Explorer.", "tl")
-            # Only an old version says what it is, and a name two files share.
-            old = f' <span class="sub">{esc(f.kind.lower())}</span>' if f.kind == "Old version" or names[shown] > 1 else ""
-            said = under if under is not None else d.description if d else ""
-            desc = f'<br><span class="sub">{esc(said)}</span>' if said else ""
-            when = esc(short(to_date(day), self.today)) if day else ""
-            rows.append(f'<tr><td valign="top" width="22"><img src="ft:{kind}" width="16" height="16"></td>'
-                        f'<td valign="top">{name}{old}{self.from_chip(f.task, t.id)}{desc}</td>'
-                        f'<td valign="top" align="right" class="rel" width="64">{when}</td></tr>')
+        uses = pins.last_uses(self.conn) if self.conn is not None else {}
+        return file_list.rows(self, t.id, uses=uses, order=ids)
+
+    def page_files(self, t: Task, ids: list[str], rows: list | None = None) -> list:
+        """The Files group's rows (release 5.278, release D, decision 1333): ``page_rows``' (``rows`` when they're built
+        already) but the Links chip's, the task's own pins first. Links that aren't files, folders, reference fields' links
+        and links in the notes are the Links group's (``page_links``)."""
+        rows = self.page_rows(t, ids) if rows is None else rows
+        return [r for r in rows if r.chip != "Links"]
+
+    def arrow_chip(self, task_id: str, arrow: str) -> str:
+        """↑ or ↳ after a file's name when it's on a task above or under the page's (release 5.278, decision 1333): drawn as
+        ``from_chip`` draws its chip, a quiet link to that task, which its tooltip names; the arrow alone, as the work
+        window's Files has it (1318: the subtask is a column there, turned on from its header)."""
+        if not arrow or task_id not in self.m.tasks:
+            return ""
+        where = "above" if arrow == "↑" else "under"
+        return (f' <a href="task:{esc(task_id)}" title="On {esc(self.m.task(task_id).title)}, {where} this task. Click to open it.">'
+                f'<span class="sub">{arrow}</span></a>')
+
+    def file_row(self, r, room: int = 0) -> str:
+        """A file's row on the task page (release 5.278, decision 1333), one line, as the work window's Files table has it:
+        its type's mark (a link to a file's with the ring, ``ftr:``), its name (a click shows it in File Explorer; a link
+        opens in the browser), "n older" in grey when versions are folded under it (a link to Find files on the file's task,
+        which lists them, the older ones named in its tooltip), ↑ or ↳, the owner's description in grey cut to
+        ROW_DESC_CHARS (a link's second line when it has none), a link's Copy link, then Last opened and Added at the right.
+        ``room``: the characters the name's cell holds on one line (``row_room``); the words are cut to what's left after the
+        rest, and a name longer than the room itself is cut too (``cut_name``, its type kept), the whole in its tooltip."""
+        from docrepo import file_list
+
+        room = room or row_room(None)
+        kind_words = file_list.type_words(r)
+        old = ' <span class="sub">old version</span>' if r.kind == "Old version" else ""
+        older = ""
+        if r.older:
+            tip = "Older: " + "; ".join(file_list.older_words(o, self.today) for o in r.older) + ". Click to see them in Find files."
+            older = f' <a href="taskview:{esc(r.task)}" title="{esc(tip)}"><span class="sub">{len(r.older)} older</span></a>'
+        arrow = self.arrow_chip(r.task, r.arrow)
+        copy = f' &nbsp;{link(f"copylink:{r.document}", "Copy link", f"Copy {r.address}", "tq")}' if r.ring else ""
+        # What the row holds besides its name and words, in characters, so the name is cut to the room that's left.
+        extras = (12 if old else 0) + (8 if older else 0) + (2 if arrow else 0) + (11 if copy else 0) + (3 if r.kind == "Linked file" else 0)
+        fits = max(NAME_LEAST, room - extras - 1)
+        shown = cut_name(r.name, fits)
+        whole = f"{r.name} · " if shown != r.name else ""
+        if r.ring:  # a link to a file (decision 1323): it opens in the browser, and its address is copied
+            name = link(r.href, shown, f"{whole}{file_list.RING_TIP}. Opens in your browser: {r.address}", "tl")
+        elif r.kind == "Linked file":  # release 5.145, decision 631: the link mark beside its name, and where it's read
+            d = self.m.documents.get(r.document)
+            name = (link(r.show, shown, f"{whole}{type_name(r.type)} · Linked: read where it is, {d.original if d else ''}. Click to show it in File Explorer.", "tl")
+                    + ' <img src="lk:link" width="12" height="12" title="Linked: read where it is">')
+        else:
+            name = link(r.show or r.href, shown, f"{whole}{type_name(r.type)} · {r.kind}. Click to show it in File Explorer.", "tl")
+        left = min(ROW_DESC_CHARS, room - len(shown) - extras - 1)
+        words = self.row_words(r.description or r.second, limit=left) if left >= ROW_WORDS_LEAST else ""
+        opened, added = file_list.opened_words(r.opened, self.today), file_list.day_words(r.added, self.today)
+        # A link to a file's mark is the ring's room larger: its cell has no padding, so its row is no taller and the marks'
+        # column no wider (the 16 px mark's cell is 22 px with its padding, as the ring's is without).
+        mark = (f'<td valign="middle" width="22" style="padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 0px">'
+                f'<img src="ftr:{r.type}" width="{RING_MARK}" height="{RING_MARK}" title="{esc(kind_words)}"></td>'
+                if r.ring else f'<td valign="middle" width="22"><img src="ft:{r.type}" width="16" height="16" title="{esc(kind_words)}"></td>')
+        opened_tip = ' title="Last opened from DocRepo"' if opened else ""
+        added_tip = f' title="Added {esc(self.long(r.added[:10]))}"' if added else ""
+        return (f'<tr>{mark}<td valign="middle">{name}{old}{older}{arrow}{" " + words if words else ""}{copy}</td>'
+                f'<td valign="middle" align="right" class="rel" width="{OPENED_WIDTH}"{opened_tip}>{esc(opened)}</td>'
+                f'<td valign="middle" align="right" class="rel" width="{ADDED_WIDTH}"{added_tip}>{esc(added)}</td></tr>')
+
+    def files_body(self, t: Task, ids: list[str], limit: int | None = None, intro: bool = True, rows: list | None = None,
+                   width: int | None = None) -> str:
+        """The files of the page's tasks ``ids``, each opening in File Explorer (a link in the browser), with Find files for
+        searching, previewing and opening them (decision 166; the Task view until release 5.98, decision 389). ``limit``
+        shows the first so many rows, across the groups, with the rest's count (the Files group, release 5.84). Without
+        ``intro`` (the Files section since release 5.113, whose head has Find files at its right) the line about Find files
+        is left out, and only "Show all n in Find files" follows the rows, when some aren't shown. ``rows``: ``page_files``',
+        when they're read already; ``width``: the page's, so each row's words fit its line (``row_room``).
+
+        Since release 5.278 (the design workspace's docs/mods/file-navigation-plan.md, release D, decision 1333) the rows are
+        the work window's Files rows (``page_files``), one line a file (``file_row``), grouped as its table groups them
+        by default: the task's pinned files first, then by type in the kind chips' order, newest first in each, each group
+        under a small grey head with its count; the two days' columns are named on the first head."""
+        from docrepo import file_list
+
+        rows = self.page_files(t, ids) if rows is None else rows
         if not rows:
             return '<p class="note">No files yet.</p>'
+        room = row_room(width)
+        out, shown = [], 0
+        for i, g in enumerate(file_list.grouped(rows, "type", "newest")):
+            if limit is not None and shown >= limit:
+                break
+            air = "0" if i == 0 else "10"
+            days = (f'<td align="right" class="rel" width="{OPENED_WIDTH}" valign="bottom">Last&nbsp;opened</td>'
+                    f'<td align="right" class="rel" width="{ADDED_WIDTH}" valign="bottom">Added</td>') if i == 0 else '<td></td><td></td>'
+            out.append(f'<tr><td colspan="2" valign="bottom" style="padding-top: {air}px"><span class="month">{esc(g.name)}</span>'
+                       f' <span class="rel">{len(g.rows)}</span></td>{days}</tr>')
+            for r in g.rows[:None if limit is None else limit - shown]:
+                out.append(self.file_row(r, room))
+                shown += 1
         # Decision 166: Find files is where a task's files are searched, previewed and opened; its link follows the list.
-        left = len(listed) - len(rows)
-        table = f'<table width="100%" cellspacing="0" cellpadding="3">{"".join(rows)}</table>'
-        if left > 0:
-            more = (f'<p style="margin-top: 4px">{link(f"taskview:{t.id}", f"Show all {len(files)} in Find files", FIND_FILES_TIP)} '
+        table = f'<table width="100%" cellspacing="0" cellpadding="3">{"".join(out)}</table>'
+        if shown < len(rows):
+            more = (f'<p style="margin-top: 4px">{link(f"taskview:{t.id}", f"Show all {len(rows)} in Find files", FIND_FILES_TIP)} '
                     f'<span class="sub">(O)</span></p>')
         elif intro:
             more = f'<p style="margin-top: 4px">{link(f"taskview:{t.id}", "Find files", FIND_FILES_TIP)} <span class="sub">to search, preview and open them (O)</span></p>'
@@ -1941,44 +2115,64 @@ class Pages:
                 + f'<p class="facts">{esc(ec.who(self.senders(cv), me, most=6))} · {n} email{"s" if n != 1 else ""} · {esc(span)} · {on}</p>')
         blocks, filed = [], set()
         for i, e in enumerate(cv.emails):
-            text = ec.email_text(self.m, e, self.content_of(e.capture))
-            own, quoted = ec.own_words(text.words)
-            sender = ec.who([self.sender(e)], me) if self.sender(e) else "An unknown sender"
-            when = f"{self.long(e.at)} {e.at[11:16]}".strip()
-            to = f'<span class="sub"> &nbsp;to {esc(clip(ec.to_words(text.to, me), 120))}</span>' if text.to else ""
-            newest = f" &nbsp;{chip('Newest', 'lbl')}" if i == n - 1 and n > 1 else ""
-            # An email whose subject was changed says its own (a reply joined by In-Reply-To, decision 457).
-            own_subject = (f'<br><span class="sub">Subject: {esc(e.subject)}</span>'
-                           if e.subject and ec.clean_subject(e.subject) != cv.subject else "")
-            parts = [f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: {4 if i == 0 else 16}px"><tr>'
-                     f'<td valign="top"><span class="ttl">{esc(sender[:1].upper() + sender[1:])}</span>{to}{newest}{own_subject}</td>'
-                     f'<td valign="top" align="right" class="rel" style="white-space: nowrap">{esc(when)}</td></tr></table>']
-            if own:
-                parts.append(f'<p style="margin-top: 6px; margin-bottom: 0px">{multiline(own)}</p>')
-            else:
-                parts.append('<p class="note" style="margin-top: 6px">DocRepo has none of its words here; its capture\'s page has what was kept.</p>')
-            if quoted:
-                key = f"q:{e.ref}"
-                if key in state.expanded:
-                    parts.append(f'<p class="sub" style="margin-top: 6px">{multiline(quoted)}</p>'
-                                 f'<p class="sub">{link("more:" + key, "Hide the quoted emails", quiet="cmd")}</p>')
-                else:
-                    parts.append(f'<p class="sub" style="margin-top: 4px">{link("more:" + key, "Show the quoted emails", "What it quotes of the emails before it", "cmd")}</p>')
-            if text.note:
-                parts.append(f'<p class="sub" style="margin-top: 6px">Your words with it: {multiline(clip(text.note, 400))}</p>')
-            if e.capture not in filed:  # a capture's files, under the first of its emails here (decision 461)
-                filed.add(e.capture)
-                parts.append(self._capture_files(e.capture))
-            acts = []
-            if e.can_open:
-                acts.append(link(f"outlook:{e.ref}", "Open in Outlook", "The email itself in Outlook: from its place there, else its saved .msg", "cmd"))
-                acts.append(link(f"replyall:{e.ref}", "Reply all", "Reply all in Outlook, as a T-mail: its replies come back to its task", "cmd"))
-            acts.append(self.capture_link(e.capture, "Open capture", "cmd"))
-            where = (self.from_chip(e.tasks[0], task_id) if task_id not in e.tasks else "") if e.tasks else ' <span class="faint">not filed</span>'
-            also = f' <span class="faint">· also in {esc(", ".join(c for c, _p in e.also))}</span>' if e.also else ""
-            parts.append(f'<p class="sub" style="margin-top: 6px">{" &nbsp;·&nbsp; ".join(acts)}{where}{also}</p>')
-            blocks.append("".join(parts))
+            blocks.append(self.email_block(cv, e, task_id, state, first=i == 0, newest=i == n - 1 and n > 1, files=e.capture not in filed))
+            filed.add(e.capture)  # a capture's files, under the first of its emails here (decision 461)
         return head + RULE.join(blocks)
+
+    def email_block(self, cv: email_conversations.Conversation, e: email_conversations.Email, task_id: str, state: PageState, *,
+                    first: bool = True, newest: bool = False, files: bool = True, subject_line: bool = True, mark: str = "",
+                    lead: str = "", acts: bool = True) -> str:
+        """One email as a conversation's page draws it (decision 459), and the work window's Emails page reads it (release
+        5.277, decision 1328): its sender, To and when, "Newest" on the page's last one, a subject of its own, ``lead`` (the
+        Emails page's line of what it answers), its own words with the quoted ones folded (decision 462), what the owner
+        wrote with it, its capture's files (``files``, decision 461), then Open in Outlook, Reply all and Open capture
+        (``email_acts``). ``mark`` goes before the sender (the Emails page's dot in its branch's colour)."""
+        ec = email_conversations
+        me = self.me_name()
+        text = ec.email_text(self.m, e, self.content_of(e.capture))
+        own, quoted = ec.own_words(text.words)
+        sender = ec.who([self.sender(e)], me) if self.sender(e) else "An unknown sender"
+        when = f"{self.long(e.at)} {e.at[11:16]}".strip()
+        to = f'<span class="sub"> &nbsp;to {esc(clip(ec.to_words(text.to, me), 120))}</span>' if text.to else ""
+        chip_ = f" &nbsp;{chip('Newest', 'lbl')}" if newest else ""
+        # An email whose subject was changed says its own (a reply joined by In-Reply-To, decision 457).
+        own_subject = (f'<br><span class="sub">Subject: {esc(e.subject)}</span>'
+                       if subject_line and e.subject and ec.clean_subject(e.subject) != cv.subject else "")
+        parts = [f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: {4 if first else 16}px"><tr>'
+                 f'<td valign="top">{mark}<span class="ttl">{esc(sender[:1].upper() + sender[1:])}</span>{to}{chip_}{own_subject}</td>'
+                 f'<td valign="top" align="right" class="rel" style="white-space: nowrap">{esc(when)}</td></tr></table>']
+        if lead:
+            parts.append(f'<p class="sub" style="margin-top: 4px; margin-bottom: 0px">{lead}</p>')
+        if own:
+            parts.append(f'<p style="margin-top: 6px; margin-bottom: 0px">{multiline(own)}</p>')
+        else:
+            parts.append('<p class="note" style="margin-top: 6px">DocRepo has none of its words here; its capture\'s page has what was kept.</p>')
+        if quoted:
+            key = f"q:{e.ref}"
+            if key in state.expanded:
+                parts.append(f'<p class="sub" style="margin-top: 6px">{multiline(quoted)}</p>'
+                             f'<p class="sub">{link("more:" + key, "Hide the quoted emails", quiet="cmd")}</p>')
+            else:
+                parts.append(f'<p class="sub" style="margin-top: 4px">{link("more:" + key, "Show the quoted emails", "What it quotes of the emails before it", "cmd")}</p>')
+        if text.note:
+            parts.append(f'<p class="sub" style="margin-top: 6px">Your words with it: {multiline(clip(text.note, 400))}</p>')
+        if files:
+            parts.append(self._capture_files(e.capture))
+        if acts:
+            parts.append(f'<p class="sub" style="margin-top: 6px">{self.email_acts(e, task_id)}</p>')
+        return "".join(parts)
+
+    def email_acts(self, e: email_conversations.Email, task_id: str) -> str:
+        """An email's Open in Outlook, Reply all and Open capture (decision 460), the task it's on when it isn't
+        ``task_id``, and the other captures of it."""
+        acts = []
+        if e.can_open:
+            acts.append(link(f"outlook:{e.ref}", "Open in Outlook", "The email itself in Outlook: from its place there, else its saved .msg", "cmd"))
+            acts.append(link(f"replyall:{e.ref}", "Reply all", "Reply all in Outlook, as a T-mail: its replies come back to its task", "cmd"))
+        acts.append(self.capture_link(e.capture, "Open capture", "cmd"))
+        where = (self.from_chip(e.tasks[0], task_id) if task_id not in e.tasks else "") if e.tasks else ' <span class="faint">not filed</span>'
+        also = f' <span class="faint">· also in {esc(", ".join(c for c, _p in e.also))}</span>' if e.also else ""
+        return f'{" &nbsp;·&nbsp; ".join(acts)}{where}{also}'
 
     def _capture_files(self, capture_id: str) -> str:
         """A capture's files under its email on a conversation's page: its attachments, and the links and pictures email
