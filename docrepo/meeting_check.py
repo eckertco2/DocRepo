@@ -76,6 +76,36 @@ def words_pattern(words: str) -> re.Pattern[str] | None:
     return re.compile(body, re.IGNORECASE)
 
 
+#: A quote's words: runs of letters and digits, a number keeping each ``.``, ``,``, ``:`` or ``/`` between its digits.
+_QUOTE_WORD = re.compile(r"[^\W_]+(?:(?<=\d)[.,:/]\d[^\W_]*)*")
+#: A mark that's part of a number when it's between two digits.
+_NUMBER_MARK = "[.,:/]"
+
+
+def quote_pattern(quote: str) -> re.Pattern[str] | None:
+    """A pattern that finds a quote in a turn or an email (release 5.276, decision 1358): its words in the same order,
+    each whole, with case, spaces, line breaks and every other mark between them aside, curly or straight (an agent
+    writes ’ for ', – or a non-breaking hyphen for -, and a full stop inside the closing quote mark). Only a number's own
+    marks count: a ``.``, ``,``, ``:`` or ``/`` between two digits (3.5, 1,000, 10:30) is found only as written, so
+    "3.5" isn't found in "3-5", "35" or "13.5". None when the quote has no letter or digit. Corrections keep
+    ``words_pattern``, which ``meeting_clean`` makes them with."""
+    words = _QUOTE_WORD.findall(quote)
+    if not words:
+        return None
+    body = r"(?<![^\W_])"
+    if words[0][0].isdecimal():
+        body += rf"(?<!\d{_NUMBER_MARK})"
+    for before, word in zip([None, *words], words, strict=False):
+        if before is not None:
+            # Between two numbers, a lone mark before a digit would make them one number: "3 5" isn't "3.5".
+            body += (rf"(?!{_NUMBER_MARK}\d)" if before[-1].isdecimal() and word[0].isdecimal() else "") + r"[\W_]+"
+        body += re.escape(word)
+    body += r"(?![^\W_])"
+    if words[-1][-1].isdecimal():
+        body += rf"(?!{_NUMBER_MARK}\d)"
+    return re.compile(body, re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Finding:
     """One finding: its code, where it is (``file``, ``degraded_from``, ``speakers[2]``, ``corrections[0]``, ``Q2``), and

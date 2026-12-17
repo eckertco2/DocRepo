@@ -483,7 +483,10 @@ def test_a_confirmation_of_this_transcript_writes_the_clean_transcript_and_a_sec
     assert "Clean transcript: from your confirmation of 2026-12-03 09:00." in again.lines()
 
 
-def test_a_changed_transcript_retires_the_clean_transcript_and_leaves_the_confirmation(env):
+def test_a_transcript_added_after_confirming_is_read_only_when_named(env):
+    """Release 5.276 (decision 1359): a plain run reads the transcript the owner confirmed and says a newer one is
+    there; naming the newer one retires the clean transcript and says which the confirmation is of; a plain run reads
+    the confirmed one again. Before it, a plain run read the newest, and confirming again confirmed the older one."""
     conn, root, fs = env
     m = trip(env)
     confirm(env, m)
@@ -491,14 +494,46 @@ def test_a_changed_transcript_retires_the_clean_transcript_and_leaves_the_confir
     kept = root / "Imports" / f"{m}-confirmed.json"
     before = kept.read_bytes()
     transcripts.add_later(conn, root, fs, SETTINGS, m, "Speaker A: Second take.\nSpeaker B: Agreed.\n", AT)
-    again = build(env, m, when=datetime(2026, 12, 4, 8, 0))
+    same = build(env, m, when=datetime(2026, 12, 4, 7, 0))
+    assert (same.transcript, same.clean, same.retired, same.newer) == ("transcript.md", "kept", [], "transcript-2.md")
+    assert ("A newer transcript is on the meeting, transcript-2.md: this run read the one you confirmed. Add "
+            "--transcript transcript-2.md to read the newer one.") in same.lines()
+    again = build(env, m, transcript="transcript-2.md", when=datetime(2026, 12, 4, 8, 0))
     assert again.retired == [("extract/transcript_clean.md", "the transcript changed")]
-    assert again.clean == "other transcript" and not again.confirmed_at
-    assert "Your confirmation is for an earlier transcript: confirm again." in again.lines()
+    assert again.clean == "other transcript" and not again.confirmed_at and again.newer is None
+    assert ("Your confirmation is of transcript.md, not transcript-2.md: have meeting-normalize normalize this one, "
+            "then confirm it.") in again.lines()
     assert "Retired by DocRepo on 2026-12-04 08:00: the transcript changed." in text(pack, CLEAN)
     assert kept.read_bytes() == before
-    back = build(env, m, transcript="transcript.md", when=datetime(2026, 12, 4, 9, 0))  # the transcript confirmed
-    assert back.clean == "made" and "V-110" in text(pack, CLEAN)
+    back = build(env, m, when=datetime(2026, 12, 4, 9, 0))  # a plain run: the transcript confirmed
+    assert (back.transcript, back.clean, back.newer) == ("transcript.md", "made", "transcript-2.md")
+    assert "V-110" in text(pack, CLEAN)
+
+
+def test_a_run_reads_the_one_named_else_the_confirmed_one_else_the_newest(env):
+    """``run_transcript`` (decision 1359), which the pack, ``--check`` and ``meeting-keep`` read through."""
+    from docrepo import meeting_record
+
+    conn, root, fs = env
+    m = trip(env)
+    transcripts.add_later(conn, root, fs, SETTINGS, m, "Speaker A: Second take.\nSpeaker B: Agreed.\n", AT)
+
+    def read(name=None):
+        ro = read_only(root)
+        try:
+            return meeting_pack.run_transcript(_model((ro, root, fs)), root, m, name).name
+        finally:
+            ro.close()
+
+    assert read() == "transcript-2.md"  # nothing confirmed: the newest
+    confirm(env, m, transcript="transcript.md")
+    assert (read(), read("TRANSCRIPT-2.md")) == ("transcript.md", "transcript-2.md")
+    ctx = meeting_record.context(conn, root, SETTINGS, m)
+    assert ctx.transcript == "transcript.md" and ctx.cleaned  # the check and Keep read the confirmed one, cleaned
+    kept = root / "Imports" / f"{m}-confirmed.json"
+    data = json.loads(kept.read_text(encoding="utf-8"))
+    kept.write_text(json.dumps(data | {"transcript": "gone.md"}), encoding="utf-8")
+    assert read() == "transcript-2.md"  # a confirmation of a transcript the meeting hasn't got: the newest
 
 
 def test_a_normalize_file_waits_until_this_transcript_is_confirmed(env, tmp_path):
@@ -553,7 +588,9 @@ def test_check_prints_counts_and_codes_and_writes_nothing(env, tmp_path, capsys)
     out = capsys.readouterr().out
     assert out.strip().split("\n") == [
         f"Normalize file for {m}: 5 speakers (2 in People, 3 unknown), 3 corrections, 2 questions.",
-        "No problems.", "No warnings.",  # then the record's and the proposals' (release 5.267), not there yet
+        "No problems.", "No warnings.",
+        f"To confirm it as proposed: kb meeting {m} --confirm-as-proposed.",  # release 5.276, decision 1359
+        # then the record's and the proposals' (release 5.267), not there yet
         f"No record for {m} in Copilot's folder yet.", f"No proposals for {m} in Copilot's folder yet."]
     assert files_and_times(root) == before
     assert not (root / "Imports" / f"{m}-confirmed.json").exists()
@@ -566,7 +603,8 @@ def test_the_next_line_says_to_check_a_waiting_normalize_file(env, tmp_path, cap
     normalize_file(settings, m)
     assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
     assert capsys.readouterr().out.strip().split("\n")[-1] == (
-        f"Next: meeting-normalize's file is in Copilot's folder. Check it with kb meeting {m} --check, then confirm it.")
+        f"Next: meeting-normalize's file is in Copilot's folder. Check it with kb meeting {m} --check, then confirm it "
+        f"with kb meeting {m} --confirm-as-proposed.")
 
 
 def test_check_says_what_stops_the_file_and_the_problems_by_code_and_turn(env, tmp_path, capsys):
@@ -581,6 +619,7 @@ def test_check_says_what_stops_the_file_and_the_problems_by_code_and_turn(env, t
     assert capsys.readouterr().out.strip().split("\n") == [
         f"Normalize file for {m}: 5 speakers (2 in People, 3 unknown), 2 corrections, 2 questions.",
         "Problems: 1, stopping 1 correction.", "original-not-found: 1 (T012)", "Warnings: 1.", "few-options: 1 (Q2)",
+        f"To confirm it as proposed: kb meeting {m} --confirm-as-proposed.",
         f"No record for {m} in Copilot's folder yet.", f"No proposals for {m} in Copilot's folder yet."]
     normalize_file(settings, m, lambda d: d.__setitem__("transcript", "transcript-7.md"))
     assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 1
@@ -629,6 +668,8 @@ def test_confirm_as_proposed_keeps_the_confirmation_and_writes_the_clean_transcr
                                            "reconcile it.")
     assert clean.read_bytes() == data and clean.stat().st_mtime_ns == when
     no_words(out)
+    assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 0  # confirmed: no line saying how
+    assert "--confirm-as-proposed" not in capsys.readouterr().out
 
 
 def test_confirm_as_proposed_writes_nothing_for_a_stopped_file(env, tmp_path, capsys):

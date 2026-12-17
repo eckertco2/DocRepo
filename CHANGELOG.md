@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.276, built and waiting for the owner's word to commit, merge and push (decision 1041): fixes to 5.267 (stage F of meeting processing) from the owner's corporate test. No schema change (docs.db stays at 36), no new setting, no new package, no new term; version 5.276.
+
+| Release | Date | What |
+|---|---|---|
+| 5.276 | 2026-12-17 | Fixes to meeting processing from the owner's corporate test of 5.267 (the design workspace's `docs/mods/meeting-processing-plan.md`, decisions 1358 and 1359). A quote in the meeting record that differs from its turn only in its marks is found now, so `meeting-keep` no longer refuses the record for it: its words in the same order, each whole, with case, spaces and every mark between them aside, curly or straight (’ for ', a dash, a full stop inside the closing quote mark), but a number's own marks as written (3.5 isn't found in 3-5 or 35). The sorter's quotes are matched the same way, in `sort-check` and the sort applied. A plain `kb meeting` now reads the transcript you confirmed while the meeting has it, not the newest, and says when a newer one is there (`--transcript` names it), so a transcript added after confirming no longer retires the clean transcript at every run, with confirming again confirming the older one; `--check` and `meeting-keep` read the same one. `kb meeting`'s next step names `--confirm-as-proposed`, and `--check` says it under a normalize file that isn't confirmed yet. |
+
 ## Train of 2026-12-17
 
 Release 5.272 alone, pushed to GitHub on Thursday 2026-12-17 at the owner's word ("Yes, push it"), after the fourth train of 2026-12-16 (5.274): a meeting's name picked from Outlook, the owner's ask of 2026-12-16 (the design workspace's `docs/mods/meeting-pick-plan.md`). A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 36, after 5.274), no new setting, no new package, no new term; version 5.274, the higher number, which went out first.
