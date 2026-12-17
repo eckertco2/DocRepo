@@ -296,6 +296,22 @@ def test_two_tasks_or_a_closed_or_discarded_one_leave_it_unfiled(env, monkeypatc
     assert rows(conn)[0]["filed"] is None
 
 
+def test_a_closed_task_takes_an_email_sent_on_or_before_the_day_it_closed(env, monkeypatch):
+    """Release 5.274 (decision 1347): the intake files onto a closed task by date, the email's own sent time deciding. The
+    fan gearbox (T000005) closed on 16 Sep."""
+    conn = env[0]
+    conversations.record_t_mail(conn, "T000005", "new", OLD, INDEX)
+
+    def dated(n: int, sent: datetime) -> FolderItem:
+        data = build(FakeEmail(subject=f"Gearbox {n}", sender="Ann Example", sender_smtp="ann@example.com", recipients=[FakeRecipient()],
+                               message_id=f"<{n}@example.com>", conversation_index=bytes.fromhex(REPLY), sent=sent.astimezone()))
+        return email(n, n, REPLY, data=data)
+
+    assert run(make(env, monkeypatch, mailbox(dated(1, datetime(2026, 9, 16, 15, 0)), dated(2, datetime(2026, 9, 17, 8, 0))))) == 2
+    assert {r["entry_id"]: r["filed"] for r in rows(conn)} == {"E1": "T000005", "E2": None}
+    assert Model(conn).task("T000005").state == "Closed"  # filing leaves it closed
+
+
 def test_a_reply_finds_its_task_by_the_email_it_answers(env, monkeypatch, data_root, fs):
     conn = env[0]
     from docrepo import msg as msg_module
@@ -499,7 +515,7 @@ def test_schema_33_comes_up_to_34_with_the_intakes_record(tmp_path):
         z.extractall(root)
     conn = db.connect(SafeFS([root]), root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 34 == db.SCHEMA_VERSION
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 34, 35 since release 5.270, 36 since release 5.274
         assert [r[1] for r in conn.execute("PRAGMA table_info(intake_emails)")] == [
             "entry_id", "store_id", "folder", "received", "conversation", "capture", "filed", "skipped", "at"]
         assert [r[1] for r in conn.execute("PRAGMA table_info(intake_folders)")] == [

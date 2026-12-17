@@ -564,9 +564,10 @@ def _links(pages: Pages, order: list[str]) -> list[Row]:
                 continue
             seen.add(x.address)
             href = f"opendoc:{x.document}" if x.document else "openurl:" + quote(x.address, safe="")
-            # Named for what it is, the owner's description in its host's place (release 5.204, decisions 906 and 907).
+            # Named for what it is, its second line after (release 5.270, decision 1322, amending 5.204's 906 and 907), with
+            # its file's type or its app's as its mark.
             host = (urlsplit(x.address).hostname or "") if x.kind in ("link", "text") else ""
-            rows.append(Row("links", tid, x.name, x.where, "", href, marks[x.kind], x.opens, also=host))
+            rows.append(Row("links", tid, x.name, x.where, "", href, f"ft:{x.mark}" if x.mark else marks[x.kind], x.opens, also=host))
     return rows
 
 

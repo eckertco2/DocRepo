@@ -277,9 +277,11 @@ class PinWindow(QWidget):
             return
         e = rows[self._index]
         self.desc.setText(e.desc.text())
-        self.desc.setPlaceholderText(f"{e.row.name}: {e.what or 'what is it?'}")
-        self.desc.setToolTip(f"{e.row.name} ({self._index + 1} of {len(rows)}). Left empty: {e.desc.placeholderText()}")
-        self.desc.setAccessibleName(f"Description of {e.row.name}")
+        # A link by the name it will be listed by (release 5.270, decision 1324), and what the owner's words do for it.
+        name, link = self.capture.listed_as(e, ""), is_link(e.row.path)
+        self.desc.setPlaceholderText(f"{name}: {e.what or 'what is it?'}")
+        self.desc.setToolTip(f"{name} ({self._index + 1} of {len(rows)}). " + (e.desc.placeholderText() if link else f"Left empty: {e.desc.placeholderText()}"))
+        self.desc.setAccessibleName(f"Description of {name}")
         for button, on in ((self.prev_button, self._index > 0), (self.next_button, self._index < len(rows) - 1)):
             button.setEnabled(on)
 

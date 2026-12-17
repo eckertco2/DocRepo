@@ -141,6 +141,48 @@ def test_the_capture_window_takes_links(qapp, sample_root):
         w.deleteLater()
 
 
+def test_a_links_row_shows_the_name_it_will_be_listed_by(qapp, sample_root):
+    """Release 5.270 (the design workspace's docs/mods/file-navigation-plan.md, decision 1324): a link's row in the capture
+    window names it as it will be listed, its app's mark beside it, and its empty description box says what the owner's
+    words do for it. Nothing more is asked at a drop."""
+    from docrepo.links import link_type
+    from docrepo.ui.capture_window import LINK_WORDS
+
+    conn, root, fs = sample_root
+    ctx = AppContext(conn, root, fs, SETTINGS, notify=lambda t, m: None, now=lambda: AT)
+    report = "https://app.powerbi.com/groups/me/reports/5e6f7a8b/ReportSection"
+    folder = "https://example.sharepoint.com/sites/Ops/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FOps%2FShared%20Documents%2FVendor%20data"
+    w = CaptureWindow(ctx)
+    w.show_capture(task="T000008")
+    try:
+        w.add_link_url(report, "Turnaround dashboard - Power BI")  # dropped from a browser, with the page's title
+        w.add_link_url(OFFICE)
+        w.add_link_url(folder, "AllItems.aspx")
+        dash, office, vendor = w.files
+        assert [e.name.text() for e in w.files] == ["<b>Turnaround dashboard</b>", "<b>Pump datasheet.docx</b>", "<b>Vendor data</b>"]
+        assert [e.desc.placeholderText() for e in w.files] == [LINK_WORDS] * 3
+        assert LINK_WORDS == "Your words for it: they name it when its address doesn't"
+        assert link_type(report) == "powerbi" and dash.name.accessibleName() == "Link Turnaround dashboard"
+        vendor.desc.setText("Datasheets the vendor sends")
+        vendor.desc.textEdited.emit("Datasheets the vendor sends")  # the owner's words name it, as they type
+        assert vendor.name.text() == "<b>Datasheets the vendor sends</b>"
+        office.desc.setText("The pump's datasheet")
+        office.desc.textEdited.emit("The pump's datasheet")
+        assert office.name.text() == "<b>Pump datasheet.docx</b>"  # its address names it, so the words go under it
+        w.same_all.setChecked(True)  # the first file's words for every row: the rows follow them
+        dash.desc.setText("Outage numbers")
+        dash.desc.textEdited.emit("Outage numbers")
+        assert vendor.desc.placeholderText() == "Same as the first file" and vendor.name.text() == "<b>Outage numbers</b>"
+        w.same_all.setChecked(False)
+        w._apply_same_all()
+        assert vendor.name.text() == "<b>Datasheets the vendor sends</b>"
+        assert not w.isHidden() and w.error.text() == ""
+        w.add_link_url(folder)  # added again: said by the name its row shows (found in checking 5.270), not "AllItems.aspx"
+        assert len(w.files) == 3 and w.error.text() == "Datasheets the vendor sends is already added."
+    finally:
+        w.deleteLater()
+
+
 def test_the_browse_tool_opens_and_copies_a_link_and_never_shows_it(qapp, sample_root):
     """Release 5.67 (decisions 314 and 315): Open link, and a double-click, hand it to the browser; Copy link copies it."""
     conn, root, fs = sample_root

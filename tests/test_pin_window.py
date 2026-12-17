@@ -141,7 +141,8 @@ def test_the_pinned_window_picks_types_paths_and_descriptions(window, tmp_path, 
     assert window.files[0].desc.text() == "Seal kit datasheet"  # the full window's own row
     pin.path.setText("https://example.com/sites/maintenance/seal-kit")
     pin.add_typed()
-    assert pin.desc.text() == "" and pin.desc.placeholderText().startswith("example.com:")  # the new one shows
+    # The new one shows, by the name it will be listed by: its site, as its address names nothing (release 5.270).
+    assert pin.desc.text() == "" and pin.desc.placeholderText().startswith("maintenance:")
     assert pin.prev_button.isEnabled() and not pin.next_button.isEnabled()
     pin._step(-1)
     assert pin.desc.text() == "Seal kit datasheet"

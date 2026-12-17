@@ -6,11 +6,27 @@ A release goes to GitHub as soon as it's finished, tested, committed and merged 
 
 ## Next train
 
-Release 5.272, built and waiting for the owner's word to commit, merge and push (decision 1041): a meeting's name picked from Outlook, the owner's ask of 2026-12-16 (the design workspace's `docs/mods/meeting-pick-plan.md`). No schema change (docs.db stays at 34), no new setting, no new package, no new term; version 5.272.
+Release 5.272, built and waiting for the owner's word to commit, merge and push (decision 1041): a meeting's name picked from Outlook, the owner's ask of 2026-12-16 (the design workspace's `docs/mods/meeting-pick-plan.md`). No schema change (docs.db stays at 36, after 5.274), no new setting, no new package, no new term; version 5.274, the higher number, which went out first.
 
 | Release | Date | What |
 |---|---|---|
 | 5.272 | 2026-12-16 | A meeting's name picked from Outlook (the design workspace's `docs/mods/meeting-pick-plan.md`, decisions 1336 to 1341, at the owner's "Go ahead and plan and build"): in Discussions and meetings, the calendar button beside the meeting's name, or Alt+Down in it, lists your Outlook meetings of today and the next 6 days, read in one go (the owner's "7 days to read from outlook in one go", without waiting for `calendar-try`), by day, opening on the one under way. Each says its time, its subject and what it's linked to; today's ended ones are listed, private ones aren't. Type to narrow it, a day's name too ("thu outage"); Ctrl+Down and Ctrl+Up go by day; Enter or a click names the meeting by its day and subject ("2026-12-16 Weekly sync"), a regular meeting by its title and the day picked, as typed. With no task picked, a meeting linked on Today brings its task or agenda, as its row there does; with one, the pick names the meeting only. Nothing is written to Outlook and no link is made. Hidden for a one-off meeting and with Settings' Today's meetings off. The week's read is kept in the troubleshooting report's calendar reads, with its milliseconds |
+
+## Fourth train of 2026-12-16
+
+Release 5.274 alone, pushed to GitHub on Wednesday 2026-12-16 at the owner's word ("Yes, push it"), after the third train of 2026-12-16 (5.270): an unfiled email follows its conversation onto its task, release A of the memo of 2026-12-16's ask 1 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, section 3). A release goes out as soon as it's tested, committed and merged (decision 1041). Schema 36 (`follows`, after 5.270's 35), no new setting, no new package; one new term, **follows its conversation**; version 5.274.
+
+| Release | Date | What |
+|---|---|---|
+| 5.274 | 2026-12-16 | An unfiled email follows its conversation (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, section 3.3, decisions 1347 to 1349, at the owner's "Yes, build A here"): an unfiled email capture whose conversation is already filed on one task is filed onto it by DocRepo itself, with no AI, while DocRepo is idle, within about a minute of anything being filed, a T-mail opened or a task closed. A closed task takes it only when its newest email was sent on or before the day the task closed; one sent after stays for the sorter. A toast says "12 emails followed their conversations onto their tasks, 3 of them closed.", with Undo, and an email undone never follows again; its page says "By its conversation, with C000123". The email intake files onto a closed task by the same date. Emails marked in Outlook with "Mark filed emails in Outlook" on, never starting it. Schema 36 |
+
+## Third train of 2026-12-16
+
+Release 5.270 alone, pushed to GitHub on Wednesday 2026-12-16 at the owner's word ("Yes, ship it"), after the second train of 2026-12-16 (5.271): release A of the file navigation plan (the design workspace's `docs/mods/file-navigation-plan.md`), links named for what they are, and Rename…. A release goes out as soon as it's tested, committed and merged (decision 1041). The version stays 5.271, the higher number, which went out first. Schema 35 (a link's own name); no new setting, no new package; no new term (a Link's name is described under **Link**).
+
+| Release | Date | What |
+|---|---|---|
+| 5.270 | 2026-12-16 | Links named for what they are, and Rename… (release A of the design workspace's `docs/mods/file-navigation-plan.md`, decisions 1322 and 1324, built at the owner's "Yes, build A"): a link is listed by the first of the name the owner gave it, what its address names (a file's own name, a OneNote page or section), the owner's words, the title it came with less its app's tail (`trim_title`: " - Power BI", " \| Microsoft Teams", " - All Documents" and the rest of `APP_TAILS`), and where it is; its second line says its type and app ("PDF on OneDrive", "Power BI report", "OneNote · Seal flush", "SharePoint folder"), or the owner's words when they aren't its name; its mark is its file's type or its app's, five new marks with a colour token each in both themes (Teams, OneNote, Power BI, SharePoint, OneDrive), read from the address alone. Worked out when it's listed, so links kept already read better at once and no record is rewritten. **Rename…** on a link's right-click menu (the task page's rows, a work window's Resources, Find files) gives it a name of its own, kept in `documents.own_name` (schema 35), searched as its name is and written on its card, with Undo; an empty name gives it back the name DocRepo reads. In the capture window a link's row shows the name it will be listed by, and its empty description box says "Your words for it: they name it when its address doesn't" |
 
 ## Second train of 2026-12-16
 

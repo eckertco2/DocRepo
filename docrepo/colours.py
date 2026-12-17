@@ -78,6 +78,9 @@ LIGHT = {
     # (Not ranked, Parking lot, Now, the folds, the lists' heads, the task page's) a near-white grey. None is within 6 of
     # ``selected``, ``now``, ``hover`` or ``content`` on every channel, and the heads' words (``text2``) keep 4.5:1 on each.
     "head": "#f7f7f6", "head_critical": "#fef5f4", "head_high": "#fef7ea", "head_medium": "#eaf5fb",
+    # Release 5.270 (lane C, the file navigation plan's decision 1322): a link's app's mark, a rounded square in its colour
+    # with the app's letters in white, so each is 4:1 or more under white and 3:1 or more on white. Icons only, never text.
+    "type_teams": "#5b5fc7", "type_onenote": "#7719aa", "type_powerbi": "#9a7700", "type_sharepoint": "#0f6cbd", "type_onedrive": "#1c7fc4",
 }
 #: The dark theme's values (decision 14): the same names. Not offered yet; release 5.194 settles how dark looks.
 DARK = {
@@ -108,6 +111,8 @@ DARK = {
     "critical_fill": "#b8372f", "critical_hover": "#c4453c", "critical_pressed": "#a3302a",
     # Release 5.225: the heads' grounds a step above ``content``, each band's hue kept, darker than its ``_bg``.
     "head": "#222224", "head_critical": "#2b1e1f", "head_high": "#29241a", "head_medium": "#1c2632",
+    # Release 5.270: the apps' marks, white letters 3.5:1 or more on each, each 3:1 or more on ``content``.
+    "type_teams": "#6a6fd6", "type_onenote": "#9248c6", "type_powerbi": "#a07f00", "type_sharepoint": "#2b7ccc", "type_onedrive": "#2f8fd2",
 }
 
 #: The themes by name.

@@ -12,7 +12,7 @@ from docrepo import decisions, search
 from docrepo.dates import short
 from docrepo.detail import esc
 from docrepo.file_rows import GROUP_NAMES, dated_name, doc_places, place_words, type_colour, type_icon, type_name, without_title
-from docrepo.links import link_lines
+from docrepo.links import document_lines, link_type
 from docrepo.overview import file_type
 from docrepo.ui.tree_view import OPENS_ROLE, Line, group_ground, state_icon
 from docrepo.ui.widgets import DropButton
@@ -126,11 +126,13 @@ class DocumentLists:
         if r.kind == "doc" and r.id in m.documents:
             d = m.documents[r.id]
             kind = file_type(d.name, d.original)
+            link = kind == "link"
+            kind = link_type(d.original or "") if link else kind  # its file's type or its app's (release 5.270, decision 1322)
             icon, colour, tip = type_icon(kind), type_colour(kind), type_name(kind)
             place = places.get(d.id)
             where = place_words(m, place)
-            # A link: the owner's description, or its host (release 5.204, decision 907); its name is the result's title.
-            rest = snippet or (link_lines(d.original or "", d.name, d.description)[1] if kind == "link" else d.description)
+            # A link: its second line (release 5.270, decision 1322, amending 5.204's 907); its name is the result's title.
+            rest = snippet or (document_lines(d)[1] if link else d.description)
             when = self._day(place.added if place else "")
         elif r.kind == "capture" and r.id in m.captures:
             c = m.captures[r.id]
