@@ -26,7 +26,7 @@ the active one, and goes when that window stops being it or hides, as the browse
 The card waits Windows' hover time (``task_preview.windows_hover_ms``), and goes on any press, key, wheel or drag in
 DocRepo (the controller's own rule), when its window stops being the active one or hides, when another view is
 picked, and while a menu or a popup is open it doesn't arm. Unlike the panel's, it isn't kept out of screen captures
-(decision 946): the browse window itself isn't. Settings' "Show a task's card when the pointer rests on it" (decision
+(decision 946): the browse window itself isn't. Settings' "Show a card when the pointer rests on a task or a file" (decision
 945, ``Settings.task_cards``) off, nothing arms it and every tile keeps its tooltip.
 """
 from __future__ import annotations

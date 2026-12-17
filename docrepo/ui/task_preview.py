@@ -15,7 +15,7 @@ and 887, called its preview there): a card beside a task tile the pointer rests 
 Its clients: the Today side panel's rows (release 5.200, decision 887), each with a controller of its own, and since
 release 5.218 (the design workspace's ``docs/mods/card-and-now-plan.md``, decisions 942 to 947) every task tile in the
 browse window, through one controller there (``ui/browse_cards.py``): the lists' tile rows, Priorities' cards and the
-workspace's chain cards. Settings' "Show a task's card when the pointer rests on it" (decision 945) turns them all off,
+workspace's chain cards. Settings' "Show a card when the pointer rests on a task or a file" (decision 945) turns them all off,
 and the tooltips come back.
 """
 from __future__ import annotations

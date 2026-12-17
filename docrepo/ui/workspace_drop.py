@@ -1,16 +1,16 @@
 """The workspace's drop box (release 5.205; the design workspace's ``docs/mods/workspace-files-plan.md``, decisions 910 and
-911): a slim box above Resources, "Drop a file, link or email here", so a file, a link or an email reaches the task being
+911): a slim box above At hand (above Resources until release 5.275), "Drop a file, link or email here", so a file, a link or an email reaches the task being
 worked on without leaving the workspace.
 
 - **Files from File Explorer** meet the two zones, Save in DocRepo and Link (``save_link.SaveLinkZones``, compact), over the
-  resources column while they're dragged: decision 633's zones, extended to the workspace. A file dropped on Save becomes a
+  right column while they're dragged: decision 633's zones, extended to the workspace. A file dropped on Save becomes a
   saved file, one dropped on Link a linked file; a folder is linked wherever it lands.
 - **A web link** is taken as the capture window takes one, with the words it was dragged with (``link_labels``, release
   5.204's decision 908).
 - **An email from Outlook** is read through Outlook's selection after the drop, as the Today view reads one (decision 419):
   the browse window gets no ``DropOverlay`` (910). A file only a program holds (one in a zip folder) has no file DocRepo
   can read here, so the status line says what to do, and nothing opens.
-- **A file dragged out of its own workspace's Resources** (release 5.243, decision 1081) isn't taken: it carries that
+- **A file dragged out of its own work window's Files or At hand** (release 5.243, decision 1081) isn't taken: it carries that
   workspace's mark (``ignore``), so a slip of the hand doesn't add a task's file to the same task.
 
 Each drop opens the pinned window (the small capture window: the task, the types, the text, one description at a time) as a
@@ -46,7 +46,7 @@ HEIGHT = 34
 
 
 class DropBox(QFrame):
-    """The box, in ``column`` (the resources column), whose two zones cover the column from the box down while files are
+    """The box, in ``column`` (the right column, At hand's), whose two zones cover the column from the box down while files are
     dragged. ``dropped(kind, paths, zone, names)`` gets what a drop brought, once the drop is over: ``read_drop``'s kind
     and paths, the zone files landed on, and the words each link was dragged with (or None)."""
 
@@ -70,7 +70,7 @@ class DropBox(QFrame):
         lay.addWidget(self.words, 1)
         self._draw_mark()
         self.zones = SaveLinkZones(column, lambda zone, paths: self._landed("files", paths, zone), compact=True)
-        #: The key of the drags it doesn't take (release 5.243, decision 1081): its own workspace's Resources', so a file
+        #: The key of the drags it doesn't take (release 5.243, decision 1081): its own work window's Files' and At hand's, so a file
         #: dragged from there by a slip of the hand isn't added to the same task again (``file_drag.came_from``). None: it
         #: takes every drag it can read.
         self.ignore: Callable[[], str] | None = None
@@ -91,13 +91,13 @@ class DropBox(QFrame):
         self._draw_mark()
 
     def cover(self, paths: list[str]) -> None:
-        """The two zones over the resources column, from the box's top down, for a drag of files."""
+        """The two zones over the right column, from the box's top down, for a drag of files."""
         self.zones.top = self.y()
         self.zones.cover(paths)
 
     # ---- the drag ----
     def _own(self, event) -> bool:
-        """A drag out of this workspace's own Resources: ignored, and nothing lit (release 5.243, decision 1081)."""
+        """A drag out of this work window's own Files or At hand: ignored, and nothing lit (release 5.243, decision 1081)."""
         if self.ignore is not None and file_drag.came_from(event.mimeData()) == self.ignore():
             event.ignore()
             return True

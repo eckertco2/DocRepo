@@ -24,7 +24,7 @@ KEY_MAP = (
                                        "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
     ("W", "Work on it", "", "The selected task's work window, a window of its own: the chain of tasks above it, its notes and theirs, "
-                            "its dates and resources; it's put first on Now. Enter and a double-click open its work window or its page, "
+                            "its dates, and its pages of files, emails, meetings and decisions; it's put first on Now. Enter and a double-click open its work window or its page, "
                             "as Settings' Open a task in says, Shift the other way, and leave Now as it is; Esc closes it. Shift+W: Add "
                             "to Now, at its bottom, opening nothing", ""),
 )
@@ -190,15 +190,25 @@ WORK_WINDOW_KEYS = (
     ("W", "Work on it: this task first on Now; on a subtask being edited here, that subtask's own work window"),
     ("Shift+W", "Add to Now: this task at the bottom of Now"),
     ("Ctrl+K", "The command palette, its Task commands on this window's task"),
-    ("Ctrl+F", "Searches its resources"),
+    # Release 5.275 (the design workspace's docs/mods/file-navigation-plan.md, release B, decisions 1317 and 1318).
+    ("Alt+1 to Alt+5", "Its pages: Notes, Files, Emails, Meetings and Decisions. Opened, it shows Notes; a page picked stays while "
+                       "it's open"),
+    ("Ctrl+F", "The page shown's filter box; on Notes, Files' filter"),
+    ("Enter (Files)", "Opens the file in its own program, a link in your browser, a folder in File Explorer"),
+    ("Ctrl+Enter (Files)", "Shows the file in File Explorer"),
+    ("Ctrl+Shift+C (Files)", "Copies its path, or a link's address"),
+    ("P (Files)", "Pins it on the task picked, or unpins it: pinned files come first in Files and in At hand"),
+    ("Space (Files)", "Its card, at once; Space again takes it away"),
+    ("Right and Left (Files)", "Shows a file's older versions under it, and folds them again; on a group's head, opens or folds it"),
     ("Ctrl+Shift+F", "The browse tool, in front, with Search everything"),
     ("F5", "Reads docs.db again"),
     # Release 5.269 (the design workspace's docs/mods/notes-tasks-plan.md, release M: CW9 to CW11, decisions 1308 to 1310).
     ("Click your task's lines, or Enter", "Write in its notes: a click on its own lines in All notes (under the soft edge) opens its "
                                           "page there, the caret where you clicked and the line where it was; Enter, or the write "
                                           "line under them, at the end of its page. Alt+Left goes back"),
-    ("Alt+Left", "Back to this task's notes, from a parent, a subtask or a meeting picked, or to All notes after writing in it"),
-    ("Esc", "Closes it. In the search box the first Esc clears it; in a day being typed, the first Esc leaves the day; in "
+    ("Alt+Left", "Back to the page and row a meeting was picked on (release 5.275); else to this task's notes, from a parent, a "
+                 "subtask or a meeting picked, or to All notes after writing in it"),
+    ("Esc", "Closes it. In a page's filter box the first Esc clears it; in a day being typed, the first Esc leaves the day; in "
             "its notes, an open drawer closes first, then a zoomed topic comes back out (release 5.260)"),
     ("Ctrl+W", "Closes it, as the title bar does; its notes are saved and its size and place kept"),
 )

@@ -1,5 +1,6 @@
 """Dragging a file out of DocRepo (release 5.243, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decision
-1081): a file's link on a page (a task's Files, a workspace's Resources), and a file's row in Find files and file search,
+1081): a file's link on a page (a task's Files), a file's row in a work window's Files and At hand (its Resources until
+release 5.275), and a file's row in Find files and file search,
 drag out into another program (an email, a folder, a Teams chat, a browser) as a copy.
 
 - **A copy only.** A drag offers only the copy action (``ACTIONS``), so File Explorer copies even on the same drive, and
@@ -11,7 +12,7 @@ drag out into another program (an email, a folder, a Teams chat, a browser) as a
   files already marks missing; an email, a task, a note or a heading. A linked file elsewhere isn't looked for: the target
   says if it isn't there. A link with a name or password in it doesn't drag, as it doesn't open (``opener.start_link``).
 - **DocRepo's mark** (``FROM``): a drag carries the key of the window it came from, in a format only DocRepo reads, so that
-  window doesn't take it back (Find files from its own list, a workspace's drop box from its own Resources). DocRepo's other
+  window doesn't take it back (Find files from its own list, a work window's drop box from its own Files and At hand). DocRepo's other
   targets take it as they take a file from File Explorer.
 
 Nothing here writes or opens anything: a drag hands a path or an address to the program it's dropped on, which copies it.

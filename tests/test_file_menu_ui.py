@@ -1,6 +1,6 @@
 """A file's Remove from this task… and Move to another task… in the windows (release 5.242, the design workspace's
 ``docs/mods/group-b-2026-12-03-plan.md``, decisions 1076, 1079 and 1080), driven offscreen over the sample data: the lines a
-file's right-click has on a task's page, in the workspace's Resources and in Find files; the question; the task picker;
+file's right-click has on a task's page, in the work window's Files and At hand and in Find files; the question; the task picker;
 Undo, once, and again while a held file stops it; and open notes saved first. ``confirm.run`` and ``file_menu.PICK`` are
 replaced, so no window waits. The files are made up."""
 from __future__ import annotations
@@ -14,10 +14,10 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
-from PySide6.QtGui import QTextCursor  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-from docrepo import captures, notes_page  # noqa: E402
+from docrepo import captures, notes_page, pins  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import CaptureDraft, FileRow, NewTaskFields, save_capture  # noqa: E402
@@ -257,19 +257,31 @@ def test_no_at_the_question_changes_nothing(browse, ctx, tmp_path, monkeypatch):
     assert notes_page.get(ctx.conn, RIGGING) == page and not (files_folder(ctx, RIGGING) / captures.REMOVED).exists()
 
 
-def test_the_workspaces_resources_have_the_lines(browse, ctx, tmp_path, monkeypatch):
+def files_menu(w, copy_id: int) -> None:
+    """The right-click menu of the saved file ``copy_id``'s row on the work window's Files (release 5.275), by the menu key."""
+    w.show_page("files")
+    tree = w.files.tree
+    tree.setCurrentItem(next(i for i in tree.items() if (r := tree.row_of(i)) is not None and r.copy == copy_id))
+    tree.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(0, 0), QPoint(0, 0)))
+
+
+def test_the_work_windows_files_and_at_hand_have_the_lines(browse, ctx, tmp_path, monkeypatch):
     _c, doc = on_task(ctx, tmp_path, RIGGING, "Pump curve.txt")
     f = copy_of(ctx, RIGGING, doc)
+    pins.set_pinned(ctx.conn, RIGGING, doc, True)
     browse.refresh()
     workspace_ui.open_workspace(browse, RIGGING)
     settle()
     w = workspace_ui.opened(browse)
     shown = showing(monkeypatch, browse)
-    assert w.resources.link_menu(f"show:copy:{f.id}", QPoint(0, 0)) and shown == [[REMOVE, MOVE]]
-    assert not w.resources.link_menu("openurl:https%3A%2F%2Fexample.com%2Frigging", QPoint(0, 0))  # an address typed in notes
+    files_menu(w, f.id)  # Files' own lines first (release 5.275, decision 1318), then these
+    assert shown[-1][-2:] == [REMOVE, MOVE] and shown[-1][:4] == ["Open", "Show in File Explorer", "Copy path", "Unpin"]
+    key = next(r.key for r in w.files.rows if r.copy == f.id)
+    assert w.at_hand.link_menu(f"wsfile:{key}", QPoint(0, 0)) and shown[-1][-2:] == [REMOVE, MOVE]  # At hand: the same menu
+    assert not w.at_hand.link_menu(f"wsmeet:{RIGGING}", QPoint(0, 0))
     answering(monkeypatch)
     clicking(monkeypatch, browse, REMOVE)
-    assert w.resources.link_menu(f"show:copy:{f.id}", QPoint(0, 0))
+    files_menu(w, f.id)
     win = w.window()  # said on the work window's own line, with its Undo (release 5.227, decision 1006)
     assert win.status.text() == f"Removed Pump curve.txt from {title(ctx, RIGGING)}. Its file is in Files\\_removed."
     assert win.toast.offers_undo()

@@ -1,6 +1,6 @@
 """Rename… on a link (release 5.270, the design workspace's ``docs/mods/file-navigation-plan.md``, decision 1324): the name
 a link is listed by, given by the owner, which nothing its address or title says then overrides. On a link's right-click
-menu wherever ``file_menu.add_lines`` makes a file's menu (the task page's rows, a work window's Resources, Find files).
+menu wherever ``file_menu.add_lines`` makes a file's menu (the task page's rows, a work window's Files and At hand, Find files).
 
 The dialog is a small floating surface in the forms' design (decision 862, as ``confirm`` draws its questions), titled
 "Rename link": one box holding the name the link is listed by now, selected; under it, in grey, its address cut in the
