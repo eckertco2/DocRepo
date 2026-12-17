@@ -147,6 +147,14 @@ def test_an_email_that_fails_is_dropped_and_the_rest_kept(sample_root, made, cha
     assert [e.capture for e in result.emails] == [made.seals, made.news] and result.unplaced == 1
 
 
+def test_a_quote_differing_from_the_email_only_in_marks_is_kept(sample_root, made):
+    """Release 5.276 (decision 1358): curly marks, a dash for a comma, a full stop the email hasn't got."""
+    data = valid(made)
+    data["decisions"][0]["quote"] = "Let\u2019s keep running \u2014 on the old seals until Thursday"
+    data["tasks"][0]["quote"] = "\u201cCan someone check the sling ratings by Friday.\u201d"
+    assert dropped(sample_root, data) == []
+
+
 def test_a_parked_task_is_open_and_a_discarded_one_isnt(sample_root, made):
     conn = sample_root[0]
     data = valid(made)

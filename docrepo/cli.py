@@ -228,7 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     kb_meeting.add_argument("meeting", metavar="MEETING", help="the meeting's ID, such as T000123")
     kb_meeting.add_argument("--tier", choices=("light", "full"),
                             help="the record's tier (default: full with a transcript, light without)")
-    kb_meeting.add_argument("--transcript", metavar="NAME", help="which of its transcripts, such as transcript-2.md (default: the newest)")
+    kb_meeting.add_argument("--transcript", metavar="NAME", help="which of its transcripts, such as transcript-2.md (default: the one you confirmed, else the newest)")
     # Release 5.247 (stage D, decisions 1025 and 1032): the normalize file checked, and confirmed until the Confirm window.
     normalize = kb_meeting.add_mutually_exclusive_group()
     normalize.add_argument("--check", action="store_true",
@@ -527,7 +527,7 @@ def cmd_kb_meeting(args: argparse.Namespace) -> int:
                      f"with meeting-keep {pack.meeting}.")
     elif pack.normalize_waiting:
         lines.append(f"Next: meeting-normalize's file is in Copilot's folder. Check it with kb meeting {pack.meeting} --check, "
-                     "then confirm it.")
+                     f"then confirm it with kb meeting {pack.meeting} --confirm-as-proposed.")
     elif pack.confirmed_at and pack.extract_waiting:
         lines.append(f"Next: have meeting-reconcile reconcile {pack.meeting}.")
     elif pack.confirmed_at:
@@ -547,7 +547,7 @@ def _kb_meeting_check(args: argparse.Namespace, root: Path, settings: Settings, 
     record and proposals, each under its own lines of counts and codes, at most ten each; one missing is one line. It
     writes nothing. 1 when there's nothing to check, or a file there can't be used (a normalize or proposals file
     stopped as a whole, or a record that can't be kept)."""
-    from docrepo import meeting_check, meeting_pack, meeting_record
+    from docrepo import meeting_check, meeting_clean, meeting_pack, meeting_record
 
     if not settings.copilot_folder:
         print("Copilot's folder isn't set in Settings: the meeting agents write their files there. Set it, then run this "
@@ -563,12 +563,16 @@ def _kb_meeting_check(args: argparse.Namespace, root: Path, settings: Settings, 
     try:
         has_transcript = meeting_pack.choose_transcript(model, meeting_id) is not None
         if has_transcript:
-            normalize = _normalize_report(root, conn, model, settings, meeting_id)
-            if normalize is None:
+            checked = _normalize_report(root, conn, model, settings, meeting_id)
+            if checked is None:
                 lines.append(f"No normalize file for {meeting_id} in Copilot's folder yet.")
             else:
+                normalize, fingerprint = checked
                 found, bad = True, normalize.stopped
                 lines += meeting_check.report_lines(normalize, meeting_id)
+                kept = meeting_clean.read_confirmed(root, meeting_id)
+                if not normalize.stopped and (kept is None or kept.fingerprint != fingerprint):  # decision 1359
+                    lines.append(f"To confirm it as proposed: kb meeting {meeting_id} --confirm-as-proposed.")
         record_text = meeting_record.read_record(settings.copilot_folder, meeting_id)
         proposals_text = meeting_record.read_proposals(settings.copilot_folder, meeting_id)
         if record_text is None and proposals_text is None and not found:
@@ -607,10 +611,11 @@ def _kb_meeting_check(args: argparse.Namespace, root: Path, settings: Settings, 
 
 
 def _normalize_report(root: Path, conn: sqlite3.Connection, model: Model, settings: Settings,
-                      meeting_id: str) -> NormalizeReport | None:
+                      meeting_id: str) -> tuple[NormalizeReport, str] | None:
     """meeting-normalize's file checked against the transcript it names (among the meeting's; when it names none of
-    them, the newest, and the check says the file was written for another), People and the pack's vocabulary. None when
-    it isn't in Copilot's folder. ``meeting_pack.PackError`` when it or the transcript can't be read."""
+    them, the newest, and the check says the file was written for another), People and the pack's vocabulary, with that
+    transcript's fingerprint. None when it isn't in Copilot's folder. ``meeting_pack.PackError`` when it or the
+    transcript can't be read."""
     from docrepo import meeting_check, meeting_pack, transcripts, vocabulary
 
     text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
@@ -625,7 +630,7 @@ def _normalize_report(root: Path, conn: sqlite3.Connection, model: Model, settin
     report = meeting_check.check_normalize(text, meeting_id, said.name, said.reading, model.people, known)
     log.info("normalize file %s: %d problems, %d warnings%s", meeting_id, len(report.problems), len(report.warnings),
              ", stopped" if report.stopped else "")
-    return report
+    return report, said.fingerprint
 
 
 def cmd_meeting_keep(args: argparse.Namespace) -> int:

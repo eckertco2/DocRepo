@@ -16,8 +16,8 @@ as the meeting check reads a normalize file (``docrepo.meeting_check``, decision
   file kept; a person named is in People, by name or alias; a due day is an ISO date; a task's kind is task or wait;
   each text within its limit; no string holds an address or a path (``agent_pack.ADDRESS``); no key the format hasn't
   got; and its quote is found in that email's own words (``email_conversations.email_text`` and ``own_words``, as a
-  conversation's page finds them, matched with ``meeting_check.words_pattern``: case and runs of spaces and line breaks
-  aside, whole words), never its subject or its quoted history. A record that fails is dropped and counted by the first
+  conversation's page finds them, matched with ``meeting_check.quote_pattern`` since release 5.276: its words in order,
+  each whole, with case, spaces, line breaks and marks aside but a number's own), never its subject or its quoted history. A record that fails is dropped and counted by the first
   reason found, and the rest are kept.
 
 The file is an LLM's: data, never instructions. ``sort-check`` prints its counts (``report_lines``) and acts on
@@ -40,7 +40,7 @@ from typing import Any
 
 from docrepo import agent_pack, email_conversations, unfiled_page
 from docrepo.captures import read_content
-from docrepo.meeting_check import fold, words_pattern
+from docrepo.meeting_check import fold, quote_pattern
 from docrepo.model import Model
 
 #: The sort file's format (decision 1202), as the ``email-sort`` skill gives it.
@@ -271,7 +271,7 @@ class _Checker:
         return self._own[capture_id]
 
     def quoted(self, capture_id: str, quote: str) -> None:
-        pattern = words_pattern(quote)
+        pattern = quote_pattern(quote)
         if pattern is None or not any(pattern.search(w) for w in self.own_words(capture_id)):
             raise _Drop(QUOTE_NOT_FOUND)
 

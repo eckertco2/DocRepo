@@ -262,6 +262,22 @@ def test_notes_cited_when_the_run_has_none_is_no_notes():
     assert {k for k, _ in found(report)} == {"no-notes"}
 
 
+@pytest.mark.parametrize("quote", [
+    "“The gland packing on that valve is original,”",  # a comma inside the closing mark
+    "“The gland packing on that valve is original, I think, like V one ten\u2019s.”",  # a curly ’ and a full stop
+    "\"The gland packing on that valve is original \u2011 I think\"",  # straight marks, a non-breaking hyphen for a comma
+])
+def test_a_quote_differing_from_its_turn_only_in_marks_passes(quote):
+    """Release 5.276 (decision 1358): the owner's corporate test had a quote refused for its punctuation alone."""
+    assert record(swap("“The gland packing on that valve is original”", quote)).problems == []
+
+
+@pytest.mark.parametrize("quote", ["“about 9.0 psig”", "“about 9,0 psig”", "“about 90 psig”", "“bout 9 psig”"])
+def test_a_quote_with_another_number_or_part_of_a_word_is_not_found(quote):
+    """A number's own marks count, and each word is whole: "9.0" isn't "9"."""
+    assert found(record(swap("“about 9 psig”. [T009]", f"{quote}. [T009]"))) == [("quote-not-found", "F3")]
+
+
 def test_a_quote_found_as_cleaned_but_not_as_numbered_passes():
     """H2 quotes T025 as the confirmation corrected it ("gland packing"); the numbered turn says "Gland  Backing"."""
     assert record().problems == []
