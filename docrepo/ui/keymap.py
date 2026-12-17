@@ -204,14 +204,24 @@ WORK_WINDOW_KEYS = (
     ("P (Files)", "Pins it on the task picked, or unpins it: pinned files come first in Files and in At hand"),
     ("Space (Files)", "Its card, at once; Space again takes it away"),
     ("Right and Left (Files)", "Shows a file's older versions under it, and folds them again; on a group's head, opens or folds it"),
+    # Release 5.277 (the design workspace's docs/mods/file-navigation-plan.md, release C, decision 1332): the Emails page's tree.
+    ("Up and Down (Emails)", "The email above or below in the conversation opened, never an email DocRepo doesn't hold; in the "
+                             "list, the conversation above or below"),
+    ("Enter or Right (Emails)", "On a conversation, opens it as a tree under its row, on the newest email where it's your turn"),
+    ("Left (Emails)", "To the email it answers; on a conversation's first email, back to its row, closing it"),
+    ("Right (Emails)", "To its first answer"),
+    ("[ and ] (Emails)", "To the first email of the branch before or after"),
+    ("Enter (Emails)", "On an email, Open in Outlook; on an email DocRepo doesn't hold, Find in Outlook, which opens the one that "
+                       "answers it"),
     ("Ctrl+Shift+F", "The browse tool, in front, with Search everything"),
     ("F5", "Reads docs.db again"),
     # Release 5.269 (the design workspace's docs/mods/notes-tasks-plan.md, release M: CW9 to CW11, decisions 1308 to 1310).
     ("Click your task's lines, or Enter", "Write in its notes: a click on its own lines in All notes (under the soft edge) opens its "
                                           "page there, the caret where you clicked and the line where it was; Enter, or the write "
                                           "line under them, at the end of its page. Alt+Left goes back"),
-    ("Alt+Left", "Back to the page and row a meeting was picked on (release 5.275); else to this task's notes, from a parent, a "
-                 "subtask or a meeting picked, or to All notes after writing in it"),
+    ("Alt+Left", "Back to the page and row a meeting was picked on (release 5.275), or the page a conversation was opened from "
+                 "(release 5.277); else to this task's notes, from a parent, a subtask or a meeting picked, or to All notes after "
+                 "writing in it"),
     ("Esc", "Closes it. In a page's filter box the first Esc clears it; in a day being typed, the first Esc leaves the day; in "
             "its notes, an open drawer closes first, then a zoomed topic comes back out (release 5.260)"),
     ("Ctrl+W", "Closes it, as the title bar does; its notes are saved and its size and place kept"),

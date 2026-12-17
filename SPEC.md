@@ -1584,9 +1584,45 @@ their workspaces through `workspaces()`.
     Copy path (Copy link for a link), Pin or Unpin, then `file_menu.add_lines`' Remove from this task…, Move to another
     task… and, on a link, Rename…. A file **drags out** as Resources' rows did (5.243), copy only. With no files: "No
     files yet. Drop one on the box at the right, or save one with a note."
-  - **Emails** (until release C, a list): the conversations, two lines each, the subject and its day, then who and the
-    first words, newest first; a click or Enter opens the conversation's page in the browse window, as before; New T-mail
-    at the top right.
+  - **Emails** (release 5.277, release C of the design workspace's `docs/mods/file-navigation-plan.md`, decisions 1327 to
+    1332; `docrepo/email_threads.py` without Qt, `docrepo/ui/work_emails.py`; a list until then): two panes on a splitter,
+    the left 410 px to start, its width kept (`work_emails_width`). **The left pane**: "Filter emails" and the order menu,
+    then the conversations (`email_conversations.for_tasks` over what's gathered), painted (`EmailList`, a `QListView` with
+    a delegate), two lines each: the subject (semibold, with an accent dot, when it's your turn) and its newest day; then
+    who (one person by name; else first names, "you" for the owner, three and then "and n more", a fourth named rather
+    than "and 1 more"), its count of emails, its count of files (its captures' documents, each once), its branches when
+    it forks and "your turn on Lee's" (or "your turn" with no fork). **The order** (1331): **Your turn first** (the
+    conversations with a branch that's your turn, newest first, then the rest, newest first) or **Newest first**, kept
+    for every work window (`work_emails_order`); with no owner named in Settings it's Newest first, Your turn first is
+    greyed and the menu says "Your turn first needs you named in Settings, under Me". **Your turn** (1331): a branch whose
+    newest held email isn't the owner's (by their People record's name, aliases or address) and names them in its To
+    line, or whose To line wasn't kept; an email whose sender wasn't kept (decision 463) is nobody's turn. **Opening a
+    conversation** (1328): a click or Enter (or Right) on its row opens its tree under it and closes any other; a click
+    on the open one closes it. The first email chosen is the newest of a branch that's your turn, else the newest. **The
+    tree** (1329, `email_threads.build`): each email's parent is the held email whose conversation index is the longest
+    proper prefix of its own (`conversations.within`), else the email its In-Reply-To names, else the last held email its
+    References names, else none; rules 2 to 4 join a changed subject's new index. Rows depth first, answers in time order.
+    An email with two answers or more (a gap counting as one) is a **fork**: each answer starts a **branch**, named for
+    its first email's sender ("Lee's", "your"), and steps one level in (20 px); a chain of answers stays on its level, so
+    a thread with no fork is a plain list. Each branch has a colour, one of four in turn (`tokens.branch_colour`,
+    `branch1` to `branch4` in `colours.py`), the trunk before the first fork grey. Each row one line, 36 px: the rail
+    joined up to the email it answers and down to its next, a dot in the lane's colour, the sender (semibold), its first
+    words in grey (cut first) and its time (the hour on the row above's day, else the day). **A gap** (1330): the levels
+    of an email's index between it and its parent (or above a root whose index has levels) that DocRepo doesn't hold are
+    one dashed row, shared by the emails under it, "1 email not here, about 15:20" (or "3 emails not here, about Thu 1
+    Oct to Fri 2 Oct"), its time read from the index (`conversations.level_times`). Up and Down pass over it; a click
+    reads its words at the right with **Find in Outlook**, which opens the email after it, as does its right-click menu.
+    **The right pane**: New T-mail at its top, then the email chosen as the conversation's page draws it
+    (`Pages.email_block`), its sender's mark in its branch's colour, with what it answers under its header ("Answers
+    Dana Ortiz, Fri 2 Oct 08:30, on Lee's branch · subject now “Seal flush plan rev B”"; "Answers an email DocRepo
+    doesn't hold, about …"); then a line of the keys and **Open in Outlook · Reply all · Open capture** at its foot.
+    **Keys** (1332): Up and Down through the tree (in the list, the conversations); Left to the email it answers, and
+    from the first email back to its row, closing it; Right to its first answer; **[** and **]** to the first email of
+    the branch before or after; Enter Open in Outlook (Find in Outlook on a gap). An email's right-click menu: Open in
+    Outlook, Reply all, Open capture. **Opened from anywhere** (1327): a `conv:` link anywhere in the window (At hand's Newest emails, a link in
+    the notes) shows Emails with that conversation open on its newest email, the filter cleared; one not
+    gathered for the task picked is listed first while it's open. Alt+Left goes back to the page it came from. The
+    conversation's page in the browse window stays, for the browse window's own links.
   - **Meetings**: when the task picked is a meeting, its summaries and transcripts first, with Add summary… and Add
     transcript…; then the meetings, one line each (the mark, the name, what its notes did here in grey, ↑ or ↳, its
     day). A click or Enter reads its notes on Notes, and Alt+Left comes back to Meetings at that row. Discussion or
@@ -1598,7 +1634,7 @@ their workspaces through `workspaces()`.
   task picked's pins), **Opened lately** (its files by their last use, the newest five, pinned ones left out; never-opened
   files aren't listed), **Newest emails** (the three newest conversations) and **Meetings** (the three latest). Each row
   one line: the mark, the name cut to fit, the day. A click opens a file as Files' Enter does (a use recorded), a link in
-  the browser, a meeting's notes on Notes (Alt+Left back to the page it was on), a conversation as Emails opens one; a
+  the browser, a meeting's notes on Notes (Alt+Left back to the page it was on), a conversation on Emails (release 5.277); a
   file's row has Files' right-click menu and drags out. With nothing in it: "Pinned files, files you open and the newest
   emails show here."
 - **A file's card** (1326, `FileCard`, a `PreviewCard` filled with a file's facts, and `FileCards`, its controller, as

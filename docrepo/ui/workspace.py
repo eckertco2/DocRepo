@@ -17,8 +17,10 @@ the work. The owner's word is **work window**; ``Workspace`` stays its name in t
   task's own blocks under a soft edge, a double-click on one writing there in place; the switch is Project · All notes ·
   This page, kept per task. **The pages** (since release 5.275, the design workspace's ``docs/mods/file-navigation-plan.md``,
   decisions 1317 to 1326, in place of 664's resources column): Notes · Files · Emails · Meetings · Decisions, a strip over
-  the middle, Alt+1 to Alt+5 (``work_pages``); Files a table (``work_files``); each page's own filter over what's gathered
-  for the task picked, everything under it and every task above it (700). **At hand** at the right: the drop box, then the
+  the middle, Alt+1 to Alt+5 (``work_pages``); Files a table (``work_files``); Emails the conversations, the one opened as a
+  tree read beside it (``work_emails``, release 5.277, decisions 1327 to 1332), where a ``conv:`` link anywhere in the
+  window opens it; each page's own filter over what's gathered for the task picked, everything under it and every task
+  above it (700). **At hand** at the right: the drop box, then the
   task picked's pinned files, the files opened lately, the newest emails and the latest meetings, a file's card on hover
   (``file_card``).
 
@@ -60,6 +62,7 @@ from docrepo.ui.status_block import StatusBlock, StatusFacts
 from docrepo.ui.style import page_css
 from docrepo.ui.task_pane import AllNotesView, LineClick
 from docrepo.ui.tree_view import HEAD_ROLE
+from docrepo.ui.work_emails import EmailsPage
 from docrepo.ui.work_files import FilesPage, first_row
 from docrepo.ui.work_pages import KEYS, AtHandView, ListPage, PageTabs, ScopeLine, page_name
 from docrepo.ui.workspace_parts import AT_HAND_WIDTH, ChainCard, ChainColumn, DatesView, WorkPane, status_line
@@ -332,16 +335,17 @@ class Workspace(QWidget):
         bl.addWidget(strip)
         self.stack = QStackedWidget()
         self.files = FilesPage(self)
-        self.emails = ListPage("emails", "Filter emails", "No email conversations yet.", two_lines=True)
+        self.emails = EmailsPage(self)  # a conversation as a tree (release 5.277, decisions 1327 to 1332)
         self.meetings_page = ListPage("meetings", "Filter meetings", "No meetings yet.")
         self.decisions = ListPage("decisions", "Filter decisions", "No decisions yet.")
         self.pages_by_key = {"notes": self.pane, "files": self.files, "emails": self.emails, "meetings": self.meetings_page,
                              "decisions": self.decisions}
         for key in KEYS:
             self.stack.addWidget(self.pages_by_key[key])
-        for key, page in (("emails", self.emails), ("meetings", self.meetings_page), ("decisions", self.decisions)):
+        for key, page in (("meetings", self.meetings_page), ("decisions", self.decisions)):
             page.opened.connect(lambda href, k=key: self._list_opened(k, href))
             page.link.connect(self.on_link)
+        self.emails.link.connect(self.on_link)
         bl.addWidget(self.stack, 1)
         return box
 
@@ -559,7 +563,9 @@ class Workspace(QWidget):
         pane.set_work_switch(switch, mode, "all" in modes, self.state.notes_group, inner)
         if self.meeting:
             pane.of_label.setText(f"of {m.task(self.meeting).title}, read only")
-            back = f"Back to {page_name(self.came_from_pages[-1][0])}" if self.came_from_pages else "Back to this task's notes"
+            # the page the meeting was opened from: never Notes, which a conversation opened from its notes comes back to
+            came = next((p for p, _h, _r in reversed(self.came_from_pages) if p != "notes"), "")
+            back = f"Back to {page_name(came)}" if came else "Back to this task's notes"
             pane.set_banner(ws.banner_html(f"<b>{esc(m.task(self.meeting).title)}</b>: its notes, read only.", back=back,
                                            extra=link(f"task:{self.meeting}", "Open its notes", "Its own page, where they're edited")))
         elif reading:
@@ -762,7 +768,7 @@ class Workspace(QWidget):
         pages = b.pages()
         self.files.show(rows, pages)
         picked_meeting = bool(self.picked in m.tasks and m.tasks[self.picked].meeting)
-        self.emails.show_rows(lists["emails"], m, self.picked, ws.page_commands(self.picked, "emails"))
+        self.emails.show_rows(lists["emails"], pages, self.picked, ws.page_commands(self.picked, "emails"))
         self.meetings_page.show_rows(meetings_rows, m, self.picked, ws.page_commands(self.picked, "meetings", picked_meeting))
         self.decisions.show_rows(lists["decisions"], m, self.picked, ws.page_commands(self.picked, "decisions"))
         hand = self.hand = file_list.at_hand(rows, pages, self.picked, lists["emails"], lists["meetings"])
@@ -786,7 +792,9 @@ class Workspace(QWidget):
         self.page = key
         self.stack.setCurrentWidget(self.pages_by_key[key])
         self.tabs.set_current(key)
-        if key != "notes":
+        if key == "emails":
+            self.emails.focus_rows()
+        elif key != "notes":
             tree = self.pages_by_key[key].tree
             tree.setFocus(Qt.FocusReason.ShortcutFocusReason)
             # the row the keyboard's on is chosen, so it's drawn as chosen: a current row left unchosen is drawn by Windows' own
@@ -816,6 +824,25 @@ class Workspace(QWidget):
             return
         self.on_link(href)
 
+    def open_conversation(self, conversation_id: str) -> None:
+        """A ``conv:`` link, from At hand, the notes or anywhere in the window (decision 1327): Emails with the
+        conversation opened and its newest email chosen; Alt+Left goes back to the page it came from."""
+        if self.page == "notes":
+            self.pane.notes.save_now()
+        came = self.page
+        if not self.emails.open_conversation(conversation_id):
+            self.host.say("That conversation isn't here any more: the captures of its emails were discarded.", True)
+            return
+        if came != "emails":
+            if came == "notes" and self.meeting and self.came_from_pages:
+                # from a meeting's notes: Alt+Left comes back to them, and then to Meetings, as their banner says
+                self.came_from_pages.append((came, "", False))
+            else:
+                self.came_from_pages[:] = [(came, "", False)]  # the last place left is the one Alt+Left goes back to
+        self.show_page("emails")
+        if came != "emails":
+            self.host.say(f"The conversation, on Emails. Alt+Left comes back to {page_name(came)}.")
+
     def _back_to_page(self) -> bool:
         """Alt+Left, first: the page and row a link came from (decision 1317). Whether there was one."""
         if not self.came_from_pages:
@@ -827,7 +854,7 @@ class Workspace(QWidget):
             self.render()
         self.show_page(page)
         target = self.pages_by_key.get(page)
-        if isinstance(target, ListPage) and href:
+        if isinstance(target, (ListPage, EmailsPage)) and href:
             target.select_href(href)
         self.host.say(f"Back to {page_name(page)}.")
         return True
@@ -1406,6 +1433,8 @@ class Workspace(QWidget):
                 self.host.show_elsewhere("task", rest)
         elif kind in ("task", "capture"):  # its page, in the browse window (as the browse window's own link does)
             self.host.show_elsewhere(kind, rest)
+        elif kind == "conv":  # a conversation, on Emails here, its newest email chosen (release 5.277, decision 1327)
+            self.open_conversation(rest.partition("/")[2])
         elif kind == "state":  # the head's state: its menu, at the pointer
             self.host.state_menu(rest, QCursor.pos())
         elif kind == "gotit":  # the status card's Got it (release 5.139, decision 581), said on the window's line

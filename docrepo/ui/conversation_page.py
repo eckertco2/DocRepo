@@ -69,32 +69,34 @@ def actions(w: BrowseWindow, item: str) -> None:
               "Reply all to the newest email in Outlook, as a T-mail: its replies come back to the task", e is not None)
 
 
-def open_email(w: BrowseWindow, capture_id: str, pos: int) -> None:
-    """Open in Outlook (decision 460): the email by its place in Outlook, else its saved .msg."""
+def open_email(w: BrowseWindow, capture_id: str, pos: int, say: Callable[[str, bool], None] | None = None) -> None:
+    """Open in Outlook (decision 460): the email by its place in Outlook, else its saved .msg. ``say`` puts its words on
+    another window's line (the work window's Emails page, release 5.277); the browse window's by default."""
     m = w.model()
+    tell = say if say is not None else w.say
     c = m.captures.get(capture_id)
     e = next((x for x in c.emails if x.pos == pos), None) if c is not None else None
     if c is None or e is None:
-        w.say("Open in Outlook: that email isn't here any more.", True)
+        tell("Open in Outlook: that email isn't here any more.", True)
         return
     saved = capture_folder(w.ctx.data_root, c.id, c.saved) / e.file if e.file else None
     problem = ""
     if e.entry_id:
         try:
             if outlook.show_email(e.entry_id, e.store_id):
-                w.say(f"Opened “{e.subject or '(no subject)'}” in Outlook.")
+                tell(f"Opened “{e.subject or '(no subject)'}” in Outlook.")
                 return
         except outlook.OutlookError as err:
             problem = str(err)
     if saved is None or not saved.is_file():
-        w.say(problem or "Open in Outlook: DocRepo has neither this email's place in Outlook nor its saved .msg.", True)
+        tell(problem or "Open in Outlook: DocRepo has neither this email's place in Outlook nor its saved .msg.", True)
         return
     failed = opener.start(str(saved), STARTER)
     if failed:
-        w.say(f"Open in Outlook: {failed}", True)
+        tell(f"Open in Outlook: {failed}", True)
         return
-    w.say(f"Opened the saved copy of “{e.subject or '(no subject)'}” in Outlook." if e.entry_id else
-          f"Opened “{e.subject or '(no subject)'}” in Outlook, from its saved .msg.")
+    tell(f"Opened the saved copy of “{e.subject or '(no subject)'}” in Outlook." if e.entry_id else
+         f"Opened “{e.subject or '(no subject)'}” in Outlook, from its saved .msg.")
 
 
 def on_link(w: BrowseWindow, kind: str, rest: str) -> None:
