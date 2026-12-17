@@ -357,3 +357,33 @@ def test_no_finding_holds_the_files_words():
         assert f.kind in CODES, f
         assert WHERE.fullmatch(f.where), f
         assert f.turn is None or re.fullmatch(r"T\d{3,}", f.turn), f
+
+
+# ---- a quote's words (release 5.276, decision 1358) ----
+TURN = "We'll replace the seals on P-204A \u2014 about 3.5 psig, I think. Then 1,000 rpm at 10:30."
+
+
+@pytest.mark.parametrize("quote, there", [
+    ("We\u2019ll replace the seals", True),  # a curly apostrophe
+    ("on P\u2011204A \u2013 about 3.5 psig,", True),  # a non-breaking hyphen, an en dash
+    ("about 3.5 psig.", True),  # a full stop where the turn has a comma
+    ("\u201cI think.\u201d", True),
+    ("WE'LL  REPLACE\nthe seals", True),  # case, spaces and line breaks
+    ("1,000 rpm at 10:30", True),
+    ("about 3-5 psig", False),  # a number's own marks count
+    ("about 35 psig", False),
+    ("about 3 5 psig", False),
+    ("1.000 rpm", False),
+    ("about 3", False),  # nor part of a number
+    ("5 psig", False),
+    ("bout 3.5", False),  # nor part of a word
+    ("Well replace", False),
+    ("P204A", False),
+])
+def test_a_quote_is_found_with_its_marks_aside_but_not_a_numbers(quote, there):
+    assert bool(meeting_check.quote_pattern(quote).search(TURN)) is there
+
+
+def test_a_quote_with_no_letter_or_digit_has_no_pattern_and_words_pattern_stays_exact():
+    assert meeting_check.quote_pattern(" \u2014 \u2026 ") is None and meeting_check.quote_pattern("") is None
+    assert meeting_check.words_pattern("We\u2019ll replace").search(TURN) is None  # corrections keep the exact match

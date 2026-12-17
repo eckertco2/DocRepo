@@ -2115,44 +2115,64 @@ class Pages:
                 + f'<p class="facts">{esc(ec.who(self.senders(cv), me, most=6))} · {n} email{"s" if n != 1 else ""} · {esc(span)} · {on}</p>')
         blocks, filed = [], set()
         for i, e in enumerate(cv.emails):
-            text = ec.email_text(self.m, e, self.content_of(e.capture))
-            own, quoted = ec.own_words(text.words)
-            sender = ec.who([self.sender(e)], me) if self.sender(e) else "An unknown sender"
-            when = f"{self.long(e.at)} {e.at[11:16]}".strip()
-            to = f'<span class="sub"> &nbsp;to {esc(clip(ec.to_words(text.to, me), 120))}</span>' if text.to else ""
-            newest = f" &nbsp;{chip('Newest', 'lbl')}" if i == n - 1 and n > 1 else ""
-            # An email whose subject was changed says its own (a reply joined by In-Reply-To, decision 457).
-            own_subject = (f'<br><span class="sub">Subject: {esc(e.subject)}</span>'
-                           if e.subject and ec.clean_subject(e.subject) != cv.subject else "")
-            parts = [f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: {4 if i == 0 else 16}px"><tr>'
-                     f'<td valign="top"><span class="ttl">{esc(sender[:1].upper() + sender[1:])}</span>{to}{newest}{own_subject}</td>'
-                     f'<td valign="top" align="right" class="rel" style="white-space: nowrap">{esc(when)}</td></tr></table>']
-            if own:
-                parts.append(f'<p style="margin-top: 6px; margin-bottom: 0px">{multiline(own)}</p>')
-            else:
-                parts.append('<p class="note" style="margin-top: 6px">DocRepo has none of its words here; its capture\'s page has what was kept.</p>')
-            if quoted:
-                key = f"q:{e.ref}"
-                if key in state.expanded:
-                    parts.append(f'<p class="sub" style="margin-top: 6px">{multiline(quoted)}</p>'
-                                 f'<p class="sub">{link("more:" + key, "Hide the quoted emails", quiet="cmd")}</p>')
-                else:
-                    parts.append(f'<p class="sub" style="margin-top: 4px">{link("more:" + key, "Show the quoted emails", "What it quotes of the emails before it", "cmd")}</p>')
-            if text.note:
-                parts.append(f'<p class="sub" style="margin-top: 6px">Your words with it: {multiline(clip(text.note, 400))}</p>')
-            if e.capture not in filed:  # a capture's files, under the first of its emails here (decision 461)
-                filed.add(e.capture)
-                parts.append(self._capture_files(e.capture))
-            acts = []
-            if e.can_open:
-                acts.append(link(f"outlook:{e.ref}", "Open in Outlook", "The email itself in Outlook: from its place there, else its saved .msg", "cmd"))
-                acts.append(link(f"replyall:{e.ref}", "Reply all", "Reply all in Outlook, as a T-mail: its replies come back to its task", "cmd"))
-            acts.append(self.capture_link(e.capture, "Open capture", "cmd"))
-            where = (self.from_chip(e.tasks[0], task_id) if task_id not in e.tasks else "") if e.tasks else ' <span class="faint">not filed</span>'
-            also = f' <span class="faint">· also in {esc(", ".join(c for c, _p in e.also))}</span>' if e.also else ""
-            parts.append(f'<p class="sub" style="margin-top: 6px">{" &nbsp;·&nbsp; ".join(acts)}{where}{also}</p>')
-            blocks.append("".join(parts))
+            blocks.append(self.email_block(cv, e, task_id, state, first=i == 0, newest=i == n - 1 and n > 1, files=e.capture not in filed))
+            filed.add(e.capture)  # a capture's files, under the first of its emails here (decision 461)
         return head + RULE.join(blocks)
+
+    def email_block(self, cv: email_conversations.Conversation, e: email_conversations.Email, task_id: str, state: PageState, *,
+                    first: bool = True, newest: bool = False, files: bool = True, subject_line: bool = True, mark: str = "",
+                    lead: str = "", acts: bool = True) -> str:
+        """One email as a conversation's page draws it (decision 459), and the work window's Emails page reads it (release
+        5.277, decision 1328): its sender, To and when, "Newest" on the page's last one, a subject of its own, ``lead`` (the
+        Emails page's line of what it answers), its own words with the quoted ones folded (decision 462), what the owner
+        wrote with it, its capture's files (``files``, decision 461), then Open in Outlook, Reply all and Open capture
+        (``email_acts``). ``mark`` goes before the sender (the Emails page's dot in its branch's colour)."""
+        ec = email_conversations
+        me = self.me_name()
+        text = ec.email_text(self.m, e, self.content_of(e.capture))
+        own, quoted = ec.own_words(text.words)
+        sender = ec.who([self.sender(e)], me) if self.sender(e) else "An unknown sender"
+        when = f"{self.long(e.at)} {e.at[11:16]}".strip()
+        to = f'<span class="sub"> &nbsp;to {esc(clip(ec.to_words(text.to, me), 120))}</span>' if text.to else ""
+        chip_ = f" &nbsp;{chip('Newest', 'lbl')}" if newest else ""
+        # An email whose subject was changed says its own (a reply joined by In-Reply-To, decision 457).
+        own_subject = (f'<br><span class="sub">Subject: {esc(e.subject)}</span>'
+                       if subject_line and e.subject and ec.clean_subject(e.subject) != cv.subject else "")
+        parts = [f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: {4 if first else 16}px"><tr>'
+                 f'<td valign="top">{mark}<span class="ttl">{esc(sender[:1].upper() + sender[1:])}</span>{to}{chip_}{own_subject}</td>'
+                 f'<td valign="top" align="right" class="rel" style="white-space: nowrap">{esc(when)}</td></tr></table>']
+        if lead:
+            parts.append(f'<p class="sub" style="margin-top: 4px; margin-bottom: 0px">{lead}</p>')
+        if own:
+            parts.append(f'<p style="margin-top: 6px; margin-bottom: 0px">{multiline(own)}</p>')
+        else:
+            parts.append('<p class="note" style="margin-top: 6px">DocRepo has none of its words here; its capture\'s page has what was kept.</p>')
+        if quoted:
+            key = f"q:{e.ref}"
+            if key in state.expanded:
+                parts.append(f'<p class="sub" style="margin-top: 6px">{multiline(quoted)}</p>'
+                             f'<p class="sub">{link("more:" + key, "Hide the quoted emails", quiet="cmd")}</p>')
+            else:
+                parts.append(f'<p class="sub" style="margin-top: 4px">{link("more:" + key, "Show the quoted emails", "What it quotes of the emails before it", "cmd")}</p>')
+        if text.note:
+            parts.append(f'<p class="sub" style="margin-top: 6px">Your words with it: {multiline(clip(text.note, 400))}</p>')
+        if files:
+            parts.append(self._capture_files(e.capture))
+        if acts:
+            parts.append(f'<p class="sub" style="margin-top: 6px">{self.email_acts(e, task_id)}</p>')
+        return "".join(parts)
+
+    def email_acts(self, e: email_conversations.Email, task_id: str) -> str:
+        """An email's Open in Outlook, Reply all and Open capture (decision 460), the task it's on when it isn't
+        ``task_id``, and the other captures of it."""
+        acts = []
+        if e.can_open:
+            acts.append(link(f"outlook:{e.ref}", "Open in Outlook", "The email itself in Outlook: from its place there, else its saved .msg", "cmd"))
+            acts.append(link(f"replyall:{e.ref}", "Reply all", "Reply all in Outlook, as a T-mail: its replies come back to its task", "cmd"))
+        acts.append(self.capture_link(e.capture, "Open capture", "cmd"))
+        where = (self.from_chip(e.tasks[0], task_id) if task_id not in e.tasks else "") if e.tasks else ' <span class="faint">not filed</span>'
+        also = f' <span class="faint">· also in {esc(", ".join(c for c, _p in e.also))}</span>' if e.also else ""
+        return f'{" &nbsp;·&nbsp; ".join(acts)}{where}{also}'
 
     def _capture_files(self, capture_id: str) -> str:
         """A capture's files under its email on a conversation's page: its attachments, and the links and pictures email

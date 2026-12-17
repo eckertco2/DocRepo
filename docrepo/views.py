@@ -56,7 +56,7 @@ REVIEW_NOTE = ("The weekly review, a step at a time: Unfiled, what's overdue or 
 
 ACTIVITY_NOTE = ("What happened, under the tasks it happened to: captures, changes, document versions and agenda items. For meeting "
                  "prep, Select, tick tasks or lines, then Add to agenda: a ticked line goes on as its task, with the line as the "
-                 "item's note.")
+                 "item's note. No grouping lists everything newest first; What's Captures keeps only what captures made.")
 PRIORITIES_NOTE = ("Open tasks by priority. Drag a card to another column or within its own, or use the keys: 1 to 4 put the selected "
                    "card in a bucket and 0 takes it out, Alt+Up and Alt+Down move it within its bucket, the arrow keys move between "
                    "cards, and Enter opens the task. A move to another column goes into the task's history. Urgent stays a flag "

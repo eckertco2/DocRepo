@@ -4,9 +4,10 @@ decision 1317): Notes · Files · Emails · Meetings · Decisions, in the middle
 - **The strip** (``PageTabs``) runs under the bar across the middle: a segmented strip, the page shown raised, each page's
   count after its name (what's gathered for the task picked; Notes has none). Alt+1 to Alt+5 show them; the tabs'
   tooltips say so. The scope line (what's gathered, and Back to this task) sits at the strip's right end.
-- **Notes** is the work pane as it was. **Files** is ``work_files.FilesPage``. **Meetings**, **Decisions** and
-  **Emails** are a ``ListPage`` each: a filter box at the top, its commands at the top right, then a ``RowTree``, one line
-  a row (an email two), a click or Enter acting on it.
+- **Notes** is the work pane as it was. **Files** is ``work_files.FilesPage``. **Emails** is ``work_emails.EmailsPage``
+  since release 5.277 (a ``ListPage`` before it). **Meetings** and **Decisions** are a ``ListPage`` each: a filter box at
+  the top, its commands at the top right, then a ``RowTree``, one line a row (two lines with ``two_lines``), a click or
+  Enter acting on it.
 
 The rows are ``docrepo.workspace``'s (``Row``); the workspace says what a row's click does.
 """

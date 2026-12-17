@@ -62,6 +62,8 @@ class Email:
     entry_id: str = ""
     store_id: str = ""
     also: list[tuple[str, int]] = field(default_factory=list)
+    #: Its whole conversation index, as hex (release 5.277, decision 1329): where it sits in its conversation's tree.
+    index: str = ""
 
     @property
     def at(self) -> str:
@@ -119,7 +121,8 @@ def _emails_of(model: Model, c: Capture) -> list[Email]:
     tasks = [t for t in model.capture_tasks(c) if t in model.tasks and not model.tasks[t].discarded]
     if c.emails:
         return [Email(c.id, e.pos, tasks, e.subject or "", e.sender or "", e.sent or "", c.saved, e.file, e.description or "",
-                      e.conversation, e.message_id, e.in_reply_to, e.refs, e.entry_id, e.store_id) for e in c.emails]
+                      e.conversation, e.message_id, e.in_reply_to, e.refs, e.entry_id, e.store_id,
+                      index=e.conversation_index or "") for e in c.emails]
     if c.source == "outlook_email":  # captured before release 5.74 and never backfilled (decision 463)
         return [Email(c.id, -1, tasks, c.title, "", "", c.saved)]
     return []
