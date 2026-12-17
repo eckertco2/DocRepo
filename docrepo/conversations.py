@@ -129,6 +129,34 @@ def new_index(now: datetime, guid: bytes | None = None) -> str:
     return raw.hex().upper()
 
 
+def level_times(index: object) -> list[datetime]:
+    """When each email of an index's chain was sent, as the index says it (release 5.277, the design workspace's
+    ``docs/mods/file-navigation-plan.md``, decision 1329): the first item the header's time (the conversation's first
+    email), then one for each response level, so ``level_times(index)[d]`` is the email ``d`` replies deep. Each in UTC.
+
+    MS-OXOMSG 2.2.1.3: the header's 5 time bytes are the FILETIME's after its first, to 6.5 ms; each level's first 32 bits
+    are a code bit and 31 bits of the time since the header's, in FILETIME's 100 ns units: with code 0 they're the
+    difference's bits from bit 18 up, with code 1 from bit 23 up. [] for an index without MS-OXOMSG's shape."""
+    raw = _bytes(clean_hex(index))
+    if not well_formed(clean_hex(index)):
+        return []
+    start = int.from_bytes(raw[:6], "big") << 16  # 0x01 is the FILETIME's own first byte from 1829 to 2057
+    out = []
+    for at in [start] + [start + _delta(raw[HEADER + i * LEVEL:HEADER + i * LEVEL + 4]) for i in range((len(raw) - HEADER) // LEVEL)]:
+        seconds = at / 10_000_000 - _FILETIME_EPOCH
+        try:
+            out.append(datetime.fromtimestamp(seconds, timezone.utc))
+        except (OverflowError, OSError, ValueError):  # a time no clock can say: the index is someone else's shape
+            return []
+    return out
+
+
+def _delta(level: bytes) -> int:
+    """A response level's time since the header's, in 100 ns units (``level_times``)."""
+    bits = int.from_bytes(level, "big")
+    return (bits & 0x7FFFFFFF) << (23 if bits >> 31 else 18)
+
+
 _MESSAGE_ID = re.compile(r"<[^<>\s]+>")
 
 

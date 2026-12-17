@@ -1,7 +1,7 @@
 """The work window's pages and At hand (release 5.275, the design workspace's ``docs/mods/file-navigation-plan.md``, release
 B, decisions 1317 and 1325), driven offscreen over the sample data with the made-up work and files of ``files_example``: the
 strip, Alt+1 to Alt+5 and the counts; a page kept while the window is open and Notes when it opens; Meetings to Notes and
-Alt+Left back; Decisions' Copy; Emails' rows; a page's filter, Esc clearing it and only then closing the window; At hand's
+Alt+Left back; Decisions' Copy; Emails' rows (``test_work_emails_ui`` has the rest since release 5.277); a page's filter, Esc clearing it and only then closing the window; At hand's
 groups, rows and clicks. Files' table is ``test_work_files_ui``'s."""
 from __future__ import annotations
 
@@ -181,17 +181,18 @@ def test_decisions_lists_them_and_copy_puts_the_register_on_the_clipboard(setup)
 
 
 def test_emails_lists_the_conversations_two_lines_each(setup):
+    """Since release 5.277 (decisions 1327 and 1328) Emails is ``work_emails``': a conversation opens as a tree under its
+    row, here, and no longer in the browse window. The rest is ``test_work_emails_ui``'s."""
     browse, f = setup
     w = open_(browse, f.work.rig).workspace
     w.show_page("emails")
-    assert "Weld map" in rows_of(w.emails)
-    line = w.emails.line_of(w.emails.rows[0])
-    assert line.second is not None and "Dana Ortiz" in line.second
+    rows = [r for r in w.emails.list.rows if r.kind == "conv"]
+    assert [r.title for r in rows] == ["Weld map"] and rows[0].words.startswith("Dana Ortiz · 1 email · 1 file")
     opened: list[str] = []
-    w.from_browse = lambda run: opened.append("browse")  # a conversation opens in the browse window
-    w.emails.tree.setCurrentItem(w.emails.tree.topLevelItem(0))
-    key(w.emails.tree, Qt.Key.Key_Return)
-    assert opened == ["browse"]
+    w.from_browse = lambda run: opened.append("browse")
+    assert w.emails.list.current() == 0
+    key(w.emails.list, Qt.Key.Key_Return)
+    assert opened == [] and w.emails.open_id and w.emails.list.rows[1].kind == "email"
 
 
 def test_a_filter_narrows_its_page_and_esc_clears_it_then_closes_the_window(setup):
