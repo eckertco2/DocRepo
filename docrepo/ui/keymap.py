@@ -21,7 +21,8 @@ KEY_MAP = (
     ("B", "Browse tool", "Ctrl+Shift+B shows it", "", ""),
     ("P", "Parse, Plan", "", "On the timeline: Plan mode, to drag dates (Ctrl+Z undoes a drop)", "Alt+P runs Parse and populate"),
     ("M", "Discussion or meeting", "", "Notes of a discussion or meeting for the selected task: its meeting, or a new one under it, "
-                                       "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript"),
+                                       "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript; "
+                                                                                  "Alt+Down in its name picks the meeting from Outlook"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
     ("W", "Work on it", "", "The selected task's work window, a window of its own: the chain of tasks above it, its notes and theirs, "
                             "its dates, and its pages of files, emails, meetings and decisions; it's put first on Now. Enter and a double-click open its work window or its page, "
@@ -69,6 +70,9 @@ CAPTURE_TOP_KEYS = (
     ("Backspace (in the empty task box)", "Takes the chain's last link off: the task it ended on, then each task to make"),
     ("> (in the task box)", "Types a whole chain at once, top down: Reactor impeller upgrade > pump trials > order seals"),
     ("Esc (in the task box)", "Shuts its list; again, closes the window"),
+    ("Alt+Down (in a meeting's name)", "Lists Outlook's meetings of today and the next 6 days, by day (release 5.272): typing "
+                                       "narrows it, a day's name too (thu); Up and Down, Ctrl+Up and Ctrl+Down by day; Enter "
+                                       "names the meeting; Esc or Alt+Up closes it"),
     ("Shift+Tab (in the text)", "Back to the field before it; on a list item, takes the item out a level"),
 )
 #: Find files' keys (releases 5.34 and 5.35, as the Task view). Since release 5.98 the task's letters aren't there: its

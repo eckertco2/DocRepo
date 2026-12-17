@@ -2,7 +2,8 @@
 without Qt: the range's filter across a month's end; ``read_range`` against a made-up calendar whose Restrict honours its
 dates, as Outlook's does (recurrences and private ones counted, a private one's subject never read, the limit); the try's
 report, counts and times only, with no made-up subject or place in it and nothing written to Outlook; the warm reads
-against decision 1000; and the command with no Outlook. Every subject and place here is made up."""
+against decision 1000; the command with no Outlook; and the week's read a meeting's name is picked from (release 5.272).
+Every subject and place here is made up."""
 from __future__ import annotations
 
 import re
@@ -12,6 +13,9 @@ import pytest
 
 from docrepo import cli, outlook
 from docrepo.outlook import TriedRead
+
+#: The week's real read (release 5.272), kept before the tests' own stand-in (conftest's ``no_outlook_calendar``) replaces it.
+REAL_WEEK = outlook.upcoming_appointments
 
 START = date(2026, 11, 25)  # a Wednesday: its 14 days run into December, to Tuesday 8 December
 STAMP = "%Y-%m-%d %H:%M"
@@ -301,3 +305,42 @@ def test_the_days_are_one_to_sixty(days, capsys):
     with pytest.raises(SystemExit) as caught:
         cli.main(["calendar-try", "--days", days])
     assert caught.value.code == 2 and "1 to 60" in capsys.readouterr().err
+
+
+# ---- the week's read, for a meeting's name (release 5.272, the design workspace's meeting-pick plan, decisions 1336 and 1340) ----
+def test_the_weeks_read_is_seven_days_in_one_restrict_with_only_the_nine_fields(made_up, monkeypatch):
+    log, private_log, cal = made_up
+    monkeypatch.setattr(outlook, "connect", lambda quiet=False: (cal, "GetActiveObject"))
+    outlook.PROBLEMS.clear()
+    found = REAL_WEEK(START)  # Wednesday 25 November to Tuesday 1 December
+    assert cal.restricts == [outlook.calendar_range_filter(START, 7)] and set(cal.sets) == {("IncludeRecurrences", True)}
+    assert set(log) <= set(outlook.CALENDAR_FIELDS) and "Subject" not in private_log  # never attendees, organizer or body
+    # The huddle on the week's five workdays, the contractors once (30 November to 3 December), the review on 1 December; the
+    # cancelled vendor call left out, the dentist (3 December) and the later review outside the week.
+    assert sorted((a.subject, a.start.date()) for a in found) == sorted(
+        [("Morning safety huddle", d) for d in (date(2026, 11, 25), date(2026, 11, 26), date(2026, 11, 27), date(2026, 11, 30),
+                                                date(2026, 12, 1))]
+        + [("Contractors on site", date(2026, 11, 30)), ("Spring outage review", date(2026, 12, 1))])
+    read = outlook.CALENDAR_READS[-1]
+    assert (read.filter, read.items, read.kept, read.problem) == (outlook.calendar_range_filter(START, 7), 8, 7, "refused Location")
+    assert [p.step for p in outlook.PROBLEMS] == ["reading the week's calendar"]  # the refused field, kept once
+
+
+def test_the_weeks_read_never_starts_outlook_and_a_busy_one_says_so(made_up, monkeypatch):
+    _log, _private, cal = made_up
+
+    def closed(quiet=False):
+        assert quiet  # never starting one
+        raise outlook.OutlookError("Outlook isn't open.", "finding Outlook", "not running")
+
+    monkeypatch.setattr(outlook, "connect", closed)
+    before = list(outlook.PROBLEMS)
+    with pytest.raises(outlook.CalendarProblem) as caught:
+        REAL_WEEK(START)
+    assert caught.value.kind == "closed" and list(outlook.PROBLEMS) == before and outlook.CALENDAR_READS[-1].problem == "closed"
+    cal.fail_at = 1
+    monkeypatch.setattr(outlook, "connect", lambda quiet=False: (cal, "GetActiveObject"))
+    with pytest.raises(outlook.CalendarProblem) as caught:
+        REAL_WEEK(START)
+    assert caught.value.kind == "busy" and outlook.CALENDAR_READS[-1].problem == "busy"
+    assert outlook.CALENDAR_READS[-1].filter == outlook.calendar_range_filter(START, 7)

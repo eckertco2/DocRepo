@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from docrepo.config import Settings
-from docrepo.meetings import TodayCalendar
+from docrepo.meetings import TodayCalendar, UpcomingCalendar
 from docrepo.model import Model
 from docrepo.parse import ParseLabel, ParsePerson
 from docrepo.safe_fs import SafeFS
@@ -63,6 +63,9 @@ class AppContext:
     #: Today's appointments from the Outlook calendar (release 5.127), read at most every 5 minutes, shared by the Today view
     #: and the Today side panel so they read it once.
     calendar: TodayCalendar = field(default_factory=TodayCalendar)
+    #: Today's and the next 6 days' appointments (release 5.272, decision 1340), read when the capture window's list of
+    #: meetings first opens, then at most every 5 minutes; F5 forgets it with Today's.
+    upcoming: UpcomingCalendar = field(default_factory=UpcomingCalendar)
     #: The Model last loaded, and the database's state when it was (``model``).
     _model: Model | None = field(default=None, init=False, repr=False)
     _model_at: tuple[int, int] | None = field(default=None, init=False, repr=False)
