@@ -40,9 +40,12 @@ class ActivityList:
         f = activity.Filter(tuple(a["people"]), tuple(a["labels"]), tuple(a["kinds"]))
         everything = act.lines(*span)
         lines = [x for x in everything if act.passes(x, f)]
-        groups = act.groups(lines, a["group"], f)
+        flat = a["group"] == "none"  # No grouping (release 5.273, decision 1342): rows, newest first, in place of groups
+        shown = act.rows(lines) if flat else act.groups(lines, a["group"], f)
         self._act_lines = {x.key: x for x in everything}
-        self._act_shown = (act, span, groups)
+        #: A row's key and every key it ticks (decision 1344); empty under the groups, where each line is its own row.
+        self._act_rows = {row.line.key: row.keys for row in shown} if flat else {}
+        self._act_shown = (act, span, shown, "none" if flat else a["group"])
         self._set_head("Activity", VIEW_IDS["activity"].note, f"{len(lines)} thing{'s' if len(lines) != 1 else ''} happened, "
                                                               f"{activity.window_text(span, today)}")
         self._activity_controls(m, today, span)
@@ -67,7 +70,10 @@ class ActivityList:
             line = Line(t.title, chips=(("Plant event", "new"),), context=days, tile=True)
             item = self.tree.add_row(None, ("task", t.id), [line, ""], span=True)
             item.setData(0, NOTE_ROLE, f"Plant event, {days}")
-        for g in groups:
+        if flat:
+            self._activity_flat(today, shown)
+            return
+        for g in shown:
             self._activity_group(m, today, g)
 
     def _activity_controls(self, m, today, span) -> None:
@@ -90,8 +96,8 @@ class ActivityList:
                 self._filter_widget(box, "tool", label=label)
         group = QComboBox()
         group.setAccessibleName("Group by")
-        for key, label in activity.GROUPS:
-            group.addItem(f"Group by {label.lower()}", key)  # by project since release 5.220 (decision 974)
+        for key, label in activity.GROUPS:  # by project since release 5.220 (decision 974); No grouping first (5.273, 1342)
+            group.addItem(label if key == "none" else f"Group by {label.lower()}", key)
         group.setCurrentIndex(max(0, group.findData(a["group"])))
         group.currentIndexChanged.connect(lambda _: self._set_act("group", group.currentData()))
         self._filter_widget(group, "display")
@@ -183,6 +189,21 @@ class ActivityList:
                     self.tree.add_tick(row, f"l:{line.key}" in self.act["picked"])
             parent.setExpanded(True)
 
+    def _activity_flat(self, today, rows) -> None:
+        """No grouping (release 5.273, decisions 1343 and 1344): a row for each thing that happened, newest first, with no
+        group or task rows. Its first line is its kind's icon and its words; its second its chip, where it is, then its
+        facts. In Select its tick is every one of its lines', shown ticked when all of them are."""
+        select = self.act["select"]
+        picked = self.act["picked"]
+        for r in rows:
+            line = r.line
+            what = Line(line.text, icon=ACT_ICONS.get(line.kinds[0], "note"), icon_tip=r.chip,
+                        second=" · ".join(x for x in (r.chip, r.where, *r.facts) if x))
+            when = f'<p align="right">{esc(short(line.day, today))} <span class="sub">{esc(line.at[11:16])}</span></p>'  # one line
+            row = self.tree.add_row(None, ("actline", line.key), [what, when], tip=f"{long_date(line.day, today)}, {line.at[11:16]}")
+            if select:
+                self.tree.add_tick(row, all(f"l:{k}" in picked for k in r.keys))
+
     def _set_act(self, key: str, value) -> None:
         self.act[key] = value
         self.render_list()
@@ -211,7 +232,7 @@ class ActivityList:
 
     def add_activity_to_agenda(self) -> None:
         """Add to agenda: one item per ticked task, its ticked lines joined as the note (decision 72)."""
-        act, span, _ = self._act_shown
+        act = self._act_shown[0]
         entries = act.agenda_items(list(self._act_lines.values()), self.act["picked"])
         target = self.act["target"]
         if not entries or not target:
@@ -222,6 +243,7 @@ class ActivityList:
             self.render_list()
 
     def copy_activity(self) -> None:
-        act, span, groups = self._act_shown
-        QGuiApplication.clipboard().setText(act.markdown(groups, span))
+        act, span, shown, how = self._act_shown
+        # With No grouping, a bullet per row, newest first, each saying where it is (release 5.273, decision 1346).
+        QGuiApplication.clipboard().setText(act.markdown_rows(shown, span) if how == "none" else act.markdown(shown, span))
         self.say("Copied what's shown, as Markdown.")

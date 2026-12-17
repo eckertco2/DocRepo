@@ -10,6 +10,11 @@ meeting, and captures not filed yet last (decision 71). For meeting prep, the br
 lines, and Add to agenda (``edits.add_activity_to_agenda``) puts one item per task on an agenda, its ticked lines joined
 as the item's note (decision 72).
 
+With **No grouping** (release 5.273, the design workspace's ``docs/mods/activity-flat-plan.md``, decisions 1342 to 1346)
+the lines are rows of their own, newest first (``Activity.rows``), each saying where it is (``Activity.place``), and the
+lines that are the same thing in several places one row. The What filter's **Captures** keeps only what captures made:
+each line a capture makes has the extra kind ``"capture"`` last.
+
 Ported from the browse tool mockup's ``activity.js``.
 """
 from __future__ import annotations
@@ -25,11 +30,16 @@ from docrepo.schedule import start_of
 from docrepo.stories import Stories, clip, is_none, state_words
 
 WINDOWS = (("week", "This week"), ("last", "Last week"), ("7d", "The last 7 days"), ("range", "From and to…"))
-#: How the lines are grouped. "top" is by project since release 5.220 (decision 974), its key kept as it was.
-GROUPS = (("top", "Project"), ("person", "Person"), ("group", "Group"), ("label", "Label"))
-#: What happened, for the What filter: each line's first kind is what it is.
-KINDS = (("task", "New tasks"), ("update", "Updates"), ("note", "Notes"), ("email", "Emails"), ("change", "Changes"), ("doc", "Documents"),
-         ("agenda", "Agendas"))
+#: How the lines are grouped. "top" is by project since release 5.220 (decision 974), its key kept as it was. "none" is
+#: No grouping (release 5.273, decision 1342): ``groups`` is never asked for it, as the view draws ``rows`` instead.
+GROUPS = (("none", "No grouping"), ("top", "Project"), ("person", "Person"), ("group", "Group"), ("label", "Label"))
+#: What happened, for the What filter: each line's first kind is what it is. "capture" (release 5.273, decision 1345) is
+#: never a line's first kind: it's added last to each line a capture made, so Captures keeps those alone.
+KINDS = (("capture", "Captures"), ("task", "New tasks"), ("update", "Updates"), ("note", "Notes"), ("email", "Emails"), ("change", "Changes"),
+         ("doc", "Documents"), ("agenda", "Agendas"))
+#: A new subtask's chip under the groups, where its row sits under its parent's heading; with No grouping it's "New task",
+#: its parent named where it is (decision 1343).
+UNDER_THIS_ONE = "New task under this one"
 #: A changed field's chip: what kind of change it was.
 CHANGE_CHIPS = {"State": "State", "Current status": "Update", "Due": "Date", "Deadline": "Date", "Start": "Date", "Reminder": "Date",
                 "Priority": "Priority", "Key date": "Key date", "Key date done": "Key date"}
@@ -97,6 +107,41 @@ class Group:
     headings: list[Heading] = field(default_factory=list)
 
 
+@dataclass
+class Row:
+    """A row with No grouping (release 5.273, decisions 1343 and 1344): one thing that happened, and each place it's listed.
+    Lines that are the same thing in several places (a note filed on two tasks, a document version on two) are one row,
+    its lines in the order they were listed."""
+
+    lines: list[Line]
+    places: list[str] = field(default_factory=list)
+
+    @property
+    def line(self) -> Line:
+        """The first of its lines: its key is the row's, and it says what the row opens."""
+        return self.lines[0]
+
+    @property
+    def keys(self) -> list[str]:
+        """Every line's key, for Select's ticks."""
+        return [x.key for x in self.lines]
+
+    @property
+    def chip(self) -> str:
+        """What kind it is: a new subtask is a "New task" here, since there's no heading for "this one" to point at."""
+        return "New task" if self.line.chip == UNDER_THIS_ONE else self.line.chip
+
+    @property
+    def facts(self) -> list[str]:
+        """Its lines' facts, each once, in order."""
+        return list(dict.fromkeys(f for x in self.lines for f in x.facts))
+
+    @property
+    def where(self) -> str:
+        """Its places joined: "Rigging plan, P-204A seal swap"."""
+        return ", ".join(self.places)
+
+
 @dataclass(frozen=True)
 class Filter:
     people: tuple[str, ...] = ()
@@ -140,6 +185,7 @@ class Activity:
         for c in live.values():
             if not in_window(c.saved):
                 continue
+            made = len(out)  # the lines this capture makes, each marked as a capture's below (decision 1345)
             at, mail, docs = c.saved[:16], c.source == "outlook_email", ["doc"] if c.document_ids else []
             agenda = [a for a in m.agenda if a.added_by == c.id and a.target != TODAY]
             agenda_facts = [self.change_text("Agenda", None, m.target_name(a.target), a.target) for a in agenda if a.subject]
@@ -149,7 +195,7 @@ class Activity:
                 who = ", ".join(m.person_name(p) for p in (*t.leads, *t.assignees))
                 when = f"due {short(to_date(t.due), self.today)}" if t.due else f"deadline {short(to_date(t.deadline), self.today)}" if t.deadline else ""
                 facts = ", ".join(x for x in (who, when, "urgent" if t.urgent else "") if x)
-                out.append(Line(f"c:{c.id}:new", at, under or t.id, t.id, ["task", *docs], "New task under this one" if under else "New task", t.title,
+                out.append(Line(f"c:{c.id}:new", at, under or t.id, t.id, ["task", *docs], UNDER_THIS_ONE if under else "New task", t.title,
                                 [x for x in (facts, *self._doc_fact(c)) if x], ("task", t.id)))
             if c.has("update") and c.task in m.tasks:
                 changes = [self.change_text(e.field, e.from_value, e.to_value) for e in m.status if e.via == c.id and e.task == c.task]
@@ -169,6 +215,8 @@ class Activity:
                         where = a.target if a.target in m.tasks else None
                         fact = f"On {m.person_name(a.target)}'s agenda" if is_person(a.target) else "Put on its agenda, as a note"
                         out.append(Line(f"c:{c.id}:{a.target}", at, where, where, ["agenda"], "Agenda", c.title, [fact], ("capture", c.id)))
+            for line in out[made:]:
+                line.kinds.append("capture")
         # Changes made outside a capture: the browse tool, the Priorities board, the reminders list and so on.
         for i, e in enumerate(m.status):
             if not in_window(e.at) or e.task not in m.tasks or m.task(e.task).discarded or e.via in m.captures:
@@ -217,6 +265,48 @@ class Activity:
             return not f.people and not f.labels and kind_ok
         return ((not f.people or any(p in f.people for p in (*t.leads, *t.assignees)))
                 and (not f.labels or any(n in f.labels for n, _ in self.m.labels_of(t.id))) and kind_ok)
+
+    # ---- No grouping (release 5.273, decisions 1342 to 1346) ----
+    def place(self, line: Line) -> str:
+        """Where a line is, as its row says it with No grouping (decision 1343): the title of the task it's listed under,
+        "under <parent's title>" for a new subtask, "Not filed yet" for a capture not filed yet. A line on no task that
+        isn't one (an agenda item on a person's agenda) has no place: its facts already name the agenda. A new task listed
+        under itself is under its first parent when it has one, else at the top, with no place: its words are its title."""
+        m = self.m
+        if line.task is None:
+            c = m.captures.get(line.open[1]) if line.open[0] == "capture" else None
+            return "Not filed yet" if c is not None and m.is_unfiled(c) else ""
+        if line.kinds[0] == "task" and line.about == line.task:  # a new task the capture didn't put under its task
+            parents = [p for p in m.parents_of(line.task) if p in m.tasks]
+            return f"under {m.task(parents[0]).title}" if parents else ""
+        title = m.task(line.task).title if line.task in m.tasks else ""
+        if line.about and line.about != line.task:  # a new subtask, listed under its parent
+            return f"under {title}" if title else ""
+        return title
+
+    def rows(self, lines: list[Line]) -> list[Row]:
+        """The lines as rows, newest first: ``lines`` turned round, so lines of the same minute keep their order turned
+        round too. Lines that are the same thing in several places (the same time, what they open, chip and words) are
+        one row naming each place once, in order (decision 1344)."""
+        rows: dict[tuple, Row] = {}
+        for line in lines:
+            row = rows.setdefault((line.at, line.open, line.chip, line.text), Row([]))
+            row.lines.append(line)
+            where = self.place(line)
+            if where and where not in row.places:
+                row.places.append(where)
+        return list(rows.values())[::-1]
+
+    def markdown_rows(self, rows: list[Row], span: tuple[date, date]) -> str:
+        """What's shown with No grouping, as Markdown (decision 1346): a bullet per row, newest first, each saying where it
+        is: "- 16 Dec 09:40, note: Seal readings (Rigging plan). Filed here on 16 Dec." """
+        out = [f"## Activity, {window_text(span, self.today)}", ""]
+        for row in rows:
+            line = row.line
+            head = line.text.rstrip(".") + (f" ({row.where})" if row.where else "")
+            words = ". ".join([head, *[x.rstrip(".") for x in row.facts]])
+            out.append(f"- {short(line.day, self.today)} {line.at[11:16]}, {row.chip.lower()}: {words}.")
+        return "\n".join(out) + "\n"
 
     # ---- the groups ----
     def tree_order(self) -> dict[str, int]:

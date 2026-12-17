@@ -190,6 +190,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.act: dict = {"win": "week", "from": None, "to": None, "group": "top", "people": [], "labels": [], "kinds": [],
                           "select": False, "picked": set(), "target": None, "line": None}
         self._act_lines: dict[str, activity.Line] = {}
+        #: With No grouping (release 5.273, decision 1344), each row's key and the keys of every line it stands for.
+        self._act_rows: dict[str, list[str]] = {}
         #: Select mode (mods log round 1, M0009): tick boxes on the task tree's and the lists' rows, for Edit selected.
         self.selecting = False
         self.ticked: set[str] = set()

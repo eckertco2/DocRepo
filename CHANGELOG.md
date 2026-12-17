@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.273, built and waiting for the owner's word to commit, merge and push (decision 1041): Activity with No grouping, the owner's ask of 2026-12-16 (the design workspace's `docs/mods/activity-flat-plan.md`). No schema change of its own (docs.db at 34 where it was built; 5.270, merged to `main` since, takes it to 35), no new setting, no new package, no new term; version 5.273.
+
+| Release | Date | What |
+|---|---|---|
+| 5.273 | 2026-12-16 | Activity with No grouping (the design workspace's `docs/mods/activity-flat-plan.md`, decisions 1342 to 1346, taken as recommended): Group by's first choice, **No grouping**, lists everything that happened in the window as a row each, newest first, with no group or task rows, its second line saying where it is (the task, "under" a new task's parent, or Not filed yet); a note filed on two tasks, or a document version on two, is one row naming both, and its tick in Select ticks both, so Add to agenda puts one item on per task. What's first choice, **Captures**, keeps only what captures made, so with both Activity is the list of captures, newest first. Copy as Markdown copies a bullet per row, where it is in brackets. Group by project stays the default; like Activity's other choices, No grouping is held until DocRepo closes. |
+
 ## Second train of 2026-12-16
 
 Release 5.271 alone, pushed to GitHub on Wednesday 2026-12-16 at the owner's word ("Yes, ship it"), after the train of 2026-12-16 (5.268 and 5.269): closed tasks in Review the sort's task lists, from the owner's voice memo of 2026-12-16 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`). A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 34), no new setting, no new package.

@@ -280,9 +280,12 @@ class TaskLists:
 
     def _tick(self, key, on: bool) -> None:
         if self.view == "activity":  # Select in Activity (release 5.23): tasks and lines, for Add to agenda
-            pick = f"l:{key[1]}" if key[0] == "actline" else f"t:{key[1]}" if key[0] == "task" else None
-            if pick:
+            # With No grouping a row ticks each of its lines (release 5.273, decision 1344).
+            picks = [f"l:{k}" for k in self._act_rows.get(key[1], [key[1]])] if key[0] == "actline" \
+                else [f"t:{key[1]}"] if key[0] == "task" else []
+            for pick in picks:
                 (self.act["picked"].add if on else self.act["picked"].discard)(pick)
+            if picks:
                 self._sync_activity_bar()
             return
         if key[0] == "task" and self.choosing and self.view == "tasks":  # Choose projects: the mark, at once (decision 988)
