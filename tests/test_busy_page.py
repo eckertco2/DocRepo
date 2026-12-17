@@ -20,6 +20,7 @@ from docrepo import db, edits, msg
 from docrepo.captures import read_content
 from docrepo.dates import short, to_date
 from docrepo.detail import PageState, Pages
+from docrepo.links import document_lines
 from docrepo.model import TODAY, Capture, Model, StatusEntry
 from docrepo.safe_fs import SafeFS
 from docrepo.sample import load_sample, read_sample, write_sample_files
@@ -150,7 +151,8 @@ class Before(Stories):
         did = ("Started this task" if c.created_task == task_id
                else ("" if c.source == "typed" else "Update: ") + update if is_update
                else f"Filed {short(to_date(c.filed), self.today)}" if c.filed_to == task_id and c.filed else "")
-        docs = tuple((d, self.m.documents[d].name, self.m.documents[d].description or "") for d in c.document_ids if d in self.m.documents)
+        # A link by the name it's listed by since release 5.270 (decision 1322), as ``Stories`` has it: a naming change, not 5.161's.
+        docs = tuple((d, *document_lines(self.m.documents[d])) for d in c.document_ids if d in self.m.documents)
         notes = self.m.captures.get(c.from_notes) if c.from_notes else None
         held = self.m.capture_tasks(notes) if notes else []
         return RawItem(c.saved, " · ".join(x for x in (kind, did) if x), c.title, c.id, None, self.capture_body(c), c.summary,

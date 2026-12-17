@@ -18,7 +18,7 @@ from docrepo.lists import key_dates_due
 from docrepo.dates import short
 from docrepo.file_rows import doc_places, type_colour, type_icon, type_name
 from docrepo.detail import esc
-from docrepo.links import is_link, link_lines
+from docrepo.links import document_lines, is_link, link_type
 from docrepo.overview import file_type
 from docrepo.model import Model
 from docrepo.kinds import is_work
@@ -94,15 +94,15 @@ class TaskLists:
             elif n.kind == "doc":
                 d = m.documents[n.id]
                 link = is_link(d.original)
-                kind = file_type(d.name, d.original)
+                kind = link_type(d.original or "") if link else file_type(d.name, d.original)  # a link's own mark (release 5.270)
                 # Release 5.114 (decisions 427 and 428): its type in its colour, a chip only when it isn't current, and the day it
                 # came in. Every document was "Current" and checked the same day, so those columns said nothing row by row.
                 if places is None:
                     places = doc_places(m)
                 added = places[d.id].added if d.id in places else ""
                 odd = (d.status, "st-pk") if d.status and d.status != "Current" and not link else None
-                # A link is named for what it is, the owner's description or its host under it (release 5.204, 906 and 907).
-                name, second = link_lines(d.original or "", d.name, d.description) if link else (d.name, d.description or "No description yet")
+                # A link is named for what it is, its second line under it (release 5.270, decision 1322).
+                name, second = document_lines(d) if link else (d.name, d.description or "No description yet")
                 cells = [Line(name, icon=type_icon(kind), icon_colour=type_colour(kind), icon_tip=type_name(kind), chips=(odd,) if odd else (),
                               second=second),
                          f'<p align="right">{esc(short(date.fromisoformat(added[:10]), self.today())) if added else ""}</p>']

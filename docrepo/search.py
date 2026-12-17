@@ -35,7 +35,7 @@ from docrepo import transcripts
 from docrepo.captures import plain, read_content
 from docrepo.dates import short
 from docrepo.db import transaction
-from docrepo.links import is_link, link_lines
+from docrepo.links import document_lines, is_link
 from docrepo.model import Capture, Model, SavedCopy, Task
 from docrepo.text import snip
 
@@ -373,8 +373,16 @@ def capture_body(model: Model, data_root: Path, capture_id: str) -> str:
 
 
 def document_body(model: Model, data_root: Path, document_id: str) -> str:
+    """A document as the index holds it: its ID, the name the owner gave a link (``own_name``, release 5.270's decision
+    1324, searched as its name is, and first so a result's words come after it), its name, description and original,
+    then its extracted text."""
     d = model.documents[document_id]
-    return "\n".join(x for x in (d.id, d.name, d.description or "", d.original or "", extracted_text(data_root, document_id)) if x)
+    return "\n".join(x for x in (*document_head(d), extracted_text(data_root, document_id)) if x)
+
+
+def document_head(d) -> tuple[str, ...]:
+    """What the index keeps before a document's extracted text (``document_body``), which ``overview.file_texts`` takes off."""
+    return d.id, d.own_name or "", d.name, d.description or "", d.original or ""
 
 
 def index_items(conn: sqlite3.Connection, data_root: Path, captures: list[str] = (), documents: list[str] = ()) -> None:
@@ -649,8 +657,8 @@ def search(conn: sqlite3.Connection, model: Model, query: str, today: date | Non
         on = next((f.task for f in m.saved_of(did) if f.task in m.tasks), None) if transcripts.is_transcript(m, did) else None
         sub = f"Transcript · {m.task(on).title} · {d.id}" if on else f"{d.id} · {d.description or d.status}"
         name = d.name
-        if is_link(d.original):  # named for what it is, the owner's description or its host after (release 5.204, 906 and 907)
-            name, said = link_lines(d.original or "", d.name, d.description)
+        if is_link(d.original):  # named for what it is, its second line after (release 5.270, decision 1322)
+            name, said = document_lines(d)
             sub = f"{d.id} · {said}" if said else d.id
         out.append(Result("Document", "doc", d.id, name, sub, snippet(_after_title(body), words)))
     copies = [f for f in m.copies if not m.task(f.task).discarded and _has_all(words, f.name) and typed(f.name) and here(f.task)

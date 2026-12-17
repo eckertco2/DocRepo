@@ -79,7 +79,8 @@ from docrepo.extract import extract_text, to_unc
 from docrepo.layer0 import Part, size_text
 from docrepo.markup import esc
 from docrepo.file_rows import type_colour, type_icon
-from docrepo.links import folder_name, folder_original, is_folder, is_link, keeps_no_text, link_name, link_of_line, read_address, short_name
+from docrepo.links import (folder_name, folder_original, is_folder, is_link, keeps_no_text, link_lines, link_name, link_of_line, link_type, read_address,
+                           short_name)
 from docrepo.overview import file_type
 from docrepo.text import typed_path
 from docrepo.model import TODAY, Model, Task
@@ -163,6 +164,9 @@ _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
 #: docs/mods/paths-glossaries-meetings-plan.md, decisions 923 and 924): its row's grey note, and its tooltip after the path.
 UNFOUND_NOTE = "Not found now: kept as a link to this path"
 UNFOUND_TIP = "DocRepo couldn't reach it when it was added, so its text isn't read: Open works once it can be reached"
+#: A link's empty description box (release 5.270, the design workspace's docs/mods/file-navigation-plan.md, decision 1324):
+#: the owner's words name a link when its address doesn't, and the row's name shows what it will be listed by.
+LINK_WORDS = "Your words for it: they name it when its address doesn't"
 #: A file dropped on the content text (release 5.255, decision 1108): its row says its line is in the text too.
 PLACED_NOTE = "Also in the text, where it was dropped."
 #: The row of a picture marked up in the text keeps the picture as it was (release 5.256, the notes plan's release H).
@@ -239,6 +243,7 @@ class FileEntry:
     goes: QToolButton | None = None  # in a note split by # task, which capture it goes with (release 5.32)
     what: str = ""  # the description's question, the start of its placeholder
     email_desc: QLineEdit | None = None  # an email's row: what it's about (round 7's decision 331)
+    name: QLabel | None = None  # its name; a link's is the name it will be listed by (release 5.270, decision 1324)
 
 
 def read_drop(mime, links: bool = False) -> tuple[str, list[str]]:
@@ -3451,8 +3456,8 @@ class CaptureWindow(QWidget):
         elif a.kind == "refused":
             diagnose.note_refused_link(url)
             self._fail(a.why, self.content)
-        elif any(e.row.path == a.value for e in self.files):
-            self._fail(f"{link_name(a.value)} is already added.", self.content)
+        elif (there := next((e for e in self.files if e.row.path == a.value), None)) is not None:
+            self._fail(f"{self.listed_as(there)} is already added.", self.content)  # by the name its row shows (release 5.270)
         else:
             self._add_file(FileRow(short_name(name) or link_name(a.value), a.value), "added")
 
@@ -3804,7 +3809,7 @@ class CaptureWindow(QWidget):
             "Link" if link else "Folder" if folder else "Path" if src == "pasted" else "File")
         # Release 5.114 (the file rows review's decision 434): its type's mark in its type's colour says what it is, as in every
         # list, rather than a word before its name; the word is the mark's tooltip.
-        typed = "mail" if row.email else "picture" if kind == "picture" else file_type(row.name, row.path)
+        typed = "mail" if row.email else "picture" if kind == "picture" else link_type(row.path or "") if link else file_type(row.name, row.path)
         mark = QLabel()
         mark.setPixmap(icon(type_icon(typed), tokens.colour(type_colour(typed))).pixmap(icon_size(16)))
         mark.setToolTip(label)
@@ -3813,6 +3818,7 @@ class CaptureWindow(QWidget):
         name = QLabel(f"<b>{esc(row.name)}</b>")
         name.setToolTip(row.path or "" if row.found else f"{row.path}\n{UNFOUND_TIP}")  # release 5.214 (decision 924)
         name.setAccessibleName(f"{label} {row.name}")
+        entry.name = name
         top.addWidget(name)
         entry.note = QLabel(self._file_note(row, doc.id if doc else None, link), objectName="hint")
         if row.placed and not text_pictures.holds(self.content, "file", row.placed):
@@ -3941,7 +3947,26 @@ class CaptureWindow(QWidget):
             if follows and e.switch is not None and first.switch is not None:
                 e.switch.set_saved(first.switch.saved())  # it carries the switch, as it carried Save a copy (decision 630)
             e.desc.setPlaceholderText("Left out" if not e.row.keep else "Same as the first file" if follows
-                                      else f"{e.what} Left empty: {self._default_desc(e.row)}")
+                                      else LINK_WORDS if is_link(e.row.path) else f"{e.what} Left empty: {self._default_desc(e.row)}")
+            self._show_link_name(e, (first if follows else e).desc.text())
+
+    def listed_as(self, e: FileEntry, words: str | None = None) -> str:
+        """The name a row's link will be listed by (release 5.270, decision 1324): what its address names, the owner's words
+        (``words``, else those typed in its box), the title it came with less its app's tail, or where it is; or the name
+        the owner gave a link DocRepo already keeps, with Rename…. Any other row's own name."""
+        if not is_link(e.row.path):
+            return e.row.name
+        d = self.ctx.model().documents.get(e.doc) if e.doc else None
+        said = words if words is not None else e.desc.text() if e.desc is not None else ""
+        return link_lines(e.row.path or "", d.name if d else e.row.name, said, d.own_name if d else "")[0]
+
+    def _show_link_name(self, e: FileEntry, words: str) -> None:
+        """A link's row says the name it will be listed by, as the owner types (decision 1324: no question asked at a drop)."""
+        if e.name is None or not is_link(e.row.path):
+            return
+        name = self.listed_as(e, words)
+        e.name.setText(f"<b>{esc(name)}</b>")
+        e.name.setAccessibleName(f"Link {name}")
 
     def _default_desc(self, row: FileRow) -> str:
         """The description Save gives a row left empty: the meeting's name in meeting notes (release 5.135), else the new

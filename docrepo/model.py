@@ -300,6 +300,7 @@ class Document:
     size: int | None = None
     modified: str | None = None
     sha256: str | None = None
+    own_name: str = ""  # the name the owner gave a link with Rename… (release 5.270, decision 1324); "" when none
 
 
 @dataclass
@@ -533,7 +534,8 @@ class Model:
                  r["reminder_before"], r["ended"], r["ended_by"])
             for r in q("SELECT * FROM waits ORDER BY id")
         ]
-        self.documents: dict[str, Document] = {r["id"]: Document(**{k: r[k] for k in r.keys()}) for r in q("SELECT * FROM documents ORDER BY id")}
+        self.documents: dict[str, Document] = {r["id"]: Document(**{k: ("" if k == "own_name" and r[k] is None else r[k]) for k in r.keys()})
+                                                for r in q("SELECT * FROM documents ORDER BY id")}
         self.versions: list[Version] = [Version(**{k: r[k] for k in r.keys()}) for r in q("SELECT * FROM document_versions ORDER BY id")]
         copies = [
             SavedCopy(r["id"], r["task"], r["name"], r["document"], r["from_capture"], r["replaced"], bool(r["old"]))

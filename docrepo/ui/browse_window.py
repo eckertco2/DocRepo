@@ -43,7 +43,7 @@ from docrepo.agenda import AgendaError
 from docrepo.captures import capture_folder, capture_md_path
 from docrepo.dates import workday_numbers
 from docrepo.detail import PageState, Pages
-from docrepo.links import is_folder, is_link
+from docrepo.links import is_folder, is_link, listed_name
 from docrepo.model import TODAY, Model, is_person
 from docrepo.people import PeopleError
 from docrepo.safe_fs import WriteRefused
@@ -1678,7 +1678,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             return
         QGuiApplication.clipboard().setText(d.original.strip())
         self._used(document_id, "copy_link")
-        self.say(f"Copied the link to {d.name}.")
+        self.say(f"Copied the link to {listed_name(d)}.")
 
     def open_document_link(self, document_id: str) -> None:
         """Open a link document in the default browser, or a folder in File Explorer, on the owner's click (release 5.67,
@@ -1698,7 +1698,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.say(problem, error=True)
             return
         self._used(document_id, "open")
-        self.say(f"Opened {d.name} in your browser.")
+        self.say(f"Opened {listed_name(d)} in your browser.")
 
     def open_address(self, address: str) -> None:
         """Open an address that isn't a document (a reference field's link, or one in a note's words) in the default

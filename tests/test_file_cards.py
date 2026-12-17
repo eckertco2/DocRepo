@@ -170,6 +170,7 @@ def test_a_linked_file_a_folder_and_a_link_as_code(env):
     assert (field(linked, "Kind"), field(linked, "Where it is")) == ("Linked file", "`\\\\fileserver\\eng\\Lift study.pdf`")
     assert (field(folder, "Kind"), field(folder, "Where it is")) == ("Folder", "`\\\\fileserver\\eng\\Drawings\\`")
     assert (field(link, "Kind"), field(link, "Where it is")) == ("Link", "`https://portal.example.com/pumps`")
+    assert link.startswith("# The vendor's portal.\n") and field(link, "Its title") == "Vendor portal"  # release 5.270
     assert "](https://" not in link  # never a link to follow
     assert re.fullmatch(r"a Note capture, 2026-10-09 \(\[C\d{6}\]\(\.\./\.\./Captures/2026/10/C\d{6}/capture\.md\)\)", field(linked, "Came from"))
     assert field(folder, "Description") == "None"  # made up by DocRepo: "Rigging plan – Attached folder – Drawings"
@@ -315,7 +316,9 @@ def test_a_files_line_its_parts_in_order(env):
     assert len(subject) <= 60 and subject.endswith("…")  # cut at 60
     assert quote.endswith(f" · on [Rigging plan](../{RIGGING}/Task.md) · [card](../../Documents/{made.saved}/card.md)")
     assert " · on [Installation](../T000008/Task.md) and 2 more · " in lines["D000002"]  # on three tasks
-    assert f"- 2026-10-09 · Link · Vendor portal · The vendor's portal. · on [Rigging plan](../{RIGGING}/Task.md) · " in lines[made.link]
+    # A link by the name it's listed by, its second line after (release 5.270): its address names nothing, so the owner's
+    # words name it, and the title it came with follows.
+    assert f"- 2026-10-09 · Link · The vendor's portal. · Vendor portal · on [Rigging plan](../{RIGGING}/Task.md) · " in lines[made.link]
     assert " · pasted on the notes · " in lines[made.picture]
     assert " · Rigging plan – Attached folder" not in lines[made.folder]  # a made-up description left out
     assert " · from an email · " in lines["D000001"]  # an email captured before its emails were kept

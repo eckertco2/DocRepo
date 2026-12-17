@@ -32,7 +32,8 @@ DocRepo pulls the owner's email from Outlook into captures on its own, while Doc
   saved it. The watches' own saves are unchanged.
 - **What's sure is filed** (1195, the builder's call 1232): an email whose conversation (or, for a reply DocRepo doesn't
   know the conversation of, the email it answers) was filed on exactly one task, and that task is open (not Closed, not
-  discarded), is saved straight onto it (``sure_task``), its row naming the task as ``filed``; with "Mark filed emails in
+  discarded), or since release 5.274 (decision 1347) closed on or after the day the email was sent, is saved straight
+  onto it (``sure_task``, the rule in ``docrepo.follow``), its row naming the task as ``filed``; with "Mark filed emails in
   Outlook" on, the email gets the task's name as a category, as a filed email does. Anything else is saved unfiled, for
   the sorter. An email docs.db knows nothing of (``might_be_filed``) is saved unfiled without building the model (the
   builder's call 1241). Each email becomes an email capture as a dragged one does (1194, ``sent_watch.save_sent``'s draft), and the
@@ -60,7 +61,7 @@ from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
 
-from docrepo import conversations
+from docrepo import conversations, follow
 from docrepo.config import intake_paths
 from docrepo.db import get_state, set_state, transaction
 from docrepo.layer0 import LinkRules
@@ -225,29 +226,13 @@ def might_be_filed(conn: sqlite3.Connection, email: EmailItem) -> bool:
 
 
 def sure_task(model: Model, email: EmailItem) -> str | None:
-    """The task an email is filed on as it's pulled, or None for unfiled (decision 1195, with the builder's call 1232):
-    ``conversations.email_filing`` finds its task, and every filing of the conversation it found it by (or of the email it
-    answers, for a reply) is on that one task, which is open: not Closed, not discarded. A conversation on two tasks, or
-    on a closed or discarded one, is left for the sorter."""
-    f = conversations.email_filing(model, email)
-    if f is None:
-        return None
-    if f.how == "conversation":
-        found = conversations.filings(model).get(conversations.key(email.conversation_index), [])
-    elif f.how == "reply":  # every filing of the email it answers, the one email_filing found it by
-        found = [f]
-        for mid in dict.fromkeys([*conversations.message_ids(email.in_reply_to), *reversed(conversations.message_ids(email.refs))]):
-            filed = conversations.message_filings(model, mid)
-            if any(x.capture == f.capture for x in filed):
-                found = filed
-                break
-    else:
-        found = [f]
-    tasks = {x.task for x in found} | {f.task}
-    if len(tasks) != 1:
-        return None
-    t = model.tasks.get(f.task)
-    return t.id if t is not None and not t.discarded and t.state != "Closed" else None
+    """The task an email is filed on as it's pulled, or None for unfiled (decision 1195, with the builder's call 1232,
+    amended by release 5.274's decision 1347): ``conversations.email_filing`` finds its task, and every filing of the
+    conversation it found it by (or of the email it answers, for a reply) is on that one task, which isn't discarded and
+    is open, or closed on or after the day the email was sent (``Task.closed``). A conversation on two tasks, on a
+    discarded one, or on one closed before the email was sent, is left for the sorter. The rule is ``follow.known`` and
+    ``follow.by_date``, which an unfiled email capture follows its conversation by too."""
+    return follow.sure_task(model, email)
 
 
 # ---- the watches first (decision 1230, call 1231) ----

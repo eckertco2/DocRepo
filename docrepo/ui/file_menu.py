@@ -1,6 +1,7 @@
 """A file's right-click lines, **Remove from this task…** and **Move to another task…** (release 5.242, the design workspace's
 ``docs/mods/group-b-2026-12-03-plan.md``, decisions 1076, 1079 and 1080): the question, the task picker and Undo, for the
-task page, a work window's resources and Find files. The changes themselves are ``docrepo.file_edits``'s.
+task page, a work window's resources and Find files. The changes themselves are ``docrepo.file_edits``'s. A link's has
+**Rename…** first (release 5.270, ``docs/mods/file-navigation-plan.md``, decision 1324: ``docrepo.ui.rename_link``).
 
 Open notes are saved first, so a line typed a moment ago isn't lost when the page is changed under it. Undo is offered
 once, for ten seconds; when a file another program holds stops it (``file_edits.FileHeld``), it's offered again with
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 
 from docrepo import file_edits
 from docrepo.edits import EditError, Outcome
-from docrepo.ui import confirm
+from docrepo.ui import confirm, rename_link
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -78,13 +79,18 @@ PICK: Callable[[BrowseWindow, QWidget, QPoint, Callable[[str], bool], Callable[[
 
 # ---- the lines ----
 def add_lines(menu: QMenu, browse: BrowseWindow, host: FileHost, targets: list[file_edits.Target], here: str) -> bool:
-    """A file's lines on ``menu`` (decision 1076): Remove for every kind, Move for a saved file. One target on ``here``
-    reads "this task"; several, or one on another task, name their task. False when there's nothing to offer."""
+    """A file's lines on ``menu`` (decision 1076): Rename… for a link (release 5.270, decision 1324), once, as its name is
+    the document's on every task; Remove for every kind, Move for a saved file. One target on ``here`` reads "this task";
+    several, or one on another task, name their task. False when there's nothing to offer."""
     if not targets:
         return False
     m = browse.model()
     menu.setToolTipsVisible(True)
     alone = len(targets) == 1 and targets[0].task == here
+    link = next((t for t in targets if t.kind == "Link"), None)
+    if link is not None:
+        a = menu.addAction("Rename…", lambda: rename_link.run(browse, host, link.document))
+        a.setToolTip(rename_link.RENAME_TIP)
     for t in targets:
         title = m.task(t.task).title
         a = menu.addAction("Remove from this task…" if alone else f"Remove from {title}…", lambda t=t: remove(browse, host, t, here))

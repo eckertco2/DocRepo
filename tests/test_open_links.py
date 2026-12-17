@@ -128,8 +128,10 @@ def test_a_tasks_links_in_their_order(linked):
     m = Model(conn)
     xs = links_of(m, INSTALLATION, LINKS)
     assert [(x.kind, x.name) for x in xs] == [
-        ("reference", "Change record 4471"), ("link", "Lift study rev B.pdf"), ("link", "Teams thread: crane timing"),
-        ("link", "Crane booking form"), ("folder", "Drawings"), ("text", "Torque")]  # a site page without its .aspx (5.204)
+        ("reference", "Change record 4471"), ("link", "Lift study rev B.pdf"), ("link", "Where it was agreed."),
+        ("link", "Books the crane."), ("folder", "Drawings"), ("text", "Torque")]  # a site page without its .aspx (5.204)
+    # Since release 5.270 (decision 1322) the owner's words name a link whose address names nothing, ahead of its title.
+    assert [x.mark for x in xs] == ["", "pdf", "", "", "", ""]  # a file's type; a plain link keeps the link mark
     assert xs[0].address == "https://changes.example.com/record/4471" and xs[1].pinned and not xs[2].pinned
     assert xs[4].address == str(folder) + "\\" and xs[4].where == "Folder" and xs[4].opens.startswith("Opens in File Explorer: ")
     assert xs[5].address == TORQUE and xs[5].where == "In a note · example.sharepoint.com"  # its full stop and comma aren't the address's
@@ -147,7 +149,7 @@ def test_the_task_page_shows_them(linked):
         assert 'href="openurl:' + quote("https://changes.example.com/record/4471", safe="") + '"' in page
         lift = next(d.id for d in m.documents.values() if d.original == LIFT)
         assert f'href="opendoc:{lift}"' in page and 'src="lk:pin"' in page and 'title="Opens in your browser: ' + LIFT + '"' in page
-        assert page.count('src="lk:') == 6  # five rows' marks and a pin
+        assert page.count('src="lk:') == 5 and 'src="ft:pdf"' in page  # five rows' marks and a pin, the PDF's its type's (5.270)
         assert "Torque.aspx" not in page  # the sixth isn't shown
         assert re.search(r'href="taskviewlinks:T000008"[^>]*>Show link files in Find files</a>', page)  # decision 323: not all are files
     details = pages.task_page(INSTALLATION, PageState(details=True), 600, "top")

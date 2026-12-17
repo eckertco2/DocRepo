@@ -1,6 +1,7 @@
 """Links named for what they are (release 5.204, the design workspace's ``docs/mods/workspace-files-plan.md``, decisions
 906 to 909): a link's name read from its address, the owner's description first or second, a label kept from a notes
-line, and links once in the workspace. Every address here is made up (contoso.sharepoint.com and example.com, with
+line, and links once in the workspace. Since release 5.270 (``docs/mods/file-navigation-plan.md``, decision 1322) the
+address leads the title it came with, and the second line says the app (``tests/test_link_rename.py`` has its rules). Every address here is made up (contoso.sharepoint.com and example.com, with
 made-up sites), and nothing is fetched: each name comes from the address itself."""
 from __future__ import annotations
 
@@ -57,7 +58,9 @@ def test_a_links_name_is_read_from_its_address(address, name):
 
 
 def test_a_name_it_was_given_is_kept():
-    assert display_name(ONENOTE, "Seal flush notes") == "Seal flush notes"  # the owner's, or the words it came with
+    assert display_name(ONENOTE, "Seal flush notes", "Flush plan, rev 2") == "Flush plan, rev 2"  # the owner's (5.270)
+    assert display_name(ONENOTE, "Seal flush notes") == "Seal flush plan"  # the address leads the title since 5.270
+    assert display_name(SHARE, "Crane budget - Excel") == "Crane budget"  # a title leads where the address names nothing
     assert display_name(ONENOTE, "Doc.aspx") == "Seal flush plan"  # DocRepo's own (link_name's) is read from the address
     assert display_name(ONENOTE, "") == display_name(ONENOTE, None) == "Seal flush plan"
     assert len(display_name(SP + "/sites/Ops/Shared%20Documents/" + "a" * 150 + ".pdf")) == 100
@@ -69,11 +72,11 @@ def test_the_owners_description_takes_the_hosts_place():
     assert own_words(made_up, link_name(ONENOTE)) == "" and own_words("Doc.aspx", "Doc.aspx") == "" and own_words("  ", "x") == ""
     assert own_words("Installation – Attached folder – Rigging", "Rigging") == ""
     assert own_words("The seal  flush\nplan.", "Doc.aspx") == "The seal flush plan."
-    assert link_lines(ONENOTE, link_name(ONENOTE), made_up) == ("Seal flush plan", "contoso.sharepoint.com")
+    assert link_lines(ONENOTE, link_name(ONENOTE), made_up) == ("Seal flush plan", "OneNote · Pumps")  # its section (5.270)
     assert link_lines(ONENOTE, link_name(ONENOTE), "Flush rates for P-204A.") == ("Seal flush plan", "Flush rates for P-204A.")
-    # Only the host to go by: the owner's words are its name, the host under them.
-    assert link_lines(SHARE, link_name(SHARE), "The crane budget.") == ("The crane budget.", "contoso.sharepoint.com")
-    assert link_lines(SHARE, link_name(SHARE), "") == ("contoso.sharepoint.com", "contoso.sharepoint.com")
+    # Only the host to go by: the owner's words are its name, its app under them; the host says nothing more (5.270).
+    assert link_lines(SHARE, link_name(SHARE), "The crane budget.") == ("The crane budget.", "SharePoint")
+    assert link_lines(SHARE, link_name(SHARE), "") == ("contoso.sharepoint.com", "SharePoint")
 
 
 # ---- 908: a notes line's label ----
@@ -133,25 +136,26 @@ def test_lists_name_a_link_without_rewriting_its_record(linked):
     m = Model(conn)
     pages = Pages(m, TODAY, lambda _cid: "", "P001", conn)
     xs = {x.address: (x.name, x.where) for x in links_of(m, INSTALLATION)}
-    assert xs[ONENOTE] == ("Seal flush plan", "contoso.sharepoint.com")
-    assert xs[FOLDER_VIEW] == ("Rigging", "Lift plans and rigging studies.")
-    assert xs[SHARE] == ("The crane budget.", "contoso.sharepoint.com")
-    assert xs[NOTEBOOK] == ("Ops Notebook", "contoso.sharepoint.com")
+    # Since release 5.270 the owner's words lead where the address names nothing (the folder), and the second line says the app.
+    assert xs[ONENOTE] == ("Seal flush plan", "OneNote · Pumps")
+    assert xs[FOLDER_VIEW] == ("Lift plans and rigging studies.", "SharePoint · Rigging")
+    assert xs[SHARE] == ("The crane budget.", "SharePoint")
+    assert xs[NOTEBOOK] == ("Ops Notebook", "OneNote notebook")
     assert xs["https://crane.example.com/booking"] == ("Crane vendor's booking page", "In a note · crane.example.com")
     page = pages.task_page(INSTALLATION, PageState(), 600, "top")
     for words in ("Seal flush plan", "Lift plans and rigging studies.", "The crane budget.", "Ops Notebook"):
         assert words in page, words
     assert not re.search(r">(?:Doc|AllItems|OneNote)\.aspx<", page)
     files = pages.task_page(INSTALLATION, PageState(tab="files"))
-    assert ">Seal flush plan</a>" in files and ">Rigging</a>" in files and "Attached link" not in files
+    assert ">Seal flush plan</a>" in files and ">Lift plans and rigging studies.</a>" in files and "Attached link" not in files
     pages.task_page(INSTALLATION, PageState(details=True), 900, "top")
     ws.resources(pages, INSTALLATION)
     records = overview.build(m, root, INSTALLATION, {})
     assert {(r.title, r.desc) for r in records if r.type == "link"} >= {
-        ("Seal flush plan", "contoso.sharepoint.com"), ("Rigging", "Lift plans and rigging studies."),
-        ("The crane budget.", "contoso.sharepoint.com"), ("Ops Notebook", "contoso.sharepoint.com")}
+        ("Seal flush plan", "OneNote · Pumps"), ("Lift plans and rigging studies.", "SharePoint · Rigging"),
+        ("The crane budget.", "SharePoint"), ("Ops Notebook", "OneNote notebook")}
     found = search.search(conn, m, "rigging studies", TODAY)
-    assert [(r.title, r.sub.split(" · ", 1)[1]) for r in found if r.group == "Document"] == [("Rigging", "Lift plans and rigging studies.")]
+    assert [(r.title, r.sub.split(" · ", 1)[1]) for r in found if r.group == "Document"] == [("Lift plans and rigging studies.", "SharePoint · Rigging")]
     assert _documents(conn) == before  # nothing listed changed a record
 
 
@@ -160,11 +164,12 @@ def test_the_workspace_lists_links_once_and_finds_them_by_their_words(linked):
     m = Model(conn)
     found = ws.resources(Pages(m, TODAY, lambda _cid: "", "P001", conn), INSTALLATION)
     names = [(r.name, r.second) for r in found["links"]]
-    assert ("Seal flush plan", "contoso.sharepoint.com") in names and ("Rigging", "Lift plans and rigging studies.") in names
+    assert ("Seal flush plan", "OneNote · Pumps") in names and ("Lift plans and rigging studies.", "SharePoint · Rigging") in names
     assert ("Crane vendor's booking page", "In a note · crane.example.com") in names
     assert not [r for r in found["files"] if r.href.startswith("opendoc:") and r.mark == "ft:link"]  # 909: links only under Links
-    assert {r.name for r in found["files"]} & {"Seal flush plan", "Rigging", "The crane budget.", "Ops Notebook"} == set()
-    rigging = next(r for r in found["links"] if r.name == "Rigging")
+    assert {r.name for r in found["files"]} & {"Seal flush plan", "Lift plans and rigging studies.", "The crane budget.", "Ops Notebook"} == set()
+    assert {r.name: r.mark for r in found["links"]}["Seal flush plan"] == "ft:onenote"  # its app's mark (5.270)
+    rigging = next(r for r in found["links"] if r.name == "Lift plans and rigging studies.")
     assert ws.matches(rigging, ["rigging", "studies"])  # by its description
     assert ws.matches(rigging, ["contoso"])  # and by its host, though the description is in the host's place
     assert [r.name for r in ws.filtered(found, "crane budget")["links"]] == ["The crane budget."]

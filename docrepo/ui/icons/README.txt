@@ -26,3 +26,7 @@ has a copy in dark/. It stands in a tile's kind slot, ahead of the parent's bran
 The markup window (release 5.256) gives each tool an icon, as the mock's board 9 draws them: mark-pick (a pointer),
 mark-arrow, mark-box, mark-text (a T), highlight (the format bar's own) and crop (two corners crossing); and undo and redo,
 a hooked arrow each way. All in currentColor, tinted, so none has a copy in dark/.
+A link's app (release 5.270, the file navigation plan's decision 1322) marks a link whose address names no file:
+type-teams (T), type-onenote (N), type-powerbi (BI), type-sharepoint (SP) and type-onedrive (OD), each a filled rounded
+square in currentColor, tinted with its own colour token (type_teams and the rest, in both themes), its letters drawn in
+white on it. Tinted, so none has a copy in dark/.

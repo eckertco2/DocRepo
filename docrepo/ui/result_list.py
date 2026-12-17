@@ -18,6 +18,8 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QFrame, QListView
 
 from docrepo import finder
 from docrepo.dates import short, to_date
+from docrepo.file_rows import type_colour, type_icon
+from docrepo.links import link_type
 from docrepo.overview import Record
 from docrepo.ui import file_drag, tokens
 from docrepo.ui.icons import tinted
@@ -292,6 +294,9 @@ class ResultDelegate(QStyledItemDelegate):
             return "type-mail", tokens.colour("type_mail")
         if r.type == "folder":  # release 5.66
             return "folder", tokens.colour("type_other")
+        if r.type == "link":  # its file's type or its app's (release 5.270, decision 1322)
+            kind = link_type(r.path)
+            return type_icon(kind), tokens.colour(type_colour(kind))
         return f"type-{r.type if r.type in ('doc', 'sheet', 'slides', 'pdf', 'picture', 'drawing', 'mail', 'link') else 'other'}", tokens.active().get(f"type_{r.type}", tokens.colour("type_other"))
 
     @staticmethod
