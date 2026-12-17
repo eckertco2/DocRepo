@@ -76,21 +76,24 @@ CAPTURE_TOP_KEYS = (
     ("Shift+Tab (in the text)", "Back to the field before it; on a list item, takes the item out a level"),
 )
 #: Find files' keys (releases 5.34 and 5.35, as the Task view). Since release 5.98 the task's letters aren't there: its
-#: commands are on its task page (the consolidation plan's decision 390), and typing in the list goes to the box.
+#: commands are on its task page (the consolidation plan's decision 390), and typing in the list goes to the box. Since
+#: release 5.279 (decision 1360) the Files tab is the work window's Files table, its keys the table's.
 TASK_VIEW_KEYS = (
-    ("Typing", "Searches the task's files, emails, notes and updates, and subtasks; the best match is chosen"),
-    ("Up, Down, Page Up, Page Down", "Choose a row (the cursor stays in the box); Ctrl+Up and Ctrl+Down go by group"),
-    ("Enter", "Opens the chosen file in its own program (an attachment is shown in File Explorer; a link is copied)"),
+    ("Typing", "Searches the task's files, emails, notes and updates, and subtasks; the best match is chosen. On the Files "
+               "tab the table lists what's found, best first"),
+    ("Up, Down, Page Up, Page Down", "Choose a row (the cursor stays in the box); Ctrl+Up and Ctrl+Down go by group in the list"),
+    ("Enter", "Opens the chosen file in its own program (an attachment is shown in File Explorer; a link opens in your browser)"),
     ("Ctrl+Enter", "Shows it in File Explorer"),
-    ("Ctrl+Shift+C", "Copies its path (Ctrl+C in the list)"),
+    ("Ctrl+Shift+C", "Copies its path, or a link's address (Ctrl+C in the list and the table)"),
     ("P, Alt+P", "Pins or unpins it; Alt+Shift+Up and Alt+Shift+Down move a pinned file"),
-    ("Space, Ctrl+Space", "Shows or hides the preview (Space in the list)"),
+    ("Right, Left (on the Files tab)", "Show a file's older versions, or fold them again"),
+    ("Space, Ctrl+Space", "Shows or hides the preview (Space in the list; on the Files tab's table, Space does nothing)"),
     ("Ctrl+1 to Ctrl+5", "All, Files, Emails, Notes and updates, Subtasks"),
     ("Ctrl+F, /", "Back to the search box"),
     ("Ctrl+O", "Another task's Find files"),
     ("Alt+Up", "The parent task's Find files"),
-    ("F6", "The next pane: the outline, the box, the list, the preview"),
-    ("Esc", "Clears what's typed; again, the filters; it never closes the window"),
+    ("F6", "The next pane: the outline, the box, the list (the table on the Files tab), the preview"),
+    ("Esc", "Clears what's typed; again, the filters (and the Files tab's chip); it never closes the window"),
     ("Ctrl+W", "Closes Find files"),
 )
 #: The content text's keys, as OneNote's (mods log round 3, M0055).

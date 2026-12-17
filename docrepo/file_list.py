@@ -17,6 +17,8 @@
 - **At hand** (decision 1325, ``at_hand``): pinned files, the five opened lately, the three newest conversations and the
   three latest meetings.
 - **The card** (decision 1326, ``card_facts``): what the row can't say.
+- **Find files' search** (release 5.279, file navigation's release E, decision 1360, ``found``): the rows a search's first
+  tier found, in its order; then those with no record whose words have every word typed; then the second tier's.
 
 ``uses`` is ``pins.last_uses``, read once a render, so Last opened and Opened lately cost no query each.
 
@@ -40,7 +42,7 @@ from docrepo.file_cards import _email_of, description
 from docrepo.file_rows import dated_name
 from docrepo.links import APP_MARKS, app_of, link_type
 from docrepo.model import Capture, Document, SavedCopy
-from docrepo.overview import TYPE_NAMES, file_type
+from docrepo.overview import TYPE_NAMES, file_type, fold
 from docrepo.task_links import links_of
 
 #: The kind chips, in their order (decision 1319): All comes before them.
@@ -437,6 +439,52 @@ def matches(r: FileRow, words: list[str]) -> bool:
     return all(w in hay for w in words)
 
 
+def found(rows: list[FileRow], documents: list[str], words: list[str], neg: list[str] | tuple[str, ...] = (),
+          recorded: set[str] | None = None, later: list[str] | tuple[str, ...] = ()) -> list[FileRow]:
+    """Find files' search on its Files tab (release 5.279, decision 1360): the rows of ``documents``, the documents its
+    first tier found, in their order, each row once; a folded version found brings its row. Then the rows with no record
+    (no document, or one not in ``recorded`` when it's given), in their order, whose words have every one of ``words`` and
+    none of ``neg``, so a reference field's link or a link typed in the notes is found by its words. Then the rows of
+    ``later``, the second tier's documents, so its finds arrive below and nothing above them moves.
+
+    A row with no record is matched as ``finder`` matches a record: its name, its second line, a link's address and its
+    folded versions' names, accents folded (``overview.fold``, as ``finder.terms`` folds the words); not the task it's on,
+    whose title would find every link on it."""
+    by_doc: dict[str, FileRow] = {}
+    for r in rows:
+        if r.document:
+            by_doc.setdefault(r.document, r)
+        for o in r.older:
+            if o.document:
+                by_doc.setdefault(o.document, r)
+    out: list[FileRow] = []
+    seen: set[int] = set()
+
+    def add(r: FileRow | None) -> None:
+        if r is not None and id(r) not in seen:
+            seen.add(id(r))
+            out.append(r)
+
+    for d in documents:
+        add(by_doc.get(d))
+    if words:
+        for r in rows:
+            if id(r) in seen or (r.document and (recorded is None or r.document in recorded)):
+                continue
+            hay = fold("\n".join((r.name, r.description, r.address, r.second, *(o.name for o in r.older))))
+            if all(w in hay for w in words) and not any(n in hay for n in neg):
+                add(r)
+    for d in later:
+        add(by_doc.get(d))
+    return out
+
+
+def opened_by(rows: list[FileRow], documents: list[str] | set[str]) -> set[str]:
+    """The rows whose folded older version was found (release 5.279): they're shown with their versions open."""
+    docs = set(documents)
+    return {r.key for r in rows if any(o.document in docs for o in r.older)}
+
+
 def _sorted(rows: list[FileRow], sort: str) -> list[FileRow]:
     newest = sorted(rows, key=lambda r: r.name.casefold())
     newest.sort(key=lambda r: r.added, reverse=True)
@@ -563,4 +611,4 @@ def find(rows: list[FileRow], key: str) -> FileRow | None:
 
 __all__ = ["AtHand", "CardFacts", "FileRow", "GROUPS", "Group", "HandRow", "KINDS", "KIND_OF", "KIND_ORDER", "RING_TIP", "SORTS",
            "at_hand", "card_facts", "chip_of", "day_words", "find", "from_words", "grouped", "img_of", "is_words", "kinds", "links_to_a_file", "mark_of",
-           "matches", "month_of", "older_words", "opened_words", "pin_rows", "rows", "type_words"]
+           "found", "matches", "month_of", "older_words", "opened_by", "opened_words", "pin_rows", "rows", "type_words"]

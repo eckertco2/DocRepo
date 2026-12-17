@@ -20,8 +20,10 @@ decisions 1318 to 1321 and 1323): every file of what's gathered for the task pic
 - **A drag out** carries the file as a copy, as Resources' rows did (release 5.243, decision 1081), marked as the work
   window's own so its drop box ignores it.
 
-The rows are ``docrepo.file_list``'s; the page draws them and acts on them for its ``owner``, the work window's
-``Workspace``.
+The rows are ``docrepo.file_list``'s; the page draws them and acts on them for its ``owner`` (``FilesOwner``): the work
+window's ``Workspace``, or since release 5.279 (file navigation's release E, decision 1360) Find files' Files tab, through
+``task_view_files.FindOwner``. For Find files it also draws a search's finds (``show``'s ``found``): one head, Found, with
+its count, never folded, the best match first; Group and Sort hidden, and the header's sort clicks ignored, while it does.
 """
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ import re
 from collections.abc import Callable
 from html import unescape
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from PySide6.QtCore import QItemSelectionModel, QObject, QPoint, QRect, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QFontMetrics, QGuiApplication
@@ -45,8 +47,39 @@ from docrepo.ui.empty_state import FIRST, Empty
 from docrepo.ui.icons import icon
 from docrepo.ui.tree_view import HEAD_ROLE, KEY_ROLE, LINE_ROLE, MIN_TITLE, Line, RowTree
 
-if TYPE_CHECKING:
-    from docrepo.ui.workspace import Workspace
+
+class FilesHost(Protocol):
+    """What the owner's ``host`` does for the page: the status line, menus and file changes (``file_menu.of_work_host``)."""
+
+    def say(self, text: str, error: bool = False) -> None: ...
+    def run_menu(self, menu: QMenu, at) -> object: ...
+    def do(self, change) -> None: ...
+    def say_undo(self, text: str, undo) -> None: ...
+    def top(self) -> QWidget: ...
+
+
+class FilesOwner(Protocol):
+    """What the page reads of its owner (release 5.279, decision 1360): the work window's ``Workspace`` has these, and Find
+    files' ``task_view_files.FindOwner`` gives them for its task. ``picked`` or ``here`` is the task pins and uses are kept
+    on; ``render`` draws the owner again after a pin or a use; ``scope_ids`` is the tasks a file's Move and Remove reach;
+    ``_drag_key`` marks the page's drags as the owner's own.
+
+    Find files' owner has four more, which the page asks for when they're there (``getattr``): ``pinned_where``, P's words
+    for where a pin puts a file; ``start_file`` and ``reveal_file``, which open or show a file of its records its own way
+    (its starter, a word after two seconds, a file not at its path marked missing) and say False for one it leaves to the
+    page; and ``is_missing``, a file it found missing, which doesn't drag. The work window has none, and the page does its
+    own."""
+
+    browse: object
+    host: FilesHost
+    picked: str | None
+    here: str
+
+    def render(self) -> None: ...
+    def isVisible(self) -> bool: ...  # noqa: N802 - Qt's name
+    def scope_ids(self) -> list[str]: ...
+    def _drag_key(self) -> str: ...
+
 
 log = logging.getLogger(__name__)
 #: A tag in a cell's HTML, taken out to measure its words
@@ -60,6 +93,8 @@ EXISTS: Callable[[Path], bool] = Path.exists
 VIEW_KEY, COLUMNS_KEY = "work_files_view", "work_files_columns"
 EMPTY = "No files yet. Drop one on the box at the right, or save one with a note."
 NOTHING_FOUND = "No file here has those words. Esc clears the filter."
+#: Find files' search with a kind chip that hides everything found (release 5.279).
+NONE_OF_KIND = "None of the {n} found is under {kind}. All shows them."
 #: The table's columns, in order, and their widths; Subtask and From are off until the header's menu turns them on.
 COLUMNS = ("Name", "Description", "Subtask", "From", "Last opened", "Added")
 WIDTHS = {"Description": 240, "Subtask": 160, "From": 150, "Last opened": 92, "Added": 72}
@@ -68,6 +103,8 @@ OPTIONAL = ("Subtask", "From")
 SORT_OF = {"Name": "name", "Last opened": "opened", "Added": "newest"}
 #: A group head's ``file_list.Group`` key, the one its fold is kept by.
 GROUP_ROLE = Qt.ItemDataRole.UserRole + 40
+#: Find files' search's one group (release 5.279): its head's key, and its words.
+FOUND, FOUND_WORDS = "found", "Found"
 #: A chip's words and the Group and Sort buttons' words.
 GROUP_WORDS = {"type": "Type", "subtask": "Subtask", "month": "Month", "none": "None"}
 
@@ -319,7 +356,8 @@ class FilesTree(RowTree):
 
     def _keep_columns(self) -> None:
         try:
-            db.set_state(self.page.conn, COLUMNS_KEY, json.dumps({"on": sorted(self.on_columns), "widths": self.widths}))
+            # the browse window's keep_state: app_state only, so the shared Model isn't read again (release 5.279)
+            self.page.owner.browse.ctx.keep_state(COLUMNS_KEY, json.dumps({"on": sorted(self.on_columns), "widths": self.widths}))
         except Exception as e:  # noqa: BLE001 - a choice that isn't kept never stops the table
             log.warning("Files' columns weren't kept: %s", type(e).__name__)
 
@@ -348,7 +386,7 @@ class FilesTree(RowTree):
 
     def _header_clicked(self, column: int) -> None:
         sort = SORT_OF.get(COLUMNS[column]) if 0 <= column < len(COLUMNS) else None
-        if sort:
+        if sort and self.page.found is None:  # a search's finds are in its order, best match first (release 5.279)
             self.sort_picked.emit(sort)
 
     # ---- the rows ----
@@ -402,9 +440,14 @@ class FilesTree(RowTree):
         _first, _two, _ticks, _icon, parts, _marks = self.itemDelegate()._layout(line, cell, option, index)
         return any(part == "muted" and box.adjusted(-2, 0, 2, 0).contains(pos) for part, _t, box in parts)
 
+    @staticmethod
+    def is_found_head(item: QTreeWidgetItem | None) -> bool:
+        """Find files' Found head (release 5.279): never folded."""
+        return item is not None and item.data(0, HEAD_ROLE) is not None and item.data(0, GROUP_ROLE) == FOUND
+
     def _clicked(self, item: QTreeWidgetItem, _column: int) -> None:
-        """A click on a group's head folds it, or unfolds it (decision 1320)."""
-        if item.data(0, HEAD_ROLE) is not None:
+        """A click on a group's head folds it, or unfolds it (decision 1320); Found's stays open."""
+        if item.data(0, HEAD_ROLE) is not None and not self.is_found_head(item):
             item.setExpanded(not item.isExpanded())
 
     def _folds(self, item: QTreeWidgetItem, opened: bool) -> None:
@@ -412,12 +455,18 @@ class FilesTree(RowTree):
             return
         head = item.data(0, HEAD_ROLE)
         if head is not None:
+            if self.is_found_head(item):
+                if not opened:
+                    item.setExpanded(True)
+                return
             group = item.data(0, GROUP_ROLE) or head.name
             (self.page.folded.discard if opened else self.page.folded.add)(group)
             return
         r = self.row_of(item)
         if r is not None:
             (self.page.unfolded.add if opened else self.page.unfolded.discard)(r.key)
+            if not opened:
+                self.page.found_open.discard(r.key)
 
     # ---- the mouse ----
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
@@ -493,7 +542,8 @@ class FilesTree(RowTree):
         r = self.row_of(item)
         if item is not None and item.data(0, HEAD_ROLE) is not None and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             event.accept()
-            item.setExpanded(not item.isExpanded())
+            if not self.is_found_head(item):
+                item.setExpanded(not item.isExpanded())
             return
         if r is not None:
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and mods == Qt.KeyboardModifier.NoModifier:
@@ -521,15 +571,25 @@ class FilesTree(RowTree):
 
 # ---- the page ----
 class FilesPage(QWidget):
-    """Files (decisions 1318 to 1321 and 1323) for its ``owner``, the work window's ``Workspace``: ``show`` draws the rows
-    ``file_list.rows`` gathered, keeping the filter, the chip, the folds and the row chosen."""
+    """Files (decisions 1318 to 1321 and 1323) for its ``owner`` (``FilesOwner``), the work window's ``Workspace`` or Find
+    files' Files tab: ``show`` draws the rows ``file_list.rows`` gathered, keeping the filter, the chip, the folds and the
+    row chosen."""
 
-    def __init__(self, owner: Workspace) -> None:
+    def __init__(self, owner: FilesOwner) -> None:
         super().__init__(objectName="wsFiles")
         self.owner = owner
         self.rows: list[FileRow] = []
         self.pages = None
         self.kind = ""
+        #: Find files' search (release 5.279): the rows found, in its order, or None; those shown with their versions open.
+        self.found: list[FileRow] | None = None
+        self.found_open: set[str] = set()
+        self._found_before: set[str] = set()  # the rows opened by the search last drawn
+        #: Whether the first row, when none was chosen, is chosen outright (Find files, whose preview follows it) rather than
+        #: only made the keyboard's place (the work window).
+        self.choose_first = False
+        #: The words under the chips when nothing has the words typed: Find files gives its own (release 5.279).
+        self.nothing_found = NOTHING_FOUND
         self.group, self.sort = read_view(self.conn)
         #: Group heads folded, and files whose older versions show, while the window is open (decisions 1320 and 1321).
         self.folded: set[str] = set()
@@ -581,22 +641,49 @@ class FilesPage(QWidget):
         self.owner.host.say(text, error=error)
 
     # ---- drawing ----
-    def show(self, rows: list[FileRow], pages) -> None:  # noqa: A003 - a page's rows shown, not QWidget.show
-        """The rows gathered for the task picked, drawn again, keeping what's chosen."""
+    def show(self, rows: list[FileRow], pages, found: list[FileRow] | None = None, opened: set[str] | None = None,  # noqa: A003
+             keep: bool = True) -> None:
+        """The rows gathered for the task picked, drawn again, keeping what's chosen (a page's rows shown, not
+        QWidget.show). Find files (release 5.279) gives a search's ``found`` rows, in its order, and ``opened``, the rows
+        shown with their versions open; ``keep`` False draws them afresh, the first row chosen and the table at its top."""
         self.rows, self.pages = rows, pages
-        kinds = file_list.kinds(rows)
+        opened = set(opened or ())
+        if found is None or self.found is None or not keep:
+            self.found_open = set(opened)
+        else:  # the second tier's finds: only rows newly found open, so one folded by Left stays folded
+            self.found_open |= opened - self._found_before
+        self._found_before = opened
+        self.found = found
+        # While searching the chips count what's found, as Find files' tab does; a chip picked stays, at 0 when nothing
+        # found is under it, so it can be unpicked (release 5.279).
+        kinds = file_list.kinds(rows if found is None else found)
         if self.kind and self.kind not in dict(kinds):
-            self.kind = ""
+            if found is None:
+                self.kind = ""
+            else:
+                order = file_list.KIND_ORDER
+                kinds = sorted([*kinds, (self.kind, 0)], key=lambda k: order.index(k[0]) if k[0] in order else len(order))
         self.chips.show_kinds(kinds, self.kind)
-        self.draw()
+        self.draw(keep)
 
-    def draw(self) -> None:
+    def groups(self) -> list[file_list.Group]:
+        """What's drawn: Find files' finds under Found, narrowed by the chip picked; else Group and Sort's groups."""
+        if self.found is not None:
+            rows = [r for r in self.found if not self.kind or r.chip == self.kind]
+            return [file_list.Group(FOUND, FOUND_WORDS, rows)] if rows else []
+        return file_list.grouped(self.rows, self.group, self.sort, self.kind, self.filter.text())
+
+    def draw(self, keep: bool = True) -> None:
         t = self.tree
         current = t.currentItem()
         # a row in a folded group isn't chosen again: choosing it would open its group
-        chosen = current.data(0, KEY_ROLE) if current is not None and shown(current) else None
-        y = t.verticalScrollBar().value()
-        groups = file_list.grouped(self.rows, self.group, self.sort, self.kind, self.filter.text())
+        chosen = current.data(0, KEY_ROLE) if keep and current is not None and shown(current) else None
+        y = t.verticalScrollBar().value() if keep else 0
+        searching = self.found is not None
+        for b in (self.group_button, self.sort_button):
+            if b.isHidden() != searching:
+                b.setVisible(not searching)
+        groups = self.groups()
         t.begin()
         with t.building():
             for g in groups:
@@ -604,17 +691,26 @@ class FilesPage(QWidget):
                 head.setData(0, GROUP_ROLE, g.key)
                 for r in g.rows:
                     item = t.add_file(head, r)
-                    item.setExpanded(r.key in self.unfolded)
-                head.setExpanded(g.key not in self.folded)
+                    item.setExpanded(r.key in self.unfolded or (searching and r.key in self.found_open))
+                head.setExpanded(searching or g.key not in self.folded)
         if not groups:
-            t.show_state(Empty(FIRST, EMPTY if not self.rows else NOTHING_FOUND), "file" if not self.rows else "search")
+            if not self.rows:
+                words = EMPTY
+            elif searching and self.found and self.kind:  # Find files' finds, all under other chips
+                words = NONE_OF_KIND.format(n=len(self.found), kind=self.kind)
+            else:
+                words = self.nothing_found
+            t.show_state(Empty(FIRST, words), "file" if not self.rows else "search")
         t.end(chosen)
         current = t.currentItem()
         if current is None or t.row_of(current) is None:  # the keyboard starts on the first file, not a group's head
             first = first_row(t)
             if first is not None:
-                t.setCurrentItem(first, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
-        t.show_sort(self.sort)
+                if self.choose_first:
+                    t.setCurrentItem(first)
+                else:
+                    t.setCurrentItem(first, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+        t.show_sort("" if searching else self.sort)
         QTimer.singleShot(0, t, lambda: t.verticalScrollBar().setValue(y))  # not once the table is gone
 
     def text(self) -> str:
@@ -648,13 +744,19 @@ class FilesPage(QWidget):
     def _keep_view(self) -> None:
         self._say_view()
         try:
-            db.set_state(self.conn, VIEW_KEY, json.dumps({"group": self.group, "sort": self.sort}))
+            # the browse window's keep_state: app_state only, so the shared Model isn't read again (release 5.279)
+            self.owner.browse.ctx.keep_state(VIEW_KEY, json.dumps({"group": self.group, "sort": self.sort}))
         except Exception as e:  # noqa: BLE001 - a choice that isn't kept never stops the page
             log.warning("Files' Group and Sort weren't kept: %s", type(e).__name__)
 
     def _say_view(self) -> None:
         self.group_button.setText(f"Group: {GROUP_WORDS[self.group]}")
         self.sort_button.setText(file_list.SORTS[self.sort])
+
+    def say_view(self) -> None:
+        """Group and Sort's buttons say what's picked: Find files sets them from ``read_view`` before it draws (release 5.279),
+        so a pick in a work window is read there too."""
+        self._say_view()
 
     def _fill_group(self) -> None:
         menu = self.group_button.menu()
@@ -722,6 +824,10 @@ class FilesPage(QWidget):
             ext = path.suffix.lower() or "no extension"
             self._reveal(r, path, f"DocRepo opens documents only, and a {ext} file isn't one, so it's shown in File Explorer.")
             return
+        own = getattr(self.owner, "start_file", None)  # Find files opens a file of its records its own way (release 5.279)
+        if own is not None and own(r, path):
+            self._redraw_soon()
+            return
         if r.copy is not None:  # in the data root: found at once
             problem = opener.start(str(path), STARTER, EXISTS)
             self._opened(r, problem)
@@ -758,6 +864,10 @@ class FilesPage(QWidget):
         self._reveal(r, path, f"Showed {r.name} in File Explorer.")
 
     def _reveal(self, r: FileRow, path: Path, said: str) -> None:
+        own = getattr(self.owner, "reveal_file", None)  # Find files shows a file of its records its own way (release 5.279)
+        if own is not None and own(r, path, said):
+            self._redraw_soon()
+            return
         found = self.owner.browse.reveal(path)
         if found is False:
             self.say(f"{r.name} isn't at {opener.folder_of(str(path))} any more. File Explorer shows the nearest folder that's there.",
@@ -783,7 +893,7 @@ class FilesPage(QWidget):
         self.say(f"Copied the path of {r.name}.")
 
     def pin_row(self, r: FileRow) -> None:
-        """P: pinned on the task picked, first in Files and At hand; or unpinned."""
+        """P: pinned on the task picked, first in the owner's places (Files and At hand in the work window); or unpinned."""
         picked = self.owner.picked or self.owner.here
         if not r.document:
             self.say("Only a file or a link DocRepo keeps can be pinned: this one is in a reference field or the notes.")
@@ -796,7 +906,8 @@ class FilesPage(QWidget):
             return
         self.owner.browse.task_view_pins_changed(picked)
         title = self.model().task(picked).title if picked in self.model().tasks else ""
-        self.say(f"Pinned {r.name} on {title}: it's first in Files and At hand." if on else f"Unpinned {r.name}.")
+        where = getattr(self.owner, "pinned_where", "in Files and At hand")
+        self.say(f"Pinned {r.name} on {title}: it's first {where}." if on else f"Unpinned {r.name}.")
         self.owner.render()
 
     def card_now(self, item: QTreeWidgetItem) -> None:
@@ -822,6 +933,9 @@ class FilesPage(QWidget):
     def drag_mime(self, r: FileRow | None):
         """What a file's row carries when it's dragged out (decision 1081), or None."""
         if r is None:
+            return None
+        missing = getattr(self.owner, "is_missing", None)  # Find files' file not at its path doesn't drag (release 5.279)
+        if missing is not None and missing(r):
             return None
         b = self.owner.browse
         return file_drag.href_mime(b.model(), b.ctx.data_root, r.href, self.owner._drag_key())
@@ -854,5 +968,5 @@ class FilesPage(QWidget):
         super().keyPressEvent(event)
 
 
-__all__ = ["COLUMNS", "COLUMNS_KEY", "EMPTY", "FilesPage", "FilesTree", "KindChips", "VIEW_KEY", "filter_box", "menu_button",
-           "read_columns", "read_view"]
+__all__ = ["COLUMNS", "COLUMNS_KEY", "EMPTY", "FOUND", "FilesHost", "FilesOwner", "FilesPage", "FilesTree", "KindChips", "VIEW_KEY",
+           "filter_box", "menu_button", "read_columns", "read_view"]
