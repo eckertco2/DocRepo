@@ -17,6 +17,10 @@ decisions 488 to 495). No Qt here: the windows draw what this works out.
   fails keeps the last list, and its problem is said once.
 - **A meeting's name by its day** (release 5.216, decisions 935 to 937; ``name_with_day``, ``name_without_day``): "2026-12-01
   Weekly sync", as saved files are named, and the day taken off again where a line says it beside the name.
+- **A meeting's name picked from Outlook** (release 5.272, decisions 1336 to 1341; ``UpcomingCalendar``, ``week_rows``,
+  ``chosen``, ``narrow``, ``pick_name``, ``pick_target``): today's and the next 6 days' appointments, read in one go, listed
+  by day in the capture window under the meeting's name box (``ui/meeting_pick.py``); a pick names the meeting by its day
+  and subject, and with no task picked brings what its link brings, as Today's row does.
 """
 from __future__ import annotations
 
@@ -27,9 +31,11 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from typing import ClassVar
 
-from docrepo.dates import short, to_date
+from docrepo.dates import long_date, short, to_date
 from docrepo.db import transaction
+from docrepo.items import task_matches
 from docrepo.model import Model, Task, is_person
 
 log = logging.getLogger(__name__)
@@ -395,6 +401,9 @@ class TodayCalendar:
     (``forget``). A read that fails keeps the list it had for the day (decision 493), and its problem is said once
     (``tell``). ``read`` reads a day's appointments; by default Outlook's."""
 
+    #: What the log calls this list (a class's own words, not a field).
+    WHAT: ClassVar[str] = "today's meetings"
+
     read: Callable[[date], list[Appointment]] = read_today
     appointments: tuple[Appointment, ...] = ()
     day: date | None = None
@@ -424,7 +433,7 @@ class TodayCalendar:
             self.kind = getattr(e, "kind", "failed")
             self.detail = getattr(e, "detail", "") or type(e).__name__
             if self.kind == "failed" and not hasattr(e, "kind"):
-                log.warning("today's meetings: the read failed: %s", type(e).__name__)
+                log.warning("%s: the read failed: %s", self.WHAT, type(e).__name__)
             return self
         self.appointments, self.read_at, self.kind, self.detail, self._told = tuple(found), now, "", "", ""
         return self
@@ -448,3 +457,197 @@ class TodayCalendar:
                 return f"{why} now; this is the list read at {self.read_at:%H:%M}."
             return f"{why}, so there are no meetings here. They show once it's open." if self.kind == "closed" else f"{why}, so there are no meetings here."
         return "" if shown else "No meetings on your calendar today."
+
+
+# ---- a meeting's name picked from Outlook (release 5.272, the design workspace's docs/mods/meeting-pick-plan.md, decisions
+# 1336 to 1341) ----
+#: How many days the list reads, today first (decision 1336, the owner's words: "7 days to read from outlook in one go").
+WEEK_DAYS = 7
+
+
+def read_week(start: date) -> list[Appointment]:
+    """The appointments of ``start`` (today) and the 6 days after it, from Outlook in one read
+    (``outlook.upcoming_appointments``, looked up when called, so the tests can stand in for it). Raises
+    ``outlook.CalendarProblem``."""
+    from docrepo import outlook
+
+    return outlook.upcoming_appointments(start, WEEK_DAYS)
+
+
+@dataclass
+class UpcomingCalendar(TodayCalendar):
+    """The week's appointments (decision 1340): today's and the next 6 days', read as ``TodayCalendar`` reads today's (when
+    asked and the last try is 5 minutes old, or another day's, or after F5's ``forget``), kept on the context as
+    ``ctx.upcoming`` for the capture window's list of meetings to name one by. A read that fails keeps the last list, and
+    the list says why in its own line (``line``), never in the status line."""
+
+    WHAT: ClassVar[str] = "the week's meetings"
+
+    read: Callable[[date], list[Appointment]] = read_week
+
+    def line(self, shown: int) -> str:
+        """The list's own line (decision 1338): why there's nothing to pick, or how old the list is when the last read
+        failed; "" when all's well and there's something to show. ``shown``: how many meetings it lists, before typing."""
+        if self.kind:
+            why = PROBLEM_WORDS[self.kind]
+            if self.read_at:
+                return f"{why} now; this is the list read at {self.read_at:%H:%M}"
+            return f"{why}, so there are no meetings to pick: type the name"
+        return "" if shown else f"No meetings in Outlook today or the next {WEEK_DAYS - 1} days"
+
+
+@dataclass(frozen=True)
+class PickRow:
+    """A row of the list (decision 1338): a day's head, which can't be picked (``appointment`` None, ``head`` its words), or
+    a meeting: its time ("09:00–10:00", "All day") and the name of the task or person its subject is linked to, or ""."""
+
+    day: date
+    head: str = ""
+    appointment: Appointment | None = None
+    time: str = ""
+    linked: str = ""
+
+
+def listed_day(a: Appointment, today: date) -> date:
+    """The day a meeting is listed under: its own, or today for one that began before it (an event over several days is
+    listed once, on its first day in the list)."""
+    return max(a.start.date(), today)
+
+
+def day_head(day: date, today: date) -> str:
+    """A day's head: "Today", "Tomorrow", then ``dates.long_date``'s "Fri 18 Dec"."""
+    n = (day - today).days
+    return "Today" if n == 0 else "Tomorrow" if n == 1 else long_date(day, today)
+
+
+def week_rows(appointments: Sequence[Appointment], model: Model, known: dict[str, Link], now: datetime,
+              days: int = WEEK_DAYS) -> list[PickRow]:
+    """The list's rows (decision 1338): the ``days`` days from today, each day that has a meeting under its head, its
+    all-day ones first ("All day"), then the rest in start order, today's ended ones too (notes are often written after).
+    Private ones are left out (their subject isn't read, so there's no name to give); Free ones are listed, for the list to
+    draw in grey. Each says what its subject is linked to (``live_target``, then ``linked_words``)."""
+    today = now.date()
+    first, last = datetime.combine(today, time()), today + timedelta(days=days - 1)
+    by_day: dict[date, list[Appointment]] = {}
+    for a in appointments:
+        if a.private or a.end <= first or listed_day(a, today) > last:
+            continue
+        by_day.setdefault(listed_day(a, today), []).append(a)
+    rows: list[PickRow] = []
+    for day in sorted(by_day):
+        rows.append(PickRow(day, day_head(day, today)))
+        for a in sorted(by_day[day], key=lambda a: (not a.all_day, a.start, a.end, a.title.casefold())):
+            target = live_target(model, known.get(a.key) if a.key else None)
+            rows.append(PickRow(day, appointment=a, time="All day" if a.all_day else time_text(a, day),
+                                linked=linked_words(model, target, a.subject)))
+    return rows
+
+
+def linked_words(model: Model, target: str | None, subject: str) -> str:
+    """What a row in the list says it's linked to: the task's or the person's name, or "its meeting task" for a meeting
+    task with just the subject's words, which naming would only repeat (as Today's rows leave it out, and Link says it);
+    nothing when it isn't linked."""
+    if not target:
+        return ""
+    task = model.tasks.get(target)
+    if task is not None and task.meeting and same_words(model, target, subject):
+        return "its meeting task"
+    return target_name(model, target)
+
+
+def chosen(rows: Sequence[PickRow], now: datetime) -> int:
+    """The row the list opens on (decision 1338), by its place in ``rows``: the meeting under way (the latest to start, not
+    a Free one); else whichever is nearer to now, the last to end or the next to start (the next when they're as near), Free
+    and all-day ones aside; else the first meeting; -1 when there's none."""
+    timed = [(i, r.appointment) for i, r in enumerate(rows)
+             if r.appointment is not None and not r.appointment.all_day and not r.appointment.free]
+    under = [(i, a) for i, a in timed if a.start <= now < a.end]
+    if under:
+        return max(under, key=lambda x: (x[1].start, x[0]))[0]
+    ended = max(((i, a) for i, a in timed if a.end <= now), key=lambda x: (x[1].end, x[0]), default=None)
+    later = min(((i, a) for i, a in timed if a.start > now), key=lambda x: (x[1].start, x[0]), default=None)
+    if ended and later:
+        return ended[0] if now - ended[1].end < later[1].start - now else later[0]
+    if ended or later:
+        return (ended or later)[0]
+    return next((i for i, r in enumerate(rows) if r.appointment is not None), -1)
+
+
+_WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def day_word(word: str, today: date) -> date | None:
+    """The day a word typed in the list names (decision 1338): "today", "tomorrow", or a weekday by its name or its first
+    three letters or more ("thu", "thurs"), the next one, today included. None for any other word."""
+    w = word.casefold()
+    if w == "today":
+        return today
+    if w == "tomorrow":
+        return today + timedelta(days=1)
+    if len(w) >= 3:
+        for n, name in enumerate(_WEEKDAY_NAMES):
+            if name.startswith(w):
+                return today + timedelta(days=(n - today.weekday()) % 7)
+    return None
+
+
+def narrow(rows: Sequence[PickRow], typed: str, today: date) -> list[PickRow]:
+    """The rows for the words typed since the list opened (decision 1338): a day word keeps that day's meetings (two keep
+    either day's); the other words match the subject's words in any order, from the start of a word, as the ``#`` list
+    matches names (``items.task_matches``). The meetings stay in their order, each day under its head, and a day with none
+    left has no head. Nothing typed keeps every row."""
+    words = typed.split()
+    if not words:
+        return list(rows)
+    days = {d for w in words if (d := day_word(w, today)) is not None}
+    rest = " ".join(w for w in words if day_word(w, today) is None)
+    keep: set[str] | None = None
+    if rest:
+        subjects = {r.appointment.title for r in rows if r.appointment is not None}
+        keep = set(task_matches(rest, [(s, s) for s in subjects], lambda _: ()))
+    heads = {r.day: r for r in rows if r.appointment is None}
+    out: list[PickRow] = []
+    for r in rows:
+        a = r.appointment
+        if a is None or (days and r.day not in days) or (keep is not None and a.title not in keep):
+            continue
+        if (not out or out[-1].day != r.day) and r.day in heads:
+            out.append(heads[r.day])
+        out.append(r)
+    return out
+
+
+def pick_name(model: Model, task_id: str | None, a: Appointment) -> str:
+    """The meeting's name a pick gives (decision 1339): its day and its subject, "2026-12-16 Weekly sync", as Today's row
+    names it (decision 935); for a regular meeting (``task_id``, picked at the top or brought by the link) that meeting's
+    time, its own title by the picked meeting's day, "2026-12-18 Business team meeting"; a one-off meeting's own title."""
+    from docrepo.save import meeting_case  # save reads this module
+
+    case = meeting_case(model, task_id)
+    if case == "regular":
+        return name_with_day(a.start.date(), model.task(task_id).title)
+    if case == "oneoff":
+        return model.task(task_id).title
+    return name_with_day(a.start.date(), " ".join(a.subject.split()) or a.title)
+
+
+@dataclass(frozen=True)
+class PickTarget:
+    """What a pick brings when no task is picked (decision 1339): the task to pick, and the agenda a new meeting's notes
+    work through (``agenda_from``)."""
+
+    task: str | None = None
+    agenda_from: str | None = None
+
+
+def pick_target(model: Model, known: dict[str, Link], a: Appointment) -> PickTarget:
+    """What the meeting's live link brings, as its Today row does (``today_meetings.open_notes``, decisions 934 and 984): a
+    linked meeting task is picked; a linked ordinary task is picked and its agenda shown, the new meeting going under it; a
+    person's link brings their agenda, the meeting top-level until a task is picked. A discarded task's link, and none,
+    bring nothing."""
+    target = live_target(model, known.get(a.key) if a.key else None)
+    if target is None:
+        return PickTarget()
+    if is_person(target):
+        return PickTarget(agenda_from=target)
+    return PickTarget(task=target, agenda_from=None if model.task(target).meeting else target)

@@ -118,6 +118,7 @@ from docrepo.ui import link_filter
 from docrepo.ui import capture_waiting
 from docrepo.ui import file_versions
 from docrepo.ui import meeting_start
+from docrepo.ui import meeting_pick
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, set_fold
 from docrepo.ui.items_panel import AgendaPanel, ItemCards, OperatorHighlighter, RefPopup, _drop, task_colour, where_text
@@ -874,10 +875,12 @@ class CaptureWindow(QWidget):
         mr = QHBoxLayout(self.meeting_row)
         mr.setContentsMargins(0, 0, 0, 0)
         self.meet_name = QLineEdit()
-        self.meet_name.setPlaceholderText("Name the meeting")
+        self.meet_name.setPlaceholderText(meeting_pick.PLACEHOLDER)  # "…, or pick it from Outlook (Alt+Down)", release 5.272
         self.meet_name.setAccessibleName("Meeting")
         self.meet_name.textEdited.connect(self._meet_typed)
         mr.addWidget(self.meet_name, 1)
+        self.meet_pick = meeting_pick.MeetingPick(self)  # the name picked from Outlook (release 5.272, decision 1337)
+        mr.addWidget(self.meet_pick.button)
         meet_note = QLabel()
         mr.addWidget(InfoButton("meetmode", meet_note))
         self.meeting_row.hide()
@@ -3043,6 +3046,7 @@ class CaptureWindow(QWidget):
         self.types_box.setVisible(not self.meeting_on)
         self.meeting_title.setVisible(self.meeting_on)
         self.meeting_row.setVisible(self.meeting_on)
+        self.meet_pick.sync()  # its calendar button (release 5.272)
         self.state_row.setVisible(upd and bool(t) and not self.meeting_on)
         self._sync_waiting()
         for w in (self.today_button, self.agenda, self.agenda_divider):

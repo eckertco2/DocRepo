@@ -1,6 +1,8 @@
 """Release 5.127, today's meetings from the Outlook calendar (the cold-eyes plan's decisions 488 to 495), without Qt: a subject's
 key, the links (schema 26), the suggestion, the day as Today shows it, the read every 5 minutes, and the read itself with a
 fake Outlook: in the plan's order, only decision 488's fields, a private one's subject never read, and Outlook never started.
+Since release 5.272, the week a meeting's name is picked from: its read, its rows by day, the row chosen, the narrowing, and what
+a pick names and brings.
 Every subject, place and name here is made up."""
 from __future__ import annotations
 
@@ -433,3 +435,180 @@ def test_a_meetings_name_by_its_day_and_without_it():
     assert meetings.name_without_day("Weekly sync", "2026-12-01") == "Weekly sync"  # no day in it
     assert meetings.name_without_day("2026-12-01 Weekly sync", None) == "2026-12-01 Weekly sync"  # no day beside it
     assert meetings.name_without_day("1 Dec", "2026-12-01") == "1 Dec"  # only the day: whole
+
+
+# ---- a meeting's name picked from Outlook (release 5.272, the design workspace's meeting-pick plan, decisions 1336 to 1341) ----
+RIGGING = "T000012"
+
+
+def on(d: int, h: int, m: int = 0) -> datetime:
+    return datetime(2026, 10, d, h, m)
+
+
+#: Today's (Thursday 8 October) and the week's: a training week begun on Monday, tomorrow's review and plant tour, nothing on
+#: the weekend, Monday's regular meeting, Wednesday's walk-down, and next Thursday's, which is outside the 7 days.
+WEEK = [*APPTS,
+        Appointment("Training week", datetime(2026, 10, 5), datetime(2026, 10, 10), all_day=True),
+        Appointment("Spring outage review", on(9, 9), on(9, 10), "Conf room B"),
+        Appointment("Plant tour", datetime(2026, 10, 9), datetime(2026, 10, 10), all_day=True, busy=FREE),
+        Appointment("Business team meeting", on(12, 11), on(12, 12), "Conf room B", recurring=True),
+        Appointment("Spring outage walk-down", on(14, 14), on(14, 15)),
+        Appointment("Pump trial wrap-up", on(15, 9), on(15, 10))]
+
+
+def by_subject(rows, subject, day=None):
+    return next(r for r in rows if r.appointment is not None and r.appointment.subject == subject and (day is None or r.day == day))
+
+
+def listed(rows):
+    return [r.head if r.appointment is None else (r.time, r.appointment.title, r.linked) for r in rows]
+
+
+def test_the_week_is_read_when_due_and_on_f5_and_is_outlooks_seven_days(monkeypatch):
+    asked = []
+    monkeypatch.setattr(outlook, "upcoming_appointments", lambda start, days=7: asked.append((start, days)) or [])
+    assert meetings.read_week(date(2026, 10, 8)) == [] and asked == [(date(2026, 10, 8), meetings.WEEK_DAYS)] and meetings.WEEK_DAYS == 7
+    assert meetings.UpcomingCalendar().read is meetings.read_week
+    reads = []
+    cal = meetings.UpcomingCalendar(read=lambda day: reads.append(day) or list(WEEK))
+    cal.get(NOW)
+    cal.get(NOW + timedelta(minutes=4))
+    assert reads == [NOW.date()] and cal.appointments == tuple(WEEK) and cal.read_at == NOW
+    cal.get(NOW + timedelta(minutes=5))  # 5 minutes old
+    cal.forget()  # F5
+    cal.get(NOW + timedelta(minutes=6))
+    cal.get(datetime(2026, 10, 9, 8))  # a new day: its own week, from it
+    assert reads == [NOW.date(), NOW.date(), NOW.date(), date(2026, 10, 9)]
+
+
+def test_a_failed_week_keeps_the_list_and_says_why_in_its_own_line():
+    answers: list = [list(WEEK), outlook.CalendarProblem("busy", "busy", "reading", "0x8001010A")]
+
+    def read(day):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    cal = meetings.UpcomingCalendar(read=read)
+    cal.get(NOW)
+    assert cal.line(len(WEEK)) == ""
+    cal.get(NOW + timedelta(minutes=5))
+    assert cal.kind == "busy" and cal.appointments == tuple(WEEK)  # kept
+    assert cal.line(len(WEEK)) == "Outlook is busy (a dialog may be open in it) now; this is the list read at 10:40"
+
+    def closed(day):
+        raise outlook.CalendarProblem("closed", "Outlook isn't open.", "finding Outlook", "")
+
+    cal = meetings.UpcomingCalendar(read=closed)
+    cal.get(NOW)
+    assert cal.line(0) == "Outlook isn't open, so there are no meetings to pick: type the name"
+    cal = meetings.UpcomingCalendar(read=lambda day: [])
+    cal.get(NOW)
+    assert cal.line(0) == "No meetings in Outlook today or the next 6 days"
+
+
+def test_the_weeks_rows_by_day(conn):
+    meetings.set_link(conn, "Tom / Me: weekly 1:1", TOM, NOW)
+    meetings.set_link(conn, "Business team meeting", BUSINESS, NOW)
+    m = Model(conn)
+    rows = meetings.week_rows(WEEK, m, meetings.links(conn), NOW)
+    assert listed(rows) == [
+        "Today",
+        ("All day", "Training week", ""),  # begun on Monday: listed once, today
+        ("All day", "Contractors on site", ""),  # all day first
+        ("07:30–07:45", "Morning safety huddle", ""),  # ended: kept, as notes are often written after
+        ("08:30–09:00", "Pump trial check-in", ""),
+        ("10:30–11:00", "Updated: Rigging plan review", ""),
+        ("11:00–12:00", "Business team meeting", "its meeting task"),
+        ("12:00–13:00", "Lunch", ""),
+        ("13:30–14:00", "Tom / Me: weekly 1:1", "Tom Becker"),
+        ("16:00–16:30", "Vendor call: seal supplier", ""),  # the private one left out: there's no name to give
+        "Tomorrow",
+        ("All day", "Plant tour", ""),
+        ("09:00–10:00", "Spring outage review", ""),
+        "Mon 12 Oct",  # no head for the weekend, which has none
+        ("11:00–12:00", "Business team meeting", "its meeting task"),  # its words: not named again, as on Today
+        "Wed 14 Oct",  # next Thursday's is outside the 7 days
+        ("14:00–15:00", "Spring outage walk-down", "")]
+    assert by_subject(rows, "Lunch").appointment.free and by_subject(rows, "Plant tour").appointment.free  # drawn grey
+    assert all(r.day == r.appointment.start.date() or r.appointment.subject == "Training week" for r in rows if r.appointment)
+    assert meetings.week_rows([], m, {}, NOW) == []
+
+
+def test_the_row_chosen_when_the_list_opens(conn):
+    m = Model(conn)
+    rows = meetings.week_rows(WEEK, m, {}, NOW)
+    title = lambda when: rows[meetings.chosen(rows, when)].appointment.title  # noqa: E731
+    assert title(NOW) == "Updated: Rigging plan review"  # under way at 10:40
+    assert title(at(11, 10)) == "Business team meeting"
+    both = meetings.week_rows([Appointment("Outage planning day", at(8), at(17)), Appointment("Permit sign-off", at(10), at(11)),
+                               Appointment("Coffee", at(10, 15), at(10, 45), busy=FREE)], m, {}, NOW)
+    assert both[meetings.chosen(both, NOW)].appointment.title == "Permit sign-off"  # two under way: the latest to start, not Free
+    assert title(at(12, 20)) == "Business team meeting"  # Lunch is Free: ended 20 minutes ago, nearer than 13:30's
+    assert title(at(13)) == "Tom / Me: weekly 1:1"  # starts in 30 minutes, nearer than the one that ended an hour ago
+    assert title(at(17)) == "Vendor call: seal supplier"  # ended 30 minutes ago; tomorrow's is 16 hours off
+    assert title(datetime(2026, 10, 8, 6)) == "Morning safety huddle"  # none ended: the next to start
+    all_day = [a for a in WEEK if a.all_day and a.start.date() == NOW.date()]
+    only = meetings.week_rows(all_day, m, {}, NOW)
+    assert meetings.chosen(only, NOW) == 1 and meetings.chosen([], NOW) == -1  # the first meeting; none
+
+
+@pytest.mark.parametrize("typed, shown", [
+    ("", None),  # every row
+    ("tomorrow", ["Tomorrow", "Plant tour", "Spring outage review"]),
+    ("fri", ["Tomorrow", "Plant tour", "Spring outage review"]),  # Friday is tomorrow
+    ("mon", ["Mon 12 Oct", "Business team meeting"]),
+    ("thu pump", ["Today", "Pump trial check-in"]),  # Thursday is today, the next one with it included
+    ("Thurs PUMP", ["Today", "Pump trial check-in"]),
+    ("outage", ["Tomorrow", "Spring outage review", "Wed 14 Oct", "Spring outage walk-down"]),
+    ("wed outage", ["Wed 14 Oct", "Spring outage walk-down"]),
+    ("review rigging", ["Today", "Updated: Rigging plan review"]),  # the subject's words, in any order
+    ("business", ["Today", "Business team meeting", "Mon 12 Oct", "Business team meeting"]),
+    ("tom", ["Today", "Tom / Me: weekly 1:1"]),  # Tom, not tomorrow
+    ("mon tomorrow", ["Tomorrow", "Plant tour", "Spring outage review", "Mon 12 Oct", "Business team meeting"]),
+    ("spring tour", []),
+    ("sat", []),
+])
+def test_typing_narrows_by_words_and_day_words(conn, typed, shown):
+    rows = meetings.week_rows(WEEK, Model(conn), {}, NOW)
+    got = meetings.narrow(rows, typed, NOW.date())
+    assert (got == rows) if shown is None else ([r.head if r.appointment is None else r.appointment.title for r in got] == shown)
+
+
+def test_a_day_word():
+    today = NOW.date()  # a Thursday
+    assert meetings.day_word("today", today) == today and meetings.day_word("Tomorrow", today) == date(2026, 10, 9)
+    assert meetings.day_word("thursday", today) == today and meetings.day_word("wed", today) == date(2026, 10, 14)
+    assert meetings.day_word("su", today) is None and meetings.day_word("tom", today) is None and meetings.day_word("review", today) is None
+
+
+def test_a_picks_name(conn):
+    settings = Settings(me="P001")
+    one_off = tasks.create_task(conn, settings, title="Pump trial kickoff", at=NOW, created_by="test", meeting=True)
+    m = Model(conn)
+    review, monday = by_subject(meetings.week_rows(WEEK, m, {}, NOW), "Spring outage review").appointment, WEEK[-3]
+    assert meetings.pick_name(m, None, review) == "2026-10-09 Spring outage review"  # its day and its subject
+    assert meetings.pick_name(m, RIGGING, review) == "2026-10-09 Spring outage review"  # a new meeting under a task: the same
+    assert meetings.pick_name(m, BUSINESS, monday) == "2026-10-12 Business team meeting"  # a regular meeting's title, the day picked
+    assert meetings.pick_name(m, BUSINESS, review) == "2026-10-09 Business team meeting"
+    assert meetings.pick_name(m, one_off, review) == "Pump trial kickoff"  # a one-off's own
+
+
+def test_what_a_pick_brings(conn):
+    meetings.set_link(conn, "Business team meeting", BUSINESS, NOW)
+    meetings.set_link(conn, "Pump trial check-in", RIGGING, NOW)
+    meetings.set_link(conn, "Tom / Me: weekly 1:1", TOM, NOW)
+    settings = Settings(me="P001")
+    gone = tasks.create_task(conn, settings, title="Old vendor sync", at=NOW, created_by="test", meeting=True)
+    meetings.set_link(conn, "Vendor call: seal supplier", gone, NOW)
+    conn.execute("UPDATE tasks SET discarded = '2026-10-08 09:00' WHERE id = ?", (gone,))
+    m = Model(conn)
+    known = meetings.links(conn)
+    brings = {a.subject: meetings.pick_target(m, known, a) for a in APPTS if not a.private}
+    assert brings["Business team meeting"] == meetings.PickTarget(BUSINESS, None)  # a meeting task: picked, its own agenda
+    assert brings["Pump trial check-in"] == meetings.PickTarget(RIGGING, RIGGING)  # an ordinary task: picked, its agenda shown
+    assert brings["Tom / Me: weekly 1:1"] == meetings.PickTarget(None, TOM)  # a person: their agenda, the meeting top-level
+    assert brings["Vendor call: seal supplier"] == meetings.PickTarget()  # a discarded task's link counts as none
+    assert brings["Lunch"] == meetings.PickTarget()  # unlinked
+    assert meetings.links(conn) == known  # nothing written
