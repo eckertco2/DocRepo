@@ -15,8 +15,12 @@ the work. The owner's word is **work window**; ``Workspace`` stays its name in t
 - **The middle** (664, 678, 681, 683 and 701): the status card with the quick entry bar, the notes with the chain's
   outline, and Dates. Since release 5.202 (decisions 897 to 900) the notes open on the project's All notes, read only, this
   task's own blocks under a soft edge, a double-click on one writing there in place; the switch is Project · All notes ·
-  This page, kept per task. **The resources** (664, 679, 680, 685): a search box over Links, Files, Email conversations, Meetings
-  and Decisions of the task picked, everything under it and every task above it (700).
+  This page, kept per task. **The pages** (since release 5.275, the design workspace's ``docs/mods/file-navigation-plan.md``,
+  decisions 1317 to 1326, in place of 664's resources column): Notes · Files · Emails · Meetings · Decisions, a strip over
+  the middle, Alt+1 to Alt+5 (``work_pages``); Files a table (``work_files``); each page's own filter over what's gathered
+  for the task picked, everything under it and every task above it (700). **At hand** at the right: the drop box, then the
+  task picked's pinned files, the files opened lately, the newest emails and the latest meetings, a file's card on hover
+  (``file_card``).
 
 What's shown is ``docrepo.workspace``'s; the widgets are ``docrepo.ui.workspace_parts``. Notes are the task page's own:
 the middle column is a ``TaskPane``, wired as the task page's is (``NotesPages.wire_notes``).
@@ -38,24 +42,27 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
-from docrepo import all_notes, db, edits, file_edits, meeting_rows, meetings, notes_page, progress, task_tile, topics, waits
+from docrepo import all_notes, db, edits, file_list, meeting_rows, meetings, notes_page, pins, progress, task_tile, topics, waits
 from docrepo import workspace as ws
 from docrepo.dates import days_words, long_date, short, to_date
 from docrepo.detail import PageState, esc, link, write_line_html
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
-from docrepo.ui import decision_register, file_drag, file_menu, rename_topic, tokens
+from docrepo.ui import decision_register, file_menu, rename_topic, tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
-from docrepo.ui.page_view import PageView
 from docrepo.ui.progress_form import ProgressForm, guarded, said_after
 from docrepo.ui.status_block import StatusBlock, StatusFacts
 from docrepo.ui.style import page_css
 from docrepo.ui.task_pane import AllNotesView, LineClick
-from docrepo.ui.workspace_parts import RESOURCES_WIDTH, ChainCard, ChainColumn, DatesView, WorkPane, search_box, status_line
+from docrepo.ui.tree_view import HEAD_ROLE
+from docrepo.ui.work_files import FilesPage, first_row
+from docrepo.ui.work_pages import KEYS, AtHandView, ListPage, PageTabs, ScopeLine, page_name
+from docrepo.ui.workspace_parts import AT_HAND_WIDTH, ChainCard, ChainColumn, DatesView, WorkPane, status_line
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -63,7 +70,7 @@ if TYPE_CHECKING:
 
 #: The command's name, on menus and the task page's bar.
 WORK_ON_IT = "Work on it"
-WORK_TIP = "Its work window: the chain of tasks above it, its notes and theirs, its dates and resources, to do the work (W)"
+WORK_TIP = "Its work window: the chain of tasks above it, its notes and theirs, its dates, files, emails and meetings, to do the work (W)"
 
 
 def command(href: str, words: str, tip: str = "") -> str:
@@ -111,11 +118,18 @@ class Workspace(QWidget):
         self._wrote: tuple[float, QPoint] | None = None
         #: The height (global) the clicked line is kept at, and until when: the page's height settles as it's laid out (CW9).
         self._keep: tuple[int, float] | None = None
-        self.folded: set[str] = set()
+        #: The page shown in the middle (release 5.275, decision 1317): "notes" when it opens, kept while it's open.
+        self.page = "notes"
+        #: Where a link took the middle from, for Alt+Left (decision 1317): each (the page, the row's href, whether it read a
+        #: meeting's notes in place), the last first.
+        self.came_from_pages: list[tuple[str, str, bool]] = []
+        #: What's gathered for the pages, read once a render: its key, Files' rows and the lists (``ws.work_lists``).
+        self._gathered: tuple[tuple, list, dict] | None = None
+        self.file_cards = None  # the window's file card (``file_card.FileCards``), made with its first drawing
+        self.hand: file_list.AtHand | None = None  # At hand as last drawn
         self.show_earlier = False
         self.show_closed = False
         self.editing = ""
-        self._found: tuple[tuple, dict] | None = None
         #: The task Include inner projects was last read for (release 5.222): another in view folds the unfolded entries.
         self._inner_for: str | None = None
         self._rows: dict[str, ws.DateRow] = {}
@@ -142,10 +156,14 @@ class Workspace(QWidget):
         chain_box.setContentsMargins(8, 8, 0, 8)
         chain_box.addWidget(self.chain)
         body.addLayout(chain_box)
-        body.addWidget(self._build_middle(), 1)
-        body.addWidget(self._build_resources())
+        self._build_middle()
+        body.addWidget(self._build_pages(), 1)
+        body.addWidget(self._build_at_hand())
         lay.addLayout(body, 1)
         QShortcut(QKeySequence("Alt+Left"), self, context=Qt.ShortcutContext.WidgetWithChildrenShortcut, activated=self.back)
+        for i, key in enumerate(KEYS, 1):  # the pages (decision 1317): Ctrl+1 is the notes' checklist key
+            QShortcut(QKeySequence(f"Alt+{i}"), self, context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+                      activated=lambda k=key: self.show_page(k))
 
     # ---- building ----
     def _build_head(self) -> QWidget:
@@ -293,47 +311,69 @@ class Workspace(QWidget):
         self.pane.dates_slot.layout().addWidget(self.dates)
         return self.pane
 
-    def _build_resources(self) -> QWidget:
-        box = QWidget(objectName="wsResources")
+    def _build_pages(self) -> QWidget:
+        """The middle (decision 1317): the pages' strip with the scope at its end, over the pages, Notes the work pane."""
+        box = QWidget(objectName="wsPages")
         box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        box.setFixedWidth(RESOURCES_WIDTH)
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(0)
+        strip = QWidget(objectName="wsStrip")
+        strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        sl = QHBoxLayout(strip)
+        sl.setContentsMargins(12, 8, 12, 8)
+        sl.setSpacing(12)
+        self.tabs = PageTabs()
+        self.tabs.picked.connect(self.show_page)
+        self.scope = ScopeLine()  # what's gathered, and Back to this task (moved from Resources' top)
+        self.scope.linked.connect(self.on_link)
+        sl.addWidget(self.tabs)
+        sl.addWidget(self.scope, 1)
+        bl.addWidget(strip)
+        self.stack = QStackedWidget()
+        self.files = FilesPage(self)
+        self.emails = ListPage("emails", "Filter emails", "No email conversations yet.", two_lines=True)
+        self.meetings_page = ListPage("meetings", "Filter meetings", "No meetings yet.")
+        self.decisions = ListPage("decisions", "Filter decisions", "No decisions yet.")
+        self.pages_by_key = {"notes": self.pane, "files": self.files, "emails": self.emails, "meetings": self.meetings_page,
+                             "decisions": self.decisions}
+        for key in KEYS:
+            self.stack.addWidget(self.pages_by_key[key])
+        for key, page in (("emails", self.emails), ("meetings", self.meetings_page), ("decisions", self.decisions)):
+            page.opened.connect(lambda href, k=key: self._list_opened(k, href))
+            page.link.connect(self.on_link)
+        bl.addWidget(self.stack, 1)
+        return box
+
+    def _build_at_hand(self) -> QWidget:
+        """At hand (decision 1325): the drop box (release 5.205), then the task picked's pinned files, the files opened
+        lately, the newest emails and the latest meetings."""
+        box = QWidget(objectName="wsAtHand")
+        box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        box.setFixedWidth(AT_HAND_WIDTH)
         bl = QVBoxLayout(box)
         bl.setContentsMargins(12, 12, 6, 0)
         bl.setSpacing(6)
-        cap = QLabel("Resources", objectName="wsCaption")
+        cap = QLabel("At hand", objectName="wsCaption")
         cap.setFont(tokens.ui_font(tokens.LABEL, semibold=True))
-        self.search = search_box()
-        self.search.textChanged.connect(lambda _: self.draw_resources())
-        self.search.installEventFilter(self)
-        self.scope = QLabel(objectName="hint")
-        self.scope.setWordWrap(True)
-        self.scope.setTextFormat(Qt.TextFormat.RichText)
-        self.scope.linkActivated.connect(self.on_link)
-        self.resources = PageView()
-        self.resources.setObjectName("wsResourcesPage")
-        self.resources.setOpenLinks(False)
-        self.resources.setOpenExternalLinks(False)
-        self.resources.document().setDefaultStyleSheet(page_css())
-        self.resources.document().setDocumentMargin(2)
-        self.resources.setFrameShape(QFrame.Shape.NoFrame)
-        self.resources.anchorClicked.connect(lambda url: self.on_link(url.toString()))
-        self.resources.link_menu = self._resource_menu  # a file's Remove and Move (release 5.242, decision 1076)
-        # A file, folder or link drags out as a copy, marked as this workspace's (release 5.243, decision 1081); the model is
-        # read when it's dragged.
-        self.resources.drag_out = lambda href: file_drag.href_mime(self.browse.model(), self.browse.ctx.data_root, href, self._drag_key())
-        # The drop box above Resources (release 5.205, decision 910): a file, a link or an email, into the pinned window.
+        self.at_hand = AtHandView()
+        self.at_hand.anchorClicked.connect(lambda url: self.on_link(url.toString()))
+        self.at_hand.link_menu = self._at_hand_menu  # a file's row has Files' menu
+        # A file drags out as a copy, marked as this work window's (release 5.243, decision 1081).
+        self.at_hand.drag_out = self._at_hand_drag
+        # The drop box (release 5.205, decision 910): a file, a link or an email, into the pinned window.
         from docrepo.ui.workspace_drop import DropBox
 
         self.drop_box = DropBox(box)
         self.drop_box.dropped.connect(self._dropped)
-        self.drop_box.ignore = self._drag_key  # not its own Resources' drags, so a slip of the hand adds nothing (1081)
-        for w in (self.drop_box, cap, self.search, self.scope):
+        self.drop_box.ignore = self._drag_key  # not its own pages' drags, so a slip of the hand adds nothing (1081)
+        for w in (self.drop_box, cap):
             bl.addWidget(w)
-        bl.addWidget(self.resources, 1)
+        bl.addWidget(self.at_hand, 1)
         return box
 
     def _drag_key(self) -> str:
-        """DocRepo's mark on a drag out of this workspace's Resources (release 5.243, decision 1081)."""
+        """DocRepo's mark on a drag out of this work window's Files or At hand (release 5.243, decision 1081)."""
         return f"workspace:{self.here}"
 
     # ---- what's where ----
@@ -385,8 +425,8 @@ class Workspace(QWidget):
         self._draw_bar(m, today)
         self._draw_chain(m, pages, today)
         self._draw_middle(m, pages, today)
-        self._found = None
-        self.draw_resources()
+        self._gathered = None
+        self.draw_pages()
 
     def _read_inner(self, m) -> None:
         """Include inner projects for the task in view, the one picked (release 5.222, decision 986): as the owner left it
@@ -519,7 +559,8 @@ class Workspace(QWidget):
         pane.set_work_switch(switch, mode, "all" in modes, self.state.notes_group, inner)
         if self.meeting:
             pane.of_label.setText(f"of {m.task(self.meeting).title}, read only")
-            pane.set_banner(ws.banner_html(f"<b>{esc(m.task(self.meeting).title)}</b>: its notes, read only.",
+            back = f"Back to {page_name(self.came_from_pages[-1][0])}" if self.came_from_pages else "Back to this task's notes"
+            pane.set_banner(ws.banner_html(f"<b>{esc(m.task(self.meeting).title)}</b>: its notes, read only.", back=back,
                                            extra=link(f"task:{self.meeting}", "Open its notes", "Its own page, where they're edited")))
         elif reading:
             pane.of_label.setText(f"of {m.task(reading).title}, read only")
@@ -686,51 +727,159 @@ class Workspace(QWidget):
             targets.append(place)
         self.pane.show_all_notes(html, entries, targets, current, shown_counts)
 
-    def draw_resources(self) -> None:
+    # ---- the pages and At hand (release 5.275, decisions 1317 to 1326) ----
+    def scope_ids(self) -> list[str]:
+        """The tasks gathered for the task picked (700), with the stop at a project below (release 5.222)."""
+        m = self.browse.model()
+        return ws.resource_order(m, self.picked or self.here, self.state.stop_at_projects)
+
+    def gathered(self) -> tuple[list[file_list.FileRow], dict[str, list[ws.Row]]]:
+        """Files' rows and the lists for the task picked, read once until the model or what's picked changes."""
+        b = self.browse
+        m = b.model()
+        stop = self.state.stop_at_projects  # a project below stops it, unless Include inner projects (release 5.222)
+        key = (id(m), self.picked, stop)
+        if self._gathered is None or self._gathered[0] != key:
+            pages = b.pages()
+            rows = file_list.rows(pages, self.picked, stop, pins.last_uses(b.conn))
+            self._gathered = (key, rows, ws.work_lists(pages, self.picked, stop))
+        return self._gathered[1], self._gathered[2]
+
+    def draw_pages(self) -> None:
+        """The strip's counts and scope, each page's rows, and At hand."""
         b = self.browse
         m = b.model()
         if self.here not in m.tasks:
             return
-        stop = self.state.stop_at_projects  # a project below stops it, unless Include inner projects (release 5.222)
-        key = (id(m), self.picked, stop)
-        if self._found is None or self._found[0] != key:
-            self._found = (key, ws.resources(b.pages(), self.picked, stop))
-        found = self._found[1]
-        back = f' {link("wsback:", "Back to this task", "Alt+Left")}' if self.picked != self.here else ""
-        self.scope.setText(esc(ws.scope_words(m, self.here, self.picked, stop)) + back)
-        bar = self.resources.verticalScrollBar()
-        y = bar.value()
-        self.resources.setHtml(ws.resources_html(m, found, self.picked, self.search.text(), self.folded))
-        QTimer.singleShot(0, lambda: bar.setValue(y))
+        self._cards()
+        rows, lists = self.gathered()
+        stop = self.state.stop_at_projects
+        self.scope.say(ws.scope_words(m, self.here, self.picked, stop), *(("wsback:", "Back to this task", "Alt+Left")
+                                                                           if self.picked != self.here else ()))
+        meetings_rows = lists["summary"] + lists["meetings"]
+        self.tabs.set_counts({"files": len(rows), "emails": len(lists["emails"]), "meetings": len(meetings_rows),
+                              "decisions": len(lists["decisions"])})
+        pages = b.pages()
+        self.files.show(rows, pages)
+        picked_meeting = bool(self.picked in m.tasks and m.tasks[self.picked].meeting)
+        self.emails.show_rows(lists["emails"], m, self.picked, ws.page_commands(self.picked, "emails"))
+        self.meetings_page.show_rows(meetings_rows, m, self.picked, ws.page_commands(self.picked, "meetings", picked_meeting))
+        self.decisions.show_rows(lists["decisions"], m, self.picked, ws.page_commands(self.picked, "decisions"))
+        hand = self.hand = file_list.at_hand(rows, pages, self.picked, lists["emails"], lists["meetings"])
+        fm = self.at_hand.fontMetrics()
+        room = AT_HAND_WIDTH - 110  # less the mark, the day and the column's margins
 
-    def _resource_menu(self, href: str, at: QPoint) -> bool:
-        """A right-click on a file in Resources (release 5.242, decision 1076): Remove from this task… and, for a saved
-        file, Move to another task…, for the tasks Resources gathers. False for anything else (a link typed in notes or a
-        reference field, a task, an email), which keeps the page's own menu."""
-        m = self.browse.model()
-        if self.here not in m.tasks:
+        def fit(name: str) -> str:
+            return fm.elidedText(name, Qt.TextElideMode.ElideRight, room)
+
+        bar = self.at_hand.verticalScrollBar()
+        y = bar.value()
+        self.at_hand.setHtml(ws.at_hand_html(hand.groups, fit))
+        QTimer.singleShot(0, bar, lambda: bar.setValue(y))
+
+    def show_page(self, key: str) -> None:
+        """Alt+1 to Alt+5, or a tab: that page in the middle (decision 1317), the keyboard on it."""
+        if key not in self.pages_by_key:
+            return
+        if key != "notes":
+            self.pane.notes.save_now()
+        self.page = key
+        self.stack.setCurrentWidget(self.pages_by_key[key])
+        self.tabs.set_current(key)
+        if key != "notes":
+            tree = self.pages_by_key[key].tree
+            tree.setFocus(Qt.FocusReason.ShortcutFocusReason)
+            # the row the keyboard's on is chosen, so it's drawn as chosen: a current row left unchosen is drawn by Windows' own
+            # style, in its grey
+            item = tree.currentItem()
+            if item is None or item.data(0, HEAD_ROLE) is not None:
+                item = first_row(tree)
+            if item is not None and not item.isSelected():
+                tree.setCurrentItem(item)
+
+    def find(self) -> None:
+        """Ctrl+F: the page shown's filter box; on Notes, Files' (the page with the most to filter)."""
+        page = self.pages_by_key.get(self.page)
+        if not hasattr(page, "filter"):
+            self.show_page("files")
+            page = self.files
+        page.filter.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        page.filter.selectAll()
+
+    def _list_opened(self, page: str, href: str) -> None:
+        """A row of Emails, Meetings or Decisions clicked or Entered: a meeting's notes on the Notes page, Alt+Left coming
+        back to this page and row (decision 1317); the rest as their links go."""
+        if href.startswith("wsmeet:"):
+            self.came_from_pages[:] = [(page, href, True)]  # the last place left is the one Alt+Left goes back to
+            self.on_link(href)
+            self.show_page("notes")
+            return
+        self.on_link(href)
+
+    def _back_to_page(self) -> bool:
+        """Alt+Left, first: the page and row a link came from (decision 1317). Whether there was one."""
+        if not self.came_from_pages:
             return False
-        scope = [x for x in ws.resource_order(m, self.picked or self.here, self.state.stop_at_projects) if x in m.tasks]
-        targets = file_edits.targets_for_href(m, href, scope)
-        if not targets:
+        page, href, read = self.came_from_pages.pop()
+        if read and self.meeting:
+            self.pane.notes.save_now()
+            self.meeting = ""
+            self.render()
+        self.show_page(page)
+        target = self.pages_by_key.get(page)
+        if isinstance(target, ListPage) and href:
+            target.select_href(href)
+        self.host.say(f"Back to {page_name(page)}.")
+        return True
+
+    def _cards(self):
+        """The window's file card (decision 1326), made once the workspace is in its window."""
+        if self.file_cards is None and self.window() is not self:
+            from docrepo.ui.file_card import FileCards
+
+            self.file_cards = FileCards(self.window(), lambda: self.browse.ctx.settings.task_cards, self.file_facts)
+            self.files.cards = self.file_cards
+            self.files.tree.task_cards = self.file_cards
+            self.at_hand.file_cards = self.file_cards
+        return self.file_cards
+
+    def file_facts(self, key: str):
+        rows, _lists = self.gathered()
+        r = file_list.find(rows, key)
+        return file_list.card_facts(r, self.browse.pages()) if r is not None else None
+
+    def _at_hand_row(self, href: str) -> file_list.FileRow | None:
+        if not href.startswith("wsfile:"):
+            return None
+        rows, _lists = self.gathered()
+        return file_list.find(rows, href.removeprefix("wsfile:"))
+
+    def _at_hand_menu(self, href: str, at: QPoint) -> bool:
+        """A right-click on a file in At hand (decision 1325): Files' menu for it. False for anything else."""
+        r = self._at_hand_row(href)
+        if r is None:
             return False
-        menu = QMenu(self)
+        menu = self.files.row_menu(r)
         try:
-            file_menu.add_lines(menu, self.browse, file_menu.of_work_host(self.host), targets, self.here)
             self.host.run_menu(menu, at)
         finally:
             menu.deleteLater()
         return True
 
+    def _at_hand_drag(self, href: str):
+        r = self._at_hand_row(href)
+        return self.files.drag_mime(r) if r is not None else None
+
     # ---- picking ----
     def pick(self, task_id: str) -> None:
         """A click in the chain (664): a parent's notes read in the middle, a subtask's edited there (684), this task back.
-        The resources and Dates gather what's picked (700)."""
+        The pages, At hand and Dates gather what's picked (700)."""
         m = self.browse.model()
         if task_id not in m.tasks:
             return
         self.pane.notes.save_now()
         self._left_notes()
+        self.came_from_pages.clear()  # a page left for a meeting's notes isn't gone back to once another task is picked
         if task_id != self.picked:  # Show every change isn't kept: the card is another task's now (decision 902)
             self.state.every_change = False
         self.picked, self.meeting, self.editing = task_id, "", ""
@@ -740,8 +889,11 @@ class Workspace(QWidget):
                           "Alt+Left comes back to this task's.")
 
     def back(self) -> None:
-        """Alt+Left, or Back to this task's notes: this task picked again; or, after a double-click on its own lines in the
-        project's notes or All notes (release 5.202, decision 899), back to those notes where they were."""
+        """Alt+Left, or Back to this task's notes: first the page a link came from (release 5.275, decision 1317); then this
+        task picked again; or, after a double-click on its own lines in the project's notes or All notes (release 5.202,
+        decision 899), back to those notes where they were."""
+        if self._back_to_page():
+            return
         if self.came_from_notes is not None and self.picked == self.here and not self.meeting:
             mode, scroll = self.came_from_notes
             self.pane.notes.save_now()
@@ -912,7 +1064,7 @@ class Workspace(QWidget):
     def set_inner(self, on: bool) -> None:
         """Include inner projects ticked or not (release 5.222, the project plan's decision 986; *Claude's call*: kept per
         task in the workspace's own key, ``ws.INNER_KEY``, beside the notes' switch's): on, the notes, Dates and the
-        resources gather the projects below as they did before; off, each is one folded entry in the notes."""
+        pages gather the projects below as they did before; off, each is one folded entry in the notes."""
         self.pane.notes.save_now()
         self.state.inner_projects = on
         self.state.inner_open = set()
@@ -1263,12 +1415,17 @@ class Workspace(QWidget):
             if rest not in b.model().tasks:
                 return
             self.pane.notes.save_now()
+            if self.page != "notes":
+                self.came_from_pages[:] = [(self.page, href, True)]  # from At hand on another page: Alt+Left goes back there
             self.meeting = rest
             self.render()
-            self.host.say(f"Reading the notes of {b.model().task(rest).title} in place. Alt+Left comes back to this task's notes.")
-        elif kind == "wsfold":
-            self.folded.symmetric_difference_update({rest})
-            self.draw_resources()
+            self.show_page("notes")
+            back = "the page you were on" if self.came_from_pages else "this task's notes"
+            self.host.say(f"Reading the notes of {b.model().task(rest).title} in place. Alt+Left comes back to {back}.")
+        elif kind == "wsfile":  # At hand's file: opened as Files' Enter opens it (decision 1325)
+            r = self._at_hand_row(href)
+            if r is not None:
+                self.files.open_row(r)
         elif kind == "wsclosed":
             self.show_closed = not self.show_closed
             self._draw_chain(b.model(), b.pages(), b.today())
@@ -1326,11 +1483,8 @@ class Workspace(QWidget):
         self.host.show_elsewhere("task", self.here)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
-        """Esc in the search box clears it (679), and only then closes the window. On the page being written in, the rest
-        of a double-click whose click wrote is that click's (release 5.269, ``_eats_click``)."""
-        if watched is self.search and event.type() == event.Type.KeyPress and event.key() == Qt.Key.Key_Escape and self.search.text():
-            self.search.clear()
-            return True
+        """On the page being written in, the rest of a double-click whose click wrote is that click's (release 5.269,
+        ``_eats_click``). (Esc in a page's filter box clears it, and only then closes the window: the page's own.)"""
         if watched is self.pane.notes.viewport() and self._eats_click(event):
             return True
         return super().eventFilter(watched, event)
@@ -1356,7 +1510,8 @@ class Workspace(QWidget):
     def text(self) -> str:
         """What it shows, as words, for the tests."""
         parts = [self.title.text(), self.facts.text(), self.chain.text(), self.card.text(),
-                 self.pane.of_label.text(), self.pane.banner.text(), self.pane.text(), self.resources.toPlainText()]
+                 self.pane.of_label.text(), self.pane.banner.text(), self.pane.text(), self.tabs.text(), self.files.text(),
+                 self.emails.text(), self.meetings_page.text(), self.decisions.text(), self.at_hand.toPlainText()]
         parts += [f"{r.day} {r.kind} {r.words}" for r, _ in self.dates.shown.values()]
         return "\n".join(x for x in parts if x)
 

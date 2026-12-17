@@ -665,22 +665,25 @@ class SettingsView(QWidget):
     def _build_today(self, lay) -> None:
         """Today (release 5.127, the cold-eyes plan's decisions 491 and 494): the switch for today's meetings from Outlook, on
         by default, and the meeting links, each with Remove. Since release 5.218 (the design workspace's
-        docs/mods/card-and-now-plan.md, decision 945) the switch for a task's card too, which began in the Today side panel."""
+        docs/mods/card-and-now-plan.md, decision 945) the switch for a task's card too, which began in the Today side panel,
+        and since release 5.275 (decision 1326) for a file's card in a work window too."""
         from docrepo.ui.today_meetings import MeetingLinks
 
         self.meetings_on = QCheckBox("Show today's meetings from Outlook")
         self.meetings_on.setToolTip("Today's first group, and the Today side panel's first line. Off, DocRepo doesn't read the calendar")
-        self.cards_on = QCheckBox("Show a task's card when the pointer rests on it")
-        self.cards_on.setToolTip("In the lists, on the Priorities board, in a work window's chain and in the Today side panel. Off, "
-                                 "each shows its tooltip instead")
+        self.cards_on = QCheckBox("Show a card when the pointer rests on a task or a file")
+        self.cards_on.setToolTip("In the lists, on the Priorities board, in a work window's chain, Files and At hand, and in the Today "
+                                 "side panel. Off, each shows its tooltip instead")
         self.meeting_links = MeetingLinks(self.ctx, self.message)
         self._card(lay, "Today", [
             ("Today's meetings", "Today's first group lists today's appointments in your Outlook calendar: each one's time, subject and "
                                  "place, and, once it's linked, how many are on its agenda, with Agenda and Meeting notes. DocRepo only "
                                  "reads the calendar, never its attendees or words, and never starts Outlook to do it.", self.meetings_on),
-            ("Task cards", "Rest the pointer on a task, in a list, on the Priorities board, in a work window's chain or in the Today "
-                           "side panel widened, and a card beside it says its project, what it's under, its state, its latest "
-                           "updates and its next dates. Off, each shows its tooltip, as before the card.", self.cards_on),
+            ("Cards", "Rest the pointer on a task, in a list, on the Priorities board, in a work window's chain or in the Today "
+                      "side panel widened, and a card beside it says its project, what it's under, its state, its latest updates "
+                      "and its next dates. Rest it on a file in a work window's Files or At hand, and its card says what it is, "
+                      "where it came from, when you last opened it and its older versions. Off, each shows its tooltip, as before "
+                      "the card.", self.cards_on),
             ("Meeting links", "Each appointment's subject you've linked, and the meeting task or person it's linked to: it's linked "
                               "each time it's on your calendar. Remove forgets a link at once.", QWidget()),
             (None, "", self.meeting_links),

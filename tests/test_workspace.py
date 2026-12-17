@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from docrepo import edits, tasks, waits
+from docrepo import edits, file_list, tasks, waits
 from docrepo import workspace as ws
 from docrepo.detail import Pages
 from docrepo.model import Model
@@ -285,15 +285,20 @@ def test_a_meeting_row_reads_its_notes_in_the_workspace(sample_root, work):
     assert rows[0].second.startswith("made Rig the east cell first")
 
 
-def test_the_search_narrows_marks_and_counts(sample_root, work):
-    m = model(sample_root)
+def test_a_pages_filter_matches_words_anywhere_in_a_row(sample_root, work):
     found = ws.resources(pages(sample_root), work.crane)
-    html = ws.resources_html(m, found, work.crane, "kickoff", set())
-    text = plain(html)
-    assert "Meetings 1 of 2" in text and "Links" not in text and "Decisions" not in text
-    assert '<span class="mark">kickoff</span>' in html
     assert ws.matches(found["links"][0], ["crane", "booking"]) and not ws.matches(found["links"][0], ["kickoff"])
-    assert "Nothing here has" in plain(ws.resources_html(m, found, work.crane, "zebra", set()))
+    assert [r.name for r in found["meetings"] if ws.matches(r, ws.words_of("kickoff"))] == ["Cooling tower kickoff"]
+
+
+def test_each_page_has_its_commands():
+    # Release 5.275 (decision 1317): Resources' sections' commands, at each page's top right.
+    assert 'href="tmail:T9"' in ws.page_commands("T9", "emails")
+    meetings = plain(ws.page_commands("T9", "meetings"))
+    assert meetings == "Discussion or meeting"
+    assert plain(ws.page_commands("T9", "meetings", meeting=True)).split() == ["Add", "summary…", "Add", "transcript…", "Discussion",
+                                                                               "or", "meeting"]
+    assert 'href="copydecisions:T9"' in ws.page_commands("T9", "decisions") and ws.page_commands("T9", "files") == ""
 
 
 def test_a_rows_whose_counts_in_the_search(sample_root, work):
@@ -301,11 +306,13 @@ def test_a_rows_whose_counts_in_the_search(sample_root, work):
     assert [r.name for r in ws.filtered(found, "fan lift")["links"]] == ["Crane vendor's booking page"]  # on Crane for the fan lift
 
 
-def test_a_folded_section_shows_only_its_head(sample_root, work):
-    m = model(sample_root)
-    found = ws.resources(pages(sample_root), work.crane)
-    html = ws.resources_html(m, found, work.crane, "", {"meetings"})
-    assert "Cooling tower kickoff" not in html and 'href="wsfold:meetings"' in html
+def test_at_hand_lists_its_groups_or_says_what_shows_there():
+    # Release 5.275 (decision 1325): each group's name and count, then a line a row, its name cut by ``fit``.
+    rows = [file_list.HandRow("wsfile:doc:D1", "ft:sheet", "Tie-in list rev C.xlsx", "today", "On Crane for the fan lift", "doc:D1")]
+    html = ws.at_hand_html([("Pinned", rows)], fit=lambda name: name[:8] + "…")
+    assert "Pinned" in plain(html) and "1" in plain(html) and 'href="wsfile:doc:D1"' in html and "Tie-in l…" in html
+    assert 'title="On Crane for the fan lift"' in html and "today" in plain(html)
+    assert plain(ws.at_hand_html([])) == ws.AT_HAND_EMPTY
 
 
 def test_whose_chip_says_above_or_under(sample_root, work):

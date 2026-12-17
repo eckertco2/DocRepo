@@ -202,7 +202,7 @@ def test_ctrl_k_is_the_palette_on_its_task(setup, monkeypatch):
     cmds = win.palette_commands()
     names = [c.name for c in cmds]
     assert "Find in this view" not in names and "Show or hide the views" not in names
-    assert "Search its resources" in names and "Close this work window" in names
+    assert "Filter this page" in names and "Close this work window" in names
     edited: list = []
     monkeypatch.setattr(browse, "edit_task", lambda task_id, more=False, parent=None: edited.append(task_id))
     next(c for c in cmds if c.group == "Task" and c.key == "E").run()
@@ -212,12 +212,16 @@ def test_ctrl_k_is_the_palette_on_its_task(setup, monkeypatch):
     assert browse.isVisible() and browse.view == "agenda"
 
 
-def test_ctrl_f_is_its_own_search_box(setup):
+def test_ctrl_f_is_the_page_shown_filter_box(setup):
     browse, work = setup
     win = open_(browse, work.crane)
-    win.workspace.search.setText("kickoff")
+    w = win.workspace
+    shortcut(win, "Ctrl+F").activated.emit()  # on Notes: Files' filter (release 5.275, decision 1317)
+    assert w.page == "files" and w.stack.currentWidget() is w.files
+    w.show_page("meetings")
+    w.meetings_page.filter.setText("kickoff")
     shortcut(win, "Ctrl+F").activated.emit()
-    assert win.workspace.search.selectedText() == "kickoff"
+    assert w.page == "meetings" and w.meetings_page.filter.selectedText() == "kickoff"
 
 
 # ---- closing and staying current (decision 1008) ----

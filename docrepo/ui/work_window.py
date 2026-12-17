@@ -7,12 +7,13 @@ to 1008): a task laid out for doing the work, in a window of its own, beside the
   771 retire for the workspace).
 - **Where it opens** (967): one size and place for every task's window, ``work_window_geometry``, kept when one closes;
   1280 × 860 the first time, centred on the monitor the pointer is on. One opened while another is open sits 32 px down
-  and right of the last one opened. Esc closes it (in the search box the first Esc clears it; in a day being typed, the
-  first Esc leaves the day), and so do Ctrl+W and the title bar.
+  and right of the last one opened. Esc closes it (in a page's filter box the first Esc clears it; in a day being typed,
+  the first Esc leaves the day), and so do Ctrl+W and the title bar.
 - **Its own keys** (968): N, T, U, A, E, D, M, O, W, Shift+W and Ctrl+K act on its own task, the one the bar acts on (the
   task, or the subtask being edited in it, 684), never on the browse window's selection, which it never changes. W on a
-  subtask opens that subtask's window. Ctrl+F is its own search box, F5 reads docs.db again, F1 shows the keys, and
-  Ctrl+Shift+F brings the browse window forward with Search everything.
+  subtask opens that subtask's window. Ctrl+F is the page shown's filter box (since release 5.275, decision 1317; Files'
+  on Notes), Alt+1 to Alt+5 show its pages, F5 reads docs.db again, F1 shows the keys, and Ctrl+Shift+F brings the browse
+  window forward with Search everything.
 - **The window** (1006): its title is its task's, kept as the task's title changes; it shows in Windows' taskbar. Its
   message line and Undo are its own (the browse window's toast); its dialogs, menus and the task card on its chain's tiles
   are its own (the card arms while it's the active window, ``BrowseCards(browse, window=...)``).
@@ -284,10 +285,9 @@ class WorkWindow(QWidget):
         current_ui.add_to_now(self.browse, task, tell=self.host.tell)
 
     def find(self) -> None:
-        """Ctrl+F: its own search box, over its resources (decision 968)."""
-        box = self.workspace.search
-        box.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        box.selectAll()
+        """Ctrl+F: the page shown's filter box (decision 968; since release 5.275, decision 1317, a page's own, Files' on
+        Notes)."""
+        self.workspace.find()
 
     def search_everything(self) -> None:
         """Ctrl+Shift+F: the browse window forward with Search everything, as Find files' search does (decision 968)."""
@@ -321,7 +321,7 @@ class WorkWindow(QWidget):
             elif c.key == "F1":
                 c = replace(c, run=self.show_keys)
             out.append(c)
-        out += [Command("", "Search its resources", self.find, "Ctrl+F"), Command("", "Close this work window", self.close, "Ctrl+W")]
+        out += [Command("", "Filter this page", self.find, "Ctrl+F"), Command("", "Close this work window", self.close, "Ctrl+W")]
         return out
 
     def open_palette(self) -> None:
