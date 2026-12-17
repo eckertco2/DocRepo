@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Fifth train of 2026-12-17
 
-Releases 5.277 to 5.279, built and waiting for the owner's word to commit, merge and push (decision 1041): releases C, D and E of the file navigation plan (the design workspace's `docs/mods/file-navigation-plan.md`), a conversation as a tree on the work window's Emails page, the task page's files and links as the work window's Files page has them, and Find files' files as the Files page has them. No schema change (docs.db stays at 36), no new setting, no new package; one new term, **Branch**, and **Conversation**'s words on where it's read; version 5.279.
+Releases 5.277 to 5.279 together, pushed to GitHub on Thursday 2026-12-17 at the owner's word ("Yes, ship all three"), after the fourth train of 2026-12-17 (5.276): releases C, D and E of the file navigation plan (the design workspace's `docs/mods/file-navigation-plan.md`), a conversation as a tree on the work window's Emails page, the task page's files and links as the work window's Files page has them, and Find files' files as the Files page has them. A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 36), no new setting, no new package; one new term, **Branch**, and **Conversation**'s words on where it's read; version 5.279.
 
 | Release | Date | What |
 |---|---|---|
@@ -21,6 +21,7 @@ Release 5.276 alone, pushed to GitHub on Thursday 2026-12-17 at the owner's word
 | Release | Date | What |
 |---|---|---|
 | 5.276 | 2026-12-17 | Fixes to meeting processing from the owner's corporate test of 5.267 (the design workspace's `docs/mods/meeting-processing-plan.md`, decisions 1358 and 1359). A quote in the meeting record that differs from its turn only in its marks is found now, so `meeting-keep` no longer refuses the record for it: its words in the same order, each whole, with case, spaces and every mark between them aside, curly or straight (’ for ', a dash, a full stop inside the closing quote mark), but a number's own marks as written (3.5 isn't found in 3-5 or 35). The sorter's quotes are matched the same way, in `sort-check` and the sort applied. A plain `kb meeting` now reads the transcript you confirmed while the meeting has it, not the newest, and says when a newer one is there (`--transcript` names it), so a transcript added after confirming no longer retires the clean transcript at every run, with confirming again confirming the older one; `--check` and `meeting-keep` read the same one. `kb meeting`'s next step names `--confirm-as-proposed`, and `--check` says it under a normalize file that isn't confirmed yet. |
+
 ## Third train of 2026-12-17
 
 Release 5.273 alone, pushed to GitHub on Thursday 2026-12-17 at the owner's word ("Yes, ship it"), after the second train of 2026-12-17 (5.275): Activity with No grouping, the owner's ask of 2026-12-16 (the design workspace's `docs/mods/activity-flat-plan.md`). No schema change (docs.db stays at 36), no new setting, no new package, no new term; version 5.275, the higher number, which went out first.
