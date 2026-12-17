@@ -11,8 +11,15 @@ its documents can be found and opened in seconds from the keyboard. It opens fro
   updates, and subtasks as you type, with the best match already chosen, so Enter opens it. The kinds, with their
   counts, Type, Date, From, and View (group by, sort, density) narrow and arrange it; typed filters (``type:pdf``)
   turn into chips. With nothing typed, Overview shows Pinned, Recent and Latest updates.
+- **The Files tab** (release 5.279, the design workspace's ``docs/mods/file-navigation-plan.md``, release E, decision
+  1360): the work window's Files table (``work_files.FilesPage``, through ``task_view_files``) in place of the list, one
+  line a file, for the outline's branch: the kind chips in place of Type, Group and Sort shared with the work window in
+  place of View, the table's right-click menu and drags. Date, From and typed filters narrow it by each file's record. While
+  searching it lists what's found under one head, Found, the best match first and chosen, the second tier's finds below,
+  then the links with no record whose words match. The other tabs keep the list.
 - **The preview (right):** the chosen record's facts and text, the lines that matched while searching, and its actions:
-  Open, Show in File Explorer, Copy path and Pin. A note opens at its block on its task page.
+  Open, Show in File Explorer, Copy path and Pin. A note opens at its block on its task page. On the Files tab it follows
+  the table's row; a link with no record shows its name, its second line, its address and its task.
 - **Dragging out** (release 5.243, decision 1081): a file's row drags into another program as a copy (``file_drag``);
   this window doesn't take its own rows' drags back.
 
@@ -36,9 +43,10 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySe
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabBar, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from docrepo import db, file_edits, finder, opener, overview, pins, task_tile
+from docrepo import db, file_edits, file_list, finder, opener, overview, pins, task_tile
 from docrepo import task_view_pages as pages
 from docrepo.captures import capture_folder
+from docrepo.file_list import FileRow
 from docrepo.overview import KIND_NAMES, KINDS, SOURCE_NAMES, SOURCES, TYPE_NAMES, TYPE_ORDER, Record
 from docrepo.search import extracted_text
 from docrepo.ui import tokens
@@ -50,8 +58,9 @@ from docrepo.ui.page_view import PageView
 from docrepo.ui.result_list import ResultList, Row
 from docrepo.ui.save_link import SaveLinkZones
 from docrepo.ui.state_menu import UndoButton
-from docrepo.ui import file_drag, file_menu, t_mails
+from docrepo.ui import file_drag, file_menu, t_mails, task_view_files, work_files
 from docrepo.ui.style import page_css
+from docrepo.ui.tree_view import HEAD_ROLE, KEY_ROLE
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +76,9 @@ TAB_NAMES = dict(KIND_NAMES)
 DEFAULT_GROUP = {"file": "date", "email": "date", "note": "date"}
 GROUPS = (("date", "Date added"), ("task", "Subtask"), ("type", "Type"), ("source", "Source"), ("none", "None"))
 SORTS = (("", "Best match, or newest first"), ("old", "Oldest first"), ("name", "Name"), ("used", "Last opened"), ("type", "Type"))
+#: The Files tab's table's line when nothing has the words typed (release 5.279): while the files' text is searched, then after.
+SEARCHING_TEXT = "No names match. Searching the files' text…"
+NOTHING_IN_TABLE = "No file here has those words. Esc clears them; Esc again, the filters and the chip."
 #: How many of each kind All shows while searching, before Show all.
 CAPS = {"file": 8, "email": 5, "note": 5, "task": 5}
 NARROW, WIDE = 900, 1100
@@ -162,6 +174,13 @@ class TaskView(QWidget):
         self.searched_ms = 0.0
         self._token = 0
         self._jobs: list[_Job] = []
+        # The Files tab's table (release 5.279, decision 1360): its rows for the branch, those the filters keep, and while
+        # searching, those found (in the search's order) and each file record's hit.
+        self.table = task_view_files.TableRows()
+        self.table_kept: list[FileRow] = []
+        self.table_found: list[FileRow] | None = None
+        self.table_hits: dict[str, finder.Hit] = {}
+        self.file_ids: set[str] = set()
         self._build()
         self._keys()
         self._second_timer = QTimer(self, singleShot=True, interval=150, timeout=self._start_second)
@@ -280,6 +299,12 @@ class TaskView(QWidget):
         self.empty = _page()
         self.empty.anchorClicked.connect(self.on_link)
         self.stack.addWidget(self.empty)
+        # The Files tab's table (release 5.279, decision 1360), made once and kept: the preview follows its row.
+        self.files = task_view_files.make_page(self)
+        self.files.tree.picked.connect(lambda _key: self._preview_timer.start())
+        self.files.chips.picked.connect(lambda _kind: self._table_shown())
+        self.files.tree.installEventFilter(self)
+        self.stack.addWidget(self.files)
         mv.addWidget(self.stack, 1)
         self.split.addWidget(mid)
         self.preview = QWidget(objectName="tvPreview")
@@ -405,6 +430,8 @@ class TaskView(QWidget):
         self.records = overview.build(m, self.ctx.data_root, self.task_id, texts)
         self.by_key = {(r.kind, r.id): r for r in self.records}
         files = [r.id for r in self.records if r.kind == "file"]
+        self.file_ids = set(files)
+        self.table.forget()
         self.pinned = pins.pins_of(self.conn, self.task_id)
         self.used = pins.uses_of(self.conn, files)
         self.last_used = pins.last_uses(self.conn)
@@ -610,6 +637,8 @@ class TaskView(QWidget):
         self.list.set_rows(rows, index)
         if keep:
             self.list.verticalScrollBar().setValue(scroll)
+        if self.on_table():
+            self._draw_table(keep)
         self._empty_state(rows)
         self._chips()
         self._count_line()
@@ -621,13 +650,101 @@ class TaskView(QWidget):
             self.say("")
 
     def chosen_record(self) -> Record | None:
+        if self.on_table():
+            row = self.chosen_row()
+            return self.by_key.get(("file", row.document)) if row is not None and row.document else None
         i = self.list.current()
         return self.list.rows[i].record if 0 <= i < len(self.list.rows) else None
+
+    def chosen_row(self) -> FileRow | None:
+        """The table's row chosen, a folded version's too, or None."""
+        t = self.files.tree
+        return t.row_of(t.currentItem())
+
+    def _draw_table(self, keep: bool) -> None:
+        """The table drawn for what's chosen: Group and Sort as last picked here or in a work window (shared, decision
+        1360); while searching, what's found. ``keep`` keeps the row chosen and the scroll; else the first row is chosen."""
+        page = self.files
+        page.group, page.sort = work_files.read_view(self.conn)
+        page.say_view()
+        page.nothing_found = SEARCHING_TEXT if self.second_busy else NOTHING_IN_TABLE
+        found = self.table_found
+        opened = file_list.opened_by(found, self.table_hits) if found is not None else None
+        page.show(self.table_kept, self.table.pages, found=found, opened=opened, keep=keep)
+
+    def _table_shown(self) -> None:
+        """A chip picked in the table: the table stays, its own line under the chips when nothing's left, and the preview
+        follows the row chosen."""
+        self._empty_state([])
+        self.show_preview()
+
+    def _table_step(self, n: int) -> None:
+        """Up and Down (Page Up and Page Down by 8) in the search box move the table's row chosen, over its files only."""
+        t = self.files.tree
+        shown = [i for i in t.items() if i.data(0, KEY_ROLE) is not None and i.data(0, HEAD_ROLE) is None and work_files.shown(i)]
+        if not shown:
+            return
+        current = t.currentItem()
+        at = next((x for x, i in enumerate(shown) if i is current), -1)
+        item = shown[max(0, min(len(shown) - 1, at + n))] if at >= 0 else shown[0]
+        t.setCurrentItem(item)
+        t.scrollToItem(item)
+
+    def _choose_document(self, document: str) -> None:
+        """A file's row chosen in the table by its document, a folded version's too (the header's and preview's links). The
+        filters (Date, From and the typed ones) are cleared first when they leave it out, and a kind chip that hides it."""
+
+        def row_of(rows: list[FileRow]) -> tuple[FileRow, FileRow] | None:
+            return next(((r, row) for r in rows for row in (r, *r.older) if row.document == document), None)
+
+        found = row_of(self.files.rows)
+        if found is None and self.filters.count() and row_of(self.table.get(self, self.scope)) is not None:
+            self.filters.clear()
+            self.refresh()
+            found = row_of(self.files.rows)
+        if found is None:
+            return
+        head, row = found
+        if self.files.kind and head.chip != self.files.kind:
+            self.files.kind = ""
+            self.refresh()
+        self.files.tree.select_key(("file", row.key))
+        self.show_preview()
+
+    def files_changed(self) -> None:
+        """The table pinned or used a file (release 5.279): the pins and uses read again, and everything drawn again keeping
+        the row chosen."""
+        self.pinned = pins.pins_of(self.conn, self.task_id)
+        self.last_used = pins.last_uses(self.conn)
+        self.refresh(keep=True)
+
+    def on_table(self) -> bool:
+        """Whether the Files tab is chosen, which shows the table (release 5.279, decision 1360)."""
+        return self.kind == "file"
+
+    def table_rows(self) -> list[FileRow]:
+        """The table's rows: the outline's branch's files and links, each once, versions folded; with a Date, From or typed
+        filter set, those whose record it keeps (a row with no record, only with none set)."""
+        rows = self.table.get(self, self.scope)
+        if not self.filters.count():
+            return rows
+        out = []
+        for r in rows:
+            rec = self.by_key.get(("file", r.document)) if r.document else None
+            if rec is not None and self.keep(rec):
+                out.append(r)
+        return out
+
+    def _table_count(self, n: int) -> None:
+        """The Files tab counts the table's rows, folded versions not counted; All, the tabs after it."""
+        self.counts["file"] = n
+        self.counts["all"] = sum(self.counts.get(k, 0) for k in KINDS)
 
     def rows(self) -> list[Row]:
         words, neg = finder.terms(self.query)
         scoped = self.in_scope()
         kept = [r for r in scoped if self.keep(r)]
+        self.table_kept = self.table_rows()
         if words:
             start = time.perf_counter()
             hits = finder.find(kept, words, neg, bonus=self.bonus)
@@ -636,8 +753,20 @@ class TaskView(QWidget):
             allowed = {id(r) for r in kept}
             second = [h for h in second if id(h.record) in allowed]
             self.counts = overview.counts([h.record for h in [*hits, *second]])
-            return self.result_rows(hits, second, words)
+            self.table_hits = {}
+            for h in [*hits, *second]:
+                if h.record.kind == "file":
+                    self.table_hits.setdefault(h.record.id, h)
+            # the second tier's finds after the rows with no record, so they arrive below and nothing above them moves
+            self.table_found = file_list.found(self.table_kept, [h.record.id for h in hits if h.record.kind == "file"], words, neg,
+                                               recorded=self.file_ids, later=[h.record.id for h in second if h.record.kind == "file"])
+            self._table_count(len(self.table_found))
+            return [] if self.on_table() else self.result_rows(hits, second, words)
+        self.table_found, self.table_hits = None, {}
         self.counts = overview.counts(kept)
+        self._table_count(len(self.table_kept))
+        if self.on_table():
+            return []
         if self.is_overview():
             return self.overview_rows(scoped)
         kind = "file" if self.kind == "all" else self.kind
@@ -669,8 +798,8 @@ class TaskView(QWidget):
         latest = overview.latest(scoped)
         if latest:
             out += [Row("head", label="Latest updates"), *(self._item(r) for r in latest)]
-        if files:
-            out.append(Row("more", label=f"Show all {len(files)} files", more="file"))
+        if self.counts.get("file"):  # the Files tab's table, one line a file (release 5.279)
+            out.append(Row("more", label=f"Show all {self.counts['file']} files", more="file"))
         return out
 
     def kind_rows(self, kind: str, recs: list[Record]) -> list[Row]:
@@ -741,7 +870,12 @@ class TaskView(QWidget):
         return sorted(hits, key=lambda h: order[id(h.record)])
 
     def _empty_state(self, rows: list[Row]) -> None:
-        if rows:
+        if self.on_table() and self.table_kept:
+            # the Files tab's table (release 5.279) whenever the branch has files, whatever a chip or a search leaves: its
+            # chips stay, and its own line says when nothing's left; this page only when the branch has none
+            self.stack.setCurrentIndex(2)
+            return
+        if rows and not self.on_table():
             self.stack.setCurrentIndex(0)
             return
         words, _ = finder.terms(self.query)
@@ -789,6 +923,11 @@ class TaskView(QWidget):
         self.chips.setVisible(bool(chips))
 
     def _buttons(self) -> None:
+        # On the Files tab the table's kind chips do Type's work, and its Group and Sort View's (decision 1360).
+        on = self.on_table()
+        for b in (self.type_button, self.view_button):
+            if b.isHidden() != on:
+                b.setVisible(not on)
         f = self.filters
         self.type_button.setText(f"Type: {TYPE_NAMES.get(next(iter(f.types)), '')}" if len(f.types) == 1 else f"Type: {len(f.types)}" if f.types else "Type")
         self.date_button.setText("Date: set" if f.since or f.before else "Date")
@@ -861,8 +1000,10 @@ class TaskView(QWidget):
         QGuiApplication.processEvents()
 
     def show_type(self, file_type: str) -> None:
-        """Show only one type of file, such as "link" from the task page's Links group (release 5.67)."""
-        self.filters.types = {file_type}
+        """Show only one type of file, such as "link" from the task page's Links group (release 5.67): since release 5.279
+        (decision 1360) the Files tab with that type's chip picked, rather than a Type filter."""
+        self.kind = "file"
+        self.files.kind = file_list.KIND_OF.get(file_type, "")
         self.refresh()
 
     def focus_box(self) -> None:
@@ -874,15 +1015,18 @@ class TaskView(QWidget):
         if self.query:
             self.box.clear()
             self.query, self.second, self.second_busy = "", None, False
-        elif self.filters.count() or self.scope != self.task_id or self.kind != "all":
+        elif self.filters.count() or self.scope != self.task_id or self.kind != "all" or self.files.kind:
             self.filters.clear()
             self.scope, self.kind = self.task_id, "all"
+            self.files.kind = ""  # the table's kind chip too (release 5.279)
         self.refresh()
         self.box.setFocus()
 
     def clear_filters(self) -> None:
+        """Ctrl+Backspace and Clear all: the filters, the scope and the table's kind chip (release 5.279)."""
         self.filters.clear()
         self.scope = self.task_id
+        self.files.kind = ""
         self.refresh()
 
     def set_kind(self, kind: str) -> None:
@@ -912,14 +1056,23 @@ class TaskView(QWidget):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         if event.type() != QEvent.Type.KeyPress:
             return super().eventFilter(watched, event)
+        if watched is self.files.tree:
+            return self._table_key(event) or super().eventFilter(watched, event)
         k, mods = event.key(), event.modifiers()
         ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
         shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        table = self.on_table()
         if k in (Qt.Key.Key_Down, Qt.Key.Key_Up):
-            self.list.step(("next group" if k == Qt.Key.Key_Down else "previous group") if ctrl else (1 if k == Qt.Key.Key_Down else -1))
+            if table:
+                self._table_step(1 if k == Qt.Key.Key_Down else -1)
+            else:
+                self.list.step(("next group" if k == Qt.Key.Key_Down else "previous group") if ctrl else (1 if k == Qt.Key.Key_Down else -1))
             return True
         if k in (Qt.Key.Key_PageDown, Qt.Key.Key_PageUp):
-            self.list.step(8 if k == Qt.Key.Key_PageDown else -8)
+            if table:
+                self._table_step(8 if k == Qt.Key.Key_PageDown else -8)
+            else:
+                self.list.step(8 if k == Qt.Key.Key_PageDown else -8)
             return True
         if k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.act("show" if ctrl else "open")
@@ -932,7 +1085,7 @@ class TaskView(QWidget):
             return True
         if watched is self.box:
             if k == Qt.Key.Key_Tab and not mods:
-                self.list.setFocus()
+                (self.files.tree if table else self.list).setFocus()
                 return True
             return super().eventFilter(watched, event)
         # The list: Home and End, Space for the preview, Ctrl+C for the path, and any other typing goes to the box.
@@ -954,9 +1107,35 @@ class TaskView(QWidget):
             return True
         return super().eventFilter(watched, event)
 
+    def _table_key(self, event) -> bool:
+        """The table's keys that are Find files' (release 5.279): Esc as in the list, Ctrl+C copies, and typing goes to the
+        search box. Space does nothing here: there's no file card in Find files. The rest are the table's own (Enter,
+        Ctrl+Enter, Ctrl+Shift+C, P, Right and Left, Up and Down)."""
+        k, mods = event.key(), event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        none = mods == Qt.KeyboardModifier.NoModifier
+        if k == Qt.Key.Key_Escape:
+            self.escape()
+            return True
+        if k == Qt.Key.Key_Space and none:
+            return True
+        if k == Qt.Key.Key_C and mods == Qt.KeyboardModifier.ControlModifier:
+            self.act("copy")
+            return True
+        if k == Qt.Key.Key_P and none:  # pins, as the table does
+            return False
+        text = event.text()
+        if text and text.isprintable() and not text.isspace() and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            self.box.setFocus()
+            self.box.insert(text)
+            self._typed(self.box.text())
+            return True
+        return False
+
     def cycle_panes(self, step: int) -> None:
-        """F6: the outline, the search box, the list, the preview's first action, as Windows' pane key does."""
-        panes = [w for w in (self.outline, self.box, self.list, self._first_action()) if w is not None and w.isVisible()]
+        """F6: the outline, the search box, the list (or the Files tab's table), the preview's first action, as Windows' pane
+        key does."""
+        middle = self.files.tree if self.on_table() else self.list
+        panes = [w for w in (self.outline, self.box, middle, self._first_action()) if w is not None and w.isVisible()]
         focus = QGuiApplication.focusObject()
         i = next((n for n, w in enumerate(panes) if w is focus or (isinstance(focus, QWidget) and w.isAncestorOf(focus))), -1)
         panes[(i + step) % len(panes)].setFocus()
@@ -966,6 +1145,9 @@ class TaskView(QWidget):
 
     # ================= the preview =================
     def show_preview(self) -> None:
+        if self.on_table():
+            self._table_preview()
+            return
         i = self.list.current()
         row = self.list.rows[i] if 0 <= i < len(self.list.rows) else None
         r = row.record if row else None
@@ -978,6 +1160,36 @@ class TaskView(QWidget):
         slips = row.slips if row else ()
         self.preview_page.setHtml(pages.preview(self.model(), r, self.today(), words, slips, text, self.last_used.get(r.id), r.id in self.missing))
         self._preview_buttons(self._actions_for(r))
+
+    def _table_preview(self) -> None:
+        """The preview of the table's row chosen: its record's, as the list's (the lines that matched included); a row with
+        no record, its name, second line, address and task (release 5.279)."""
+        words, _ = finder.terms(self.query)
+        row = self.chosen_row() if self.stack.currentIndex() == 2 else None
+        r = self.by_key.get(("file", row.document)) if row is not None and row.document else None
+        if r is not None:
+            hit = self.table_hits.get(r.id)
+            self.preview_page.setHtml(pages.preview(self.model(), r, self.today(), words, hit.slips if hit else (), self.text_of(r),
+                                                    self.last_used.get(r.id), r.id in self.missing))
+            self._preview_buttons(self._actions_for(r))
+        elif row is not None:
+            self.preview_page.setHtml(pages.row_preview(self.model(), row, words))
+            self._preview_buttons(self._row_actions(row))
+        else:
+            self.preview_page.setHtml(pages.preview(self.model(), None, self.today(), words))
+            self._preview_buttons([])
+
+    @staticmethod
+    def _row_actions(row: FileRow) -> list[tuple[str, str, bool, str]]:
+        """A row with no record's buttons: a link's Open and Copy link; Pin when DocRepo keeps it."""
+        if row.is_link:
+            out = [("Open link", "open", True, "Enter: in your default browser"), ("Copy link", "copylink", False, "Ctrl+Shift+C")]
+        else:
+            out = [("Open", "open", True, "Enter: in its own program"), ("Show in File Explorer", "show", False, "Ctrl+Enter"),
+                   ("Copy path", "copy", False, "Ctrl+Shift+C")]
+        if row.document:
+            out.append(("Unpin" if row.pinned else "Pin", "pin", False, "P, or Alt+P from the search box"))
+        return out
 
     def _preview_buttons(self, actions: list[tuple[str, str, bool, str]]) -> None:
         for n, b in enumerate(self.preview_buttons):
@@ -1019,6 +1231,9 @@ class TaskView(QWidget):
 
     # ================= actions =================
     def act(self, name: str, index: int | None = None) -> None:
+        if self.on_table():  # the table's row chosen, by the table's own actions (release 5.279)
+            self._act_on_row(name)
+            return
         i = self.list.current() if index is None else index
         if not 0 <= i < len(self.list.rows):
             return
@@ -1035,6 +1250,13 @@ class TaskView(QWidget):
             return
         if row.record is not None:
             self._act_on(name, row.record)
+
+    def _act_on_row(self, name: str) -> None:
+        row = self.chosen_row()
+        page = self.files
+        do = {"open": page.open_row, "show": page.show_row, "copy": page.copy_row, "copylink": page.copy_row, "pin": page.pin_row}.get(name)
+        if row is not None and do is not None:
+            do(row)
 
     def _act_on(self, name: str, r: Record) -> None:
         if r.kind == "task":
@@ -1098,12 +1320,15 @@ class TaskView(QWidget):
             else:
                 self.show_file(r, p.reason)
 
-    def show_file(self, r: Record, reason: str = "") -> None:
-        found = self.browse.reveal(Path(r.path))
+    def show_file(self, r: Record, reason: str = "", path: Path | None = None) -> None:
+        """The file in File Explorer, saying ``reason`` or that it was shown; a file that isn't there is marked missing.
+        ``path``: the table's row's own place (release 5.279), else the record's."""
+        where = path if path is not None else Path(r.path)
+        found = self.browse.reveal(where)
         self.use(r, "show")
         if found is False:
             self.missing.add(r.id)
-            self.say(f"{r.title} isn't at {opener.folder_of(r.path)} any more. File Explorer shows the nearest folder that's there.", error=True)
+            self.say(f"{r.title} isn't at {opener.folder_of(str(where))} any more. File Explorer shows the nearest folder that's there.", error=True)
             self.refresh(keep=True)
         else:
             self.missing.discard(r.id)
@@ -1219,6 +1444,9 @@ class TaskView(QWidget):
                 self.box.clear()
                 self.query, self.kind, self.scope, self.group, self.sort = "", kind, self.task_id, "none", None
                 self.refresh()
+                if self.on_table():
+                    self._choose_document(item)
+                    return
                 i = next((n for n, row in enumerate(self.list.rows) if row.record is r), None)
                 if i is not None:
                     self.list.choose(i)
@@ -1393,6 +1621,14 @@ class TaskView(QWidget):
         compact.setChecked(self.compact)
         compact.toggled.connect(lambda on: (setattr(self, "compact", on), self.refresh(keep=True)))
 
+    def _group_commands(self, command) -> list:
+        """The palette's Group by commands: on the Files tab the table's (Type, Subtask, Month or None, kept for every work
+        window too, release 5.279); elsewhere the list's."""
+        if self.on_table():
+            return [command("View", f"Group by {words.lower()}", lambda key=key: self.files.set_group(key))
+                    for key, words in work_files.GROUP_WORDS.items()]
+        return [command("View", f"Group by {label.lower()}", lambda key=key: (setattr(self, "group", key), self.refresh())) for key, label in GROUPS]
+
     def open_palette(self) -> None:
         from docrepo.ui.palette import Command, CommandPalette
 
@@ -1400,7 +1636,7 @@ class TaskView(QWidget):
                 Command("File", "Copy path", lambda: self.act("copy"), "Ctrl+Shift+C"), Command("File", "Pin or unpin", lambda: self.act("pin"), "P"),
                 Command("View", "Show or hide the preview", lambda: self.set_preview(not self.preview_wanted()), "Ctrl+Space"),
                 *(Command("View", f"Show {TAB_NAMES[k].lower()}", lambda k=k: self.set_kind(k), f"Ctrl+{i + 1}") for i, k in enumerate(TABS)),
-                *(Command("View", f"Group by {label.lower()}", lambda key=key: (setattr(self, "group", key), self.refresh())) for key, label in GROUPS),
+                *self._group_commands(Command),
                 Command("View", "Clear the filters", self.clear_filters, "Ctrl+Backspace"),
                 *(Command("Go to", self.model().task(t).title, lambda t=t: self.set_scope(t)) for t in overview.family(self.model(), self.task_id)[1:]),
                 Command("Go to", "Another task's Find files", self.go_to_task, "Ctrl+O"), Command("Go to", "The parent task's Find files", self.go_to_parent, "Alt+Up"),

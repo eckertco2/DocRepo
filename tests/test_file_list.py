@@ -221,3 +221,72 @@ def test_from_words(env):
     m = Model(conn)
     assert file_list.from_words(m.captures[dropped], None, False) == "a drop"
     assert file_list.from_words(None, None, True) == "saved on the task" and file_list.from_words(None, None, False) == ""
+
+
+# ---- Find files' search (release 5.279, file navigation's release E, decision 1360) ----
+def test_found_lists_the_hits_rows_in_their_order_each_once(env):
+    conn, f = env
+    rs = rows(conn, f)
+    assert names(file_list.found(rs, [f.pump, f.weld], ["curve"])) == ["Pump curve rev B.pdf", "Weld map.xlsx"]
+    assert names(file_list.found(rs, [f.weld, f.pump], ["map"])) == ["Weld map.xlsx", "Pump curve rev B.pdf"]
+    # a version's document brings its row, once, where the first of them was found
+    assert names(file_list.found(rs, [f.weld, f.rev_b_doc, f.rev_c, f.pump], [])) == ["Weld map.xlsx", "Tie-in list rev C.xlsx",
+                                                                                       "Pump curve rev B.pdf"]
+
+
+def test_a_version_found_opens_its_row(env):
+    conn, f = env
+    rs = rows(conn, f)
+    head = next(r for r in rs if r.name == "Tie-in list rev C.xlsx")
+    rev_a = head.older[1].document
+    assert file_list.found(rs, [rev_a], ["rev", "a"]) == [head]
+    assert file_list.opened_by(rs, [rev_a]) == {head.key}
+    assert file_list.opened_by(rs, [f.rev_c, f.pump]) == set()  # the newest itself found: its versions stay folded
+
+
+def test_rows_with_no_record_are_found_by_their_words(env):
+    conn, f = env
+    rs = rows(conn, f)
+    recorded = {r.document for r in rs if r.document} | {o.document for r in rs for o in r.older if o.document}
+    assert names(file_list.found(rs, [], ["booking"], recorded=recorded)) == ["Crane vendor's booking page"]
+    assert names(file_list.found(rs, [], ["wo-12"], recorded=recorded)) == ["Work order WO-12"]
+    # after the hits, below them; a row with a record isn't found by words, the search finds it
+    assert names(file_list.found(rs, [f.pump], ["booking"], recorded=recorded)) == ["Pump curve rev B.pdf", "Crane vendor's booking page"]
+    assert file_list.found(rs, [], ["piping"], recorded=recorded) == []
+    assert names(file_list.found(rs, [], ["piping"], recorded=recorded - {f.teams})) == ["Piping channel"]
+    # every word, and none left out
+    assert file_list.found(rs, [], ["work", "order"], ["wo-12"], recorded=recorded) == []
+    assert file_list.found(rs, [], ["booking", "zzqx"], recorded=recorded) == []
+    # not by the task it's on: a word of its title would find every link on it
+    assert "Crane for the fan lift" in {r.whose for r in rs}
+    assert file_list.found(rs, [], ["fan", "lift"], recorded=recorded) == []
+
+
+def test_the_second_tiers_finds_come_after_the_rows_with_no_record(env):
+    """So a row with no record that's chosen keeps its place when the second tier's finds arrive."""
+    conn, f = env
+    rs = rows(conn, f)
+    recorded = {r.document for r in rs if r.document}
+    first = names(file_list.found(rs, [f.pump], ["booking"], recorded=recorded))
+    assert first == ["Pump curve rev B.pdf", "Crane vendor's booking page"]
+    both = names(file_list.found(rs, [f.pump], ["booking"], recorded=recorded, later=[f.weld, f.pump]))
+    assert both == [*first, "Weld map.xlsx"]  # the pump curve, found by both, keeps its first place
+
+
+def test_rows_with_no_record_are_found_with_accents_folded():
+    """As ``finder.terms`` folds the words typed: "café" and "cafe" both find "Café vendor page"."""
+    from docrepo import finder
+
+    cafe = file_list.FileRow("url:https://cafe.example.com", "T1", "", "Reference", "link", "Links", "Café vendor page",
+                             address="https://cafe.example.com")
+    for typed in ("café", "cafe", "CAFÉ vendor"):
+        words, neg = finder.terms(typed)
+        assert file_list.found([cafe], [], words, neg) == [cafe], typed
+    assert file_list.found([cafe], [], *finder.terms("café -vendor")) == []
+
+
+def test_nothing_found(env):
+    conn, f = env
+    rs = rows(conn, f)
+    assert file_list.found(rs, [], ["zzqx"]) == [] and file_list.found(rs, ["D999999"], ["zzqx"]) == []
+    assert file_list.found([], [f.pump], ["pump"]) == []

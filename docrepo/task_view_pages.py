@@ -9,6 +9,7 @@ commands, and ``q:…`` searches for its words.
 from __future__ import annotations
 
 from datetime import date
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from docrepo import finder
@@ -19,6 +20,9 @@ from docrepo.file_rows import folder_of
 from docrepo.links import listed_name
 from docrepo.model import Model, Task
 from docrepo.overview import KIND_NAMES, TYPE_NAMES, Record, ago, family
+
+if TYPE_CHECKING:
+    from docrepo.file_list import FileRow
 
 PREVIEW_LINES = 40
 
@@ -129,6 +133,22 @@ def preview(model: Model, r: Record | None, today: date, words: list[str], slips
              ("Who", esc(", ".join(model.person_name(p) for p in dict.fromkeys([*t.leads, *t.assignees]))) or none("No one yet"))]
     status = f'<p class="desc">{multiline(t.current_status)}</p>' if t.current_status else ""
     return title + status + table(rows)
+
+
+def row_preview(model: Model, r: FileRow, words: list[str]) -> str:
+    """A row of Find files' Files table with no record of its own (release 5.279, decision 1360): a reference field's link
+    or a link typed in the notes. Its name, its second line, its address and the task it's on."""
+    title = f'<h3 style="margin: 0">{marked(r.name, words)}</h3>'
+    second = r.description or r.second
+    desc = f'<p class="desc">{marked(second, words)}</p>' if second else ""
+    rows: list[tuple[str, str]] = []
+    if r.address:  # a long address breaks after each slash rather than mid-word
+        rows.append(("Address", f'<span class="sub" title="{esc(r.address)}">{esc(r.address).replace("/", "/&#8203;")}</span>'))
+    rows.append(("In", link(f"scope:{r.task}", model.task(r.task).title, "Show what's in it") if r.task in model.tasks else "Unfiled"))
+    if r.came:
+        rows.append(("From", esc(r.came)))
+    note = '<p class="note">Links have no text: DocRepo never fetches them.</p>' if r.is_link else ""
+    return title + desc + table(rows) + note
 
 
 def where_html(path: str) -> str:

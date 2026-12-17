@@ -99,11 +99,12 @@ def finish_jobs(qapp) -> None:
 def test_it_opens_on_overview_with_the_status_and_the_key_documents(view):
     assert view.windowTitle() == "Find files: Line 2 debottleneck"  # decision 389
     assert view.count.text() == "Overview"
-    assert [view.kinds.tabText(i) for i in range(5)] == ["All  883", "Files  504", "Emails  75", "Notes and updates  288", "Subtasks  16"]
+    # Files counts the table's rows, 74 older versions folded under theirs (release 5.279, decision 1360): 504 files in all
+    assert [view.kinds.tabText(i) for i in range(5)] == ["All  809", "Files  430", "Emails  75", "Notes and updates  288", "Subtasks  16"]
     rows = titles(view)
     # The team site's link by the owner's words for it, ahead of the title it came with (release 5.270, decision 1322).
     assert rows[:5] == ["Pinned", "Scope of work v3.docx", "Line 2 master schedule rev F.xlsx", "Pump curve rev C.pdf", "The project's SharePoint site."]
-    assert "Recent" in rows and "Latest updates" in rows and rows[-1] == "Show all 504 files"
+    assert "Recent" in rows and "Latest updates" in rows and rows[-1] == "Show all 430 files"
     assert chosen(view) == "Scope of work v3.docx"  # the first row is chosen
     head = view.head.toPlainText()
     assert "Latest update" in head and "Vendor shortlist agreed" in head and "Latest" in head and "Re: pump curve rev C" in head
@@ -205,17 +206,29 @@ def test_esc_clears_in_steps_and_never_closes(view):
 def test_the_outline_narrows_to_a_subtask(view):
     item = view._outline_item(next(t for t in view.model().tasks.values() if t.title == "Vendor selection").id)
     view._outline_picked(item)
-    assert view.kind == "file" and view.count.text() == "46 files in Vendor selection"
-    assert all(r.record.task == view.scope for r in view.list.rows if r.record)
+    # the Files tab's table (release 5.279): 46 files, 10 of them older versions folded under theirs
+    assert view.kind == "file" and view.count.text() == "36 files in Vendor selection"
+    assert view.stack.currentWidget() is view.files and all(r.task == view.scope for r in view.table_kept)
+    assert len(view.table_kept) + sum(len(r.older) for r in view.table_kept) == 46
     chips = [view.chip_row.itemAt(i).widget().text() for i in range(view.chip_row.count()) if view.chip_row.itemAt(i).widget()]
     assert chips[0].startswith("In: Vendor selection")
 
 
-def test_files_are_grouped_by_date_newest_first(view):
+def test_the_files_tab_is_the_table_pinned_then_by_type(view):
+    """Since release 5.279 (decision 1360) the Files tab is the work window's Files table: the pinned files first, then by
+    type in the chips' order; by month when Group says so, as the work window's Group is."""
+    from docrepo.file_list import KIND_ORDER
+    from docrepo.ui.tree_view import HEAD_ROLE
+
     view.set_kind("file")
-    heads = [r.label for r in view.list.rows if r.kind == "head"]
-    assert heads[:3] == ["Today", "Yesterday", "Earlier this week"] or heads[0] in ("Today", "Yesterday")
-    assert "September 2026" in heads
+    assert view.stack.currentWidget() is view.files
+
+    def heads() -> list[str]:
+        return [h.name for h in (i.data(0, HEAD_ROLE) for i in view.files.tree.items()) if h is not None]
+
+    assert heads()[0] == "Pinned" and heads()[1:] == [k for k in KIND_ORDER if k in heads()]
+    view.files.set_group("month")
+    assert heads()[0] == "Pinned" and "September 2026" in heads()
 
 
 def shortcut(view, keys: str):

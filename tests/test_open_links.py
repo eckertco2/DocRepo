@@ -222,10 +222,10 @@ def test_all_links_opens_the_task_view_on_links(browse):
     browse.go_task(INSTALLATION)
     browse.on_link(QUrl(f"taskviewlinks:{INSTALLATION}"))
     view = browse.task_views[INSTALLATION]
-    assert view.filters.types == {"link"}
-    shown = [r for r in view.shown_records()] if hasattr(view, "shown_records") else None
-    if shown is not None:
-        assert {r.type for r in shown if r.kind == "file"} == {"link"}
+    # the Files tab with its Links chip picked (release 5.279, decision 1360), rather than a Type filter
+    assert view.kind == "file" and view.files.kind == "Links" and not view.filters.types
+    shown = [r for g in view.files.groups() for r in g.rows]
+    assert shown and {r.chip for r in shown} == {"Links"}
 
 
 def test_a_links_page_and_its_row_open_it(browse, linked):
