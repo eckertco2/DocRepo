@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Fourth train of 2026-12-16
 
-Release 5.274, built and waiting for the owner's word to commit, merge and push (decision 1041): an unfiled email follows its conversation onto its task, release A of the memo of 2026-12-16's ask 1 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, section 3). Schema 36 (`follows`, after 5.270's 35), no new setting, no new package; version 5.274.
+Release 5.274 alone, pushed to GitHub on Wednesday 2026-12-16 at the owner's word ("Yes, push it"), after the third train of 2026-12-16 (5.270): an unfiled email follows its conversation onto its task, release A of the memo of 2026-12-16's ask 1 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, section 3). A release goes out as soon as it's tested, committed and merged (decision 1041). Schema 36 (`follows`, after 5.270's 35), no new setting, no new package; one new term, **follows its conversation**; version 5.274.
 
 | Release | Date | What |
 |---|---|---|
