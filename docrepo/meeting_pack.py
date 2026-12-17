@@ -124,6 +124,11 @@ class Pack:
     confirmed_at: str = ""
     corrections_made: int = 0
     corrections_skipped: int = 0
+    #: With "other transcript", the transcript the kept confirmation is of (release 5.276).
+    confirmed_for: str = ""
+    #: The meeting's newest transcript, when a run with none named read the confirmed one and there's a newer one
+    #: (release 5.276, decision 1359).
+    newer: str | None = None
     #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept.
     normalize_waiting: bool = False
     #: How many of the owner's answers ``extract/answers.md`` holds (release 5.267).
@@ -157,8 +162,14 @@ class Pack:
                        if self.corrections_skipped else "")
             answered = f"; {_n(self.answers, 'answer')} in {ANSWERS.as_posix()}" if self.answers else ""
             out.append(f"Clean transcript: from your confirmation of {self.confirmed_at}{skipped}{answered}.")
+        elif self.clean == "other transcript" and self.confirmed_for.casefold() != (self.transcript or "").casefold():
+            out.append(f"Your confirmation is of {self.confirmed_for}, not {self.transcript}: have meeting-normalize "
+                       "normalize this one, then confirm it.")
         elif self.clean == "other transcript":
             out.append("Your confirmation is for an earlier transcript: confirm again.")
+        if self.newer:
+            out.append(f"A newer transcript is on the meeting, {self.newer}: this run read the one you confirmed. Add "
+                       f"--transcript {self.newer} to read the newer one.")
         return out[:10]
 
 
@@ -448,6 +459,21 @@ def choose_transcript(model: Model, meeting_id: str, name: str | None = None) ->
     return found[-1] if found else None
 
 
+def run_transcript(model: Model, data_root: Path, meeting_id: str, name: str | None = None) -> Document | None:
+    """The transcript a run reads (release 5.276, decision 1359): the one named, else the one the owner's kept
+    confirmation is of while the meeting still has it, else the newest. So a transcript added after confirming doesn't
+    take the pack, its check or Keep off the confirmed one; ``--transcript`` names it to move to it."""
+    if name and name.strip():
+        return choose_transcript(model, meeting_id, name)
+    found = transcripts.meeting_transcripts(model, meeting_id)
+    kept = meeting_clean.read_confirmed(data_root, meeting_id)
+    if kept is not None:
+        confirmed = next((d for d in found if d.name.casefold() == kept.transcript.casefold()), None)
+        if confirmed is not None:
+            return confirmed
+    return found[-1] if found else None
+
+
 def read_transcript(data_root: Path, meeting_id: str, doc: Document) -> Said:
     """A transcript's file read and numbered in turns. One that can't be read raises ``PackError``."""
     path = transcripts.path_of(data_root, meeting_id, doc.name)
@@ -490,7 +516,7 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         if agent_pack.retire(fs, path, why, when):
             pack.retired.append((CLEAN.as_posix(), why))
     if said is not None and kept is not None:
-        pack.clean = "other transcript"
+        pack.clean, pack.confirmed_for = "other transcript", kept.transcript
     elif path.exists() and not agent_pack.is_retired(path):
         pack.clean = "kept"
 
@@ -579,7 +605,7 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     has_notes = has_words(page)
     if not has_notes:  # only a capture's caption and the transcript's file line: no notes to read
         text, blocks = "", 0
-    chosen = choose_transcript(model, meeting_id, transcript)
+    chosen = run_transcript(model, data_root, meeting_id, transcript)
     if not has_notes and chosen is None:
         raise PackError(f"{meeting_id} has no notes and no transcript: there's nothing to prepare.")
     tier = (tier or ("full" if chosen else "light")).strip().lower()
@@ -594,6 +620,9 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     folder = agent_pack.root_of(data_root) / FOLDER / meeting_id
     pack = Pack(folder, meeting_id, tier, mode, chosen.name if chosen else None, reading.format if reading else None,
                 len(reading.turns) if reading else 0, reading.speakers if reading else 0, blocks)
+    newest = choose_transcript(model, meeting_id)
+    if chosen is not None and newest is not None and newest.name != chosen.name and not (transcript and transcript.strip()):
+        pack.newer = newest.name
     # The owner's vocabulary file is made when it's missing (release 5.244), and never changed once there.
     pack.vocabulary_made = vocabulary.ensure(fs, data_root)
     who, pack.attendees_from = attendees(model, t, page)
