@@ -2307,11 +2307,17 @@ class Pages:
         if c.filed:
             # How a sort filed it, and the words that decided it (release 5.264, the email intake's decision 1223).
             how = []
+            followed = None
             if self.conn is not None:
+                from docrepo.follow import filed_row
                 from docrepo.sort_apply import how_filed
 
                 how = how_filed(self.conn, self.m, c.id)
+                followed = filed_row(self.conn, self.m, c.id)  # filed by a sweep (release 5.274, decision 1349)
             filed = esc(f"{self.long(c.filed)} {c.filed[11:16]}")
+            if followed is not None:
+                with_whom = self.capture_link(followed.via) if followed.via else "a T-mail"
+                filed += f"<br>By its conversation, with {with_whom}" + (", onto a closed task" if followed.closed else "")
             rows.append(("Filed", filed + "".join(f"<br>{esc(words)}" for name, words in how if name == "Filed")))
             rows += [(name, f"<i>{esc(words)}</i>") for name, words in how if name != "Filed"]
         changes = [e for e in self.m.status if e.via == c.id]

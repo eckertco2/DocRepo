@@ -26,7 +26,7 @@ from docrepo.safe_fs import SafeFS
 log = logging.getLogger(__name__)
 
 DB_FILE = Path("System") / "docs.db"
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 #: How long, in seconds, a statement waits for docs.db while another connection holds it (SQLite's busy timeout, release
 #: 5.102) before it gives up with "database is locked". A backup's copy holds it for as long as the copy takes. Python's
 #: own default is 5 seconds.
@@ -845,6 +845,27 @@ CREATE TABLE intake_folders (
 -- owner gave it with Rename…, which it's listed by before anything its address or title says. NULL or '' when it has
 -- none. Written only by docrepo.edits.rename_link.
 ALTER TABLE documents ADD COLUMN own_name TEXT;
+""",
+    36: """
+-- An unfiled email follows its conversation (release 5.274, the design workspace's docs/mods/memos-2026-12-16-plan.md,
+-- decisions 1347 to 1349): each unfiled email capture a sweep filed onto the one task its conversation is on. via is the
+-- capture whose filing it followed (NULL when that was a T-mail's alone), how how its email was known (message, by its
+-- own Message-ID's filings, conversation, or reply, by the email it answers), closed whether the task was closed then,
+-- moved the saved files the filing moved (JSON pairs, the task's file then the capture folder's, relative to the data
+-- root, as a sort's filing keeps them), at the sweep's time (one for every row of a sweep) and undone when its Undo
+-- un-filed it. A capture with any row is never followed again. Written only by docrepo.follow.
+CREATE TABLE follows (
+    capture TEXT NOT NULL REFERENCES captures(id),
+    task    TEXT NOT NULL REFERENCES tasks(id),
+    via     TEXT,
+    how     TEXT NOT NULL CHECK (how IN ('message', 'conversation', 'reply')),
+    closed  INTEGER NOT NULL DEFAULT 0,
+    moved   TEXT,
+    at      TEXT NOT NULL,
+    undone  TEXT,
+    PRIMARY KEY (capture, at)
+);
+CREATE INDEX follows_capture ON follows (capture);
 """,
 }
 

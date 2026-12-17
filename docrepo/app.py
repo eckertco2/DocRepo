@@ -35,7 +35,7 @@ from docrepo.panel_rules import OPEN_KEY
 from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_work
 from docrepo.schedule import due_of
-from docrepo.ui import current_ui
+from docrepo.ui import current_ui, follow_run
 from docrepo.ui.browse_window import BrowseWindow
 from docrepo.ui.capture_window import CaptureWindow
 from docrepo.ui.context import AppContext
@@ -247,6 +247,9 @@ class CaptureApp(QObject):
         self.intake_timer = QTimer(self)
         self.intake_timer.setInterval(intake.EVERY_SECONDS * 1000)
         self.intake_timer.timeout.connect(self.intake_slice)
+        # An unfiled email follows its conversation (release 5.274, decisions 1348 and 1349): a sweep from the minute's
+        # tick, once the email filings have changed and DocRepo has been idle for 10 seconds, a capture a step.
+        self.follow = follow_run.FollowRun(self.browse, lambda work: QTimer.singleShot(0, work), self.idle.idle_for)
         self.timer = QTimer(self)
         self.timer.setInterval(60_000)
         self.timer.timeout.connect(self.tick)
@@ -526,6 +529,7 @@ class CaptureApp(QObject):
             log.exception("T-mail watch failed")
         self.tick_replies()
         self.tick_sort()
+        self.tick_follow()
         self.tick_intake()
 
     def tick_intake(self) -> None:
@@ -583,6 +587,15 @@ class CaptureApp(QObject):
             return
         for f in found:
             sort_review.run_found(self.browse, f, lambda work: QTimer.singleShot(0, work))
+
+    def tick_follow(self) -> None:
+        """The sweep (release 5.274, decision 1348): each unfiled email whose conversation is on one task filed onto it, when
+        the email filings changed since the last sweep and DocRepo has been idle (``follow_run.FollowRun.tick``). Its failures
+        never stop the app."""
+        try:
+            self.follow.tick()
+        except Exception:  # noqa: BLE001 - a background check must never stop the app
+            log.exception("the follow sweep failed")
 
     def tick_replies(self) -> None:
         """The replies' watch (release 5.251): join the Inbox when it may, look back every 15 minutes, and let it go when
@@ -671,6 +684,9 @@ def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -
         app.show_browse()
     app.show_reminders()
     QTimer.singleShot(3000, app.sent.tick)  # the start-up sweep, once the windows are up (release 5.123)
+    # The first follow sweep (release 5.274, decision 1348), once DocRepo could have been idle long enough; if it's in use
+    # then, the minute's tick takes it up.
+    QTimer.singleShot((intake.IDLE_SECONDS + 1) * 1000, app.tick_follow)
     log.info("capture app started")
     code = qt.exec()
     conn.close()

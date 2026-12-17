@@ -420,7 +420,7 @@ def test_schema_34_comes_up_to_35_with_its_links_named_anew(tmp_path):
     fs = SafeFS([root])
     conn = db.connect(fs, root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 35
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 35, and 36 since release 5.274
         assert "own_name" in [r[1] for r in conn.execute("PRAGMA table_info(documents)")]
         assert [tuple(r) for r in conn.execute("SELECT id, name, description, original FROM documents WHERE original LIKE 'https://%' ORDER BY id")] == links
         assert {r[0] for r in conn.execute("SELECT own_name FROM documents")} == {None}
