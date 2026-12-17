@@ -126,7 +126,7 @@ def test_a_linked_file_is_read_where_it_is(env, tmp_path, monkeypatch):
     assert [(f.kind, f.name) for f in m.files_of(INSTALLATION) if f.document == doc] == [("Linked file", "Seal kit spec.txt")]
     page = detail.Pages(m, AT.date(), lambda _: "")
     assert "Read where it is" in page.document_page(doc) and "Came from" not in page.document_page(doc)
-    files = page.files_body(m.task(INSTALLATION), m.files_of(INSTALLATION))
+    files = page.files_body(m.task(INSTALLATION), [INSTALLATION])
     assert 'src="lk:link"' in files and "Linked: read where it is" in files  # the link mark, and its tooltip
     assert f"- Linked file: `{original}` · {doc}" in Pages(m, AT.date(), AT).task_page(m.task(INSTALLATION))
 

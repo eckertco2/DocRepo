@@ -44,6 +44,7 @@ from docrepo.dates import long_date, monday_of, short, to_date
 from docrepo.detail import chip, esc, initials, link
 from docrepo.model import PRIORITY_NAMES, TODAY, AgendaItem, Model, Person, Task, is_person
 from docrepo.kinds import NOT_IN_A_PROJECT, is_work
+from docrepo.links import is_link, listed_name
 from docrepo.schedule import DueDate, due_of
 from docrepo.stories import clip
 from docrepo.text import first_sentence
@@ -776,7 +777,17 @@ class Builder:
             return "new"
         if x.chip == "State":
             return x.text.rstrip(".").lower()
-        return f"{x.chip.lower()}: {x.text.rstrip('.')}"
+        return f"{x.chip.lower()}: {self.line_text(x).rstrip('.')}"
+
+    def line_text(self, x: Line) -> str:
+        """A line's words, a capture's title: one that is only a link is listed by the name it was stored with, often its
+        page's title ("Vendor data - All Documents"), so it's named as the link is listed (``links.listed_name``, release
+        A's names, decision 1322; release 5.278, the file navigation plan's release D, decision 1333)."""
+        c = self.m.captures.get(x.open[1]) if x.open[0] == "capture" else None
+        for d in (self.m.documents.get(i) for i in (c.document_ids if c is not None else ())):
+            if d is not None and d.name == x.text and is_link(d.original):
+                return listed_name(d)
+        return x.text
 
     # ---- the three kinds ----
     def build(self, s: Subject, more: Iterable[str] = ()) -> Summary:

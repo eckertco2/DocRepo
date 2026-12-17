@@ -106,6 +106,16 @@ def test_a_links_address_is_read_from_its_tag_not_its_escapes():
     assert labelled_addresses(page) == [("https://example.com/view?id=7&tab=2", "the order"), ("https://example.com/b", "")]
 
 
+def test_a_page_without_http_has_no_addresses_and_capitals_still_count():
+    """Release 5.278 reads a page line by line only when it holds "http" in any case, as every web address does."""
+    from docrepo.task_links import labelled_addresses
+
+    assert labelled_addresses("Rigging plan agreed.\n- Crane booked for Tuesday\nSee C:\\Docs\\Plan.xlsx") == []
+    assert labelled_addresses("") == []
+    page = "Rigging plan agreed.\nVendor site: HTTPS://Crane.example.com/Booking\nNo address here."
+    assert [a for a, _ in labelled_addresses(page)] == ["HTTPS://Crane.example.com/Booking"]
+
+
 # ---- over the sample data ----
 def _save(env, files: list[FileRow], content: str = "Links for the rigging.") -> None:
     conn, root, fs = env

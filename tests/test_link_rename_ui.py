@@ -115,7 +115,7 @@ def test_a_links_row_on_the_task_page_has_rename_first(browse, ctx, monkeypatch)
     seen = typing(browse, "Seal flush notes")
     shown = clicking(monkeypatch, browse, RENAME)
     assert browse.page_link_menu(f"opendoc:{doc}", QPoint(0, 0))
-    assert shown == [[RENAME, REMOVE]]
+    assert shown == [["Details", RENAME, REMOVE]]  # Details first since release 5.278, its row having only Copy link
     [dialog] = seen
     assert dialog.windowTitle() == "Rename link" and dialog.box.text() == "Seal flush notes"  # what was typed
     assert browse.said[-1] == "Renamed to Seal flush notes." and browse._undo is not None

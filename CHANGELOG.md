@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.278, built and waiting for the owner's word to commit, merge and push (decision 1041): release D of the file navigation plan (the design workspace's `docs/mods/file-navigation-plan.md`), the task page's files and links as the work window's Files page has them. No schema change (docs.db stays at 36), no new package, no new term, no new setting; version 5.278.
+
+| Release | Date | What |
+|---|---|---|
+| 5.278 | 2026-12-17 | The task page's Files and Links as the work window has them (the design workspace's `docs/mods/file-navigation-plan.md`, release D, decision 1333, at the owner's "Build C and D once B is done"): the task page's Files group lists the work window's Files rows over the page's tasks, one line a file: its type's mark (a link to a file with a ring round it), its name, "2 older" in grey when older versions are folded under it, a link to Find files (an old version Replace it kept now folds under its file too, by its document first, and is no longer pinned with it), ↑ or ↳ when it's on a task above or under the page's, its description in grey, cut to fit the line, and a link's Copy link; then when it was last opened from DocRepo and when it was added, at the right. The rows are grouped by type, each under a small grey head with its count, the task's pinned files first; the eight shown are counted across the groups, and "Show all n in Find files" follows them. The Links group lists only the links that aren't files (a link to a file is among the files), on the tasks the page gathers, a subtask's or a parent's with ↑ or ↳, one line each with its second line in grey and Copy link; a link's right-click menu has Details first. Long names are cut keeping their type. The quick summary names a capture of only a link as the link is listed ("Vendor data", not its page's title) |
+
 ## Second train of 2026-12-17
 
 Release 5.275 alone, pushed to GitHub on Thursday 2026-12-17 at the owner's word ("Ship it as soon as the checks pass"), after the train of 2026-12-17 (5.272): release B of the file navigation plan (the design workspace's `docs/mods/file-navigation-plan.md`), the work window's pages, and Files as a table. No schema change (docs.db stays at 36), no new package; one new term, **At hand**, and **Resources** retired; Settings' card switch has new words; version 5.275.

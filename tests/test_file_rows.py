@@ -73,22 +73,25 @@ def test_both_searches_share_the_tidy_snippet():
 
 
 def test_the_files_group_lists_files_as_rows(sample_conn):
-    """Decision 429: a type mark, the name as text with no saved day before it, the day at the end, Find files after."""
+    """Decision 429: a type mark, the name as text with no saved day before it, the day at the end, Find files after.
+    Since release 5.278 (decision 1333) the rows are the work window's, over the page's tasks: one line a file, grouped by
+    type, an old version folded under the file that took its place (more in test_detail_files.py)."""
     m = Model(sample_conn)
     pages = detail.Pages(m, date(2026, 10, 8), lambda _: "")
     t = m.task("T000001")
-    html = pages.files_body(t, m.files_of("T000001"))
+    html = pages.files_body(t, ["T000001"])
     assert 'src="ft:pdf"' in html and ">Impeller datasheet rev B.pdf<" in html and ">2026-09-10 Impeller" not in html
     assert "10 Sep" in html and html.index("ft:pdf") < html.index("Find files")
     # The saved file and the attachment are one document: one row, the saved file's, with no kind said.
     assert html.count('src="ft:pdf"') == 1 and "saved file" not in html and "email attachment" not in html
-    assert "Saved file" in html.split("title=")[1]  # where it came from is its tooltip
+    assert "Saved file" in html.split('href="show:copy:')[1].split(">")[0]  # where it came from is its tooltip
     assert "Show all" not in html and ">Find files<" in html and "to search, preview and open them" in html
     # Under the Files section's head, which has Find files already, nothing follows the rows unless some are hidden.
-    assert "Find files" not in pages.files_body(t, m.files_of("T000001"), intro=False)
-    # An old version is a file of its own, and says so; with one row shown, the rest are a click away.
-    inst = pages.files_body(m.task("T000008"), m.files_of("T000008"), limit=1, intro=False)
-    assert inst.count("<tr>") == 1 and "Show all 2 in Find files" in inst
-    every = pages.files_body(m.task("T000008"), m.files_of("T000008"))
-    assert every.count("<tr>") == 2 and "old version" in every
+    assert "Find files" not in pages.files_body(t, ["T000001"], intro=False)
+    # An old version folds under the file that took its place (decision 1321), named in "1 older"'s tooltip.
+    inst = pages.files_body(m.task("T000008"), ["T000008"], intro=False)
+    assert ">1 older<" in inst and "Installation procedure (replaced 2026-10-05).docx" in inst and inst.count('src="ft:doc"') == 1
+    # With one row shown, the rest are a click away.
+    both = pages.files_body(t, ["T000001", "T000008"], limit=1, intro=False)
+    assert both.count('src="ft:') == 1 and "Show all 2 in Find files" in both
     assert pages.files_body(t, []) == '<p class="note">No files yet.</p>'
