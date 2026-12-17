@@ -2027,7 +2027,7 @@ class TodayPanel(QWidget):
 
     # ================= a task's preview on hover (release 5.200, decisions 886 and 887) =================
     def cards_on(self) -> bool:
-        """Settings' "Show a task's card when the pointer rests on it" (release 5.218, decision 945), one switch for the
+        """Settings' "Show a card when the pointer rests on a task or a file" (release 5.218, decision 945), one switch for the
         panel and the browse window: off, the rows keep the tooltips they had before release 5.200 and show no card."""
         return bool(self.ctx.settings.task_cards)
 

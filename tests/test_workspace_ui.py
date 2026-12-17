@@ -1,9 +1,9 @@
 """The workspace (release 5.152, the design workspace's ``docs/mods/workspace-view-plan.md``, decisions 663 to 670, 678 to
 687 and 698 to 702), in its work window since release 5.227 (``docs/mods/work-window-plan.md``, decisions 965 to 968 and
 1004 to 1008), driven offscreen over the sample data with the made-up work of ``workspace_example``: how it opens and
-closes, the browse window left as it was, the chain, the middle column with its quick entry bar, its notes and Dates, and
-the resources with their search. The window itself (one per task, its place, its keys, staying current) is
-``test_work_window_ui``'s."""
+closes, the browse window left as it was, the chain, the middle column with its quick entry bar, its notes and Dates. Its
+pages and At hand (release 5.275, in place of the resources) are ``test_work_pages_ui``'s and ``test_work_files_ui``'s; the
+window itself (one per task, its place, its keys, staying current) is ``test_work_window_ui``'s."""
 from __future__ import annotations
 
 import os
@@ -214,7 +214,7 @@ def test_a_click_on_a_parent_reads_its_notes_in_place(setup):
     assert "Edit there" in w.pane.all_view.toPlainText()
     assert not w.card.entry_row.isVisibleTo(w)  # a parent is read only (668)
     assert w.acting == work.crane  # the bar stays on this task
-    assert "Of Cooling tower 2 rebuild and everything under it (" in w.scope.text()
+    assert "Of Cooling tower 2 rebuild and everything under it (" in w.scope.plain()
 
 
 def test_a_click_on_a_subtask_edits_its_notes_and_the_bar_acts_on_it(setup):
@@ -389,21 +389,7 @@ def test_add_a_key_date_on_the_task_being_edited(setup):
     assert any(r.words == "Lift drawing to Mike" for r, _ in w.dates.shown.values())
 
 
-# ---- the resources (decisions 679, 680 and 685) ----
-def test_the_search_narrows_the_resources_and_esc_clears_it(setup):
-    browse, work = setup
-    w = opened(browse, work.crane)
-    w.search.setText("kickoff")
-    text = w.resources.toPlainText()
-    assert "Meetings  1 of 2" in text or "Meetings 1 of 2" in " ".join(text.split())
-    assert "booking" not in text
-    key(w.search, Qt.Key.Key_Escape)  # Esc clears the search first
-    assert w.search.text() == "" and is_open(browse)
-    assert "booking" in w.resources.toPlainText()
-    key(w.search, Qt.Key.Key_Escape)  # then closes the window (967)
-    assert not is_open(browse)
-
-
+# ---- what's gathered (decisions 680 and 685) ----
 def test_a_meeting_row_reads_its_notes_in_the_middle(setup):
     browse, work = setup
     w = opened(browse, work.crane)
@@ -420,15 +406,6 @@ def test_a_whose_chip_picks_that_task(setup):
     w = opened(browse, work.rig)
     w.on_link(f"wspick:{work.crane}")
     assert w.picked == work.crane and w.reading() == work.crane
-
-
-def test_a_section_folds(setup):
-    browse, work = setup
-    w = opened(browse, work.crane)
-    w.on_link("wsfold:meetings")
-    assert "Cooling tower kickoff" not in w.resources.toPlainText()
-    w.on_link("wsfold:meetings")
-    assert "Cooling tower kickoff" in w.resources.toPlainText()
 
 
 def test_the_page_says_its_words(setup):

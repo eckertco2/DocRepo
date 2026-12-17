@@ -1,6 +1,6 @@
 """A file's right-click lines, **Remove from this task…** and **Move to another task…** (release 5.242, the design workspace's
 ``docs/mods/group-b-2026-12-03-plan.md``, decisions 1076, 1079 and 1080): the question, the task picker and Undo, for the
-task page, a work window's resources and Find files. The changes themselves are ``docrepo.file_edits``'s. A link's has
+task page, a work window's Files and At hand (release 5.275) and Find files. The changes themselves are ``docrepo.file_edits``'s. A link's has
 **Rename…** first (release 5.270, ``docs/mods/file-navigation-plan.md``, decision 1324: ``docrepo.ui.rename_link``).
 
 Open notes are saved first, so a line typed a moment ago isn't lost when the page is changed under it. Undo is offered

@@ -98,7 +98,7 @@ def a_file(tmp_path, name: str = "Lift plan.txt"):
 
 
 def drop_files(w, mime: QMimeData, zone: str) -> None:
-    """Files dragged onto the box: the zones come up over the resources column, and the drop lands on one of them."""
+    """Files dragged onto the box: the zones come up over At hand, and the drop lands on one of them."""
     box = w.drop_box
     send(box, mime, box.rect().center(), drop=False)
     zones = box.zones
@@ -114,13 +114,13 @@ def pinned(browse):
 
 
 # ---- the box (decisions 910 and 911) ----
-def test_the_box_is_above_resources_in_lane_cs_rules(setup):
+def test_the_box_is_at_the_top_of_at_hand_in_lane_cs_rules(setup):
     browse, work = setup
     w = opened(browse, work.crane)
     box = w.drop_box
     assert box.words.text() == workspace_drop.WORDS == "Drop a file, link or email here"
     column = box.parentWidget()
-    assert column.objectName() == "wsResources" and column.layout().indexOf(box) == 0  # above the Resources caption
+    assert column.objectName() == "wsAtHand" and column.layout().indexOf(box) == 0  # above At hand's caption (release 5.275)
     assert box.height() == workspace_drop.HEIGHT and box.isVisibleTo(w)
     sheet = tokens.qss()
     lane_c = sheet[sheet.index("/* ---- lane C (the pages) ---- */"):sheet.index("/* ---- end lane C ---- */")]

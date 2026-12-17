@@ -14,8 +14,8 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from PySide6.QtCore import QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QCursor, QFont, QFontMetrics, QPainter, QPalette, QTextDocument,
+from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QCursor, QFont, QFontMetrics, QPainter, QPalette, QPen, QTextDocument,
                            QTextOption)
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
                                QToolTip, QTreeWidget, QTreeWidgetItem, QWidget)
@@ -78,6 +78,8 @@ TWO_LINE_ROW = 48
 ACTION_W, ACTION_PAD = 28, 6
 #: An icon before a row's title, and the room after it.
 ROW_ICON, ROW_ICON_GAP = 16, 8
+#: How far a link to a file's ring stands off its mark (release 5.275, decision 1323).
+RING_GAP = 2
 #: The widest a column after the title grows to fit what it says.
 MAX_CELL = 220
 
@@ -158,6 +160,9 @@ class Line:
     #: (release 5.221, decision 989).
     hint: str = ""
     hint_tip: str = ""
+    #: A ring round the icon (release 5.275, the design workspace's docs/mods/file-navigation-plan.md, decision 1323): a link
+    #: to a file the work window's Files lists among the files, which DocRepo doesn't hold. ``icon_tip`` says so.
+    ring: bool = False
 
     @property
     def icon_offset(self) -> int:
@@ -517,6 +522,13 @@ class HtmlDelegate(QStyledItemDelegate):
             if lit:  # the state's icon is its menu's button (release 5.76 on the list rows review's decision L7)
                 self._plate(painter, self.icon_box(first.adjusted(icon_at - rect.left() - 2, 0, 0, 0)))
             painter.drawPixmap(QPoint(icon_at, first.center().y() - ROW_ICON // 2 + 1), tinted(line.icon, tokens.colour(line.icon_colour), ROW_ICON, scale))
+            if line.ring:  # a link to a file (decision 1323): a 1 px circle in the third grey, two pixels round the mark
+                painter.save()
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(QPen(QColor(tokens.colour("text3")), 1))
+                centre = QPointF(icon_at + ROW_ICON / 2, first.center().y() + 1)
+                painter.drawEllipse(centre, ROW_ICON / 2 + RING_GAP, ROW_ICON / 2 + RING_GAP)
+                painter.restore()
         quiet, normal = QColor(tokens.colour("text2")), QColor(tokens.colour("text2" if line.closed or line.dim else "text"))
         for part, text, box in parts:
             x, w = box.left(), box.width() - 2
@@ -997,13 +1009,12 @@ class RowTree(QTreeWidget):
         widths = list(self._widths)
         option = QStyleOptionViewItem()
         option.font = self.font()
-        delegate = self.itemDelegate()
         last = self.columnCount() - 1  # the last column's words stop inside the row's ground (release 5.183)
         for item in self.items():
             for i in range(1, self.columnCount()):
                 html = item.data(i, HTML_ROLE)
                 if html and not item.isFirstColumnSpanned():
-                    need = int(delegate._doc(html, 1000, option, wrap=False).idealWidth()) + self.cell_pad + 12
+                    need = self._cell_width(html, option) + self.cell_pad + 12
                     end = ROW_INSET + ROW_END if i == last else 0
                     widths[i] = max(widths[i], min(MAX_CELL, need) + end)
         if widths != self._widths:
@@ -1011,6 +1022,10 @@ class RowTree(QTreeWidget):
             for i in range(1, len(widths)):
                 self.setColumnWidth(i, widths[i])
             self._fit_columns()
+
+    def _cell_width(self, html: str, option: QStyleOptionViewItem) -> int:
+        """A cell's words' width, as they're drawn: its HTML laid out, unwrapped."""
+        return int(self.itemDelegate()._doc(html, 1000, option, wrap=False).idealWidth())
 
     def add_row(self, parent: QTreeWidgetItem | None, key: object, cells: list, background: QColor | None = None,
                 tip: str = "", selectable: bool = True, span: bool = False) -> QTreeWidgetItem:

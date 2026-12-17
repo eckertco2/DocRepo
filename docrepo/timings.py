@@ -3,7 +3,7 @@
 work (``sample_scale``). Not to be confused with ``timing.py``, a template's ties.
 
 It reads and changes nothing. What only reads (the model, the view counts, search, a task page, a task's preview on hover
-since release 5.200, a notes page's tiles since release 5.245, the task tree and the Timeline) is timed on docs.db opened read-only. What writes (saving a capture, a drop on a Today bin and a move on the
+since release 5.200, a notes page's tiles since release 5.245, the work window's Files since release 5.275, the task tree and the Timeline) is timed on docs.db opened read-only. What writes (saving a capture, a drop on a Today bin and a move on the
 Priorities board since release 5.159, a state change since release 5.163, a page's save that makes its tiles' tasks since
 release 5.245, the daily work and ``rebuild``) is timed on
 a copy of docs.db in memory, with a stand-in for SafeFS that counts the files it would write and writes none, so a page is
@@ -78,6 +78,10 @@ BUDGETS = (
     # Release 5.200 (the design workspace's docs/mods/today-work-preview-plan.md, decision 885): a task's preview on hover,
     # its facts (``preview.facts``) on the task with the most captures, given the browse tool's Model as it is.
     Budget("preview", "A task's preview on hover, on the busiest task", 0.02),
+    # Release 5.275 (the design workspace's docs/mods/file-navigation-plan.md, release B, decision 1318): the work window's
+    # Files on the busiest task, its rows (``file_list.rows``, with the last uses) and their groups by type, newest first,
+    # given the browse tool's Model as it is.
+    Budget("filelist", "The work window's Files, on the busiest task", 0.25),
     # Release 5.140 (the notes consolidation plan's decision 609): the task page's budget, for its All notes and Meetings.
     Budget("allnotes", "All notes and Meetings on the busiest project", 0.3),
     # Release 5.266 (the design workspace's docs/mods/notes-tasks-plan.md, release K: decision 1100): what a project's notes
@@ -298,6 +302,16 @@ def measure(data_root: Path, settings: Settings, now: datetime, words: str = DEF
 
             t, shown = _clock(lambda: preview.facts(m, busiest, today), runs)
             out.append(Timing("preview", t, runs, f"{len(shown.rows(today))} lines"))
+        if "filelist" in wanted and busiest:
+            from docrepo import file_list, pins
+
+            def files() -> int:
+                pages = Pages(m, today, lambda cid: read_content(data_root, m.captures[cid]) or "" if cid in m.captures else "",
+                              settings.me, conn, hints=False, reference_links=settings.reference_links)
+                found = file_list.rows(pages, busiest, False, pins.last_uses(conn))
+                return sum(len(g.rows) for g in file_list.grouped(found, "type", "newest"))
+            t, shown = _clock(files, runs)
+            out.append(Timing("filelist", t, runs, f"{shown:,} files"))
         if "versions" in wanted and busiest:
             from docrepo import duplicates
 
