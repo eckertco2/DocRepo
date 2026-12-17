@@ -281,10 +281,23 @@ def test_a_missing_saved_file_doesnt_drag(browse, ctx, tmp_path, dragged):
     old = captures.add_saved_copy(ctx.conn, task=RIGGING, name="Pump curve (replaced 2026-11-05).txt", document=f.document, old=True)
     gone = ctx.data_root / "Tasks" / RIGGING / "Files" / captures.OLD_VERSIONS / "Pump curve (replaced 2026-11-05).txt"
     assert not gone.exists()  # its record, and no file
-    view, at = page_link(browse, RIGGING, f"show:copy:{old}")
+    # Since release 5.278 an old version folds under its file (decision 1321), on the task page with no row of its own: its
+    # row is the work window's Files', unfolded under its file.
+    w = workspace_of(browse, RIGGING)
+    file_spot(w, f.id)
+    tree = w.files.tree
+    head = next(i for i in tree.items() if (r := tree.row_of(i)) is not None and r.copy == f.id)
+    head.setExpanded(True)
+    settle()
+    item = next(i for i in tree.items() if (r := tree.row_of(i)) is not None and r.copy == old)
+    assert item.parent() is head
+    tree.scrollToItem(item)
+    settle()
     before = listing(ctx.data_root)
-    drag(view.viewport(), at)
+    drag(tree.viewport(), tree.visualItemRect(item).center())
     assert dragged == [] and listing(ctx.data_root) == before and saved_path(ctx, f).exists()
+    drag(tree.viewport(), tree.visualItemRect(head).center())  # its file, there, drags
+    assert len(dragged) == 1 and the_file(dragged[0].mimeData()) == saved_path(ctx, f)
 
 
 def test_a_task_link_doesnt_drag(browse, dragged):

@@ -137,3 +137,19 @@ def test_the_files_group_draws_each_type_s_mark(qapp):
 
     image = picture(QUrl("ft:pdf"), 1.0)
     assert image is not None and image.width() == 16 and picture(QUrl("ft:../x"), 1.0) is None
+
+
+def test_a_link_to_a_file_s_mark_has_the_ring(qapp):
+    """Release 5.278 (decision 1333): ``ftr:`` is the ``ft:`` mark in the middle with the work window's ring round it, a
+    1 px circle in the third grey, so the task page's Files rows tell a link to a file from a file DocRepo holds."""
+    from PySide6.QtCore import QUrl
+
+    from docrepo.detail import RING_MARK
+
+    plain, ringed = picture(QUrl("ft:sheet"), 1.0), picture(QUrl("ftr:sheet"), 1.0)
+    assert ringed is not None and ringed.width() == ringed.height() == RING_MARK == 22
+    off = (RING_MARK - 16) // 2
+    assert ringed.pixelColor(RING_MARK // 2, 0).alpha() > 0 and plain is not None  # the ring at its top
+    assert ringed.pixelColor(0, 0).alpha() == 0  # not a box: the corner is clear
+    assert any(ringed.pixelColor(off + x, off + y).alpha() > 0 for x in range(16) for y in range(16))  # the mark inside
+    assert picture(QUrl("ftr:../x"), 1.0) is None

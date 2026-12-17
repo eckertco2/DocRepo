@@ -19,10 +19,14 @@
 - **The card** (decision 1326, ``card_facts``): what the row can't say.
 
 ``uses`` is ``pins.last_uses``, read once a render, so Last opened and Opened lately cost no query each.
+
+Since release 5.278 (release D, decision 1333) the task page's Files group lists the same rows, over the page's tasks
+(``rows``' ``order``), and its Links group only the links that aren't files (``links_to_a_file``).
 """
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import PurePath
@@ -150,6 +154,13 @@ class CardFacts:
 
 
 # ---- kinds and marks ----
+def links_to_a_file(address: str) -> bool:
+    """Whether a link document's address names a file (release A's rule 1, ``links.link_type``): listed among the files
+    under its type, with a ring (decision 1323); a page, a channel, a report or a library is a link, the Links kind."""
+    kind = link_type(address)
+    return kind != "link" and kind not in APP_MARKS.values()
+
+
 def chip_of(kind: str, type_: str, name: str, ring: bool = False) -> str:
     """A row's chip (decision 1319): a link that isn't to a file, a folder, a reference field's link or one typed in notes
     is Links (decision 1323); a Visio drawing or a text file is told by its extension; else its type's group."""
@@ -267,17 +278,38 @@ def _mark_rank(name: str) -> tuple[int, ...]:
     return (2, *(int(x) for x in number.split(".")))
 
 
+#: An old version's name as Replace it keeps it (release 5.206, ``captures.old_version_name``): "(replaced <day>)" before
+#: its type, " (2)" after that when the name was taken.
+_REPLACED = re.compile(r"\s*\(replaced \d{4}-\d{2}-\d{2}\)(?:\s*\(\d+\))?(?=\.[^.\\/]*$|$)")
+
+
+def _version_of(r: FileRow) -> tuple[str, ...] | None:
+    """A row's ``duplicates.version_key``: an old version's without its "(replaced <day>)", so it folds under the file that
+    took its place (decision 1321; found in building release 5.278, as every old version Replace it keeps is so named).
+    A name with nothing left of it: its document's, so an old version found by its document still has a key to join."""
+    key = version_key(_REPLACED.sub("", r.name) if r.kind == "Old version" else r.name)
+    return key if key is not None else ("document", r.document) if r.document else None
+
+
 def _newest(r: FileRow) -> tuple:
     return (r.kind != "Old version", r.day, _mark_rank(r.name), r.added)
 
 
 def _fold(rows: list[FileRow]) -> list[FileRow]:
     """Versions of one file as one row (decision 1321): the newest, the rest under it, newest first. A pinned file stays a
-    row of its own, so Pinned lists it."""
-    keys: dict[tuple[str, str], list[FileRow]] = {}
+    row of its own, so Pinned lists it; an old version on its file's document isn't pinned (``pin_rows``), so it folds under it.
+    An old version joins the saved file on its task that holds its document first (Replace it keeps the old copy on the same
+    document, release 5.206, whatever the new file's name), and only then a file of its name (release 5.278)."""
+    current: dict[object, FileRow] = {}
+    for r in rows:
+        if r.kind == "Saved file" and r.document:
+            current.setdefault((r.task, r.document), r)  # on its own task first, then on any task listed
+            current.setdefault(r.document, r)
+    keys: dict[tuple[str, ...], list[FileRow]] = {}
     for r in rows:
         if r.kind in _FILES or (r.kind == "Link" and r.ring):
-            k = version_key(r.name)
+            held_by = (current.get((r.task, r.document)) or current.get(r.document)) if r.kind == "Old version" else None
+            k = _version_of(held_by if held_by is not None else r)
             if k is not None:
                 keys.setdefault(k, []).append(r)
     folded: set[int] = set()
@@ -291,17 +323,18 @@ def _fold(rows: list[FileRow]) -> list[FileRow]:
     return [r for r in rows if id(r) not in folded]
 
 
-def rows(pages: Pages, picked: str, stop_at_projects: bool = False, uses: dict[str, str] | None = None) -> list[FileRow]:
+def rows(pages: Pages, picked: str, stop_at_projects: bool = False, uses: dict[str, str] | None = None,
+         order: Sequence[str] | None = None) -> list[FileRow]:
     """Every file and link of what's gathered for ``picked`` (decisions 1318 and 1323), each once, versions folded
-    (1321); in ``resource_order``, the task picked's first. ``uses``: each document's last use (``pins.last_uses``)."""
+    (1321); in ``resource_order``, the task picked's first. ``uses``: each document's last use (``pins.last_uses``).
+    ``order``: the tasks to list instead, in their order: the task page's, its scope's (release 5.278, decision 1333)."""
     m = pages.m
     uses = uses or {}
     if picked not in m.tasks:
         return []
-    order = [x for x in ws.resource_order(m, picked, stop_at_projects) if x in m.tasks]
+    order = [x for x in (ws.resource_order(m, picked, stop_at_projects) if order is None else order) if x in m.tasks]
     place = {t: i for i, t in enumerate(order)}
     ups = set(ws.above(m, picked))
-    pins = {d: i for i, d in enumerate(m.pins.get(picked, []))}
     came: dict[tuple[str, str], Capture] = {}
     for tid in order:
         for c in m.notes_of(tid):
@@ -319,7 +352,6 @@ def rows(pages: Pages, picked: str, stop_at_projects: bool = False, uses: dict[s
         row.whose = m.task(row.task).title
         row.arrow = "" if row.task == picked else "↑" if row.task in ups else "↳"
         row.place = place.get(row.task, len(order))
-        row.pin = pins.get(row.document, -1) if row.document else -1
         row.opened = uses.get(row.document, "") if row.document else ""
         return row
 
@@ -360,7 +392,7 @@ def rows(pages: Pages, picked: str, stop_at_projects: bool = False, uses: dict[s
                 seen.add(x.document)
                 d = m.documents.get(x.document)
                 type_ = link_type(x.address)
-                ring = type_ != "link" and type_ not in APP_MARKS.values()
+                ring = links_to_a_file(x.address)
                 own = description(d) if d is not None else ""
                 words = own if own and own != x.name else ""
                 c = came.get((tid, x.document))
@@ -372,7 +404,21 @@ def rows(pages: Pages, picked: str, stop_at_projects: bool = False, uses: dict[s
                 out.append(whose(FileRow(f"url:{x.address}", tid, "", kind, "link", "Links", x.name, x.where,
                                          "openurl:" + quote(x.address, safe=""), "", x.address, False, x.at,
                                          came="a reference field" if kind == "Reference" else "the notes", second=x.where)))
-    return _fold(out)
+    return _fold(pin_rows(out, m.pins.get(picked, [])))
+
+
+def pin_rows(rows: list[FileRow], pinned: Sequence[str]) -> list[FileRow]:
+    """Each row's place among ``pinned`` (a task's pins, which are documents), or -1. A pin is its document's, so its
+    current file's: an old version on the document of a saved file listed isn't pinned with it (Replace it keeps the old
+    copy on the same document when the same file is saved again, release 5.278). An old version with a document of its
+    own, the file that took its place a new one, keeps the pin set while it was current, so it stays listed in Pinned and
+    can be unpinned. Find files' branches pin their rows again with this (release 5.279)."""
+    pins = {d: i for i, d in enumerate(pinned)}
+    held = {r.document for r in rows if r.kind == "Saved file" and r.document}
+    for r in rows:
+        own = r.document and not (r.kind == "Old version" and r.document in held)
+        r.pin = pins.get(r.document, -1) if own else -1
+    return rows
 
 
 # ---- the chips, the groups and the sorts ----
@@ -480,7 +526,8 @@ def is_words(r: FileRow) -> str:
             "Text link": "a link typed in the notes"}.get(r.kind, "a file")
 
 
-def _older_words(o: FileRow, today: date) -> str:
+def older_words(o: FileRow, today: date) -> str:
+    """A folded version in words, for a card or a tooltip: its name, its day, and whether it's held or a link."""
     day = day_words(o.added, today)
     held = "a link" if o.is_link else "held"
     return ", ".join(x for x in (o.name, day, held) if x)
@@ -498,7 +545,7 @@ def card_facts(r: FileRow, pages: Pages) -> CardFacts:
     if r.document:
         lines.append(("Opened", opened_words(r.opened, today) or "not from DocRepo yet"))
     if r.older:
-        lines.append(("Older", "\n".join(_older_words(o, today) for o in r.older)))
+        lines.append(("Older", "\n".join(older_words(o, today) for o in r.older)))
     words = r.description if r.description and r.description != r.second else ""
     return CardFacts(r.name, words, lines)
 
@@ -515,5 +562,5 @@ def find(rows: list[FileRow], key: str) -> FileRow | None:
 
 
 __all__ = ["AtHand", "CardFacts", "FileRow", "GROUPS", "Group", "HandRow", "KINDS", "KIND_OF", "KIND_ORDER", "RING_TIP", "SORTS",
-           "at_hand", "card_facts", "chip_of", "day_words", "find", "from_words", "grouped", "img_of", "is_words", "kinds", "mark_of",
-           "matches", "month_of", "opened_words", "rows", "type_words"]
+           "at_hand", "card_facts", "chip_of", "day_words", "find", "from_words", "grouped", "img_of", "is_words", "kinds", "links_to_a_file", "mark_of",
+           "matches", "month_of", "older_words", "opened_words", "pin_rows", "rows", "type_words"]

@@ -106,7 +106,9 @@ def test_the_pages_open_and_copy_a_link(sample_root):
     m = Model(conn)
     pages = DetailPages(m, AT.date(), lambda cid: read_content(root, m.captures[cid]) or "", "P001", conn)
     files = pages.task_page("T000008", PageState(tab="files"))
-    assert 'href="opendoc:D000005"' in files and 'href="copylink:D000005"' in files and 'href="doc:D000005"' in files
+    # Since release 5.278 (decision 1333) a link to a file is one of the Files rows, with the ring round its mark, and no
+    # Details: its right-click has the link's menu, Rename… first.
+    assert 'href="opendoc:D000005"' in files and 'href="copylink:D000005"' in files and 'src="ftr:pdf"' in files
     assert "show:doc:D000005" not in files
     doc = pages.document_page("D000005")
     assert "Link D000005" in doc and SPEC in doc and "never fetches links" in doc and "Saved copies" not in doc

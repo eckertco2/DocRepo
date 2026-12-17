@@ -13,12 +13,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, QUrl
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QMenu, QWidget
 
 from docrepo import file_edits
 from docrepo.edits import EditError, Outcome
+from docrepo.links import is_link
 from docrepo.ui import confirm, rename_link
 
 if TYPE_CHECKING:
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
 
 REMOVE_TIP = "Take it off this task. A saved file is kept in the task's Files\\_removed folder; a linked file stays where it is."
 MOVE_TIP = "Move its saved file into another task's Files folder."
+#: A link's Details on its menu (release 5.278): the task page's rows no longer have it as words after the link.
+DETAILS_TIP = "The link's page: its name, its address and where it's used"
 
 
 @dataclass(frozen=True)
@@ -106,7 +109,9 @@ def add_lines(menu: QMenu, browse: BrowseWindow, host: FileHost, targets: list[f
 
 def page_menu(browse: BrowseWindow, href: str, at: QPoint) -> bool:
     """A right-click on a file's link on a task's page: its lines, for the tasks the page gathers. False on any other page
-    or link, or when no task in view holds it."""
+    or link, or when no task in view holds it. A link's (``opendoc:`` on a link document) has Details first (release 5.278,
+    the design workspace's docs/mods/file-navigation-plan.md, release D): a link's row has only Copy link after its name
+    since, where it had Copy link and Details, so its page is reached from here."""
     if not browse.sel or browse.sel[0] != "task":
         return False
     m = browse.model()
@@ -119,6 +124,11 @@ def page_menu(browse: BrowseWindow, href: str, at: QPoint) -> bool:
         return False
     menu = QMenu(browse)
     try:
+        kind, _, doc = href.partition(":")
+        d = m.documents.get(doc) if kind == "opendoc" else None
+        if d is not None and d.original and is_link(d.original):
+            a = menu.addAction("Details", lambda: browse.on_link(QUrl(f"doc:{doc}")))
+            a.setToolTip(DETAILS_TIP)
         add_lines(menu, browse, browse_host(browse), targets, task_id)
         browse.run_menu(menu, at)
     finally:
