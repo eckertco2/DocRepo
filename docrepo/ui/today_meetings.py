@@ -301,8 +301,10 @@ def tick(browse: BrowseWindow) -> None:
 
 
 def read_again(ctx: AppContext) -> None:
-    """F5: the calendar is read again the next time Today is drawn."""
+    """F5: the calendar is read again the next time Today is drawn, and the week's (release 5.272, decision 1340) the next
+    time the capture window's list of meetings opens."""
     ctx.calendar.forget()
+    ctx.upcoming.forget()
 
 
 # ---- Link…'s list ----

@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.272, built and waiting for the owner's word to commit, merge and push (decision 1041): a meeting's name picked from Outlook, the owner's ask of 2026-12-16 (the design workspace's `docs/mods/meeting-pick-plan.md`). No schema change (docs.db stays at 36, after 5.274), no new setting, no new package, no new term; version 5.274, the higher number, which went out first.
+
+| Release | Date | What |
+|---|---|---|
+| 5.272 | 2026-12-16 | A meeting's name picked from Outlook (the design workspace's `docs/mods/meeting-pick-plan.md`, decisions 1336 to 1341, at the owner's "Go ahead and plan and build"): in Discussions and meetings, the calendar button beside the meeting's name, or Alt+Down in it, lists your Outlook meetings of today and the next 6 days, read in one go (the owner's "7 days to read from outlook in one go", without waiting for `calendar-try`), by day, opening on the one under way. Each says its time, its subject and what it's linked to; today's ended ones are listed, private ones aren't. Type to narrow it, a day's name too ("thu outage"); Ctrl+Down and Ctrl+Up go by day; Enter or a click names the meeting by its day and subject ("2026-12-16 Weekly sync"), a regular meeting by its title and the day picked, as typed. With no task picked, a meeting linked on Today brings its task or agenda, as its row there does; with one, the pick names the meeting only. Nothing is written to Outlook and no link is made. Hidden for a one-off meeting and with Settings' Today's meetings off. The week's read is kept in the troubleshooting report's calendar reads, with its milliseconds |
+
 ## Fourth train of 2026-12-16
 
 Release 5.274 alone, pushed to GitHub on Wednesday 2026-12-16 at the owner's word ("Yes, push it"), after the third train of 2026-12-16 (5.270): an unfiled email follows its conversation onto its task, release A of the memo of 2026-12-16's ask 1 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, section 3). A release goes out as soon as it's tested, committed and merged (decision 1041). Schema 36 (`follows`, after 5.270's 35), no new setting, no new package; one new term, **follows its conversation**; version 5.274.

@@ -2020,6 +2020,22 @@ def todays_appointments(day: date) -> list[Appointment]:
     other failure raise their kind, kept once for the troubleshooting report. Nothing is written to Outlook: the calendar
     itself is written to only by a meeting request DocRepo opens (``new_invite``, release 5.252), when the owner sends or
     saves it in Outlook."""
+    return _appointments(day, 1, CALENDAR_LIMIT, "reading today's calendar", "today's")
+
+
+def upcoming_appointments(start: date, days: int = 7) -> list[Appointment]:
+    """The appointments of ``start`` (today) and the days after it, ``days`` in all, from the running Outlook, in one
+    Restrict (release 5.272, the design workspace's docs/mods/meeting-pick-plan.md, decisions 1336 and 1340: ``read_range``,
+    at most ``CALENDAR_RANGE_LIMIT``, the same nine fields, recurrences expanded), for a meeting's name picked in the
+    capture window. It connects, fails and keeps its read for the troubleshooting report as ``todays_appointments`` does,
+    never starting Outlook and writing nothing to it."""
+    return _appointments(start, days, CALENDAR_RANGE_LIMIT, "reading the week's calendar", "the week's")
+
+
+def _appointments(start: date, days: int, limit: int, step: str, whose: str) -> list[Appointment]:
+    """The read both share: connect without starting Outlook, read the ``days`` from ``start`` in one Restrict (``read_range``;
+    one day is ``read_calendar``'s read), and keep it in ``CALENDAR_READS`` with its filter, items, kept and milliseconds.
+    Raises CalendarProblem with its kind, a problem other than "closed" kept once under ``step``."""
     began = perf_counter()
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
@@ -2027,23 +2043,23 @@ def todays_appointments(day: date) -> list[Appointment]:
     except OutlookError as e:
         kind = "closed" if e.step == "finding Outlook" else "failed"
         if kind != "closed":
-            _keep_once(f"reading today's calendar ({e.step})", e.detail)
+            _keep_once(f"{step} ({e.step})", e.detail)
         CALENDAR_READS.append(CalendarRead(stamp, "", 0, 0, 0, kind))
         raise CalendarProblem(kind, str(e), e.step, e.detail) from e
     filt = ""
     try:
-        filt = calendar_filter(day)
-        found, seen, refused = read_calendar(app, day)
+        filt = calendar_range_filter(start, days)
+        found, seen, refused = read_range(app, start, days, limit)
     except Exception as e:  # noqa: BLE001 - COM raises its own errors
         kind, detail = problem_kind(e), describe(e)
-        _keep_once("reading today's calendar", detail)
+        _keep_once(step, detail)
         CALENDAR_READS.append(CalendarRead(stamp, filt, 0, 0, round((perf_counter() - began) * 1000), kind))
-        raise CalendarProblem(kind, f"Outlook didn't give the calendar ({detail}).", "reading today's calendar", detail) from e
+        raise CalendarProblem(kind, f"Outlook didn't give the calendar ({detail}).", step, detail) from e
     ms = round((perf_counter() - began) * 1000)
     if refused:
-        _keep_once("reading today's calendar", "refused " + ", ".join(sorted(refused)))
+        _keep_once(step, "refused " + ", ".join(sorted(refused)))
     CALENDAR_READS.append(CalendarRead(stamp, filt, seen, len(found), ms, "refused " + ", ".join(sorted(refused)) if refused else ""))
-    log.info("Outlook: read %d of today's appointments (%d items) in %d ms", len(found), seen, ms)
+    log.info("Outlook: read %d of %s appointments (%d items) in %d ms", len(found), whose, seen, ms)
     return found
 
 
