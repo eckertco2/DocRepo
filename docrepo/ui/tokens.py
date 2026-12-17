@@ -93,6 +93,11 @@ SIZE = {
     "crumb": 24,
     "crumb_max": 240,
     "task_box_list": 430,
+    # lane C, release 5.275: the work window's pages (the design workspace's file-navigation-plan.md, release B, decisions
+    # 1317 to 1325): a page's tab, a page's filter box, and At hand's width
+    "page_tab": 28,
+    "filter_box": 240,
+    "at_hand": 270,
 }
 
 
@@ -534,9 +539,8 @@ QPushButton#cardAction:pressed, QPushButton#wsState:pressed, QPushButton#wsLater
 QToolButton#groupHead { border: none; border-radius: ${radius_s}px; background: transparent; padding: 2px 6px 2px 2px; color: $text; }
 QToolButton#groupHead:hover { background: $hover; }
 
-QWidget#workspace, QWidget#wsHead, QWidget#wsBar, QWidget#wsResources { background: $content; }
+QWidget#workspace, QWidget#wsHead, QWidget#wsBar { background: $content; }
 QWidget#wsBar { border-bottom: 1px solid $stroke; }
-QWidget#wsResources { border-left: 1px solid $stroke; }
 QScrollArea#wsChain { background: $sunken; border: none; border-radius: ${radius_l}px; }
 QWidget#wsChainInner { background: transparent; }
 QLabel#wsCaption, QLabel#wsKicker, QLabel#wsThis, QLabel#wsStatus, QLabel#wsCount { color: $text3; }
@@ -581,6 +585,24 @@ QFrame#wsDrop[over="true"] QLabel#wsDropWords { color: $accent; }
 QWidget#groupHeadRow, QWidget#notesHeadRow { background: $head; border: none; border-radius: ${radius_s}px; }
 QTextBrowser#groupSummary { background: transparent; border: none; padding: 0; }
 QLabel#groupSummaryLabel { color: $text2; }
+/* release 5.275 (lane C, the file navigation plan's release B, decisions 1317 to 1325): the work window's pages. At hand in
+   Resources' place, the pages' strip and the scope at its end, a page's filter box, the kind chips (A's grey controls, the
+   one picked in the accent) and Files' header */
+QWidget#wsAtHand, QWidget#wsPages, QWidget#wsStrip, QWidget#wsFiles, QWidget#wsEmails, QWidget#wsMeetings, QWidget#wsDecisions
+    { background: $content; }
+QWidget#wsAtHand { border-left: 1px solid $stroke; }
+QWidget#wsStrip { border-bottom: 1px solid $stroke; }
+QLineEdit#wsFilter { background: $field; border: 1px solid transparent; border-radius: ${radius}px; padding: 3px 6px; }
+QLineEdit#wsFilter:focus { background: $content; border: 1px solid $accent; }
+QToolButton#kindChip { border: none; border-radius: ${radius_s}px; background: $sunken; color: $text2; padding: 2px 9px; }
+QToolButton#kindChip:hover { background: $hover; color: $text; }
+QToolButton#kindChip:checked { background: $accent_fill; color: $on_accent; font-weight: 600; }
+QToolButton#kindChip::menu-indicator { image: none; width: 0; }
+QToolButton#kindChip[more="true"] { padding-right: 22px; }
+QToolButton#kindChip[more="true"]::menu-indicator { image: url("$arrow"); width: 12px; height: 12px; subcontrol-origin: padding;
+  subcontrol-position: right center; right: 6px; }
+QWidget#wsFiles QTreeView#rowTree QHeaderView::section { color: $text3; font-weight: 600; }
+QTextBrowser#wsAtHandPage { background: transparent; border: none; }
 /* ---- end lane C ---- */
 
 /* ---- lane D (the floating windows) ---- */

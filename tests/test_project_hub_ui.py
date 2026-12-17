@@ -173,21 +173,26 @@ def test_the_workspaces_project_notes_fold_the_inner_project_and_its_tick_is_kep
     assert w.state.inner_projects and w.pane.inner_box.isChecked()  # kept for the task
 
 
-def test_the_workspaces_resources_and_card(setup):
+def gathered(w) -> str:
+    """What the work window's pages list (release 5.275, in place of its resources): Files, Emails, Meetings and Decisions."""
+    return "\n".join(page.text() for page in (w.files, w.emails, w.meetings_page, w.decisions))
+
+
+def test_the_work_windows_pages_and_card(setup):
     browse, o = setup
     workspace_ui.open_workspace(browse, o.outage)
     settle()
     w = workspace_ui.opened(browse)
-    words = w.resources.toPlainText()
+    words = gathered(w)
     assert "Permit office hours" in words and "Crane booking" not in words
-    assert "Not the project inside it" in w.scope.text()
+    assert "Not the project inside it" in w.scope.plain()
     assert w.card.fold.text() == "History · 3 in its work"
     w.card.fold.click()
     settle()
     assert "In its work" in w.card.log.toPlainText()
     w.pane.inner_box.click()
     settle()
-    assert "Crane booking" in w.resources.toPlainText()
+    assert "Crane booking" in gathered(w)
 
 
 def test_no_tick_in_the_workspace_of_a_task_with_no_project_below(setup):
@@ -230,7 +235,7 @@ def test_the_fold_words_shorten_on_a_narrow_card(qapp):
 
 # ---- the review of 5.222 ----
 def test_a_parent_picked_in_the_chain_has_its_own_tick(setup):
-    """The workspace of Fan lift, inside the tower, with the outage picked above it: the resources gather the outage's
+    """The workspace of Fan lift, inside the tower, with the outage picked above it: the pages gather the outage's
     work, its tick there to take in the tower's too, kept for the outage; Fan lift picked again has no tick."""
     browse, o = setup
     workspace_ui.open_workspace(browse, o.fan_lift)
@@ -239,17 +244,17 @@ def test_a_parent_picked_in_the_chain_has_its_own_tick(setup):
     w.pick(o.outage)
     settle()
     assert w.pane.inner_box.isVisibleTo(w) and not w.pane.inner_box.isChecked()
-    assert "Crane booking" not in w.resources.toPlainText() and "Not the project inside it" in w.scope.text()
+    assert "Crane booking" not in gathered(w) and "Not the project inside it" in w.scope.plain()
     w.pane.inner_box.click()
     settle()
-    assert "Crane booking" in w.resources.toPlainText() and "Not the project inside it" not in w.scope.text()
+    assert "Crane booking" in gathered(w) and "Not the project inside it" not in w.scope.plain()
     assert db.get_state(browse.conn, ws.INNER_KEY + o.outage) == "1" and not db.get_state(browse.conn, ws.INNER_KEY + o.fan_lift)
     w.pick(o.fan_lift)
     settle()
     assert not w.pane.inner_box.isVisibleTo(w) and not w.state.inner_projects
     w.pick(o.outage)
     settle()
-    assert w.pane.inner_box.isChecked() and "Crane booking" in w.resources.toPlainText()  # kept for the outage
+    assert w.pane.inner_box.isChecked() and "Crane booking" in gathered(w)  # kept for the outage
 
 
 def test_a_tick_left_on_a_task_with_no_project_below_gathers_as_off(setup):
@@ -271,7 +276,7 @@ def test_copy_in_the_workspace_copies_the_decisions_it_lists(setup):
     assert said.text() == "There are no decisions to copy."  # the tower's decision isn't listed
     w.pane.inner_box.click()
     settle()
-    assert "Lift the fan" in w.resources.toPlainText()
+    assert "Lift the fan" in gathered(w)
     w.on_link(f"copydecisions:{o.outage}")
     assert said.text().startswith("Copied the decision register: 1 decision")
     assert "Lift the fan" in QApplication.clipboard().mimeData().text()

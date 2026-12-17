@@ -97,9 +97,12 @@ class ListBasics:
                 self.tree.mark_state(item, 0, t.id, t.state)
 
     def _row_to_select(self):
-        """The row to show selected: the page on the right's, or in Activity the line clicked last, while it opens that page."""
+        """The row to show selected: the page on the right's, or in Activity the line clicked last, while it opens that page;
+        with No grouping, the row that line is in (release 5.273)."""
         line = self._act_lines.get(self.act["line"] or "") if self.view == "activity" else None
-        return ("actline", line.key) if line is not None and line.open == self.sel else self.sel
+        if line is None or line.open != self.sel:
+            return self.sel
+        return ("actline", next((k for k, keys in self._act_rows.items() if line.key in keys), line.key))
 
     # ---- Find in this view (mods log round 2, M0026) ----
     def open_find(self) -> None:

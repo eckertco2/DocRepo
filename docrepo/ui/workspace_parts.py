@@ -25,9 +25,10 @@ from docrepo.ui.page_extras import DRAWN
 from docrepo.ui.task_pane import TaskPane
 from docrepo.ui.task_tile import TileWidget
 
-#: The chain's column's width, and the resources'.
+#: The chain's column's width, and At hand's (release 5.275, the design workspace's file-navigation-plan.md, decision 1325;
+#: Resources' was 300).
 CHAIN_WIDTH = 270
-RESOURCES_WIDTH = 300
+AT_HAND_WIDTH = 270
 #: How much of a task's current status a chain's tile shows.
 STATUS_CHARS = 130
 #: The switch over the middle's words on hover (release 5.202, decision 900).
@@ -610,13 +611,3 @@ def status_line(text: str, day: str) -> str:
     """A chain tile's status: its first words, then the day it was written."""
     clipped = _clip(text, STATUS_CHARS)
     return f"{clipped} · {day}" if clipped and day else clipped
-
-
-def search_box() -> QLineEdit:
-    box = QLineEdit(objectName="wsSearch")
-    box.setPlaceholderText("Search links, files, emails, meetings")
-    box.setClearButtonEnabled(True)
-    box.setAccessibleName("Search the resources")
-    box.addAction(icon("search"), QLineEdit.ActionPosition.LeadingPosition)
-    box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-    return box

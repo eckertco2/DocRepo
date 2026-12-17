@@ -1,5 +1,5 @@
 """Rename… on a link (release 5.270, the design workspace's ``docs/mods/file-navigation-plan.md``, decision 1324), driven
-offscreen over the sample data: the line on a link's right-click on the task page and in a work window's Resources, the
+offscreen over the sample data: the line on a link's right-click on the task page and in a work window's Files, the
 dialog's box, address and keys, the line "Renamed to …" with Undo, and the names the lists show after. The browse window's
 ``run_dialog`` is replaced, so no window waits. Every address is made up."""
 from __future__ import annotations
@@ -12,6 +12,7 @@ from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
@@ -153,23 +154,26 @@ def test_cancelled_or_the_same_name_changes_nothing(browse, ctx, monkeypatch):
     assert own_name(ctx, doc) == "" and browse.said == said
 
 
-# ---- the line, in a work window's Resources ----
-def test_the_work_windows_resources_rename_a_link(browse, ctx, monkeypatch):
+# ---- the line, in a work window's Files (release 5.275) ----
+def test_the_work_windows_files_rename_a_link(browse, ctx, monkeypatch):
     doc = a_link(ctx)
     browse.refresh()
     workspace_ui.open_workspace(browse, RIGGING)
     settle()
     w = workspace_ui.opened(browse)
-    assert "Seal flush plan" in w.resources.toPlainText()
+    assert "Seal flush plan" in w.files.text()
     seen = typing(browse, "Flush plan for P-204A")
     shown = clicking(monkeypatch, browse, RENAME)
-    assert w.resources.link_menu(f"opendoc:{doc}", QPoint(0, 0))
-    assert shown == [[RENAME, REMOVE]] and seen[0].box.text() == "Flush plan for P-204A"
+    w.show_page("files")
+    tree = w.files.tree
+    tree.setCurrentItem(next(i for i in tree.items() if (r := tree.row_of(i)) is not None and r.document == doc))
+    tree.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(0, 0), QPoint(0, 0)))
+    assert shown[0][-2:] == [RENAME, REMOVE] and seen[0].box.text() == "Flush plan for P-204A"
     win = w.window()  # said on the work window's own line, with its Undo
     assert win.status.text() == "Renamed to Flush plan for P-204A." and win.toast.offers_undo()
     assert own_name(ctx, doc) == "Flush plan for P-204A"
     settle()
-    assert "Flush plan for P-204A" in w.resources.toPlainText()
+    assert "Flush plan for P-204A" in w.files.text()
     win.toast.undo.click()
     assert own_name(ctx, doc) == ""
 

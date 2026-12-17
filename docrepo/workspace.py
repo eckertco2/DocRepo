@@ -1,6 +1,6 @@
 """The workspace (release 5.152; the design workspace's ``docs/mods/workspace-view-plan.md``, decisions 663 to 670, 678 to
 687 and 698 to 702, from the owner's voice memo of 2026-11-13): the task page laid out for doing the work, with the chain
-of tasks above it, its notes and theirs, and the resources of all of them.
+of tasks above it, its notes and theirs, and their files, emails, meetings and decisions (since release 5.275 its pages and At hand).
 
 - **The chain** (decisions 664 and 686): the project down to this task, a tile each. A task under two parents has a path
   per parent, the second "and under" the first, each task once; nothing is said of a parent's other subtasks.
@@ -20,9 +20,11 @@ of tasks above it, its notes and theirs, and the resources of all of them.
   it retires none (698): a day is typed in Quick edit's words and written through the calls the task page uses, each
   change in the status log. Add a date (release 5.205, decisions 912 and 913): a key date or a plant event typed as a
   ``**key date,`` line is, Due in Quick edit and a Reminder in Edit task's More options.
-- **The resources** (664, 679, 680 and 685): Links, Files, Email conversations, Meetings and Decisions of what's
-  gathered, the picked task's own first, each saying whose, with the search box's filter over each row's name, its second
-  line and whose it is. Read from what's gathered, so there's no new index.
+- **The pages** (664, 679, 680 and 685; since release 5.275, the design workspace's ``docs/mods/file-navigation-plan.md``,
+  decisions 1317 and 1325, in place of the resources column): the files and links (``docrepo.file_list``), the email
+  conversations, the meetings and the decisions of what's gathered, the picked task's own first, each saying whose, each
+  page with its own filter over each row's name, its second line and whose it is; and At hand beside the notes. Read from
+  what's gathered, so there's no new index.
 - **A project below stops it** (release 5.222, the design workspace's ``docs/mods/project-plan.md``, decision 986): what's
   under a task is its work (``Model.work_of``), not going into a project below it, whose notes the project's notes show
   as one folded entry; unless Include inner projects is ticked, kept per task under ``INNER_KEY``. Each gatherer here
@@ -45,7 +47,7 @@ from docrepo import (decisions, edits, email_conversations, items, key_dates, la
 from docrepo.config import Settings
 from docrepo.dates import days_words, long_date, short, stamp, to_date
 from docrepo.db import transaction
-from docrepo.detail import CHEVRON_DOWN, CHEVRON_RIGHT, Pages, esc, link
+from docrepo.detail import Pages, esc, link
 from docrepo.file_rows import dated_name, type_name
 from docrepo.model import Model
 from docrepo.overview import file_type
@@ -113,7 +115,7 @@ def under(m: Model, task_id: str, stop_at_projects: bool = False) -> list[str]:
 
 
 def gathered(m: Model, picked: str, stop_at_projects: bool = False) -> list[str]:
-    """What the resources and Dates gather (680 and 700): the task picked, everything under it and every task above it."""
+    """What the pages, At hand and Dates gather (680 and 700): the task picked, everything under it and every task above it."""
     return _unique([*above(m, picked), picked, *under(m, picked, stop_at_projects)])
 
 
@@ -143,7 +145,7 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def scope_words(m: Model, here: str, picked: str, stop_at_projects: bool = False) -> str:
-    """The line under the resources' search box: whose they are. "Of this task, everything under it (4) and the 2 tasks
+    """The words at the end of the pages' strip (under Resources' search box until release 5.275): whose they are. "Of this task, everything under it (4) and the 2 tasks
     above it."; with a parent picked, "Of Fan deck, everything under it (7) and the task above it."; since release 5.222
     (decision 986) with the projects below left out, "Not the project inside it, which gathers its own." after it."""
     name = "this task" if picked == here else m.task(picked).title
@@ -528,13 +530,7 @@ def done_today(m: Model, task_id: str, today: date) -> bool:
     return any(a.subject == task_id for a in m.done_on(today))
 
 
-# ---- the resources (decisions 664, 679, 680 and 685) ----
-#: The sections, in the column's order (685 puts Meetings between Email conversations and Decisions).
-#: A meeting's Summary first (release 5.170, decision 796): its summaries and transcripts.
-SECTIONS = (("summary", "Summary"), ("links", "Links"), ("files", "Files"), ("emails", "Email conversations"), ("meetings", "Meetings"),
-            ("decisions", "Decisions"))
-
-
+# ---- what's gathered, for the pages (decisions 664, 679, 680 and 685; the pages since release 5.275) ----
 @dataclass
 class Row:
     """A resource's row: its section, the task it's on, its name and the line under it (both searched), its day, where a
@@ -666,10 +662,24 @@ def decision_register(pages: Pages, picked: str, stop_at_projects: bool = False)
 
 def resources(pages: Pages, picked: str, stop_at_projects: bool = False) -> dict[str, list[Row]]:
     """Every resource of what's gathered (680), by section, each row's ``whose`` its task's title. With
-    ``stop_at_projects`` (release 5.222, decision 986) not a project below's."""
+    ``stop_at_projects`` (release 5.222, decision 986) not a project below's. Since release 5.275 the work window reads
+    ``work_lists`` and ``file_list.rows``; this keeps Links and Files beside them, as they were, for whoever asks."""
     m = pages.m
     order = [x for x in resource_order(m, picked, stop_at_projects) if x in m.tasks]
-    out = {"summary": _summary(pages, picked), "links": _links(pages, order), "files": _files(pages, order), "emails": _emails(pages, picked, order),
+    out = {"links": _links(pages, order), "files": _files(pages, order), **work_lists(pages, picked, stop_at_projects)}
+    for key in ("links", "files"):
+        for r in out[key]:
+            r.whose = m.task(r.task).title if r.task in m.tasks else ""
+    return out
+
+
+def work_lists(pages: Pages, picked: str, stop_at_projects: bool = False) -> dict[str, list[Row]]:
+    """The work window's lists of what's gathered (release 5.275, decision 1317): a meeting's summaries and transcripts
+    ("summary"), the email conversations ("emails"), the meetings and the decisions, each row's ``whose`` its task's
+    title. Its files and links are ``file_list.rows``'."""
+    m = pages.m
+    order = [x for x in resource_order(m, picked, stop_at_projects) if x in m.tasks]
+    out = {"summary": _summary(pages, picked), "emails": _emails(pages, picked, order),
            "meetings": _meetings(pages, picked, order, stop_at_projects), "decisions": _decisions(pages, order)}
     for rows in out.values():
         for r in rows:
@@ -719,53 +729,42 @@ def whose_chip(m: Model, task_id: str, picked: str, words: list[str]) -> str:
     return f' <a href="wspick:{esc(task_id)}" title="{esc(tip)}" style="text-decoration: none"><span class="{"multi" if up else "lbli"}">&nbsp;{"↑" if up else "↳"} on {words_html}&nbsp;</span></a>'
 
 
-def section_actions(picked: str) -> dict[str, str]:
-    """Each section's command at its head's right: Find files, New T-mail, Discussion or meeting (release 5.170) and Copy;
-    a meeting's Summary has Add summary… and Add transcript…."""
-    return {"files": link(f"taskview:{picked}", "Find files", "Search, preview and open the task's files (O)"),
-            "emails": link(f"tmail:{picked}", "New T-mail", "A new email in Outlook, tagged for the task"),
-            "meetings": link(f"meetingnotes:{picked}", "Discussion or meeting", "Notes of a discussion or meeting for the task"),
-            "decisions": link(f"copydecisions:{picked}", "Copy", "Copy the decision register"),
-            "summary": link(f"addsummary:{picked}", "Add summary…", "Paste the summary: a Zoom AI summary, or one made later") + " &nbsp;"
-            + link(f"addtranscript:{picked}", "Add transcript…", "Paste the transcript: kept whole as a file of the meeting's")}
+def page_commands(picked: str, page: str, meeting: bool = False) -> str:
+    """A page's commands at its top right (release 5.275, decision 1317; Resources' sections' before it): Emails' New
+    T-mail, Meetings' Discussion or meeting (release 5.170) with a meeting's Add summary… and Add transcript… before it,
+    and Decisions' Copy. "" for a page with none."""
+    if page == "emails":
+        return link(f"tmail:{picked}", "New T-mail", "A new email in Outlook, tagged for the task")
+    if page == "meetings":
+        out = link(f"meetingnotes:{picked}", "Discussion or meeting", "Notes of a discussion or meeting for the task")
+        if meeting:
+            out = (link(f"addsummary:{picked}", "Add summary…", "Paste the summary: a Zoom AI summary, or one made later") + " &nbsp;"
+                   + link(f"addtranscript:{picked}", "Add transcript…", "Paste the transcript: kept whole as a file of the meeting's")
+                   + " &nbsp;" + out)
+        return out
+    if page == "decisions":
+        return link(f"copydecisions:{picked}", "Copy", "Copy the decision register")
+    return ""
 
 
-def resources_html(m: Model, found: dict[str, list[Row]], picked: str, query: str, folded: Collection[str]) -> str:
-    """The resources column under its search box: a section each, with its count ("2 of 9" while searching, decision 679),
-    its rows with the words found marked, and nothing for a section the search has emptied."""
-    words = words_of(query)
-    shown = filtered(found, query)
-    actions = section_actions(picked)
+#: What At hand says with nothing in it (decision 1325).
+AT_HAND_EMPTY = "Pinned files, files you open and the newest emails show here."
+
+
+def at_hand_html(groups: list[tuple[str, list]], fit=lambda name: name) -> str:
+    """At hand (release 5.275, decision 1325): each group's name and count, then its rows, one line each: the mark, the
+    name (``fit`` cuts it to the column) and the day. ``groups`` are ``file_list.AtHand.groups``: (name, ``HandRow``s)."""
+    if not groups:
+        return f'<p class="note">{esc(AT_HAND_EMPTY)}</p>'
     out = []
-    for key, title in SECTIONS:
-        rows, total = shown[key], len(found[key])
-        # Files show with none yet, as does a meeting's Summary, so its Add summary… and Add transcript… are there (5.170).
-        keeps = key == "files" or (key == "summary" and picked in m.tasks and m.tasks[picked].meeting)
-        if not rows and (words or not keeps):
-            continue
-        count = f"{len(rows)} of {total}" if words else str(total)
-        is_open = key not in folded
-        chevron = f'<a href="wsfold:{key}" title="{"Fold" if is_open else "Unfold"} {title}">{CHEVRON_DOWN if is_open else CHEVRON_RIGHT}</a>'
-        act = actions.get(key, "")
-        out.append(f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: 12px"><tr>'
-                   f'<td width="18" valign="middle">{chevron}</td><td><b>{esc(title)}</b> <span class="rel">&nbsp;{count}</span></td>'
-                   f'<td align="right" class="rel">{act}</td></tr></table>')
-        if not is_open:
-            continue
-        if not rows:
-            out.append('<p class="note">None yet.</p>')
-            continue
+    for name, rows in groups:
+        out.append(f'<p style="margin-top: 12px; margin-bottom: 2px"><span class="sub"><b>{esc(name)}</b> &nbsp;{len(rows)}</span></p>')
         cells = []
         for r in rows:
-            name = f'<a href="{esc(r.href)}" title="{esc(r.tip)}"><span class="tl">{marked(r.name, words)}</span></a>{r.after}'
-            second = f'<br><span class="sub">{marked(r.second, words)}</span>' if r.second else ""
-            chip = whose_chip(m, r.task, picked, words)
-            cells.append(f'<tr><td valign="top" width="20"><img src="{esc(r.mark)}" width="14" height="14"></td>'
-                         f'<td valign="top">{name}{second}{chip}</td>'
-                         f'<td valign="top" align="right" class="rel" width="48">{esc(r.day)}</td></tr>')
+            cells.append(f'<tr><td valign="middle" width="20"><img src="{esc(r.mark)}" width="14" height="14"></td>'
+                         f'<td valign="middle"><a href="{esc(r.href)}" title="{esc(r.tip)}"><span class="tl">{esc(fit(r.name))}</span></a></td>'
+                         f'<td valign="middle" align="right" class="rel" width="52">{esc(r.day)}</td></tr>')
         out.append(f'<table width="100%" cellspacing="0" cellpadding="3">{"".join(cells)}</table>')
-    if words and not any(shown.values()):
-        out.append(f'<p class="note">Nothing here has "{esc(query.strip())}". Esc clears the search.</p>')
     return "".join(out)
 
 
@@ -852,8 +851,8 @@ def short_day(day: str | date, today: date) -> str:
 
 
 __all__ = ["ADD_DATE", "Chain", "DEFAULT_NOTES", "DateRow", "Entry", "INNER_KEY", "KEY", "NAME", "NOTES_KEY", "NOTES_MODES", "Row",
-           "SECTIONS", "above", "add_key_date", "added_words", "chain", "change_day", "dates", "day_text",
+           "above", "add_key_date", "at_hand_html", "added_words", "chain", "change_day", "dates", "day_text",
            "decision_register", "done_today", "gathered", "gathered_words", "inner_shown", "key_date_row", "notes_mode", "notes_modes", "outline",
-           "outline_pages", "page_entries", "project_of", "read_day", "read_html", "read_key_date", "resource_order",
-           "resources", "resources_html", "scope_words", "set_follow_up", "split_dates", "subtasks", "today_item",
-           "under"]
+           "outline_pages", "page_commands", "page_entries", "project_of", "read_day", "read_html", "read_key_date", "resource_order",
+           "resources", "scope_words", "set_follow_up", "split_dates", "subtasks", "today_item",
+           "under", "work_lists"]

@@ -1,5 +1,5 @@
 """A file dragged out of DocRepo (release 5.243, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decision
-1081), driven offscreen over the sample data: a press on a file's link on a task's page or in a workspace's Resources, or on
+1081), driven offscreen over the sample data: a press on a file's link on a task's page or in a work window's Files or At hand, or on
 a file's row in Find files and file search, and a move past the drag distance, start one drag offering the copy action
 only, carrying the file (a local URL), the folder or the link's address; a click still shows, a short move doesn't drag,
 and the release after a drag opens nothing. What doesn't drag (a task's link, an email row, a file that isn't there), the
@@ -21,7 +21,7 @@ from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QUrl 
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QMouseEvent, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import captures, edits  # noqa: E402
+from docrepo import captures, edits, pins  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.overview import Record  # noqa: E402
@@ -404,16 +404,39 @@ def workspace_of(browse, task: str):
     return workspace_ui.opened(browse)
 
 
-def test_the_workspaces_resources_drag(browse, ctx, tmp_path, dragged):
+def file_spot(w, copy_id: int) -> QPoint:
+    """Where the saved file ``copy_id``'s row is on the work window's Files (release 5.275), in its table's viewport."""
+    w.show_page("files")
+    settle()
+    tree = w.files.tree
+    item = next(i for i in tree.items() if (r := tree.row_of(i)) is not None and r.copy == copy_id)
+    tree.scrollToItem(item)
+    settle()
+    return tree.visualItemRect(item).center()
+
+
+def test_the_work_windows_files_drag(browse, ctx, tmp_path, dragged):
     f, _original = saved_on(ctx, tmp_path, RIGGING, "Pump curve.txt")
     w = workspace_of(browse, RIGGING)
-    at = spot(w.resources, f"show:copy:{f.id}")
-    assert at is not None
-    drag(w.resources.viewport(), at)
-    assert len(dragged) == 1 and dragged[0].source() is w.resources
+    tree = w.files.tree
+    drag(tree.viewport(), file_spot(w, f.id))
+    assert len(dragged) == 1 and dragged[0].source() is tree
     mime = dragged[0].mimeData()
     assert the_file(mime) == saved_path(ctx, f) and file_drag.came_from(mime) == f"workspace:{RIGGING}"
     assert browse.revealed == []
+
+
+def test_at_hand_drags_a_pinned_file(browse, ctx, tmp_path, dragged):
+    f, _original = saved_on(ctx, tmp_path, RIGGING, "Pump curve.txt")
+    pins.set_pinned(browse.conn, RIGGING, f.document, True)
+    w = workspace_of(browse, RIGGING)
+    row = next(r for r in w.files.rows if r.copy == f.id)
+    at = spot(w.at_hand, f"wsfile:{row.key}")
+    assert at is not None
+    drag(w.at_hand.viewport(), at)
+    assert len(dragged) == 1 and dragged[0].source() is w.at_hand
+    mime = dragged[0].mimeData()
+    assert the_file(mime) == saved_path(ctx, f) and file_drag.came_from(mime) == f"workspace:{RIGGING}"
 
 
 # ---- DocRepo's own targets ----
@@ -452,10 +475,10 @@ def test_find_files_ignores_its_own_drag(browse, ctx, tmp_path, dragged):
     assert [Path(e.row.path) for e in capture.files] == [saved_path(ctx, f)]
 
 
-def test_the_drop_box_ignores_its_own_resources(browse, ctx, tmp_path, dragged):
+def test_the_drop_box_ignores_its_own_files(browse, ctx, tmp_path, dragged):
     f, _original = saved_on(ctx, tmp_path, RIGGING, "Pump curve.txt")
     w = workspace_of(browse, RIGGING)
-    drag(w.resources.viewport(), spot(w.resources, f"show:copy:{f.id}"))
+    drag(w.files.tree.viewport(), file_spot(w, f.id))
     own = dragged[0].mimeData()
     box = w.drop_box
     enter, drop = send_drag(box, own, box.rect().center())
@@ -463,7 +486,7 @@ def test_the_drop_box_ignores_its_own_resources(browse, ctx, tmp_path, dragged):
     assert not box.zones.isVisible() and box.property("over") in (None, False)
     capture = browse.capture
     assert not (capture.pin_window is not None and capture.pin_window.isVisible())
-    other = elsewhere(own, f"workspace:{INSTALLATION}")  # another workspace's Resources: taken, onto its zones
+    other = elsewhere(own, f"workspace:{INSTALLATION}")  # another work window's Files: taken, onto its zones
     enter, _none = send_drag(box, other, box.rect().center(), drop=False)
     assert enter.isAccepted() and box.zones.isVisible()
     zones = box.zones
