@@ -744,6 +744,8 @@ class RefPopup(TaskList):
         super().__init__(parent)
         self.setObjectName("refPopup")
         self._at, self._above = QPoint(), None
+        #: Set by the content text for a list with nothing to pick, whose keys go on to the text (release 5.231).
+        self.says_only = False
         self.hide()
 
     def show_options(self, options: list[items.Option], at: QPoint, above: int | None = None) -> None:
@@ -771,12 +773,18 @@ class RefPopup(TaskList):
         self.move(x, max(area.top(), min(y, area.bottom() - self.height())))
 
     def handle_key(self, key: int) -> bool:
-        """A key typed in the content text while the list is open; True when the list used it."""
+        """A key typed in the content text while the list is open; True when the list used it. A list the text marks
+        ``says_only`` (``**agenda, cal …`` with nothing to pick: Outlook's events off, Outlook closed, or none linked;
+        release 5.231) only says why: every key but Esc goes to the text, Enter and Tab closing it."""
         if not self.isVisible():
             return False
         if key == Qt.Key.Key_Escape:
             self.hide()
             return True
+        if self.says_only and self.current() is None:
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab):
+                self.hide()
+            return False
         return super().handle_key(key)
 
 

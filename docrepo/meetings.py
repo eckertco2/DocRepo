@@ -21,6 +21,11 @@ decisions 488 to 495). No Qt here: the windows draw what this works out.
   ``chosen``, ``narrow``, ``pick_name``, ``pick_target``): today's and the next 6 days' appointments, read in one go, listed
   by day in the capture window under the meeting's name box (``ui/meeting_pick.py``); a pick names the meeting by its day
   and subject, and with no task picked brings what its link brings, as Today's row does.
+- **Outlook's events in the agenda box** (release 5.231, the design workspace's ``docs/mods/calendar-agendas-plan.md``,
+  decisions 980 to 1001; ``calendar_typed``, ``event_rows``, ``event_words``, ``narrow_events``, ``NewMeeting``): the same
+  week's read, listed by day in the agenda box's calendar scope (``ui/calendar_scope.py``). A linked event's pick is its
+  task or person; an event not linked is a meeting task made at Save (``save._event_meeting``), named by its day, or a new
+  regular meeting for one that repeats.
 """
 from __future__ import annotations
 
@@ -28,13 +33,13 @@ import logging
 import math
 import re
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import ClassVar
 
 from docrepo.dates import long_date, short, to_date
-from docrepo.db import transaction
+from docrepo.db import RECURRENCES, transaction
 from docrepo.items import task_matches
 from docrepo.model import Model, Task, is_person
 
@@ -499,13 +504,16 @@ class UpcomingCalendar(TodayCalendar):
 @dataclass(frozen=True)
 class PickRow:
     """A row of the list (decision 1338): a day's head, which can't be picked (``appointment`` None, ``head`` its words), or
-    a meeting: its time ("09:00–10:00", "All day") and the name of the task or person its subject is linked to, or ""."""
+    a meeting: its time ("09:00–10:00", "All day") and the name of the task or person its subject is linked to, or "".
+    The agenda box's events (release 5.231, ``event_rows``) say more there (``event_words``) and keep the live link's task
+    or person as ``target``."""
 
     day: date
     head: str = ""
     appointment: Appointment | None = None
     time: str = ""
     linked: str = ""
+    target: str | None = None
 
 
 def listed_day(a: Appointment, today: date) -> date:
@@ -591,15 +599,17 @@ def day_word(word: str, today: date) -> date | None:
     return None
 
 
-def narrow(rows: Sequence[PickRow], typed: str, today: date) -> list[PickRow]:
+def narrow(rows: Sequence[PickRow], typed: str, today: date, also: Iterable[date] = ()) -> list[PickRow]:
     """The rows for the words typed since the list opened (decision 1338): a day word keeps that day's meetings (two keep
     either day's); the other words match the subject's words in any order, from the start of a word, as the ``#`` list
     matches names (``items.task_matches``). The meetings stay in their order, each day under its head, and a day with none
-    left has no head. Nothing typed keeps every row."""
+    left has no head. Nothing typed keeps every row. ``also``: days a phrase named, kept as a day word's are (the agenda
+    box's "next week", release 5.231)."""
     words = typed.split()
-    if not words:
+    also = set(also)
+    if not words and not also:
         return list(rows)
-    days = {d for w in words if (d := day_word(w, today)) is not None}
+    days = {d for w in words if (d := day_word(w, today)) is not None} | also
     rest = " ".join(w for w in words if day_word(w, today) is None)
     keep: set[str] | None = None
     if rest:
@@ -651,3 +661,183 @@ def pick_target(model: Model, known: dict[str, Link], a: Appointment) -> PickTar
     if is_person(target):
         return PickTarget(agenda_from=target)
     return PickTarget(task=target, agenda_from=None if model.task(target).meeting else target)
+
+
+# ---- Outlook's events in the agenda box (release 5.231, the design workspace's docs/mods/calendar-agendas-plan.md,
+# decisions 980 to 1001) ----
+#: The words that switch a box to Outlook's events when they start it, with a space after (decision 997): "cal outage".
+CALENDAR_WORDS = ("calendar", "cal")
+#: What a chip for an event not linked yet holds as its value, until Save makes its meeting (decision 1001).
+EVENT = "event:"
+
+
+def calendar_typed(text: str) -> str | None:
+    """What's typed after "cal " or "calendar " at the start of a box (decision 997), in any case: "cal thu outage" gives
+    "thu outage". None when the box doesn't start so, so "cal" alone, or "Calibration", is still the usual search."""
+    low = text.casefold()
+    for word in CALENDAR_WORDS:
+        if low.startswith(word + " "):
+            return text[len(word) + 1:]
+    return None
+
+
+def start_text(a: Appointment, day: date) -> str:
+    """An event's time in the agenda box's list (decision 998): its start, "14:00"; "All day"; "until 11:00" for one that
+    began before the day it's listed under."""
+    if a.all_day:
+        return "All day"
+    return f"until {a.end:%H:%M}" if a.start.date() < day else f"{a.start:%H:%M}"
+
+
+def event_words(model: Model, target: str | None, subject: str) -> str:
+    """What an event's row says under its subject (decision 998): what it's linked to and how many items wait there,
+    "Pump 3 outage meeting · 2 on its agenda", "Dana Reyes · 1 on the agenda", "its meeting task · nothing on its agenda";
+    "Not linked" for one that isn't."""
+    if not target:
+        return "Not linked"
+    n = len(model.open_items_for(target))
+    whose = "the agenda" if is_person(target) else "its agenda"
+    return f"{linked_words(model, target, subject)} · {f'{n} on {whose}' if n else f'nothing on {whose}'}"
+
+
+def event_rows(appointments: Sequence[Appointment], model: Model, known: dict[str, Link], now: datetime,
+               days: int = WEEK_DAYS) -> list[PickRow]:
+    """The agenda box's events (decision 998), as the meeting's name list has them (``week_rows``: by day under heads, all-day
+    ones first, then in start order), but with today's ended ones left out (one under way stays), and private ones and one
+    with no subject (nothing to name or link it by) left out. Each says what it's linked to (``event_words``) and keeps its
+    live link's task or person as ``target``."""
+    today = now.date()
+    last = today + timedelta(days=days - 1)
+    by_day: dict[date, list[Appointment]] = {}
+    for a in appointments:
+        if a.private or not a.key or a.end <= now or listed_day(a, today) > last:
+            continue
+        by_day.setdefault(listed_day(a, today), []).append(a)
+    rows: list[PickRow] = []
+    for day in sorted(by_day):
+        rows.append(PickRow(day, day_head(day, today)))
+        for a in sorted(by_day[day], key=lambda a: (not a.all_day, a.start, a.end, a.title.casefold())):
+            target = live_target(model, known.get(a.key))
+            rows.append(PickRow(day, appointment=a, time=start_text(a, day), linked=event_words(model, target, a.subject),
+                                target=target))
+    return rows
+
+
+def next_week(today: date) -> list[date]:
+    """"next week": next Monday to Sunday (decision 998)."""
+    monday = today + timedelta(days=7 - today.weekday())
+    return [monday + timedelta(days=n) for n in range(7)]
+
+
+def narrow_events(rows: Sequence[PickRow], typed: str, today: date) -> list[PickRow]:
+    """The events for what's typed in the calendar scope (decision 998): as ``narrow`` narrows the meeting's name list (the
+    subject's words, a day word: "today", "tomorrow", a weekday or its first three letters), and "next week" too, next
+    Monday to Sunday. With anything typed, a series shows once, at its next occurrence, so a daily meeting doesn't fill
+    the list; with nothing typed every occurrence shows on its day (it's the calendar)."""
+    words = typed.split()
+    rest: list[str] = []
+    also: list[date] = []
+    i = 0
+    while i < len(words):
+        if words[i].casefold() == "next" and i + 1 < len(words) and words[i + 1].casefold() == "week":
+            also += next_week(today)
+            i += 2
+            continue
+        rest.append(words[i])
+        i += 1
+    out = narrow(rows, " ".join(rest), today, also)
+    return once_a_series(out) if words else out
+
+
+def once_a_series(rows: Sequence[PickRow]) -> list[PickRow]:
+    """Each recurring series once, at its first row (its next occurrence: the rows are in time order), and a day's head only
+    over the rows left under it."""
+    seen: set[str] = set()
+    kept: list[PickRow] = []
+    for r in rows:
+        a = r.appointment
+        if a is not None and a.recurring:
+            if a.key in seen:
+                continue
+            seen.add(a.key)
+        kept.append(r)
+    return [r for n, r in enumerate(kept)
+            if r.appointment is not None or (n + 1 < len(kept) and kept[n + 1].appointment is not None and kept[n + 1].day == r.day)]
+
+
+def reaches_past(typed: str) -> bool:
+    """Whether what's typed names days past the ones read, so the list's empty line can say why nothing's there: "next
+    week", whose Sunday is always 7 days or more from today, past today and the next 6 days."""
+    return "next week" in " ".join(typed.casefold().split())
+
+
+def repeat_guess(appointments: Sequence[Appointment], a: Appointment) -> str:
+    """The Recurrence a new regular meeting is preset to (decision 1001), from the gap between the series' first two
+    occurrences read: one working day (a day, or Friday to Monday) Daily, 7 days Weekly, 14 Bi-weekly, else Weekly, as it
+    is with one occurrence read."""
+    starts = sorted({x.start.date() for x in appointments if x.recurring and x.key == a.key})
+    if len(starts) < 2:
+        return "Weekly"
+    gap = (starts[1] - starts[0]).days
+    if gap == 1 or (gap == 3 and starts[0].weekday() == 4):
+        return "Daily"
+    return "Bi-weekly" if gap == 14 else "Weekly"
+
+
+def next_day_of(appointments: Sequence[Appointment], a: Appointment, now: datetime) -> date:
+    """The day a series next meets, from ``now`` (its occurrence under way, or the next): a new regular meeting's Start
+    (decision 1001)."""
+    days = sorted(listed_day(x, now.date()) for x in appointments if x.key == a.key and x.end > now)
+    return days[0] if days else listed_day(a, now.date())
+
+
+@dataclass(frozen=True)
+class NewMeeting:
+    """An event not linked yet, put on an agenda from the calendar scope (decision 1001): the meeting task Save makes for it.
+    A one-off's title is its day and subject, "2026-12-03 Spring outage review", its Start that day; a regular one's title is
+    the subject, with its Recurrence and Start the day it next meets. Its subject is linked to it at Save."""
+
+    day: date
+    subject: str
+    recurrence: str | None = None
+
+    @property
+    def value(self) -> str:
+        """The chip's value: ``EVENT``, the day, the recurrence (empty for a one-off) and the subject, which DocRepo keeps
+        only in the window and its draft; Save stores the meeting task's ID in its place."""
+        return f"{EVENT}{self.day.isoformat()}:{self.recurrence or ''}:{self.subject}"
+
+    @property
+    def title(self) -> str:
+        return self.subject if self.recurrence else name_with_day(self.day, self.subject)
+
+
+def new_meeting(a: Appointment, appointments: Sequence[Appointment] = (), now: datetime | None = None,
+                recurrence: str | None = None) -> NewMeeting:
+    """The meeting an event not linked makes: a one-off on its own day; with ``recurrence``, a regular one from the day it
+    next meets."""
+    subject = " ".join(a.subject.split())
+    if recurrence and now is not None:
+        return NewMeeting(next_day_of(appointments or [a], a, now), subject, recurrence)
+    return NewMeeting(a.start.date(), subject, recurrence)
+
+
+def new_meeting_of(value: str) -> NewMeeting | None:
+    """A chip's value back as the meeting it makes; None for any other value (a task's or a person's ID, Today) or one that
+    isn't well formed."""
+    if not value.startswith(EVENT):
+        return None
+    try:
+        day, recurrence, subject = value[len(EVENT):].split(":", 2)
+        d = date.fromisoformat(day)
+    except ValueError:
+        return None
+    if (recurrence and recurrence not in RECURRENCES) or not subject.strip():
+        return None
+    return NewMeeting(d, " ".join(subject.split()), recurrence or None)
+
+
+def target_label(model: Model, value: str) -> str:
+    """An agenda chip's name: a new meeting's title, else ``Model.target_name``."""
+    new = new_meeting_of(value)
+    return new.title if new is not None else model.target_name(value)

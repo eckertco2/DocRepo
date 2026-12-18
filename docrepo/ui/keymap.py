@@ -14,7 +14,8 @@ KEY_MAP = (
     ("T", "New task", "Ctrl+Shift+T opens the capture window on New task", "A new subtask of the selected task", "Alt+T ticks New task"),
     ("N", "Note", "Ctrl+Shift+N, on Note", "A note on the selected task", "Alt+N ticks Note"),
     ("U", "Update", "Ctrl+Shift+U, on Update (the task picker first)", "Update the selected task", "Alt+U ticks Update"),
-    ("A", "Agenda", "Ctrl+Shift+A, in the agenda picker", "Put the selected task on an agenda", "Alt+A goes to the agenda picker"),
+    ("A", "Agenda", "Ctrl+Shift+A, in the agenda picker", "Put the selected task on an agenda", "Alt+A goes to the agenda picker; "
+     "cal and a space there searches Outlook's events"),
     ("D", "Today (do)", "Ctrl+Shift+D, a quick task on Today", "Add to Today: the selected task", "Alt+D puts it on Today, or takes it off"),
     ("E", "Edit", "", "Edit task", ""),
     ("F", "Find", "", "Ctrl+F finds in this view; Ctrl+Shift+F searches everything", ""),
@@ -73,6 +74,11 @@ CAPTURE_TOP_KEYS = (
     ("Alt+Down (in a meeting's name)", "Lists Outlook's meetings of today and the next 6 days, by day (release 5.272): typing "
                                        "narrows it, a day's name too (thu); Up and Down, Ctrl+Up and Ctrl+Down by day; Enter "
                                        "names the meeting; Esc or Alt+Up closes it"),
+    ("cal and a space (in the agenda box)", "Searches Outlook's events of today and the next 6 days instead, by day (release "
+                                           "5.231), as the calendar button at the box's end does; an Outlook tag stands in the box. "
+                                           "Typing narrows it, a day's name or next week too; Up and Down, Ctrl+Up and Ctrl+Down by "
+                                           "day; Enter puts the event's agenda on. Esc shuts the list, then searches as usual "
+                                           "again, as Backspace in the empty box does"),
     ("Shift+Tab (in the text)", "Back to the field before it; on a list item, takes the item out a level"),
 )
 #: Find files' keys (releases 5.34 and 5.35, as the Task view). Since release 5.98 the task's letters aren't there: its
