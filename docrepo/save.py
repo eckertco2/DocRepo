@@ -297,6 +297,10 @@ class CaptureDraft:
     #: one under ``task`` (top level when it's None), each next one under the one before; the capture then acts on the
     #: lowest as its picked task: a note goes on it, a new task goes under it. An update has no chain.
     chain: list[str] = field(default_factory=list)
+    #: Outlook events picked in the agenda box that weren't linked yet (release 5.231, decision 1001): each chip's value
+    #: (``meetings.NewMeeting.value``), and the meeting task Save made for it, so a note split by # task makes it once.
+    #: The parts share this.
+    events_made: dict[str, str] = field(default_factory=dict)
 
     def words(self) -> str:
         """The content text's words, without its marks: what titles, descriptions and Parse and populate read."""
@@ -391,6 +395,37 @@ def meeting_agenda(model: Model, task_id: str | None, agenda_from: str | None) -
     if agenda_from and (agenda_from in model.people if is_person(agenda_from) else agenda_from in model.tasks):
         return agenda_from
     return None
+
+
+def _event_meeting(conn: sqlite3.Connection, settings: Settings, draft: CaptureDraft, value: str, at: datetime, via: str) -> str:
+    """An Outlook event picked in the agenda box that wasn't linked (release 5.231, decision 1001): the meeting task its
+    agenda lives on (decision 982), made now, with Meeting ticked, under the capture's picked task (top-level for a note
+    split by # task, or with none; beside a picked meeting, under its home task, so it doesn't read as one of that meeting's
+    times), its subject linked to it (``meeting_links``), all in the save's transaction. A one-off
+    is named by its day and subject, its Start that day; a regular one is the subject, with its Recurrence and Start the
+    day it next meets. One linked since it was picked (on Today, say) is that link's task or person instead."""
+    if value in draft.events_made:
+        return draft.events_made[value]
+    new = meetings.new_meeting_of(value)
+    if new is None:
+        raise SaveError("That Outlook event can't be put on an agenda: pick it again.", "agenda")
+    link = meetings.links(conn).get(meetings.subject_key(new.subject))
+    linked = link.target if link is not None and conn.execute(
+        "SELECT 1 FROM people WHERE id = ?" if link.person else "SELECT 1 FROM tasks WHERE id = ? AND discarded IS NULL",
+        (link.target,)).fetchone() else None  # as meetings.live_target has it, without reading the whole model
+    if linked is None:
+        parent = draft.task if draft.task and not draft.split_part else None
+        row = conn.execute("SELECT meeting FROM tasks WHERE id = ?", (parent,)).fetchone() if parent else None
+        if row is not None and row["meeting"]:  # beside a meeting, not as one of its times
+            home = meeting_home(conn, parent)
+            above = conn.execute("SELECT meeting FROM tasks WHERE id = ?", (home,)).fetchone()
+            parent = home if above is not None and not above["meeting"] else None
+        linked = tasks.create_task(conn, settings, title=new.title, at=at, created_by=via, parents=[parent] if parent else [],
+                                   meeting=True, start=new.day.isoformat(), recurrence=new.recurrence)
+        meetings.set_link(conn, new.subject, linked, at)
+        log.info("meeting %s made for an Outlook event's agenda", linked)
+    draft.events_made[value] = linked
+    return linked
 
 
 def meeting_home(conn: sqlite3.Connection, meeting_id: str) -> str:
@@ -507,7 +542,7 @@ def _and_list(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
 
 
-def _check(draft: CaptureDraft, task_exists: bool) -> None:
+def _check(draft: CaptureDraft, task_exists: bool, today: date | None = None) -> None:
     is_new, is_upd = "new_task" in draft.types, "update" in draft.types
     content = draft.words()
     has_body = bool(content or draft.files or draft.summary.strip() or draft.transcript.strip())
@@ -526,6 +561,11 @@ def _check(draft: CaptureDraft, task_exists: bool) -> None:
         raise SaveError("There's nothing to save yet. Type or paste something, or add a file or an email.", "content")
     if targets and not is_new and not is_upd and not draft.task and not content:
         raise SaveError("A note on an agenda needs some content text: it's what goes on the agenda.", "content")
+    if any(x.startswith(meetings.EVENT) and meetings.new_meeting_of(x) is None for x in targets):  # release 5.231
+        raise SaveError("That Outlook event can't be put on an agenda: pick it again.", "agenda")
+    past = next((n for n in map(meetings.new_meeting_of, targets) if n is not None and not n.recurrence and today and n.day < today), None)
+    if past is not None:  # a one-off's day gone by (a draft kept overnight, say): its meeting has been held (release 5.231)
+        raise SaveError(f"{past.title} has been held, so it takes no agenda: take it off, or pick a meeting to come.", "agenda")
 
 
 # ---- a note split by # task (the knowledge base's phase 0, decisions 29 and 30; release 5.32) ----
@@ -605,7 +645,7 @@ def _save_split(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
     """Save each capture a split note makes (release 5.32), all checked first, so none is saved when one can't be."""
     model = Model(conn)
     for p in parts:
-        _check(p, p.task is None or p.task in model.tasks)
+        _check(p, p.task is None or p.task in model.tasks, at.date())
     results = [save_capture(conn, data_root, fs, settings, p, at) for p in parts]
     made: dict[str, int] = {}
     for r in results:
@@ -662,7 +702,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     is_new, is_upd, is_note = ("new_task" in draft.types, "update" in draft.types, "note" in draft.types)
     t = draft.task
     task_row = conn.execute("SELECT title FROM tasks WHERE id = ?", (t,)).fetchone() if t else None
-    _check(draft, task_row is not None)
+    _check(draft, task_row is not None, at.date())
     model0 = Model(conn)
     case = meeting_case(model0, t) if draft.meeting else ""
     meet_name = (draft.meeting_name.strip() or meeting_name(model0, t, at.date())) if draft.meeting else ""
@@ -959,6 +999,9 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             _start_wait(conn, draft, created or t, words, at, capture_id)
         subject = created if is_new else t if is_upd or draft.split_part else None
         note_text = "" if is_new else plain_text(words)
+        # An Outlook event that wasn't linked (release 5.231, decision 1001): its meeting task is made first, in this save.
+        targets = list(dict.fromkeys(_event_meeting(conn, settings, draft, x, at, via) if meetings.new_meeting_of(x) else x
+                                     for x in targets))
         for target in list(targets):
             if target == TODAY and subject and agenda.is_collection(conn, subject):  # release 5.167: the capture is kept, not the Today item
                 targets.remove(target)

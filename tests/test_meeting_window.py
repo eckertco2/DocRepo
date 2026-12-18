@@ -225,7 +225,9 @@ def test_the_browse_tool_opens_meeting_notes(ctx, monkeypatch):
         browse.capture_for_selected("meeting")  # what M does on the selected task
         browse.show_agenda("T000010")
         next(b for b in browse.filters.findChildren(QPushButton) if b.text() == "Discussion or meeting").click()
-        assert opened == [{"task": "T000010", "meeting": True}, {"task": "T000012", "meeting": True}, {"task": "T000010", "meeting": True}]
+        # the Agendas view's button starts the notes from the agenda since release 5.232 (decision 983)
+        assert opened == [{"task": "T000010", "meeting": True}, {"task": "T000012", "meeting": True},
+                          {"task": "T000010", "meeting": True, "start_agenda": True}]
     finally:
         browse.deleteLater()
         capture.deleteLater()
