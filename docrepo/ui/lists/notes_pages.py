@@ -899,6 +899,9 @@ class NotesPages:
 
             selection_bar.set_format_bar(self.ctx, pane.format_bar_action.isChecked())
             return
+        if which == "added":  # one setting for every page (decision 895), so from a project's notes too (release 5.291)
+            self.apply_show_added(pane.added_action.isChecked())
+            return
         if not task_id:
             return
         if which in ("fold", "unfold"):
@@ -915,8 +918,6 @@ class NotesPages:
             self.page_history(task_id, pane)
         elif which == "outline":
             db.set_state(self.conn, "notes_outline", "1" if pane.outline_on else "0")
-        elif which == "added":
-            self.apply_show_added(pane.added_action.isChecked())
         elif which == "details":  # Task details (release 5.248, decision 1091)
             self._task_details(pane.details_action.isChecked(), pane)
 
