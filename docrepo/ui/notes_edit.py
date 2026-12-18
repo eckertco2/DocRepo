@@ -39,7 +39,13 @@ the facts above and the history below (``task_pane``).
   release K, amending decision 891, whose paperclip retires) a file saved to the task isn't drawn: its file line is a
   hidden block unless its capture placed the file among words of its own (``placed_of``, release 5.255); a file dropped
   on the page (an attachment, with its description under it) and a picture are drawn. The page's lines are kept as they
-  were: what it saves is what it read.
+  were: what it saves is what it read. Since release 5.290 a From the meeting block's lead line shows (call H17: it's
+  the block's head, not something DocRepo added after).
+- **A From the meeting block's turns** (release 5.290, stage H's part 2 of meeting processing; the design workspace's
+  ``docs/mods/meeting-settle-plan.md``, decision 1396, calls H4 and H5): on its Said in line each turn ID and the word
+  Notes are marked, as addresses are (never saved); hovering a turn shows its words from the meeting's transcript as the
+  run reads it (``turns_of``, set by the browse window), and Ctrl+click opens the transcript there (``turn_opened``);
+  Ctrl+click on Notes opens the meeting.
 - **Tiles you type** (release 5.245, the design workspace's ``docs/mods/notes-tasks-plan.md``, release A: decisions 1083 to
   1087): Ctrl+T makes a line a tile to make, its circle dashed, and Enter, Tab and Shift+Tab type a list of them
   (``tile_edit``). The page keeps one as an item line, ``- **task, Book the crane``. Its task is made at the page's save
@@ -116,6 +122,9 @@ TILE_INDENT = 24
 LINKED = ("caption", "file", "task", "pointer", "lead", "change", "set")
 #: The lines a block ends at, for where the caret lands for a line the quiet page leaves out (release 5.201).
 BLOCK_ENDS = ("heading", "caption", "lead")
+#: A From the meeting block's Said in line (release 5.290, ``meeting_file.from_meeting``), and the turns and Notes on it.
+SAID_IN = "Said in:"
+SAID_TOKEN = re.compile(r"\b(?:T\d{3,}|Notes)\b")
 PROPORTIONAL = QTextBlockFormat.LineHeightTypes.ProportionalHeight.value
 SAVE_AFTER_MS = 800
 #: The widest a picture shows on the page, in pixels (release 5.27).
@@ -185,6 +194,11 @@ class NotesEdit(RichEdit):
     #: keeps the place and says the way back on the sticky line.
     zooming = Signal(bool)
     zoom_changed = Signal()
+    #: Ctrl+click on a turn on a From the meeting block's Said in line (release 5.290): the meeting and the turn.
+    turn_opened = Signal(str, str)
+    #: A meeting's turns as the run reads them, and whether they're cleaned (``meeting_steps.meeting_turns``), or None:
+    #: set by the browse window (release 5.290).
+    turns_of = None
     takes_pictures = True
     takes_tiles = True  # Ctrl+T (release 5.245)
     takes_headings = True  # the format bar's Heading menu (release 5.28); the page folds its headings itself
@@ -420,7 +434,7 @@ class NotesEdit(RichEdit):
         i, n = 0, len(blocks)
         while i < n:
             b, k = blocks[i], kinds[i]
-            if k in ("set", "lead"):
+            if k == "set" or (k == "lead" and not self.from_meeting(b)):
                 hidden.add(i)
             elif k == "caption":
                 hidden.add(i)
@@ -442,6 +456,60 @@ class NotesEdit(RichEdit):
                                                           or (kinds[i] == "heading" and self.counted_level(blocks[i]))):
                 shown = True
         self._hidden = hidden
+
+    # ---- a From the meeting block (release 5.290) ----
+    def from_meeting(self, block) -> str | None:
+        """The meeting a lead line names, when it's a From the meeting block's (call H17): its key is its follow-up's item
+        capture, as ``notes_page.lead_captures`` reads one; a move's lead line keys a time, never a capture."""
+        ref = self.ref_of(block)
+        if not ref or ref[0] != "from":
+            return None
+        pair = notes_page.pair_of(ref[1])
+        return pair[0] if pair and re.fullmatch(r"C\d+", pair[1]) else None
+
+    def said_in_meeting(self, block) -> str | None:
+        """The meeting whose From the meeting block holds ``block``, a "Said in:" line: the lead line above it, before any
+        caption, other lead line, pointer or day heading (``notes_page.moved_block``'s reach)."""
+        if not block.text().startswith(SAID_IN):
+            return None
+        b = block.previous()
+        while b.isValid():
+            k = self.kind(b)
+            if k == "lead":
+                return self.from_meeting(b)
+            if k in ("caption", "pointer") or self.is_day(b):
+                return None
+            b = b.previous()
+        return None
+
+    def said_in_at(self, pos: QPoint) -> tuple[str, str] | None:
+        """The meeting and the turn ID (or "Notes") under ``pos`` on a From the meeting block's Said in line."""
+        c = self.cursorForPosition(pos)
+        b, i = c.block(), c.positionInBlock()
+        if not b.text().startswith(SAID_IN) or self.cursorRect(c).right() + 4 < pos.x() and i >= len(b.text()):
+            return None
+        for m in SAID_TOKEN.finditer(b.text(), len(SAID_IN)):
+            if m.start() <= i <= m.end():
+                meeting = self.said_in_meeting(b)
+                return (meeting, m.group(0)) if meeting else None
+        return None
+
+    def turn_tip(self, meeting_id: str, turn_id: str) -> str:
+        """A turn's hover on a Said in line (or Notes'): its words from the meeting's transcript, with what Ctrl+click does."""
+        if turn_id == "Notes":
+            return "Ctrl+click opens the meeting's notes."
+        found = None
+        if self.turns_of is not None:
+            try:
+                found = self.turns_of(meeting_id)
+            except Exception:  # noqa: BLE001 - a transcript that can't be read leaves the hover plain
+                found = None
+        if not found:
+            return f"Ctrl+click opens the meeting's transcript at {turn_id}."
+        from docrepo.ui.transcript_view import turn_tip_html
+
+        return turn_tip_html(found[0], turn_id, found[1], f"Ctrl+click opens the transcript at {turn_id}.") or \
+            f"The meeting's transcript has no turn {turn_id}."
 
     def _is_fresh(self, block) -> bool:
         ref = self.ref_of(block)
@@ -2724,6 +2792,14 @@ class NotesEdit(RichEdit):
             super().mousePressEvent(event)
             return
         if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier \
+                and (said := self.said_in_at(pos)) is not None:
+            # A turn on a From the meeting block's Said in line (release 5.290): the transcript there; Notes, the meeting.
+            if said[1] == "Notes":
+                self.open_ref.emit(said[0])
+            else:
+                self.turn_opened.emit(*said)
+            return
+        if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier \
                 and (link := text_links.link_under(self, pos)) is not None:
             # A link in the words (release 5.257, decision 1112): a web address to the browser, a path to its program.
             self.open_link.emit(markup.link_href(link[2]))
@@ -2800,6 +2876,14 @@ class NotesEdit(RichEdit):
                     mark = QTextEdit.ExtraSelection()
                     mark.cursor, mark.format = c, fmt
                     marks.append(mark)
+            if text.startswith(SAID_IN) and self.said_in_meeting(b):  # a From the meeting block's turns (release 5.290)
+                for m in SAID_TOKEN.finditer(text, len(SAID_IN)):
+                    c = QTextCursor(b)
+                    c.setPosition(b.position() + m.start())
+                    c.setPosition(b.position() + m.end(), QTextCursor.MoveMode.KeepAnchor)
+                    mark = QTextEdit.ExtraSelection()
+                    mark.cursor, mark.format = c, fmt
+                    marks.append(mark)
             b = b.next()
         self.setExtraSelections(marks)
 
@@ -2826,12 +2910,15 @@ class NotesEdit(RichEdit):
         if self.drawers.set_hover(pos):  # a made tile's line: its drawers' marks (release 5.259)
             self.viewport().update()
         drawer_tip = self.drawers.tip_at(pos)
-        hand = (bool(drawer_tip) or (row is not None and pos.x() < LEFT) or mark is not None
+        said = self.said_in_at(pos)  # a From the meeting block's turn (release 5.290)
+        said_tip = self.turn_tip(*said) if said is not None else ""
+        hand = (bool(said) and ctrl) or (bool(drawer_tip) or (row is not None and pos.x() < LEFT) or mark is not None
                 or (scheme in ("capture", "document", "task", "moved", "from") and (not picture or ctrl))
                 or (scheme in ("change", "set") and target != self.page_task) or (tile is not None and tile[0] == "circle")
                 or self.checkbox_at(pos) is not None or (address is not None and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
                 or (bool(under) and ctrl) or (bool(link_tip) and ctrl))
         self.viewport().setToolTip(drawer_tip if drawer_tip
+                                   else said_tip if said_tip
                                    else f"{mark.text()}. Click to open the capture." if mark is not None
                                    else tile[2] if tile is not None
                                    else tile_edit.TO_MAKE_TIP if to_make

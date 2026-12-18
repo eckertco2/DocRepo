@@ -129,6 +129,11 @@ def state_chip(state: str, text: str | None = None) -> str:
     return chip(text or state, STATE_CLASS.get(state, "st-ns"))
 
 
+#: Prepare for Copilot… (release 5.287, decision 1258): on a meeting's Summary head and its work window's Meetings page.
+PREPARE = "Prepare for Copilot…"
+PREPARE_TIP = "Write the meeting's pack for Copilot's meeting agents, as kb meeting does"
+
+
 def link(href: str, text: str, title: str = "", quiet: str = "") -> str:
     """A link. ``quiet`` ("tl" for primary text, "tq" for secondary) colours it as text, for a title that's a link
     (release 5.21): blue stays for what reads as an action or a reference."""
@@ -791,7 +796,8 @@ class Pages:
     def summary_section(self, t: Task) -> tuple[str, str, str] | None:
         """A meeting's Summary section (release 5.170, decisions 796 to 798): each summary of its notes, newest first, with
         the day and the capture it's on, then its transcripts, each opening in its own program; at the right Add summary…
-        (Edit summary… once there's one) and Add transcript…. On a meeting's page always, so the two are there to use;
+        (Edit summary… once there's one), Add transcript… and, since release 5.287 (decision 1258), Prepare for Copilot… in
+        the accent. On a meeting's page always, so the two are there to use;
         elsewhere only when a capture on the task holds a summary or a transcript. Its few words, its head and its body."""
         sums = transcripts.summaries(self.m, t.id)
         said = transcripts.meeting_transcripts(self.m, t.id)
@@ -813,6 +819,8 @@ class Pages:
                                  + [f"{len(said)} transcript{'s' if len(said) != 1 else ''}"] * bool(said)) or "none yet"
         actions = (link(f"addsummary:{t.id}", "Edit summary…" if sums else "Add summary…", "Paste the summary: a Zoom AI summary, or one made later", "cmd")
                    + " &nbsp;" + link(f"addtranscript:{t.id}", "Add transcript…", "Paste the transcript: kept whole as a file of the meeting's", "cmd"))
+        if t.meeting:  # a meeting's only (release 5.287, decision 1258): the section also shows on a task with a summary
+            actions += " &nbsp;" + link(f"prepare:{t.id}", PREPARE, PREPARE_TIP, "cmdgo")
         return short_words, section_head(short_words, actions, raw=True), "".join(rows)
 
     def facts_grid(self, t: Task, width: int = 600) -> str:
@@ -2448,7 +2456,10 @@ class Pages:
     def log_item(self, e: Event) -> str:
         """One status log entry as a line, with a link to the capture that made it: since release 5.203 (decision 904), an
         update whose capture brought an email, files or links has a mark there instead, an envelope or a paperclip, whose
-        tooltip names them (``brought``)."""
+        tooltip names them (``brought``). Since release 5.289 (decision 1398, "from C000456") a task an item made, from a
+        meeting's notes or a settle of its proposals, says so: "Created under P-204A seal failures, from C000456.", the
+        capture's ID its link, in place of the note link (the design workspace's ``docs/mods/meeting-settle-plan.md``,
+        call H13)."""
         src = f' <a href="capture:{esc(e.via)}" title="Open the capture, {esc(e.via)}"><span class="sub">note</span></a>' if e.via in self.m.captures else ""
         if src and e.kind == "update":
             if self._mails is None:
@@ -2463,7 +2474,12 @@ class Pages:
         if e.kind == "created":
             head = {"import": "Imported from the Excel tracker", "unfiled": "Made into a task from an unfiled capture", "new": "Created"}[e.how]
             where = f" under {' and '.join(self.task_link(p) for p in e.parents)}" if e.parents else "" if e.how == "import" else " as a top-level task"
-            out = f"<p>{state_chip(e.state)} {head}{where}.{src}"
+            item = self.m.captures.get(e.via or "")
+            if src and item is not None and item.item == "task" and item.from_notes:  # an item's task (decision 1398)
+                made = f'<a href="capture:{esc(e.via)}" title="Open the capture, {esc(e.via)}">{esc(e.via)}</a>'
+                out = f"<p>{state_chip(e.state)} {head}{where}, from {made}."
+            else:
+                out = f"<p>{state_chip(e.state)} {head}{where}.{src}"
             if e.text:
                 out += f"<br>{multiline(e.text)}"
             if e.status:

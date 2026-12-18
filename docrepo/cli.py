@@ -149,7 +149,7 @@ def build_parser() -> argparse.ArgumentParser:
                               help=f"how many days from today (default: {outlook.TRY_DAYS})")
     # Release 5.250 (the agent window plan's release A, decisions 1121 and 1122): for the corporate computer, Copilot CLI signed in.
     commands.add_parser("agent-try", help="try Copilot CLI the way the agent window will drive it (release 5.250): nine steps in "
-                                          "the data root's agent folder, with fixed made-up prompts, each in a minute at most. "
+                                          "the data root, where the agents are, with fixed made-up prompts, each in a minute at most. "
                                           "It prints counts, times, names of kinds and versions only, no reply, path or name, "
                                           "and keeps them in System\\diagnostics")
     # Release 5.262 (the email intake plan's release A, decisions 1189 to 1193): for the corporate computer, with Outlook open.
@@ -216,10 +216,11 @@ def build_parser() -> argparse.ArgumentParser:
     # Release 5.234 (the design workspace's docs/mods/meeting-processing-plan.md, stage B, decisions 1019 and 1020): the
     # knowledge base's commands for an agent. Each reads docs.db without changing it and writes its pack in System\Agent.
     kb = commands.add_parser("kb", help="the knowledge base's commands for an agent: each reads docs.db without changing it, writes "
-                                        "its pack in System\\Agent in the data root, and changes nothing else (kb meeting makes "
-                                        "Config\\vocabulary.md when it's missing, and --confirm-as-proposed keeps "
-                                        "Imports\\<meeting ID>-confirmed.json). The owner keeps a meeting's record with "
-                                        "meeting-keep, which isn't a kb command: it writes docs.db")
+                                        "its pack in System\\Agent in the data root, and changes nothing else but this: kb "
+                                        "meeting writes the data root's agent files (since release 5.288) and retires the agent "
+                                        "folder's old ones, makes Config\\vocabulary.md when it's missing, and "
+                                        "--confirm-as-proposed keeps Imports\\<meeting ID>-confirmed.json. The owner keeps a "
+                                        "meeting's record with meeting-keep, which isn't a kb command: it writes docs.db")
     kb_commands = kb.add_subparsers(dest="kb_command", required=True, metavar="KB_COMMAND")
     kb_meeting = kb_commands.add_parser("meeting", help="write a meeting's pack for Copilot's meeting agents (release 5.234): its "
                                                         "notes, its transcript in numbered turns, People and the vocabulary, in "
@@ -539,8 +540,11 @@ def _within_ten(lines: list[str], next_line: str) -> list[str]:
 def _meeting_next(pack: Pack, settings: Settings) -> str:
     """The one next step for a meeting's run (release 5.283, decision 1371), from what's waiting: always the step that's
     needed, a command that checks before it acts rather than a check of its own, and a chat's prompt file
-    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered."""
-    from docrepo import meeting_pack
+    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered. Prepare for Copilot shows
+    these same words (release 5.287, ``meeting_prepare.next_step``). The workspace to open is the data root's
+    ``DocRepo.code-workspace`` since release 5.288 (decision 1406), where every agent is, named by
+    ``agent_files.workspace_file``."""
+    from docrepo import agent_files, agent_pack, meeting_pack
 
     m = pack.meeting
     if not settings.copilot_folder:
@@ -554,7 +558,8 @@ def _meeting_next(pack: Pack, settings: Settings) -> str:
     if pack.confirmed_at:
         return (f"Next: in a new chat, /meeting-extract {m} (or pick the meeting-extract agent); then, in another, "
                 f"/meeting-reconcile {m}.")
-    workspace = pack.folder.parents[1] / "Agent.code-workspace"
+    data_root = pack.folder.parents[len(agent_pack.PACK_ROOT.parts) + 1]  # the pack: System\Agent\meetings\<meeting ID>
+    workspace = agent_files.workspace_file(data_root)
     agent = "meeting-reconcile" if pack.mode == meeting_pack.NOTES_ONLY else "meeting-normalize"
     return f"Next: in VS Code, open {workspace}, and in a new chat, /{agent} {m} (or pick the {agent} agent)."
 
@@ -761,7 +766,7 @@ def _kb_meeting_normalize(args: argparse.Namespace, root: Path, settings: Settin
         return 1 if report.stopped else 0
 
     c = meeting_clean.confirmed(n, meeting_clean.as_proposed(report), said.fingerprint, datetime.now(),
-                                meeting_clean.AS_PROPOSED)
+                                meeting_clean.AS_PROPOSED, meeting_clean.digest(text))  # the file confirmed (release 5.286)
     meeting_clean.write_confirmed(fs, root, c)
     log.info("normalize file %s confirmed as proposed", meeting_id)
     try:
@@ -1249,9 +1254,9 @@ def cmd_email_intake(args: argparse.Namespace) -> int:
 
 def cmd_agent_try(args: argparse.Namespace) -> int:
     """Try Copilot CLI the way the agent window will drive it (release 5.250, the agent window plan's decisions 1121 and
-    1122; ``agent_try.run``): nine steps in the data root's agent folder, with fixed made-up prompts. Prints its report and
-    keeps it in System\\diagnostics: counts, times, names of kinds and versions only. It needs the data root set up, Windows
-    and Copilot CLI; without either of the last two it says so and exits 1."""
+    1122; ``agent_try.run``): nine steps in the data root (its agent folder until release 5.288), with fixed made-up
+    prompts. Prints its report and keeps it in System\\diagnostics: counts, times, names of kinds and versions only. It
+    needs the data root set up, Windows and Copilot CLI; without either of the last two it says so and exits 1."""
     from docrepo import agent_try, copilot_cli, timings
 
     if not agent_try.runs_here():

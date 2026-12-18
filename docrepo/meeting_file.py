@@ -9,6 +9,13 @@ Nothing here runs from a command: H's Settle proposals window is the only way to
 from an LLM's file without the owner's settle. The proposals' words reach only what an accepted row makes (a follow-up
 task and its item capture, a decision's capture, an agenda item's note, a person's or a tag's aliases, a vocabulary
 row), with any ``@``, ``#`` or ``**`` in them made inert; they're never acted on as instructions. No Qt.
+
+Since release 5.289 (stage H's part 1, the design workspace's ``docs/mods/meeting-settle-plan.md``; decisions 1380 to
+1400, AM1 to AM21) a follow-up may carry its **background** (why it was asked, decision 1380) and the owner's edit of it
+(1382); several follow-ups may be made **one task** (a ``Merge``, kept in ``app_state`` beside the choices: 1383 to 1392),
+its notes their words as a checklist (1393, 1395); every follow-up task's notes open with the **From the meeting**
+block, written once at Settle and never again (``from_meeting``, 1394); and the settled file
+(``docrepo-meeting-settled-2``, the first format still read) records each merge (1392).
 """
 from __future__ import annotations
 
@@ -16,33 +23,40 @@ import hashlib
 import json
 import logging
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import agenda, captures, edits, notes_page, people, save, search, tagged, tasks, transcripts, tree_files, vocabulary
+import re
+
+from docrepo import agenda, captures, edits, markup, notes_page, people, save, search, tagged, tasks, transcripts, tree_files
+from docrepo import vocabulary
 from docrepo.config import Settings
 from docrepo.dates import stamp
 from docrepo.db import get_state, next_id, set_state, transaction
 from docrepo.meeting_check import fold
 from docrepo.meeting_pack import TRANSCRIPT_ONLY
-from docrepo.meeting_record import RECORD_DESCRIPTION, Proposal, ProposalsReport, _is_date, _people_names, records_of
+from docrepo.meeting_record import _CITE, RECORD_DESCRIPTION, Proposal, ProposalsReport, _is_date, _people_names, records_of
 from docrepo.model import Model, Person
 from docrepo.safe_fs import SafeFS
 from docrepo.sort_apply import _inert, _listed, _n, day_words
 
 log = logging.getLogger(__name__)
 
-#: The settled file's format (decision 1257).
-FORMAT = "docrepo-meeting-settled-1"
+#: The settled file's format (decision 1257); since release 5.289 the second, which records the merges (decision 1392).
+#: Both are read, so a meeting settled before stays settled.
+FORMAT_1, FORMAT = "docrepo-meeting-settled-1", "docrepo-meeting-settled-2"
+FORMATS = (FORMAT_1, FORMAT)
 #: ``app_state``'s keys: the owner's choices on a proposals file, and a settle of it undone, each by the file's digest.
 CHOICES_KEY = "meeting-proposals:"
 UNDONE_KEY = "meeting-proposals-undone:"
 #: ``app_state``'s mark of a settle, written in docs.db's change with what it made, so a settle whose file couldn't be kept
 #: in ``Imports`` still isn't offered again.
 SETTLED_KEY = "meeting-proposals-settled:"
+#: Where the merges on a proposals file are kept as they're made, under its digest (release 5.289, call H7).
+MERGES_KEY = "meeting-proposals-merges:"
 #: What the settled file's name says after the meeting's ID: ``Imports\<date time> T000123 proposals settled.json``.
 SETTLED = "proposals settled"
 #: Where an agenda item Settle puts on comes from, as its history says.
@@ -53,6 +67,14 @@ UNDONE_REASON = "Settled from a meeting record, undone"
 TERM_KINDS = ("person", "tag", "term", "acronym")
 #: The settled file's word for each row's choice.
 ACCEPTED, REJECTED, NOT_OFFERED = "accepted", "rejected", "not offered"
+#: A row taken into a merge, in the settled file (decision 1392).
+MERGED = "merged"
+#: The sources, the most cautious first: a merged row's is the most cautious of its rows' (call H8).
+CAUTION = ("conflict", "transcript only", "notes only", "both")
+_MERGE_ID = re.compile(r"M\d{1,4}")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+#: How many steps a merged task's Asked line names, in words to nine (call H9).
+_COUNTS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
 
 @dataclass
@@ -61,7 +83,7 @@ class Choice:
     their edits, each None when unchanged: the row's words; a follow-up's ``owner`` (a People ID, or "" for no one),
     ``due`` (ISO, or "" for none), ``people`` (People IDs, for its notes), ``more_info`` and ``task`` (where it goes; ""
     for the meeting's home task); a question's ``person``; a spelling's ``term``, ``term_kind``, ``also_written`` and
-    ``heard_as``."""
+    ``heard_as``; since release 5.289 a follow-up's ``background`` (decision 1382)."""
 
     id: str
     accepted: bool | None = None
@@ -77,6 +99,7 @@ class Choice:
     term_kind: str | None = None
     also_written: list[str] | None = None
     heard_as: list[str] | None = None
+    background: str | None = None
 
     def changes(self) -> dict[str, Any]:
         """The owner's edits, as the settled file keeps them."""
@@ -85,8 +108,26 @@ class Choice:
 
 
 #: A choice's fields by kind of value, to read one back from ``app_state``.
-_TEXTS = ("reason", "text", "owner", "due", "more_info", "task", "person", "term", "term_kind")
+_TEXTS = ("reason", "text", "owner", "due", "more_info", "task", "person", "term", "term_kind", "background")
 _LISTS = ("people", "also_written", "heard_as")
+
+
+@dataclass
+class Merge:
+    """One task from several follow-ups (release 5.289, decisions 1383 to 1392): ``id`` ("M1", "M2", in the order made),
+    ``rows`` (the follow-ups taken in, in the window's order, the first the title row), ``before`` (each row's choice as
+    it was, for Split back and the settled file) and ``choice`` (the merged row's own, its ``id`` the merge's: accepted
+    when made, whatever its rows' were, 1389; its values set then, the first row's owner, due and Under, 1387). A value
+    the choice leaves None is worked out at Settle as 1387 says (``_merged``)."""
+
+    id: str
+    rows: list[str]
+    before: dict[str, Choice] = field(default_factory=dict)
+    choice: Choice = field(default_factory=lambda: Choice(""))
+
+    def __post_init__(self) -> None:
+        if not self.choice.id:  # made now: accepted, with nothing edited yet
+            self.choice = Choice(self.id, True)
 
 
 @dataclass
@@ -107,6 +148,7 @@ class Settled:
     record: str | None = None
     description: str | None = None
     reviewed: str | None = None
+    merges: list[Merge] = field(default_factory=list)
 
 
 @dataclass
@@ -126,6 +168,10 @@ class _Row:
     term_kind: str = ""
     also_written: list[str] = field(default_factory=list)
     heard_as: list[str] = field(default_factory=list)
+    background: str = ""
+    said: list[str] = field(default_factory=list)  # every turn it, its lines and its background cite, N last (1394)
+    lines: list[str] = field(default_factory=list)  # a merge's rows' words, in order (1393)
+    merge: Merge | None = None
 
 
 # ---- the choices ----
@@ -191,6 +237,40 @@ def save_choices(conn: sqlite3.Connection, digest_: str, choices: Mapping[str, C
     set_state(conn, CHOICES_KEY + digest_, json.dumps([asdict(c) for c in rows], ensure_ascii=False))
 
 
+def _merge_of(d: object) -> Merge | None:
+    """A merge as ``app_state`` keeps it; one of the wrong shape, or whose own choice can't be read, is dropped, so its
+    rows stand alone (after a separate review: read as none, it would be accepted, and make a task the owner may have
+    rejected)."""
+    if not isinstance(d, dict) or not isinstance(d.get("id"), str) or not _MERGE_ID.fullmatch(d["id"]):
+        return None
+    rows = d.get("rows")
+    if not isinstance(rows, list) or len(rows) < 2 or not all(isinstance(x, str) and x for x in rows):
+        return None
+    own = _choice_of(d.get("choice"))
+    if own is None:
+        return None
+    kept = d.get("before")
+    before = [c for x in (kept if isinstance(kept, list) else []) if (c := _choice_of(x)) is not None and c.id in rows]
+    return Merge(d["id"], list(rows), {c.id: c for c in before}, replace(own, id=d["id"]))
+
+
+def load_merges(conn: sqlite3.Connection, digest_: str) -> list[Merge]:
+    """The merges made on a proposals file so far, in the order made; none when nothing is kept or it can't be read."""
+    raw = get_state(conn, MERGES_KEY + digest_)
+    try:
+        data = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return [g for d in (data if isinstance(data, list) else []) if (g := _merge_of(d)) is not None]
+
+
+def save_merges(conn: sqlite3.Connection, digest_: str, merges: Iterable[Merge]) -> None:
+    """Keep the merges on a proposals file as they're made (release 5.289, call H7), beside its choices."""
+    set_state(conn, MERGES_KEY + digest_, json.dumps(
+        [{"id": g.id, "rows": g.rows, "before": [asdict(c) for c in g.before.values()], "choice": asdict(g.choice)} for g in merges],
+        ensure_ascii=False))
+
+
 def _settled_files(data_root: Path) -> list[Path]:
     try:
         return sorted((data_root / tree_files.IMPORTS).glob(f"*{SETTLED}*.json"))
@@ -203,7 +283,7 @@ def _settled_digest(path: Path) -> str | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         return None
-    if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("digest"), str):
+    if not isinstance(data, dict) or data.get("format") not in FORMATS or not isinstance(data.get("digest"), str):
         return None
     return data["digest"]
 
@@ -245,6 +325,8 @@ def _row(m: Model, meeting_id: str, p: Proposal, c: Choice) -> tuple[_Row, list[
         r.due = p.due if c.due is None else (c.due or None)
         r.people = list(dict.fromkeys(c.people or []))
         r.more = (c.more_info or "").strip()
+        r.background = _one(p.background if c.background is None else c.background)
+        r.said = said_in([p.cites, cites_of(r.background)[1]])
         if c.task is None:
             r.under = p.task if _open(m, p.task) else save.follow_up_home(m, meeting_id) or ""
         else:
@@ -279,6 +361,92 @@ def _row(m: Model, meeting_id: str, p: Proposal, c: Choice) -> tuple[_Row, list[
     return r, wrong
 
 
+def cites_of(text: str) -> tuple[str, list[str]]:
+    """A background's words with its citations taken out, and the turns (and ``N``) it cites, in its order (decision 1394:
+    the block's Why line, and its Said in)."""
+    cited = list(dict.fromkeys(m.group(1).upper() for m in _CITE.finditer(text or "")))
+    words = _one(re.sub(r"\s*\[(?:T\d+|N)\]", "", text or "", flags=re.I))
+    return re.sub(r"\s+([,.;:!?])", r"\1", words), cited
+
+
+def said_in(cites: Iterable[Iterable[str]]) -> list[str]:
+    """Every turn the lists cite, once each, in the transcript's order, and ``N`` last when any cites the notes."""
+    seen = {c.strip().upper() for group in cites for c in group if c.strip()}
+    turns = sorted((c for c in seen if re.fullmatch(r"T\d+", c)), key=lambda c: int(c[1:]))
+    return [*turns, *(["N"] if "N" in seen else [])]
+
+
+def background_words(backgrounds: Iterable[str]) -> str:
+    """Backgrounds joined in their order, a sentence said twice kept once (decision 1387), citations and case aside."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for text in backgrounds:
+        for sentence in _SENTENCE.split(_one(text)):
+            key = fold(cites_of(sentence)[0])
+            if sentence and key not in seen:
+                seen.add(key)
+                out.append(sentence)
+    return " ".join(out)
+
+
+def _cautious(sources: Iterable[str]) -> str:
+    """The most cautious of the sources (call H8)."""
+    found = set(sources)
+    return next((x for x in CAUTION if x in found), "both")
+
+
+def _count_words(n: int) -> str:
+    return _COUNTS.get(n, f"{n:,}")
+
+
+def _merged(m: Model, meeting_id: str, g: Merge, by_id: Mapping[str, Proposal]) -> tuple[_Row, list[str]]:
+    """A merge's row as it will be made (decisions 1386 to 1389, 1393, 1399): each of its rows as it was before (its
+    choice in ``g.before``), the first giving the words, owner, due and Under, then the merge's own edits over them; its
+    people every row's, its background theirs joined (``background_words``), its more info theirs; its lines the rows'
+    words in order; its cites and Said in every row's. A first row's Under that isn't an open task is wrong with the
+    merge, in that row's own words, as it is with the row alone, unless the merge's own Under stands for it (after a
+    separate review: it went to the home task unsaid). Its words, owner and Due are checked as the merge's own."""
+    made = [_row(m, meeting_id, by_id[x], g.before.get(x) or Choice(x)) for x in g.rows]
+    firsts = [r for r, _ in made]
+    head, ps = firsts[0], [by_id[x] for x in g.rows]
+    under = f"{g.rows[0]} can't go under "
+    inherited = [w for w in made[0][1] if w.startswith(under)] if g.choice.task is None else []
+    stand = replace(ps[0], id=g.id, text=head.words, source=_cautious(p.source for p in ps),
+                    cites=list(dict.fromkeys(x for p in ps for x in p.cites)), owner_id=head.owner, due=head.due,
+                    task=head.under or None, background=background_words(f.background for f in firsts))
+    r, wrong = _row(m, meeting_id, stand, g.choice)
+    wrong = inherited + wrong
+    if g.choice.people is None:
+        r.people = list(dict.fromkeys(x for f in firsts for x in f.people))
+        wrong += [f"{g.id} names {x}, who isn't in People." for x in r.people if x not in m.people]
+    if g.choice.more_info is None:
+        r.more = "\n".join(f.more for f in firsts if f.more)
+    r.lines = [f.words for f in firsts]
+    r.said = said_in([*(p.cites for p in ps), *(cites_of(f.background)[1] for f in firsts), cites_of(r.background)[1]])
+    r.merge = g
+    return r, wrong
+
+
+def from_meeting(title: str, meeting_id: str, capture_id: str, at: datetime, r: _Row) -> list[str]:
+    """A follow-up task's From the meeting block (decisions 1394 and 1395), as its notes page keeps it: a lead line, one
+    link to the meeting with its item capture as its key ("From the meeting · 2026-12-10 Pump trip debrief · settled Tue
+    15 Dec", and "· 3 follow-ups in one" for a merge); Asked, its words; Why, its background without its citations, when
+    it has one; Said in, every turn it, its lines and its background cite, then Notes; and a merge's rows' words as a
+    checklist. Every word made inert, then escaped as markup, so the page reads it as words."""
+    head = f"From the meeting · {title} · settled {day_words(at.date())}" + (f" · {len(r.lines)} follow-ups in one" if r.lines else "")
+    asked = r.words.rstrip()
+    if r.lines:
+        steps = f"the {_count_words(len(r.lines))} steps below."
+        asked = f"{asked} In {steps}" if asked.endswith(("?", "!")) else f"{asked.rstrip('.')}, in {steps}"
+    elif asked and not asked.endswith((".", "?", "!")):
+        asked += "."
+    said = " ".join("Notes" if x == "N" else x for x in r.said)
+    words = [f"Asked: {asked}", *([f"Why: {why}"] if (why := cites_of(r.background)[0]) else []), *([f"Said in: {said}"] if said else [])]
+    return [notes_page.lead_line(_inert(head), meeting_id, capture_id),
+            *(notes_page.text_line(markup.escape(_inert(x))) for x in words),
+            *(notes_page.text_line("- [ ] " + markup.escape_inline(_inert(x))) for x in r.lines)]
+
+
 def _source_line(title: str, meeting_id: str, at: datetime, cites: Iterable[str]) -> str:
     """"From the meeting record of 2026-12-10 Pump trip debrief (T000123), settled Tue 15 Dec: [T040] [N]" (MP14's
     history line)."""
@@ -287,9 +455,10 @@ def _source_line(title: str, meeting_id: str, at: datetime, cites: Iterable[str]
 
 
 def _follow_up_text(m: Model, r: _Row, source: str) -> str:
-    """A follow-up's item capture text (decision 1253): its words, then "People: …" when it names people, its more info,
-    and its source line, each made inert."""
-    lines = [_inert(r.words)]
+    """A follow-up's item capture text (decision 1253): its words, then a merge's rows' words as ``- `` lines (release
+    5.289, decision 1399), "People: …" when it names people, its more info, and its source line, each made inert. The
+    background isn't in it: it's the task's From the meeting block's."""
+    lines = [_inert(r.words), *(_inert(f"- {x}") for x in r.lines)]  # a merge's rows after its words (decision 1399)
     if r.people:
         lines.append(_inert("People: " + ", ".join(m.people[x].name for x in r.people)))
     if r.more:
@@ -310,60 +479,94 @@ def _label_of(labels: Iterable[tagged.Label], term: str) -> tagged.Label | None:
     return next((lb for lb in labels if lb.status == "glossary" and k in {_key(n) for n in (lb.label, *lb.aliases)}), None)
 
 
+@dataclass
+class SpellingPlace:
+    """Where an accepted spelling's other ways of writing go (decision 1256), worked out once for Settle
+    (``_file_spelling``) and for the window's words (``meeting_settle.spelling_goes``): ``person`` or ``label`` when its
+    term is one person's name in People or a glossary label, ``new`` the aliases it adds there, ``had`` those it has
+    already, and ``left`` those for the vocabulary file (all of them when it's neither, or someone else's name, or one the
+    tag list refuses)."""
+
+    person: Person | None = None
+    label: tagged.Label | None = None
+    new: list[str] = field(default_factory=list)
+    had: list[str] = field(default_factory=list)
+    left: list[str] = field(default_factory=list)
+
+    @property
+    def placed(self) -> bool:
+        return self.person is not None or self.label is not None
+
+
+def spelling_place(persons: Mapping[str, Person], labels: Iterable[tagged.Label], term: str, kind: str,
+                   written: Iterable[str]) -> SpellingPlace:
+    """See ``SpellingPlace``. A person's is found by a name or alias only they have (``_people_names``); a way of writing
+    that's another person's name stays out of the aliases, as it would make that name match neither of them."""
+    labels = list(labels)
+    if kind == "person":
+        pid = _people_names(persons).get(fold(term))
+        if pid is not None:
+            p = persons[pid]
+            own = {fold(n) for n in (p.name, *p.aliases)}
+            others = {fold(n) for q in persons.values() if q.id != pid for n in (q.name, *q.aliases)}
+            out = SpellingPlace(person=p)
+            for a in written:
+                if fold(a) in own:
+                    out.had.append(a)
+                elif fold(a) in others:
+                    out.left.append(a)
+                else:
+                    out.new.append(a)
+                    own.add(fold(a))
+            return out
+    elif kind == "tag":
+        lb = _label_of(labels, term)
+        if lb is not None:
+            own = {_key(n) for n in (lb.label, *lb.aliases)}
+            out = SpellingPlace(label=lb)
+            for a in written:
+                if _key(a) in own:
+                    out.had.append(a)
+                elif tagged.check_aliases(labels, lb.id, [a]):  # only digits, or another glossary label's
+                    out.left.append(a)
+                else:
+                    out.new.append(a)
+                    own.add(_key(a))
+            return out
+    return SpellingPlace(left=list(written))
+
+
 def _file_spelling(conn: sqlite3.Connection, persons: dict[str, Person], meeting_id: str, r: _Row,
                    problems: list[str]) -> tuple[dict[str, Any], vocabulary.Entry | None]:
-    """A spelling where MP8 puts it (decision 1256): a person's other spellings as their aliases, a tag's as its label's
-    (an alias the tag list refuses going to the vocabulary file instead), and every Heard as, a tag not on the list, a
-    term and an acronym to the vocabulary file, First seen the meeting. Mis-hearings never become aliases."""
+    """A spelling where MP8 puts it (decision 1256, ``spelling_place``): a person's other spellings as their aliases, a
+    tag's as its label's (an alias the tag list refuses going to the vocabulary file instead), and every Heard as, a tag
+    not on the list, a term and an acronym to the vocabulary file, First seen the meeting. Mis-hearings never become
+    aliases."""
     made: dict[str, Any] = {}
     term, written, heard = _inert(r.term), [_inert(x) for x in r.also_written], [_inert(x) for x in r.heard_as]
     # docs.db's part only (aliases); the vocabulary row is handed back, to be written once docs.db's change is in
-    row_term, left, placed = term, written, False
-    if r.term_kind == "person":
-        pid = _people_names(persons).get(fold(r.term))
-        if pid is not None:
-            p, placed, row_term = persons[pid], True, persons[pid].name
-            own = {fold(n) for n in (p.name, *p.aliases)}
-            others = {fold(n) for q in persons.values() if q.id != pid for n in (q.name, *q.aliases)}
-            new: list[str] = []
-            left = []
-            for a in written:
-                if fold(a) in own:
-                    continue
-                if fold(a) in others:  # someone else's: as an alias it would make that name match neither of them
-                    left.append(a)
-                else:
-                    new.append(a)
-                    own.add(fold(a))
-            if new:
-                people.update_person(conn, pid, aliases=[*p.aliases, *new])
-                persons[pid] = replace(p, aliases=[*p.aliases, *new])
-                made.update(person=pid, aliases=new)
-    elif r.term_kind == "tag":
-        labels = tagged.read_labels(conn)
-        lb = _label_of(labels, r.term)
-        if lb is not None:
-            placed, row_term, left = True, lb.label, []
-            own = {_key(n) for n in (lb.label, *lb.aliases)}
-            new = []
-            for a in written:
-                if _key(a) in own:
-                    continue
-                if tagged.check_aliases(labels, lb.id, [a]):  # only digits, or another glossary label's
-                    left.append(a)
-                else:
-                    new.append(a)
-                    own.add(_key(a))
-            if new:
-                try:
-                    tagged.edit_label(conn, lb.id, lb.description, [*lb.aliases, *new])
-                    made.update(label=lb.label, aliases=new)
-                except tagged.TaggedError as e:
-                    problems.append(f"{r.p.id}: {e}")
-                    left += new
-            if left:
-                made["refused"] = left
-    entry = vocabulary.Entry(row_term, r.term_kind, left, heard, meeting_id) if not placed or left or heard else None
+    place = spelling_place(persons, tagged.read_labels(conn) if r.term_kind == "tag" else (), r.term, r.term_kind, written)
+    row_term, left = term, list(place.left)
+    if place.person is not None:
+        p = place.person
+        row_term = p.name
+        if place.new:
+            people.update_person(conn, p.id, aliases=[*p.aliases, *place.new])
+            persons[p.id] = replace(p, aliases=[*p.aliases, *place.new])
+            made.update(person=p.id, aliases=place.new)
+    elif place.label is not None:
+        lb = place.label
+        row_term = lb.label
+        if place.new:
+            try:
+                tagged.edit_label(conn, lb.id, lb.description, [*lb.aliases, *place.new])
+                made.update(label=lb.label, aliases=place.new)
+            except tagged.TaggedError as e:
+                problems.append(f"{r.p.id}: {e}")
+                left += place.new
+        if left:
+            made["refused"] = left
+    entry = vocabulary.Entry(row_term, r.term_kind, left, heard, meeting_id) if not place.placed or left or heard else None
     return made, entry
 
 
@@ -398,7 +601,8 @@ def _raw_items(text: str, report: ProposalsReport) -> list[Any]:
 
 
 def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str, report: ProposalsReport,
-           text: str, choices: Mapping[str, Choice], at: datetime) -> edits.Outcome:
+           text: str, choices: Mapping[str, Choice], at: datetime, merges: Sequence[Merge] = (),
+           known: Collection[str] | None = None) -> edits.Outcome:
     """Settle a meeting's proposals (decisions 1252 to 1257). Every check first, naming the rows (``edits.EditError``,
     nothing made): a choice on every offered row, an accepted follow-up with its words, People for its owner and people,
     a date for its Due and an open task to go under; an accepted question with someone in People; an accepted spelling
@@ -407,7 +611,17 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     the meeting (1254), a question on its person's agenda with the meeting as its subject (1255), a spelling where MP8
     puts it (1256); rejected rows make nothing. Then the settled file kept in ``Imports``, the meeting's newest
     unreviewed record marked reviewed and the choices taken out of ``app_state`` (1257), and the pages written once.
-    Its ``undo`` is a ``Settled``."""
+    Its ``undo`` is a ``Settled``.
+
+    Since release 5.289 (decisions 1383 to 1399) ``merges`` make several follow-ups one task: each of two or more offered
+    follow-ups not rejected and in no other merge, the merge's choice standing for its rows' (call H16), the task made
+    where its first row is, its notes a checklist of their words; every follow-up task's page is its From the meeting
+    block (``from_meeting``, 1394), its item capture's block left off it (call H3); its source line names every turn
+    its Said in does; and the settled file records each merge (1392).
+
+    Since release 5.290 (stage H's part 2) ``known``, the turns the meeting's transcript has and ``N`` when it has notes
+    (``meeting_steps.ProposalsRun.known_turns``), checks every accepted follow-up's background as it will be written, so
+    one the owner edited can't put a turn the meeting hasn't got in a Said in line: refused, naming the row."""
     if report.stopped or report.proposals is None:
         raise edits.EditError("The proposals can't be used, so nothing was made.")
     if report.proposals.meeting.upper() != meeting_id.upper():
@@ -420,24 +634,58 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     if is_settled(conn, data_root, key):
         raise edits.EditError("These proposals are settled already, so nothing was made.")
     offered = report.offered()
-    undecided = [p.id for p in offered if p.id not in choices or choices[p.id].accepted is None]
+    by_id = {p.id: p for p in offered}
+    taken: dict[str, str] = {}  # each row taken into a merge, and its merge's ID
+    bad: list[str] = []
+    for g in merges:
+        if not _MERGE_ID.fullmatch(g.id) or any(x.id == g.id for x in merges if x is not g):
+            bad.append(f"{g.id or 'A merge'} isn't a merge's own ID.")
+        if len(g.rows) < 2:
+            bad.append(f"{g.id} takes in fewer than two follow-ups.")
+        for x in g.rows:
+            p = by_id.get(x)
+            if p is None or p.kind != "follow-up":
+                bad.append(f"{g.id} takes in {x}, which isn't a follow-up offered.")
+            elif x in taken:
+                bad.append(f"{x} is in {taken[x]} and {g.id}.")
+            elif (g.before.get(x) or Choice(x)).accepted is False:
+                bad.append(f"{g.id} takes in {x}, which was rejected.")
+            else:
+                taken[x] = g.id
+    if bad:
+        raise edits.EditError(" ".join(bad) + " Nothing was made.")
+    undecided = [p.id for p in offered if p.id not in taken and (p.id not in choices or choices[p.id].accepted is None)]
+    undecided += [g.id for g in merges if g.choice.accepted is None]
     if undecided:
         raise edits.EditError(f"{_n(len(undecided), 'row')} {'has' if len(undecided) == 1 else 'have'} no choice yet: "
                               f"{', '.join(undecided)}.")
     rows: list[_Row] = []
     wrong: list[str] = []
+    heads = {g.rows[0]: g for g in merges}
     for p in offered:
+        if p.id in taken:  # made once, as its merge, where the merge's first row is
+            g = heads.get(p.id)
+            if g is not None and g.choice.accepted:
+                r, w = _merged(before, meeting_id, g, by_id)
+                rows.append(r)
+                wrong += w
+            continue
         if choices[p.id].accepted:
             r, w = _row(before, meeting_id, p, choices[p.id])
             rows.append(r)
             wrong += w
+    if known is not None:  # an edited background's citations (release 5.290): the check read only the agent's
+        for r in rows:
+            bad = [x for x in cites_of(r.background)[1] if x not in known] if r.p.kind == "follow-up" else []
+            if bad:
+                wrong.append(f"{r.p.id}'s background cites {_listed(bad)}, which the meeting hasn't got.")
     holders = transcripts.holders(before, meeting_id)
     if not holders and any(r.p.kind == "follow-up" for r in rows):
         wrong.append(f"{meeting_id} has no notes and no transcript to file its follow-ups from.")
     if wrong:
         raise edits.EditError(" ".join(wrong))
 
-    done = Settled(meeting_id, key, [choices[p.id] for p in offered])
+    done = Settled(meeting_id, key, [choices[p.id] for p in offered if p.id in choices], merges=list(merges))
     out = edits.Outcome("")
     made: dict[str, dict[str, Any]] = {}  # what each accepted row made, by its ID
     persons = dict(before.people)
@@ -456,7 +704,9 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
                                             assignees=[r.owner] if r.owner else ())
                 captures.add_capture(conn, capture_id=cid, saved=stamp(at), source="typed", types=["new_task"], title=title,
                                      task=meeting_id, created_task=task_id, from_notes=holders[0].id, item="task")
-                follow_text.append((cid, _follow_up_text(before, r, _source_line(meeting.title, meeting_id, at, r.p.cites))))
+                follow_text.append((cid, _follow_up_text(before, r, _source_line(meeting.title, meeting_id, at, r.said))))
+                # its page opens with the From the meeting block, written once, here (decision 1394)
+                notes_page.put(conn, task_id, "\n".join(from_meeting(meeting.title, meeting_id, cid, at, r)), at)
                 done.follow_ups.append((task_id, cid))
                 made[r.p.id] = {"task": task_id, "capture": cid, "under": r.under}
             elif r.p.kind == "question":
@@ -475,8 +725,9 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             conn.execute("UPDATE documents SET description = ? WHERE id = ?", (reviewed, target.id))
             done.description, done.reviewed = target.description, reviewed
             search.index_items(conn, data_root, documents=[target.id])
-        conn.execute("DELETE FROM app_state WHERE key IN (?, ?)", (CHOICES_KEY + key, UNDONE_KEY + key))
+        conn.execute("DELETE FROM app_state WHERE key IN (?, ?, ?)", (CHOICES_KEY + key, UNDONE_KEY + key, MERGES_KEY + key))
         set_state(conn, SETTLED_KEY + key, stamp(at))
+        search.index_pages(conn, [t for t, _ in done.follow_ups])
     # then what writes files, each on its own: one that can't be written is a problem said, and what's made stays made
     for r in rows:
         if r.p.kind == "decision":
@@ -493,14 +744,13 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             cid = next(iter(saved.items), saved.capture_id or "")  # the decision's own capture (a page note keeps none)
             done.decisions.append(cid)
             made[r.p.id] = {"capture": cid}
-    if follow_text:  # their capture.md files, then the index and their blocks on their pages, once for them all
+    if follow_text:  # their capture.md files, then the index, once for them all; their pages are their blocks (H3)
         try:
             m = Model(conn)
             for cid, body in follow_text:
                 fs.makedirs(captures.capture_folder(data_root, cid, m.captures[cid].saved))
                 captures.write_capture_md(fs, data_root, m, cid, body)
             search.index_items(conn, data_root, captures=[cid for cid, _ in follow_text])
-            edits.add_to_pages(conn, data_root, at, [(cid, None) for cid, _ in follow_text], out.problems, settings=settings)
         except OSError as e:
             out.problems.append(f"The follow-ups are made, but their capture files couldn't all be written ({type(e).__name__}).")
     for row_id, entry in rows_words:
@@ -509,17 +759,25 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     if page_was != (page_now := notes_page.get(conn, meeting_id)):
         done.pages[meeting_id] = (page_was, page_now)
     file_rows = []
+    named = {g.id: g for g in merges}
     for p, raw in zip(report.proposals.items, _raw_items(text, report), strict=True):
         row: dict[str, Any] = {"id": p.id, "kind": p.kind, "item": raw}
         c = choices.get(p.id) if p.ok else None
-        if c is None:
+        if p.ok and p.id in taken:  # taken into a merge: its merge, and its choice before (decision 1392)
+            was = named[taken[p.id]].before.get(p.id) or Choice(p.id)
+            row.update(choice=MERGED, into=taken[p.id], before={
+                "choice": ACCEPTED if was.accepted else REJECTED if was.accepted is False else None, "reason": was.reason,
+                "changes": was.changes()})
+        elif c is None:
             row["choice"] = NOT_OFFERED
         else:
             row.update(choice=ACCEPTED if c.accepted else REJECTED, reason=c.reason, changes=c.changes(),
                        made=made.get(p.id, {}) if c.accepted else {})
         file_rows.append(row)
+    file_merges = [{"id": g.id, "rows": g.rows, "choice": ACCEPTED if g.choice.accepted else REJECTED, "reason": g.choice.reason,
+                    "changes": g.choice.changes(), "made": made.get(g.id, {}) if g.choice.accepted else {}} for g in merges]
     settled_file = {"format": FORMAT, "meeting": meeting_id, "digest": key, "settled": stamp(at), "record": done.record,
-                    "rows": file_rows}
+                    "rows": file_rows, "merges": file_merges}
     try:  # last, holding what each row made
         done.file = tree_files.save_record(fs, data_root, tree_files.IMPORTS, json.dumps(settled_file, ensure_ascii=False, indent=2),
                                            f"{meeting_id} {SETTLED}", at).name
@@ -528,7 +786,8 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
                             "all the same, and aren't offered again.")
     touched = [meeting_id, *(t for t, _ in done.follow_ups), *(r.under for r in rows if r.p.kind == "follow-up")]
     edits.hand_back(out, edits.write_touched_pages(conn, data_root, fs, at, out.problems, list(dict.fromkeys(touched)), before))
-    rejected = sum(1 for p in offered if choices[p.id].accepted is False)
+    rejected = (sum(1 for p in offered if p.id not in taken and choices[p.id].accepted is False)
+                + sum(1 for g in merges if g.choice.accepted is False))
     said = _listed([_n(len(done.follow_ups), "follow-up") if done.follow_ups else "",
                     _n(len(done.decisions), "decision") if done.decisions else "",
                     _n(len(done.agenda), "agenda item") if done.agenda else ""])
@@ -546,7 +805,7 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
     """Settle's Undo (decision 1252): the meeting's notes page as it was while it's as Settle left it, the decisions'
     and the follow-ups' item captures discarded, the follow-up tasks discarded ("Settled from a meeting record, undone"),
     the agenda items closed as Removed, the record's description as it was, the choices back in ``app_state`` and the
-    settle marked undone, so the file is offered again. The spellings stay. Nothing is taken back while a follow-up has
+    settle marked undone, so the file is offered again (since release 5.289 its merges too). The spellings stay. Nothing is taken back while a follow-up has
     subtasks or open agenda items of its own (``edits.EditError``), as it couldn't be discarded and the file would be
     offered again with it still made. Anything else changed since is a problem said; the rest is still taken back. A
     follow-up's item capture is discarded only once its task is. The pages are written once, at the end."""
@@ -598,6 +857,8 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
         search.index_items(conn, data_root, documents=[settled.record])
     with transaction(conn):
         save_choices(conn, settled.digest, settled.choices)
+        if settled.merges:  # release 5.289: offered again with its merges as they were
+            save_merges(conn, settled.digest, settled.merges)
         conn.execute("DELETE FROM app_state WHERE key = ?", (SETTLED_KEY + settled.digest,))
         set_state(conn, UNDONE_KEY + settled.digest, stamp(at))
     edits.write_all_pages(conn, data_root, fs, at, out.problems)

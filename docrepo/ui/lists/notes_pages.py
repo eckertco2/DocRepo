@@ -18,13 +18,16 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from docrepo import all_notes, captures, db, drawers, edits, notes_page, project_notes, quiet_notes, task_tile, tile_fields, topics
+from docrepo import all_notes, captures, db, drawers, edits, meeting_clean, meeting_steps, notes_page, project_notes, quiet_notes
+from docrepo import task_tile, tile_fields, topics
 from docrepo.dates import long_date, to_date
 from docrepo.detail import WIDE_PAGE
+from docrepo.meeting_pack import PackError
+from docrepo.turns import Turn
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import SaveError
 from docrepo.tasks import TaskError
-from docrepo.ui import file_menu, rename_topic
+from docrepo.ui import file_menu, meeting_bar, rename_topic, transcript_view
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.notes_edit import OLD_DAYS
 from docrepo.ui.state_menu import UNDO_MS
@@ -127,10 +130,38 @@ class NotesPages:
         # for every page. Since release 5.266 (release K, amending 891's paperclip) a file saved to the task isn't drawn,
         # unless its capture placed it among words of its own.
         notes.placed_of = lambda document_id: quiet_notes.placed(self.model(), self.content_of, document_id)
+        # A From the meeting block's turns (release 5.290, stage H's part 2, decision 1396): a turn's words on hover, and
+        # Ctrl+click opens the meeting's transcript there.
+        notes.turns_of = self.meeting_turns
+        notes.turn_opened.connect(lambda meeting_id, turn_id: transcript_view.open_transcript(self, meeting_id, turn_id))
         on = self.notes_show_added()
         notes.show_added = on
         pane.added_action.setChecked(on)
         pane.old_days_action.setVisible(on)
+
+    # ---- a meeting's turns (release 5.290) ----
+    def meeting_turns(self, meeting_id: str) -> tuple[list[Turn], bool] | None:
+        """A meeting's turns as a run reads them, cleaned when the owner's confirmation is of its transcript
+        (``meeting_steps.meeting_turns``): read once for each model and confirmation, as a hover asks often. ``PackError``
+        when the transcript can't be read."""
+        model = self.model()
+        try:
+            kept = meeting_clean.confirmed_path(self.ctx.data_root, meeting_id).stat().st_mtime_ns
+        except OSError:
+            kept = None
+        cache = getattr(self, "_meeting_turns", None)
+        if cache is None or cache[0] is not model:
+            cache = self._meeting_turns = (model, {})
+        key = (meeting_id, kept)
+        if key not in cache[1]:
+            try:
+                cache[1][key] = meeting_steps.meeting_turns(model, self.ctx.data_root, meeting_id)
+            except PackError as e:
+                cache[1][key] = e
+        found = cache[1][key]
+        if isinstance(found, PackError):
+            raise found
+        return found
 
     # ---- Show what DocRepo added (release 5.201, the notes history plan's decision 895) ----
     def notes_show_added(self) -> bool:
@@ -195,6 +226,7 @@ class NotesPages:
         # A project's History reads In its work when its fold opens (release 5.222, the project plan's decision 987).
         pane.header.work_log = lambda: pages.work_history(task_id, self.state)
         pane.show_parts(pages.task_parts(task_id, self.state, width), self._page_folds(task_id), width >= WIDE_PAGE)
+        meeting_bar.show(self, pane.header, task_id)  # a meeting's step waiting, under the facts (release 5.286)
         self.load_notes(task_id)
         self._show_notes_mode(task_id, pages)
         self.detail_stack.setCurrentIndex(2)
@@ -899,6 +931,9 @@ class NotesPages:
 
             selection_bar.set_format_bar(self.ctx, pane.format_bar_action.isChecked())
             return
+        if which == "added":  # one setting for every page (decision 895), so from a project's notes too (release 5.291)
+            self.apply_show_added(pane.added_action.isChecked())
+            return
         if not task_id:
             return
         if which in ("fold", "unfold"):
@@ -915,8 +950,6 @@ class NotesPages:
             self.page_history(task_id, pane)
         elif which == "outline":
             db.set_state(self.conn, "notes_outline", "1" if pane.outline_on else "0")
-        elif which == "added":
-            self.apply_show_added(pane.added_action.isChecked())
         elif which == "details":  # Task details (release 5.248, decision 1091)
             self._task_details(pane.details_action.isChecked(), pane)
 

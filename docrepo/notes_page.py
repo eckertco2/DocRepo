@@ -920,12 +920,20 @@ def merge(base: str, ours: str, theirs: str, day_headings: bool) -> str:
     return out
 
 
+def lead_captures(page: str) -> set[str]:
+    """The captures a page's lead lines name as their key: a From the meeting block's (release 5.289), whose key is its
+    follow-up's item capture. A move's key is "M" and a time (``edits.move_key``), never a capture's ID."""
+    return {pair[1] for x in lines_of(page) if x.kind == "lead" and (pair := pair_of(x.ref)) and re.fullmatch(r"C\d+", pair[1])}
+
+
 def on_page(model: Model, task_id: str, page: str, stories=None) -> set[str]:
     """The captures whose blocks are on a task's page: those with a caption there, those made on the page (release
     5.27) whose picture or attachment is there, and, given ``stories`` to read their text, those whose block has no
-    caption (release 5.83) and whose file lines are there."""
+    caption (release 5.83) and whose file lines are there. Since release 5.289 a follow-up's item capture whose From the
+    meeting block is there, the key of its lead line (decision 1394; the design workspace's
+    ``docs/mods/meeting-settle-plan.md``, call H3), so its task's captures don't offer to add its block again."""
     docs = document_ids(page)
-    captions = set(capture_ids(page))
+    captions = set(capture_ids(page)) | lead_captures(page)
     made = set()
     for c in model.notes_of(task_id):
         if c.id in captions or not set(c.document_ids) & docs:
@@ -1104,8 +1112,9 @@ def add_capture(conn: sqlite3.Connection, model: Model, stories, capture_id: str
             continue
         page = get(conn, task_id)
         lines = block(model, stories, c, task_id, content)
-        if capture_id in capture_ids(page) or (not has_caption(lines) and set(c.document_ids) & document_ids(page)):
-            continue
+        if capture_id in capture_ids(page) or capture_id in lead_captures(page) or \
+                (not has_caption(lines) and set(c.document_ids) & document_ids(page)):
+            continue  # since release 5.289 a From the meeting block counts as its item capture's (``lead_captures``)
         new = add_block(page, lines, datetime.fromisoformat(c.saved).date(), model.uses_day_headings(task_id))
         if put(conn, task_id, new, at):
             changed.append(task_id)

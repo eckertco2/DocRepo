@@ -722,6 +722,35 @@ QFrame#sortRow[done="true"] QLabel { color: $text3; }
 QFrame#sortDone { background: $head; border: none; border-radius: ${radius_s}px; }
 QWidget#sortList { background: $content; }
 QScrollArea#sortScroll { background: $content; border: none; }
+/* release 5.287 (the design workspace's meeting-prepare-plan.md, decisions 1258 to 1261), lane D: Prepare for Copilot, a small
+   dialog of radio cards (a transcript, the record's tier), the one picked on the accent's tint with an accent edge; then its
+   result: the pack's folder in a sunken box, its counts, the next step on the sunken ground. A radio's ring is 16 px, round. */
+QDialog#prepare, QWidget#prepPage { background: $content; }
+QWidget#prepFoot { background: $content; border: none; border-top: 1px solid $stroke; }
+QLabel#prepTitle { color: $text; font-size: ${subtitle}pt; font-weight: 600; }
+QLabel#prepLead, QLabel#prepUnder { color: $text2; }
+QLabel#prepGroup { color: $text2; font-size: ${caption}pt; font-weight: 600; }
+QFrame#prepOption { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; }
+QFrame#prepOption[picked="true"] { background: $selected; border-color: $accent; }
+QFrame#prepOption QLabel, QFrame#prepOption QRadioButton { background: transparent; }
+QLabel#prepName { color: $text; }
+QFrame#prepOption[picked="true"] QLabel#prepName { font-weight: 600; }
+QLabel#prepWhat { color: $text2; font-size: ${caption}pt; }
+QRadioButton#prepRadio { spacing: 0; }
+QRadioButton#prepRadio::indicator { width: 14px; height: 14px; border: 1px solid $control; border-radius: 8px; background: $content; }
+QRadioButton#prepRadio::indicator:hover { border-color: $text2; }
+QRadioButton#prepRadio::indicator:checked { border: 1px solid $accent_fill;
+    background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5, stop: 0 $on_accent, stop: 0.36 $on_accent,
+        stop: 0.44 $accent_fill, stop: 1 $accent_fill); }
+QFrame#prepOption[focused="true"] { border: 2px solid $accent; }  /* reached by Tab or an arrow key */
+QFrame#prepPathBox { background: $sunken; border: none; border-radius: ${radius}px; }
+QLabel#prepPath { background: transparent; color: $text; font-family: 'Cascadia Mono', 'Consolas'; font-size: ${caption}pt; }
+QLabel#prepKey { color: $text3; }
+QLabel#prepValue { color: $text; }
+QLabel#prepRemark { color: $text2; font-size: ${caption}pt; }
+QFrame#prepNext { background: $sunken; border: none; border-radius: ${radius}px; }
+QFrame#prepNext QLabel { background: transparent; color: $text; }
+QFrame#prepNext QLabel#prepArrow { color: $accent; font-weight: 600; }
 /* release 5.268 (the design workspace's notes-tasks-plan.md, release E, decisions 1300 to 1305), lane D: the capture window's
    top line. The type switch draws its own track and segments (ui/type_switch.py); the task box is a field, its accent edge
    when it has the cursor, with the chain picked as crumbs in it, a task to make dashed; its list is the # list's. */
@@ -750,6 +779,83 @@ QFrame#selectionBarRule { background: $stroke; border: none; }
 QFrame#editor[bare="true"] { background: transparent; border: none; border-radius: 0; }
 QFrame#editor[bare="true"] QTextEdit, QFrame#editor[bare="true"] QTextEdit:focus { border: none; background: transparent; padding: 0; }
 QLineEdit#newTitle, QLineEdit#newTitle:focus { border: none; background: transparent; padding: 0 0 0 2px; min-height: 30px; }  /* 2 px: its words start under the text's */
+/* release 5.286 (stage E of meeting processing, the design workspace's meeting-confirm-plan.md, decisions 1262 and 1266 to
+   1282), lane D: a meeting's bar under its page's facts, on the info ground (the caution ground for a file that can't be
+   used); and the Confirm window: its title, the strip of counts, the parts' small-caps heads, a row a card, a held correction
+   on the caution ground, the confidence pill, the turn chips, a question's options, and the footer. */
+QFrame#meetingBar { background: $info_bg; border: 1px solid $info_line; border-radius: ${radius}px; }
+QFrame#meetingBar[tone="caution"] { background: $caution_bg; border-color: $caution_line; }
+QFrame#meetingBar QLabel { background: transparent; }
+QLabel#meetingBarHead { color: $text; font-weight: 600; }
+QLabel#meetingBarLine { color: $text2; }
+QLabel#meetingBarCode, QLabel#mcCode { color: $text3; font-family: Consolas; font-size: ${caption}pt; }
+QPushButton#meetingBarLink { background: transparent; border: none; color: $accent; font-weight: 600; padding: 0 6px; min-height: 0; }
+QPushButton#meetingBarLink:hover { text-decoration: underline; }
+QWidget#mcHead { background: $content; border-bottom: 1px solid $stroke; }
+QLabel#mcTitle { color: $text; font-size: ${view_title}pt; font-weight: 600; }
+QLabel#mcLine { color: $text2; }
+QPushButton#mcJump { background: $sunken; color: $text2; border: none; border-radius: ${radius_s}px; padding: 2px 10px; min-height: 20px; }
+QPushButton#mcJump:hover { background: $hover; color: $text; }
+QScrollArea#mcScroll, QWidget#mcBody { background: $base; border: none; }
+QLabel#mcPartHead { color: $text3; font-size: ${label}pt; font-weight: 600; }
+QLabel#mcPartNote, QLabel#mcGrey, QLabel#mcTurns { color: $text3; font-size: ${caption}pt; }
+QFrame#mcRow { background: $content; border: 1px solid $stroke; border-radius: ${radius_l}px; }
+QFrame#mcRow[held="true"] { background: $caution_bg; border-color: $caution_line; }
+QFrame#mcBand { background: $sunken; border: none; border-radius: ${radius}px; }
+QFrame#mcBand[tone="caution"] { background: $caution_bg; border: 1px solid $caution_line; }
+QLabel#mcBandWords { color: $text; background: transparent; }
+QLabel#mcLabel { color: $text; font-weight: 600; }
+QPushButton#mcPick { background: $content; border: 1px solid $stroke_strong; text-align: left; padding: 3px 10px; min-width: 170px; min-height: 22px; }
+QPushButton#mcPick:hover { border-color: $control; background: $hover; }
+QLabel#mcPill { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
+QLabel#mcPill[level="high"] { background: $success_bg; color: $success; }
+QLabel#mcPill[level="low"], QLabel#mcPill[level="held"] { background: $caution_bg; color: $caution; border: 1px solid $caution_line; }
+QLabel#mcNote { color: $accent; font-size: ${caption}pt; }
+QLabel#mcBasis, QLabel#mcWords { color: $text2; }
+QLabel#mcWarn { color: $caution; font-size: ${caption}pt; }
+QLabel#mcQuote { color: $text2; background: $sunken; border-radius: ${radius_s}px; padding: 4px 8px; }
+QFrame#mcRow[held="true"] QLabel#mcQuote { background: $content; }
+QLabel#mcChip { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 1px 6px; font-family: Consolas; font-size: ${caption}pt; }
+QLabel#mcQuestion { color: $text; font-weight: 600; }
+QLabel#mcStop { color: $text3; font-size: ${body}pt; }
+QPushButton#mcLink { background: transparent; border: none; color: $accent; padding: 0 2px; min-height: 0; text-align: left; }
+QPushButton#mcLink:hover { text-decoration: underline; }
+QPushButton#mcOption { background: $content; border: 1px solid $stroke_strong; padding: 2px 12px; min-height: 22px; }
+QPushButton#mcOption:hover { background: $hover; }
+QPushButton#mcOption:checked { background: $selected; border-color: $accent; color: $accent; }
+QFrame#mcFoot { background: $content; border: none; border-top: 1px solid $stroke; }
+QWidget#mcEmpty { background: $content; }
+/* release 5.290 (stage H's part 2, the design workspace's meeting-settle-plan.md, decisions 1283 to 1296 and 1380 to
+   1400, boards 6, 7 and 9), lane D: the Settle proposals window on the Confirm window's frame. The row with focus edged in
+   the accent, a picked row on the selected ground; Accept and Reject as one switch, Accept down on the success ground,
+   Reject down on the critical's; a follow-up's background in the second grey; the source's badge grey, the transcript
+   only's caution and a conflict's critical; a decision's label in the success colour; no one yet in the third grey; the
+   merged row's count; an opened row's fields. The transcript view's words on the content's white. */
+QFrame#mcRow[current="true"] { border: 1px solid $accent; }
+QFrame#mcRow[picked="true"] { background: $selected; border-color: $accent; }
+QFrame#mcRow QLabel, QFrame#mcRow QCheckBox { background: transparent; }
+QLabel#msWords { color: $text; }
+QLabel#msBackground { color: $text2; font-size: ${caption}pt; }
+QFrame#msSwitch { background: transparent; border: none; }
+QPushButton#msAccept, QPushButton#msReject { background: $content; color: $text2; border: 1px solid $stroke_strong; padding: 2px 10px; min-height: 22px; }
+QPushButton#msAccept { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
+QPushButton#msReject { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+QPushButton#msAccept:hover, QPushButton#msReject:hover { background: $hover; color: $text; }
+QPushButton#msAccept:checked { background: $success_bg; color: $success; border-color: $success; border-right: none; font-weight: 600; }
+QPushButton#msReject:checked { background: $critical_bg; color: $critical; border-color: $critical; font-weight: 600; }
+QLabel#msBadge { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
+QLabel#msBadge[tone="caution"] { background: $caution_bg; color: $caution; border: 1px solid $caution_line; }
+QLabel#msBadge[tone="critical"] { background: $critical_bg; color: $critical; }
+QLabel#msBadge[tone="label"] { background: $success_bg; color: $success; font-weight: 600; }
+QLabel#msWho { color: $text; font-size: ${caption}pt; font-weight: 600; }
+QLabel#msWho[tone="none"] { color: $text3; font-weight: 400; }
+QLabel#msMerged { background: $info_bg; color: $accent; border: 1px solid $info_line; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
+QLabel#msField { color: $text3; font-size: ${label}pt; font-weight: 600; padding-top: 6px; }
+QWidget#msOpened { background: transparent; }
+QWidget#msOpened QLineEdit[unread="true"], QWidget#msOpened QLineEdit[unread="true"]:focus { border: 2px solid $critical; padding: 5px 7px; }
+QLabel#msUnread { color: $critical; font-size: ${caption}pt; }
+QWidget#mcPage { background: $base; }
+QTextBrowser#transcriptView { background: $content; border: 1px solid $stroke; border-radius: ${radius_l}px; padding: 8px; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */
@@ -907,6 +1013,7 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 .grid { margin-top: 16px; }
 .pill { background-color: $sunken; }
 .cmd { color: $text2; font-size: ${caption}pt; }
+.cmdgo { color: $accent; font-size: ${caption}pt; font-weight: 600; }  /* release 5.287: Prepare for Copilot…, a head's lead command */
 .tile { border-top: 1px solid $stroke; padding-top: 6px; padding-bottom: 6px; }
 /* release 5.186 (lane C): the notes' days, and the other pages' soft panels */
 .anday { color: $text3; font-size: ${label}pt; font-weight: 600; margin-top: 16px; margin-bottom: 4px; }

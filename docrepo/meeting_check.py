@@ -46,6 +46,8 @@ NO_SUCH_TURN, ORIGINAL_NOT_FOUND, NO_CHANGE = "no-such-turn", "original-not-foun
 # Warnings, shown beside their item:
 NAME_DIFFERS, PERSON_NOT_GIVEN, NUMBER_CHANGED = "name-differs", "person-not-given", "number-changed"
 NOT_IN_VOCABULARY, FEW, LABEL_UNMAPPED = "not-in-vocabulary", "few-options", "label-unmapped"
+#: The word or two after a number change while its digits are kept ("9 psig" to "9 barg"; release 5.286, stage E's open item).
+UNIT_CHANGED = "unit-changed"
 
 #: Where a finding about the file's own fields is.
 FILE = "file"
@@ -54,6 +56,97 @@ DEGRADED = "degraded_from"
 
 _QUESTION_ID = re.compile(r"Q\d{1,3}", re.I)
 _DIGITS = re.compile(r"\d")
+#: A number: digits, with a ``.``, ``,``, ``:`` or ``/`` between digits kept in it.
+_NUMBER = re.compile(r"\d+(?:[.,:/]\d+)*")
+#: A word after a number, joined to it or after spaces: a degree sign and its letter, a per cent sign, or a word starting
+#: with a letter (letters and digits, with ``/`` parts: "m3/h"). Anything else (a mark, another number) ends the words.
+_UNIT_WORD = re.compile(r"(\s*)(°\s*[^\W\d_]|%|[^\W\d_][^\W_]*(?:/[^\W_]+)*)")
+#: Spellings of one unit, folded to one (after a separate review of 5.286): these don't count as a change.
+SAME_UNIT = {
+    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
+    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
+    **dict.fromkeys(("ft", "feet", "foot"), "ft"),
+    **dict.fromkeys(("%", "percent", "pct"), "%"),
+    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
+    **dict.fromkeys(("kg", "kgs", "kilo", "kilos", "kilogram", "kilograms"), "kg"),
+    **dict.fromkeys(("m", "metre", "metres", "meter", "meters"), "m"),
+    **dict.fromkeys(("°c", "degc", "celsius", "c"), "°c"),
+    **dict.fromkeys(("°f", "degf", "fahrenheit", "f"), "°f"),
+}
+#: Two words that are one unit's spelling ("per cent", "degrees C", "psi gauge").
+SAME_UNIT_PAIRS = {
+    ("per", "cent"): "%",
+    **{(d, u): SAME_UNIT[u] for d in ("deg", "degree", "degrees") for u in ("c", "f", "celsius", "fahrenheit")},
+    ("psi", "gauge"): "psig", ("psi", "absolute"): "psia", ("bar", "gauge"): "barg", ("bar", "absolute"): "bara",
+}
+#: A single letter after a number that is a unit; any other ("204A", "2 x V-110") makes the number a tag's or a count's.
+_LETTER_UNITS = frozenset(w for w in SAME_UNIT if len(w) == 1 and w.isalpha())
+
+
+def _unit(word: str) -> str:
+    """One word after a number as it's compared: case and spaces aside, one unit's spellings as one, a plural as its
+    singular ("months" as "month"); a ``/`` word part by part ("m3/hr" as "m3/h")."""
+    if "/" in word:
+        return "/".join(_unit(w) for w in word.split("/"))
+    w = "".join(word.split()).casefold()
+    if w in SAME_UNIT:
+        return SAME_UNIT[w]
+    if len(w) >= 4 and w.endswith("s") and not w.endswith(("ss", "us")):
+        w = w[:-1]
+    return SAME_UNIT.get(w, w)
+
+
+def _tagged(text: str, start: int, end: int) -> bool:
+    """Whether the number at ``text[start:end]`` is part of a tag or a joined word: a letter straight before it ("V110"),
+    a hyphen with a letter or digit before it ("P-204A"), or a hyphen and a letter or digit straight after it ("3-month")."""
+    before = text[start - 1] if start else ""
+    if before.isalpha():
+        return True
+    if before in "-\u2010\u2011\u2013" and start >= 2 and text[start - 2].isalnum():
+        return True
+    return text[end:end + 1] in ("-", "\u2010", "\u2011", "\u2013") and text[end + 1:end + 2].isalnum()
+
+
+def units_of(text: str) -> list[tuple[str, ...] | None]:
+    """The word or two straight after each number in ``text``, in order, as ``unit_changed`` compares them (after a
+    separate review of 5.286): "about 9 psig before" gives [("psig", "before")], "40 cubic metres" [("cubic", "m")], "60
+    degrees C" [("°c",)]. None for a number that's part of a tag ("P-204A", "V110") or is followed by a single letter that
+    isn't a unit ("2 x V-110", "204A")."""
+    out: list[tuple[str, ...] | None] = []
+    for m in _NUMBER.finditer(text):
+        if _tagged(text, m.start(), m.end()):
+            out.append(None)
+            continue
+        words: list[str] = []
+        at = m.end()
+        while len(words) < 3:
+            w = _UNIT_WORD.match(text, at)
+            if w is None:
+                break
+            words.append(w.group(2))
+            at = w.end()
+        if words:
+            first = "".join(words[0].split()).casefold()
+            if len(first) == 1 and first.isalpha() and first not in _LETTER_UNITS:
+                out.append(None)
+                continue
+        folded = ["".join(w.split()).casefold() for w in words]
+        if len(folded) >= 2 and (folded[0], folded[1]) in SAME_UNIT_PAIRS:
+            folded[:2] = [SAME_UNIT_PAIRS[(folded[0], folded[1])]]
+        out.append(tuple(_unit(w) for w in folded[:2]))
+    return out
+
+
+def unit_changed(original: str, corrected: str) -> bool:
+    """Whether a correction keeps a number but changes the word or two straight after it (``unit-changed``, after a
+    separate review of 5.286): "3 months" to "3 years", "40 cubic metres" to "40 cubic feet", "9 psi gauge" to "9 psi
+    absolute". One unit's spellings are the same ("5 min" and "5 minutes", ``SAME_UNIT``); a tag's number or one followed
+    by a single letter isn't compared ("P-204A", "2 x V-110"). The numbers are paired in order; when there are more or
+    fewer of them nothing is compared (``number-changed`` says whether the digits differ)."""
+    a, b = units_of(original), units_of(corrected)
+    if len(a) != len(b):
+        return False
+    return any(x is not None and y is not None and x != y for x, y in zip(a, b, strict=True))
 
 
 def fold(text: str) -> str:
@@ -389,6 +482,8 @@ class _Checker:
         digits = _DIGITS.findall(c.original)
         if digits and _DIGITS.findall(c.corrected) != digits:
             self.warning(NUMBER_CHANGED, where, turn)
+        elif digits and unit_changed(c.original, c.corrected):  # the digits kept, a unit changed (release 5.286)
+            self.warning(UNIT_CHANGED, where, turn)
         if c.basis == "vocabulary" and self.known is not None and fold(c.corrected) not in self.known:
             self.warning(NOT_IN_VOCABULARY, where, turn)
         return c

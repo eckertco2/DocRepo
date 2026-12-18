@@ -1492,6 +1492,10 @@ class Workspace(QWidget):
         elif kind == "history" and rest in ("every", "updates"):  # the card's Show every change (release 5.203, decision 902)
             self.state.every_change = rest == "every"
             self.render()
+        elif kind == "prepare":  # Prepare for Copilot… on Meetings (release 5.287, decision 1258): over this window
+            from docrepo.ui import meeting_prepare
+
+            meeting_prepare.prepare(b, rest, parent=self.host.top(), say=self.host.say)
         elif kind == "new":
             b.open_capture(task=rest, mode="new_task")
         else:

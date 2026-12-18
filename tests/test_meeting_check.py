@@ -33,7 +33,8 @@ KNOWN = meeting_check.known_spellings([vocabulary.Row("V-110", "tag", ["V110"], 
 #: What a finding may hold: codes, places and turn IDs, never the file's words.
 CODES = {"not-json", "wrong-format", "wrong-meeting", "wrong-transcript", "missing-field", "unknown-field", "bad-field",
          "address", "unknown-label", "duplicate", "unknown-person", "no-such-turn", "original-not-found", "no-change",
-         "name-differs", "person-not-given", "number-changed", "not-in-vocabulary", "few-options", "label-unmapped"}
+         "name-differs", "person-not-given", "number-changed", "not-in-vocabulary", "few-options", "label-unmapped",
+         "unit-changed"}
 WHERE = re.compile(r"file|degraded_from|(?:speakers|corrections|questions)\[\d+\]|Q\d+")
 #: Every finding any test here has made, checked at the end to hold no words.
 SEEN: list[Finding] = []
@@ -219,6 +220,52 @@ def test_a_changed_number_or_a_word_not_in_the_vocabulary_is_a_warning():
     assert warned(report) == [("not-in-vocabulary", "corrections[0]", "T008")]
     assert changed(correction(0, corrected="v110")).warnings == []  # an Also written, case aside
     assert changed(correction(0, corrected="V-111"), known=None).warnings == []  # no vocabulary given
+
+
+def test_a_unit_changed_with_its_digits_kept_is_a_warning_and_a_tags_letter_isnt_a_unit():
+    """Release 5.286 (stage E's open item): "9 psig" to "9 barg" keeps the digits but changes the unit."""
+    report = changed(correction(1, original="about 9 psig", corrected="about 9 barg", turn="T009"))
+    assert report.problems == [] and warned(report) == [("unit-changed", "corrections[1]", "T009")]
+    report = changed(correction(1, original="about 9 psig", corrected="about 0.6 barg", turn="T009"))
+    assert warned(report) == [("number-changed", "corrections[1]", "T009")]  # one warning: the number's
+    assert changed(correction(1, original="about 9 psig", corrected="about 9psig", turn="T009")).warnings == []
+    assert changed(correction(1, original="about 9 psig", corrected="about 9 psi gauge", turn="T009")).warnings == []
+    report = changed(correction(1, original="about 9 psig", corrected="about 9 psi absolute", turn="T009"))
+    assert warned(report) == [("unit-changed", "corrections[1]", "T009")]
+    assert changed(correction(1, original="pea 204 eh", corrected="P-204A")).warnings == []  # A isn't amps
+
+
+# After a separate review of 5.286: the word or two after a number, not a fixed list of units.
+CHANGED_UNITS = [("3 months", "3 years"), ("5 kilograms", "5 pounds"), ("3 kilometres", "3 miles"),
+                 ("20 watts", "20 kilowatts"), ("40 cubic metres", "40 cubic feet"), ("60 degrees C", "60 degrees F"),
+                 ("9 psi gauge", "9 psi absolute"), ("about 9 psig", "about 9 barg"), ("60°C", "60°F"),
+                 ("10:30 am", "10:30 pm"), ("about 9", "about 9 psig"), ("40 m3/h", "40 m3/min")]
+SAME_UNITS = [("5 min", "5 minutes"), ("5 mins", "5 minute"), ("2 hr", "2 hours"), ("2 hrs", "2 hour"), ("2 h", "2 hours"),
+              ("10 ft", "10 feet"), ("10 foot", "10 feet"), ("50%", "50 percent"), ("50 %", "50 per cent"),
+              ("30 sec", "30 seconds"), ("30 secs", "30 second"), ("5 kg", "5 kilograms"), ("5 kgs", "5 kilogram"),
+              ("3 m", "3 metres"), ("3 metre", "3 meters"), ("3 meter", "3 m"), ("60°C", "60 degrees C"),
+              ("60 ° C", "60 deg C"), ("9 psig", "9psig"), ("3 Months", "3 months"), ("40 m3/h", "40 m3/hr"),
+              ("about 9 psig", "about 9 psig"), ("3 month", "3 months")]
+NOT_UNITS = [("pea 204 eh", "P-204A"), ("2 x V110", "2 x V-110"), ("2 x V-110", "2 x V-111 valve"),
+             ("P-204 A", "P-204A"), ("V110", "V-110"), ("204A", "204B"), ("the 3 month trial", "the 3-month trial")]
+
+
+@pytest.mark.parametrize(("original", "corrected"), CHANGED_UNITS)
+def test_the_word_or_two_after_a_kept_number_changed_is_a_unit_changed_both_ways(original, corrected):
+    assert meeting_check.unit_changed(original, corrected)
+    assert meeting_check.unit_changed(corrected, original)
+
+
+@pytest.mark.parametrize(("original", "corrected"), SAME_UNITS)
+def test_the_same_unit_spelled_another_way_isnt_a_change_either_way(original, corrected):
+    assert not meeting_check.unit_changed(original, corrected)
+    assert not meeting_check.unit_changed(corrected, original)
+
+
+@pytest.mark.parametrize(("original", "corrected"), NOT_UNITS)
+def test_a_tag_or_a_single_letter_after_a_number_isnt_a_unit_either_way(original, corrected):
+    assert not meeting_check.unit_changed(original, corrected)
+    assert not meeting_check.unit_changed(corrected, original)
 
 
 # ---- the questions ----

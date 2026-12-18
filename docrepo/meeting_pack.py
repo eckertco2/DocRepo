@@ -3,8 +3,9 @@
 
 ``build`` writes ``System\\Agent\\meetings\\<meeting ID>\\`` in the data root: what the meeting agents read to turn a
 meeting's notes and transcript into a cited meeting record. It reads DocRepo's records only, from a docs.db it may open
-read-only, and writes the pack and the agent's folder's fixed files, and ``Config\\vocabulary.md`` when it's missing
-(``docrepo.vocabulary``, release 5.244), nothing else:
+read-only, and writes the pack, the data root's agent files (``docrepo.agent_files``: since release 5.288 the meeting
+agents' among them, decision 1401; the agent's folder's own fixed files until then, now retired) and
+``Config\\vocabulary.md`` when it's missing (``docrepo.vocabulary``, release 5.244), nothing else:
 
 - ``README.md``: what's here, the tier, the steps, and which file each agent writes where;
 - ``meeting.md``: the meeting's ID, name, day, home task, attendees (decision 1021), tier and what the run has;
@@ -34,10 +35,10 @@ from datetime import datetime
 from pathlib import Path
 
 from docrepo import (
+    agent_files,
     agent_pack,
     items,
     markup,
-    meeting_agents,
     meeting_check,
     meeting_clean,
     notes_page,
@@ -118,6 +119,10 @@ class Pack:
     vocabulary_made: bool = False
     written: list[str] = field(default_factory=list)
     retired: list[tuple[str, str]] = field(default_factory=list)
+    #: The agent's folder's old files that couldn't be retired this run (release 5.288), and why, in words; each is
+    #: tried again at the next start or ``kb meeting``.
+    not_retired: int = 0
+    not_retired_why: str = ""
     #: The clean transcript (release 5.247): "made" (written this run from the owner's confirmation), "kept" (as it was),
     #: "other transcript" (the confirmation kept is for another transcript), or "" (none). With a confirmation used, when
     #: it was made and how many of its corrections were made and skipped.
@@ -127,10 +132,13 @@ class Pack:
     corrections_skipped: int = 0
     #: With "other transcript", the transcript the kept confirmation is of (release 5.276).
     confirmed_for: str = ""
+    #: The digest of the normalize file the confirmation used was made from ("" for one kept before release 5.286).
+    confirmed_source: str = ""
     #: The meeting's newest transcript, when a run with none named read the confirmed one and there's a newer one
     #: (release 5.276, decision 1359).
     newer: str | None = None
-    #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept.
+    #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept, or the
+    #: one kept is of an earlier file (its digest isn't this file's: release 5.286, as the meeting's bar has it).
     normalize_waiting: bool = False
     #: How many of the owner's answers ``extract/answers.md`` holds (release 5.267).
     answers: int = 0
@@ -158,6 +166,9 @@ class Pack:
         out.append(f"Files written: {len(self.written)} (the rest were as they were).")
         if self.retired:
             out.append("Retired: " + "; ".join(f"{name} ({why})" for name, why in self.retired) + ".")
+        if self.not_retired:
+            out.append(f"Not retired: {_n(self.not_retired, 'old agent file')} of System\\Agent, "
+                       f"{self.not_retired_why}; DocRepo tries again at its next start.")
         if self.clean in ("made", "kept") and self.confirmed_at:
             skipped = (f"; {_n(self.corrections_skipped, 'correction')} no longer found, skipped"
                        if self.corrections_skipped else "")
@@ -335,7 +346,10 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"| `{ANSWERS.as_posix()}` | The owner's answers to meeting-normalize's questions, from the same confirmation: each "
             "question, its turn and the answer. Not there when there are none |",
             "", "## The steps", "",
-            f"1. **meeting-normalize** (`/meeting-normalize {meeting_id}` in a chat) reads this pack and writes "
+            f"The meeting agents are with DocRepo's other agents, in the data root's `.github` folder: in VS Code, open "
+            f"`{agent_files.WORKSPACE_FILE}` at the top of the data root, and run each step in a new chat there. This "
+            f"pack is `{agent_pack.PACK_ROOT.as_posix()}/{FOLDER}/{meeting_id}/` from the data root.", "",
+            f"1. **meeting-normalize** (`/meeting-normalize {meeting_id}` in a new chat) reads this pack and writes "
             f"`{meeting_id}-normalize.json` in Copilot's folder: the speaker map, corrections and questions.",
             f"2. The owner confirms them in DocRepo (until the Confirm window comes, `kb meeting {meeting_id} "
             f"--confirm-as-proposed`, which checks them first), which writes `{CLEAN.as_posix()}` here.",
@@ -494,6 +508,19 @@ def _old_fingerprint(path: Path) -> str | None:
     return m.group(1) if m else None
 
 
+def _normalize_since(settings: Settings, meeting_id: str, source: str) -> bool:
+    """meeting-normalize's file was written again since the confirmation kept was made from it (release 5.286): its digest
+    isn't the one kept. A confirmation with no digest (kept before 5.286) counts, as on the meeting's bar; a file that
+    can't be read waits, so the next step's check says why."""
+    if not source:
+        return False
+    try:
+        text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+    except PackError:
+        return True
+    return text is not None and meeting_clean.digest(text) != source
+
+
 def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None, when: datetime) -> None:
     """The clean transcript (decision 1032, release 5.247): written from the owner's confirmation when it's of this
     transcript, through ``write_pack_file``, so the same confirmation leaves the file, and its time, as they were.
@@ -508,6 +535,7 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         if pack.clean == "made":
             pack.written.append(CLEAN.as_posix())
         pack.confirmed_at, pack.corrections_made, pack.corrections_skipped = kept.confirmed_at, cleaned.made, cleaned.skipped
+        pack.confirmed_source = kept.source
         log.info("meeting pack %s: clean transcript %s, %d corrections made, %d skipped", meeting_id, pack.clean,
                  cleaned.made, cleaned.skipped)
         return
@@ -521,6 +549,17 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         pack.clean, pack.confirmed_for = "other transcript", kept.transcript
     elif path.exists() and not agent_pack.is_retired(path):
         pack.clean = "kept"
+
+
+def _normalize_for(settings: Settings, meeting_id: str, transcript: str) -> bool:
+    """Whether meeting-normalize's waiting file is for ``transcript`` (release 5.287): it names it, case aside, or names
+    none, or can't be read, so the confirmation's own check says what's wrong with it."""
+    try:
+        text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+    except PackError:
+        return True
+    named = meeting_check.transcript_named(text) if text is not None else None
+    return named is None or named.casefold() == transcript.casefold()
 
 
 def _questions(settings: Settings, model: Model, meeting_id: str, said: Said) -> dict[str, meeting_check.Question]:
@@ -593,10 +632,12 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
           tier: str | None = None, transcript: str | None = None, when: datetime | None = None) -> Pack:
     """Write a meeting's pack, or write it again (decisions 1019 to 1021): read the meeting, its notes page, its newest
     transcript (or the one named), People, the tag list and the owner's vocabulary file (made first when it's missing,
-    release 5.244), and write the pack's six files and the agent's folder's fixed ones, and the clean transcript from the
-    owner's confirmation of this transcript when one is kept (release 5.247). ``conn`` may be read-only: nothing is
-    written to docs.db. A task with no notes and no transcript is refused with ``PackError``, as is a tier or a
-    transcript that isn't one, and a refused run writes nothing."""
+    release 5.244), and write the pack's six files and the fixed ones, and the clean transcript from the owner's
+    confirmation of this transcript when one is kept (release 5.247). Since release 5.288 (decision 1401) the fixed ones
+    are the data root's agent files, the meeting agents' among them (``agent_files.write``), and the agent's folder's own
+    are retired (``agent_pack.retire_old_files``). ``conn`` may be read-only: nothing is written to docs.db. A task with
+    no notes and no transcript is refused with ``PackError``, as is a tier or a transcript that isn't one, and a refused
+    run writes nothing."""
     when = when or datetime.now().replace(second=0, microsecond=0)
     model = Model(conn)
     t = model.tasks.get(meeting_id)
@@ -633,7 +674,11 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     _answers(pack, fs, data_root, settings, model, said, when)
     if said is not None and settings.copilot_folder:
         waiting = meeting_check.normalize_path(settings.copilot_folder, meeting_id).is_file()
-        pack.normalize_waiting = waiting and not pack.confirmed_at  # no confirmation of this transcript is kept
+        # The file waiting is for this transcript (release 5.287: one written for another isn't offered to confirm, as
+        # confirming it would move the pack back to that one), and no confirmation of this transcript is kept, or the
+        # one kept is of an earlier file (release 5.286).
+        pack.normalize_waiting = (waiting and _normalize_for(settings, meeting_id, said.name)
+                                  and (not pack.confirmed_at or _normalize_since(settings, meeting_id, pack.confirmed_source)))
     if settings.copilot_folder:
         from docrepo import meeting_record  # it reads this module's files
 
@@ -665,9 +710,15 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
         agent_pack.write_pack_file(fs, folder / README, files[README])
         pack.written.append(README)
 
-    root = agent_pack.root_of(data_root)
-    shared = agent_pack.shared_templates(settings.copilot_folder) | meeting_agents.templates(settings.meeting_agents_models)
-    pack.written += agent_pack.ensure_templates(fs, root, shared)
+    # The meeting agents are the data root's since release 5.288 (decision 1401): written with the reader's and the
+    # sorter's, as DocRepo's start writes them, and the agent's folder's own fixed files retired, each as one line.
+    pack.written += agent_files.write(fs, data_root, settings.copilot_folder, models=settings.meeting_agents_models)
+    old = agent_pack.retire_old_files(fs, data_root, when)  # each file guarded on its own: never a traceback
+    if old.retired:
+        pack.retired.append((_n(len(old.retired), "old file") + " of System\\Agent", "the meeting agents are in the "
+                             f"data root's .github now, opened by {agent_files.WORKSPACE_FILE}"))
+    if old.failed:
+        pack.not_retired, pack.not_retired_why = len(old.failed), old.why()
     log.info("meeting pack %s: tier %s, %s, %d turns, %d blocks, %d files written, %d retired",
              meeting_id, tier, mode, pack.turns, blocks, len(pack.written), len(pack.retired))
     return pack

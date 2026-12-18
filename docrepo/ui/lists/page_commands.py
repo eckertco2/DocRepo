@@ -319,6 +319,10 @@ class PageCommands:
             from docrepo.ui import meeting_add
 
             (meeting_add.add_summary if kind == "addsummary" else meeting_add.add_transcript)(self, rest)
+        elif kind == "prepare":  # Prepare for Copilot… on a meeting's Summary head (release 5.287, decision 1258)
+            from docrepo.ui import meeting_prepare
+
+            meeting_prepare.prepare(self, rest)
         elif kind == "openurl":
             self.open_address(unquote(rest))
         elif kind == "openpath":  # a path linked in a note's words (release 5.257): opener's allow-list, or File Explorer
