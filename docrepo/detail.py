@@ -125,6 +125,11 @@ def state_chip(state: str, text: str | None = None) -> str:
     return chip(text or state, STATE_CLASS.get(state, "st-ns"))
 
 
+#: Prepare for Copilot… (release 5.287, decision 1258): on a meeting's Summary head and its work window's Meetings page.
+PREPARE = "Prepare for Copilot…"
+PREPARE_TIP = "Write the meeting's pack for Copilot's meeting agents, as kb meeting does"
+
+
 def link(href: str, text: str, title: str = "", quiet: str = "") -> str:
     """A link. ``quiet`` ("tl" for primary text, "tq" for secondary) colours it as text, for a title that's a link
     (release 5.21): blue stays for what reads as an action or a reference."""
@@ -787,7 +792,8 @@ class Pages:
     def summary_section(self, t: Task) -> tuple[str, str, str] | None:
         """A meeting's Summary section (release 5.170, decisions 796 to 798): each summary of its notes, newest first, with
         the day and the capture it's on, then its transcripts, each opening in its own program; at the right Add summary…
-        (Edit summary… once there's one) and Add transcript…. On a meeting's page always, so the two are there to use;
+        (Edit summary… once there's one), Add transcript… and, since release 5.287 (decision 1258), Prepare for Copilot… in
+        the accent. On a meeting's page always, so the two are there to use;
         elsewhere only when a capture on the task holds a summary or a transcript. Its few words, its head and its body."""
         sums = transcripts.summaries(self.m, t.id)
         said = transcripts.meeting_transcripts(self.m, t.id)
@@ -809,6 +815,8 @@ class Pages:
                                  + [f"{len(said)} transcript{'s' if len(said) != 1 else ''}"] * bool(said)) or "none yet"
         actions = (link(f"addsummary:{t.id}", "Edit summary…" if sums else "Add summary…", "Paste the summary: a Zoom AI summary, or one made later", "cmd")
                    + " &nbsp;" + link(f"addtranscript:{t.id}", "Add transcript…", "Paste the transcript: kept whole as a file of the meeting's", "cmd"))
+        if t.meeting:  # a meeting's only (release 5.287, decision 1258): the section also shows on a task with a summary
+            actions += " &nbsp;" + link(f"prepare:{t.id}", PREPARE, PREPARE_TIP, "cmdgo")
         return short_words, section_head(short_words, actions, raw=True), "".join(rows)
 
     def facts_grid(self, t: Task, width: int = 600) -> str:

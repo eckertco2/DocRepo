@@ -24,7 +24,7 @@ from docrepo.detail import WIDE_PAGE
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import SaveError
 from docrepo.tasks import TaskError
-from docrepo.ui import file_menu, rename_topic
+from docrepo.ui import file_menu, meeting_bar, rename_topic
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.notes_edit import OLD_DAYS
 from docrepo.ui.state_menu import UNDO_MS
@@ -195,6 +195,7 @@ class NotesPages:
         # A project's History reads In its work when its fold opens (release 5.222, the project plan's decision 987).
         pane.header.work_log = lambda: pages.work_history(task_id, self.state)
         pane.show_parts(pages.task_parts(task_id, self.state, width), self._page_folds(task_id), width >= WIDE_PAGE)
+        meeting_bar.show(self, pane.header, task_id)  # a meeting's step waiting, under the facts (release 5.286)
         self.load_notes(task_id)
         self._show_notes_mode(task_id, pages)
         self.detail_stack.setCurrentIndex(2)
@@ -899,6 +900,9 @@ class NotesPages:
 
             selection_bar.set_format_bar(self.ctx, pane.format_bar_action.isChecked())
             return
+        if which == "added":  # one setting for every page (decision 895), so from a project's notes too (release 5.291)
+            self.apply_show_added(pane.added_action.isChecked())
+            return
         if not task_id:
             return
         if which in ("fold", "unfold"):
@@ -915,8 +919,6 @@ class NotesPages:
             self.page_history(task_id, pane)
         elif which == "outline":
             db.set_state(self.conn, "notes_outline", "1" if pane.outline_on else "0")
-        elif which == "added":
-            self.apply_show_added(pane.added_action.isChecked())
         elif which == "details":  # Task details (release 5.248, decision 1091)
             self._task_details(pane.details_action.isChecked(), pane)
 

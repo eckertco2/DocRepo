@@ -185,8 +185,16 @@ class TaskHeader(QWidget):
         wl = QVBoxLayout(self.card_wrap)
         wl.setContentsMargins(margin, 14, margin, 10)
         wl.addWidget(self.card)
+        #: A meeting's bar under the facts (release 5.286, stage E of meeting processing, decision 1262): the step waiting
+        #: on the owner, filled by the browse window (``ui/meeting_bar.py``) and empty on any other page.
+        self.bar_slot = QWidget()
+        bl = QVBoxLayout(self.bar_slot)
+        bl.setContentsMargins(margin, 14, margin, 0)
+        self.bar: QWidget | None = None
+        self.bar_slot.hide()
         self.groups = {key: Expander(key, title, css, margin) for key, title in GROUPS}
         lay.addWidget(self.head)
+        lay.addWidget(self.bar_slot)
         lay.addWidget(self.card_wrap)
         for g in self.groups.values():
             g.toggled.connect(self._toggled)
@@ -212,6 +220,16 @@ class TaskHeader(QWidget):
                 g.set_open(folds.get(key, key in self.open_by_default))
             self._place(g)
 
+    def set_bar(self, bar: QWidget | None) -> None:
+        """Put a meeting's bar under the facts, in place of the one there; None takes it away (release 5.286)."""
+        if self.bar is not None:
+            self.bar.hide()
+            self.bar.deleteLater()
+        self.bar = bar
+        if bar is not None:
+            self.bar_slot.layout().addWidget(bar)
+        self.bar_slot.setVisible(bar is not None)
+
     def set_log_open(self, is_open: bool, emit: bool = False) -> None:
         """Open or fold the status block's History; ``emit`` keeps it for the task (``fold_changed``)."""
         self.card.set_log_open(is_open, emit)
@@ -224,6 +242,7 @@ class TaskHeader(QWidget):
         return out
 
     def text(self) -> str:
-        parts = [self.head.toPlainText(), self.card.text()]
+        bar = getattr(self.bar, "text", None)
+        parts = [self.head.toPlainText(), bar() if callable(bar) else "", self.card.text()]
         parts += [g.text() for g in self.groups.values() if g.present]
         return "\n".join(x for x in parts if x)

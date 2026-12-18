@@ -138,6 +138,10 @@ def test_the_meetings_page_has_a_summary_section_with_its_transcripts(env):
     assert parts["summary_short"] == "1 summary · 1 transcript"
     assert "Agreed: seal kit Friday.<br>Tom checks the coupling." in parts["summary"] and "opensaved:" in parts["summary"]
     assert "addsummary:" in parts["summary_summary"] and "Edit summary…" in parts["summary_summary"] and "Add transcript…" in parts["summary_summary"]
+    # Prepare for Copilot… after them, in the accent (release 5.287, decision 1258)
+    assert f'<a href="prepare:{r.meeting}" title="Write the meeting' in parts["summary_summary"]
+    assert '<span class="cmdgo">Prepare for Copilot…</span>' in parts["summary_summary"]
+    assert parts["summary_summary"].index("Add transcript…") < parts["summary_summary"].index("Prepare for Copilot…")
     other = next(t.id for t in m.open_meetings() if t.id != r.meeting)
     empty = Pages(m, AT.date(), lambda cid: "").task_parts(other, PageState())
     assert empty["summary_short"] == "none yet" and "Add summary…" in empty["summary_summary"]
