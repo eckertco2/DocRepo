@@ -76,6 +76,10 @@ FILE_KINDS = ("file", "picture", "attachment")
 NEST_BAR, UNFOLD_BAR = "nest_bar", "unfold_bar"
 #: The bar beside lines a pointer line opens into (release 5.143): green, as moved lines aren't a follow-up's.
 MOVED_BAR = "moved_bar"
+#: A task line in All notes, quiet (release 5.293, the design workspace's ``docs/mods/task-lines-plan.md``, decision 1419):
+#: its circle's size, and the pages' class for its words, a faint blue (the colour token ``task_words``).
+TASK_LINE_CIRCLE = 12
+TASK_WORDS = "tw"
 #: The line between a conversation's emails: a block one pixel high in the rule's grey (Qt draws an <hr> dark).
 RULE = '<p class="rule" style="font-size: 1px; margin-top: 16px; margin-bottom: 0px">&nbsp;</p>'
 #: The room between two runs of a topic from different occasions, in place of the occasion's grey tag (release 5.201).
@@ -1682,6 +1686,52 @@ class Pages:
         mark = '<img src="lk:meeting" width="14" height="14"> ' if t.meeting else ""
         return f'{mark}<a href="task:{esc(page)}" title="Open {esc(t.title)}"><span class="{"lbl" if t.meeting else "multi"}">&nbsp;{esc(t.title)}&nbsp;</span></a>'
 
+    # ---- a follow-up's task line (release 5.293, the design workspace's docs/mods/task-lines-plan.md, decisions 1411 to 1419) ----
+    def one_line_html(self, x: all_notes.Block | notes_page.Line, task_id: str, *, opened: bool = False, cache: dict | None = None,
+                      acting: str = "", outer: str = "") -> str:
+        """A follow-up's own line as one line, quiet only: the task's circle at 12 px (``task_tile.circle_html``, the
+        ``state:`` link that opens the state menu, ticked when the task is done), its words as a ``task:`` link in a faint
+        blue (``TASK_WORDS``, the token ``task_words``; never struck or greyed), then the rest of the line as typed, in the
+        text's colour, a space before it only when the rest began with one (``notes_page.one_line``: the people off, the
+        title's words, decisions 1412 to 1416 and 1419). One ``<p class="nl">`` in the line's place, its list lead's
+        indent kept, with no chip, head or bar. Given a block (``all_notes.is_follow_up``'s), its first line so, then its
+        other lines under it (``lines_under``), ``opened``, ``cache``, ``acting`` and ``outer`` as ``note_lines_html``
+        takes them. "" while Show what DocRepo added is on (decision 1411), for a task that isn't known, a line that isn't
+        text, or one with no words left (``one_line``'s None): each path then draws it as before."""
+        if not self.quiet or task_id not in self.m.tasks:
+            return ""
+        if isinstance(x, all_notes.Block):
+            first = self.one_line_html(x.lines[0], task_id) if x.lines else ""
+            if not first:
+                return ""
+            lead = notes_page.LIST_LEAD.match(x.lines[0].text).group(1)
+            indent = len(lead) - len(lead.lstrip(" "))
+            return first + self.lines_under(x.lines[1:], x.page, indent, opened=opened, cache=cache, acting=acting, outer=outer)
+        if x.kind != "text":
+            return ""
+        parts = notes_page.one_line(self.m, task_id, x.text)
+        if parts is None:
+            return ""
+        lead, words, rest = parts
+        circle = task_tile.circle_html(task_tile.tile(self.m, task_id, self.today), TASK_LINE_CIRCLE)
+        name = link(f"task:{task_id}", words, f"Open {self.m.task(task_id).title}", TASK_WORDS)
+        kept = rest.lstrip(" ")
+        # The rest is inside a line: one that would read as a list item or a heading at a line's start stays words.
+        after = ((" " if kept != rest else "") + markup.to_line_html(markup.escape_heading(markup.escape_line_start(kept)))
+                 if kept.strip() else "")
+        indent = len(lead) - len(lead.lstrip(" "))
+        margin = f"; margin-left: {6 * indent}px" if indent else ""
+        return f'<p class="nl" style="margin-top: 0px{margin}">{circle}&nbsp;{name}{after}</p>'
+
+    def lines_under(self, lines: list[notes_page.Line], page: str, indent: int = 0, **how) -> str:
+        """The lines under a task line (release 5.293, decision 1412, in the owner's words: "continue to display the
+        additional info as subbullets"), as ``note_lines_html`` draws them (``how``, its keywords), the sub-bullets indented
+        as they are; a line of text typed with no list mark is drawn as a sub-bullet, a • at a first-level sub-bullet's
+        indent, two spaces past the task line's ``indent``."""
+        shown = [replace(x, text=" " * (indent + 2) + "- " + markup.text_of(x.text.lstrip(" ")))
+                 if x.kind == "text" and x.text.strip() and not notes_page.LIST_LEAD.match(x.text).group(2) else x for x in lines]
+        return self.note_lines_html(shown, page, **how) if shown else ""
+
     # ---- only the notes (release 5.201, the notes history plan's decisions 891 to 896) ----
     def added_blocks(self) -> quiet_notes.Added:
         """The update-only captures' blocks as DocRepo added them, read once for these pages."""
@@ -1842,9 +1892,14 @@ class Pages:
         """One block of All notes By day, quiet (release 5.201, decision 896): its lines, led by its page's chip only when
         the page isn't the block above's (the day's first block on the All notes' own page needs none); no caption's words,
         no time. Since release 5.266 (release K) a file saved to a task isn't drawn (``shows_line``), and a placed file, a
-        file dropped on the page and a picture are lines of their own. ``acting`` as ``all_notes_block``'s."""
+        file dropped on the page and a picture are lines of their own. Since release 5.293 (decision 1412) a follow-up's own
+        block (``all_notes.is_follow_up``) is its task line, with no chip, and its other lines under it
+        (``one_line_html``). ``acting`` as ``all_notes_block``'s."""
         c = self.m.captures.get(b.capture or "")
         name = f"block:{b.page}:{b.capture or ''}"
+        one = self.one_line_html(b, b.page, opened=True, cache=cache, acting=acting, outer=name) if all_notes.is_follow_up(self.m, b) else ""
+        if one:
+            return anchored(one, name)
         same = b.page == (before[0] if before is not None else here)
         chip = "" if same else self.page_chip(b.page, here)
         lines = self.note_lines_html(b.lines, b.page, notes=c.id if c is not None and c.item == "notes" else None, cache=cache,
@@ -1860,7 +1915,9 @@ class Pages:
         with ``opened`` too, each task line opens into its follow-up's block and each pointer line into the lines it points
         to (decision 604); else both stay one line (decision 710). ``anchor`` names the first line, for a double-click.
         A block opened into that's on ``acting``'s page (the workspace's, release 5.202, decision 899) is under the soft edge
-        in place of its bar, named for its own page, and the line after it names ``outer``, the block it's in, again."""
+        in place of its bar, named for its own page, and the line after it names ``outer``, the block it's in, again. Quiet,
+        since release 5.293 (decision 1417), a follow-up's block opened into is its task line and the lines under it
+        (``one_line_html``), with no head and no bar, the soft edge kept."""
         copies = all_notes.copied_to(self.m, notes) if notes else {}
         out: list[str] = []
         again = ""  # the block's own name, for the next line after a block of the acting task's opened into
@@ -1891,6 +1948,16 @@ class Pages:
                 continue
             i += 1
             nb = all_notes.follow_up_block(self.m, notes, x.ref, cache) if opened and notes and x.kind == "task" else None
+            # Quiet, the follow-up's block is its task line and the lines under it, with no head and no bar (release 5.293,
+            # decision 1417); under the work window's soft edge when it's the acting task's.
+            one = self.one_line_html(nb, nb.page) if nb is not None and all_notes.is_follow_up(self.m, nb) else ""
+            if nb is not None and one:
+                if acting and nb.page == acting:
+                    put(own_edge(anchored(one, f"block:{nb.page}:{nb.capture or ''}")))
+                    again = outer
+                else:
+                    put(one)
+                continue
             if nb is not None:
                 head = (f'<p class="nl" style="margin-top: 2px; margin-bottom: 2px">{self.page_chip(x.ref, "")} '
                         f'<span class="rel">follow-up, on its page</span></p>')
@@ -2028,10 +2095,14 @@ class Pages:
     def grouped_block(self, b: all_notes.Block, o: topics.Occasion, convs: dict[str, str], here: str) -> str:
         """A block under its occasion in By meeting: its lines as written, its topic headings as headings, a task line and
         a pointer line each one line (decision 710), a run of files one line (715); lines moved from a page that isn't a
-        meeting's led by where they came from."""
+        meeting's led by where they came from. Quiet, a follow-up's own block is its task line and the lines under it
+        (release 5.293, ``one_line_html``)."""
         name = f"block:{b.page}:{b.capture or ''}"
         if topics.is_email(self.m, b):
             return self.email_line(b, convs, here, name)
+        one = self.one_line_html(b, b.page) if all_notes.is_follow_up(self.m, b) else ""
+        if one:
+            return anchored(one, name)
         c = self.m.captures.get(b.capture or "")
         lead = f'<p class="tag" style="margin-top: 4px; margin-bottom: 1px">{esc(b.label)}</p>' if b.key and not o.meeting and not self.quiet else ""
         lines = self.note_lines_html(b.lines, b.page, notes=c.id if c is not None and c.item == "notes" else None, opened=False)
@@ -2040,7 +2111,8 @@ class Pages:
     def runs_html(self, runs: list[topics.Run], convs: dict[str, str], here: str, acting: str = "") -> list[str]:
         """A topic's runs, or a band's lines under no topic heading (decision 711): each run's lines, led by its occasion in
         grey when that changes from the run above; quiet (release 5.201, decision 896), a little room in its place. The
-        runs of ``acting``'s own page are under a soft edge (release 5.202, decision 899)."""
+        runs of ``acting``'s own page are under a soft edge (release 5.202, decision 899). Quiet, a run that starts at a
+        follow-up's own block's first line has that line as its task line (release 5.293, ``one_line_html``)."""
         out: list[str] = []
         edged = Edged(out, acting)
         last: topics.Occasion | None = None
@@ -2054,6 +2126,11 @@ class Pages:
             last = r.occasion
             if not r.lines:
                 into.append(self.email_line(r.block, convs, here, name))
+                continue
+            starts = r.block.lines and r.lines[0] is r.block.lines[0] and all_notes.is_follow_up(self.m, r.block)
+            one = self.one_line_html(replace(r.block, lines=r.lines), r.block.page) if starts else ""
+            if one:
+                into.append(anchored(one, name))
                 continue
             c = self.m.captures.get(r.block.capture or "")
             into.append(self.note_lines_html(r.lines, r.block.page, notes=c.id if c is not None and c.item == "notes" else None,

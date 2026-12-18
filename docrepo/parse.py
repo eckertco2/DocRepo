@@ -630,8 +630,11 @@ TRAIL_RECUR = re.compile(
 TRAIL_TIME = re.compile(r"\s+(?:(?:at|@|by|from)\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)\Z|\s+(?:at|@)\s+(?:\d{1,2}(?::\d{2})?|noon|midday)\Z", I)
 TRAIL_URGENT = re.compile(r"\s*,?\s*\b(?:asap|urgently|right away|immediately|as soon as possible|at the (?:very )?latest|or (?:sooner|earlier))\Z", I)
 AFTER_HOURS = re.compile(r"(?:\s*(?:total|in total|of work|of effort|work\s*load|each|per person|for\s+(?:the\s+)?[\w'’-]+)|\s*\))*\s*", I)
+#: Words a title doesn't end in once what followed them has a field of its own. "target" and "targeted" since release 5.293
+#: (the design workspace's docs/mods/task-lines-plan.md, decision 1415): "…with Tom and Mike, Target EOW" is "…with Tom and
+#: Mike", not "…, Target".
 TRAIL_WORDS = re.compile(r"\s+(?:to|and|by|on|from|every|in|within|at|the|is|are|was|be|for|starting|until|before|between|during|around|about"
-                         r"|roughly|approx\.?|approximately|probably|maybe|total|due|of|so|which|~|\(~?)\Z", I)
+                         r"|roughly|approx\.?|approximately|probably|maybe|total|due|target(?:ed)?|of|so|which|~|\(~?)\Z", I)
 _TRAIL_PUNCT = re.compile(r"[\s,;:–—-]+\Z")
 
 

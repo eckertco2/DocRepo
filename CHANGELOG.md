@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.293, waiting to be committed, merged and pushed (decision 1041): task lines on the notes page, the owner's two asks of 2026-12-18 (the design workspace's `docs/mods/task-lines-plan.md`, decisions 1411 to 1419). No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.293.
+
+| Release | Date | What |
+|---|---|---|
+| 5.293 | 2026-12-18 | Task lines on the notes page (the design workspace's `docs/mods/task-lines-plan.md`, decisions 1411 to 1419, the owner's look 2 with a faint blue on the task's words): in All notes, with Show what DocRepo added off, a follow-up made in a meeting is **one line** where its own lines are: its circle (a click opens the state menu; ticked when it's done), its words as its task's link in a faint blue, then the rest of the line as you typed it, its full stop and its "Target 13 Oct." too. The person it's for (an `@` and a name, or the name as release 5.150 writes it) comes off the start, and off the end of a bullet's item ("Structural survey of the fan deck Priya Shah"); a name anywhere else stays. No grey task tag over it, no "follow-up, on its page" head and no bar where a meeting's notes open into it; its sub-bullets stay under it, and a line typed under it without a bullet reads as one. By day, By meeting, By topic and the work window's project notes alike; a renamed task's line shows its new title, then the line. With Show what DocRepo added on, nothing changes. And a new task typed as "…with Tom and Mike, Target EOW" is titled "…with Tom and Mike", no longer ending in "Target" (existing titles aren't renamed) |
+
 ## Third train of 2026-12-18
 
 Release 5.285 alone, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Yes, ship it", relayed by Remote sessions setup), after the second train of 2026-12-18 (5.283 and 5.284): the sorter's follow-up, the owner's answers on the sorter of 2026-12-18 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, sections 3.8 and 3.9: an email capture's newest email decides a closed task and Old, a decision may go onto a closed task by the email's date, and `/sort-email` as one command). A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.285.

@@ -66,6 +66,9 @@ LIGHT = {
     # Release 5.202 (lane C, the notes history plan's decision 899): the soft edge down the workspace's own blocks in All notes,
     # the accent's tint, half the accent and half the page.
     "own_edge": "#a4a9e8",
+    # Release 5.293 (lane C, the design workspace's docs/mods/task-lines-plan.md, decision 1419): a task line's words in All
+    # notes, a faint blue, about 45% of the way from ``text`` to ``accent``: told from the words, not taking the eye from them.
+    "task_words": "#2f336d",
     # Ticked checklist lines' words (decision 91) and the highlights, as pages and the editor show them (``markup``).
     "ticked": "#5c5c66", "mark_yellow": "#fff1a8", "mark_green": "#cdeccd", "mark_pink": "#f8d0e3",
     # Release 5.282 (decision 1314): the shadow under a bar drawn in a window rather than as one, the bar over the words
@@ -112,6 +115,8 @@ DARK = {
     "type_mail": "#7cb0e2", "type_drawing": "#56c2b0", "type_link": "#a0aab4", "type_other": "#a0aab4",
     "nest_bar": "#3d4380", "unfold_bar": "#38383f", "moved_bar": "#4f8f80",
     "own_edge": "#55598a",
+    # Release 5.293: a task line's words, the same mix from ``text`` to ``accent``.
+    "task_words": "#c2c6f3",
     "ticked": "#a3a3ad", "mark_yellow": "#5a4d12", "mark_green": "#1f4224", "mark_pink": "#4d2438",
     "shadow": "#000000",
     "brand": "#4a54d1", "brand_ink": "#ffffff",

@@ -430,11 +430,12 @@ def days_html(d: Days | None, align: str = "right", block: bool = True) -> str:
     return f'<p align="{align}" title="{escape(d.tip)}">{words}</p>' if block else words
 
 
-def circle_html(t: Tile) -> str:
-    """A page tile's circle: a ``state:`` link that opens the state menu (decision 564)."""
+def circle_html(t: Tile, size: int = 14) -> str:
+    """A page tile's circle: a ``state:`` link that opens the state menu (decision 564), ``size`` px square (12 on a task
+    line in All notes, release 5.293)."""
     key = STATE_KEYS.get(t.state, "ns")
     said = "A collection. Click to archive it, or make it a task." if t.state == COLLECTION_STATE else f"{t.state}. Click to change the state."
-    return f'<a href="state:{escape(t.task_id)}" title="{escape(said)}">{_img(f"mark:{key}", 14, t.state)}</a>'
+    return f'<a href="state:{escape(t.task_id)}" title="{escape(said)}">{_img(f"mark:{key}", size, t.state)}</a>'
 
 
 def title_html(t: Tile, link: Callable[[str, str], str]) -> str:

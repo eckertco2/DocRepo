@@ -913,6 +913,8 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 .box { background-color: $sunken; }
 /* release 5.202 (lane C): the soft edge down the workspace's own blocks in All notes (the notes history plan's decision 899) */
 .ownedge { background-color: $own_edge; }
+/* release 5.293 (lane C): a task line's words in All notes, a faint blue (the task lines plan's decision 1419) */
+.tw { color: $task_words; }
 /* release 5.282 (lane C): All notes' lines take the notes' line and the room under it (the notes plan's decision 1312) */
 .nl { margin: 0; margin-bottom: ${notes_gap}px; line-height: ${notes_line}px; }
 /* ---- end lane C ---- */
