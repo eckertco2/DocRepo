@@ -197,6 +197,109 @@ def task_lines(lines: list[str], made: list[tuple[str, list[str]]], model: Model
     return out
 
 
+# ---- a follow-up's own line read as one line (release 5.293, the design workspace's docs/mods/task-lines-plan.md) ----
+#: A page line's list lead: its indent, then a list mark as the markup keeps it ("- ", an unformatted capture's "\- ",
+#: "1. ", "\* ", "• "), a checklist's box after it. Group 2 is the mark, None for a line with none.
+LIST_LEAD = re.compile(r"^([ \t]*)((?:\\?-|\\?\*|•|\d+\\?[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?")
+#: A lead word left at a title's end once the date after it went to Due, "…with Tom and Mike, Target" (decision 1415).
+_TITLE_LEAD_WORD = re.compile(r"[\s,;:]+(?:target(?:ed)?|due|by)\Z", re.I)
+#: What stands between the people at a line's start and its words: "Priya Shah: book…", "@Tom Becker, book…".
+_AFTER_PEOPLE = re.compile(r"[\s,;:]*")
+#: A subject's verb after the people at a line's start, as a title leaves it out: "Tom Becker to book the crane".
+_SUBJECT_VERB = re.compile(r"(?:to|will|should|needs?\s+to|has\s+to|is\s+going\s+to|must|can)\s+", re.I)
+#: An @ and a name at a line's start that the people list doesn't know (decision 1414).
+_UNKNOWN_AT = re.compile(r"@(?:L\.)?[^\s@,;:]+")
+#: Between a title and the task's people after it, only spaces or a comma; between two of them, "and" or "&" too.
+_TITLE_GAP = re.compile(r"[\s,]*")
+_PEOPLE_GAP = re.compile(r"[\s,]*(?:(?:and|&)\s+)?", re.I)
+_AND = re.compile(r"(?:and|&)\s+", re.I)
+
+
+def title_words(title: str) -> str:
+    """A task's title as a line's words are matched against it (decision 1415): spacing aside, a lead word left at its end
+    ("Target", "Targeted", "Due", "By", after a comma or a space) taken off."""
+    title = " ".join(title.split())
+    return _TITLE_LEAD_WORD.sub("", title) or title
+
+
+def _words_re(words: str, end: str = r"(?!\w)") -> re.Pattern[str]:
+    """``words`` matched with spacing and case aside, ending where a word ends (``end``) when they end in a letter or digit."""
+    return re.compile(r"\s+".join(re.escape(w) for w in words.split()) + (end if words[-1:].isalnum() else ""), re.I)
+
+
+def _people_re(model: Model, task_id: str) -> re.Pattern[str] | None:
+    """A task's leads and assignees as a line names them (decision 1414): each one's name or an alias, an ``@`` (or the
+    lead's ``@L.``) before it or not, or with an ``@`` the first word of their name, as "@Priya" was typed before
+    release 5.150. None for a task with none."""
+    t = model.tasks[task_id]
+    named: set[str] = set()
+    first: set[str] = set()
+    for p in dict.fromkeys([*t.leads, *t.assignees]):
+        person = model.people.get(p)
+        name = " ".join(model.person_name(p).split())
+        named.update(x for x in [name, *(" ".join(a.split()) for a in (person.aliases if person else []))] if x)
+        if len(name.split()) > 1:
+            first.add(name.split()[0])
+    if not named:
+        return None
+
+    def alternatives(names: set[str]) -> str:
+        return "|".join(r"\s+".join(re.escape(w) for w in n.split()) for n in sorted(names, key=len, reverse=True))
+
+    at = r"(?:@L\.|@)"
+    # Atomic: the longest name that's there is the one taken, so "Priya Shah's" isn't read as "Priya" and "Shah's".
+    return re.compile(rf"(?>{at}?(?:{alternatives(named)})" + (rf"|{at}(?:{alternatives(first)})" if first else "") + r")(?![\w'’])", re.I)
+
+
+def one_line(model: Model, task_id: str, text: str) -> tuple[str, str, str] | None:
+    """A follow-up's own first line, as the line its task's link stands for (release 5.293, the design workspace's
+    ``docs/mods/task-lines-plan.md``, decisions 1412 to 1416): (its list lead as typed, the link's words, the rest).
+
+    ``text`` is the line as kept on the follow-up's page (markup). Its list lead (an indent and a list mark) comes off: the
+    task's circle stands in its place. The task's people come off its start, any number of them in any order, an ``@``
+    before any (``_people_re``), an ``@`` and a name the people list doesn't know too. Then the task's title
+    (``title_words``), spacing and case aside: where the line starts with it, the link's words are those words as typed,
+    and the task's people straight after them, with only spaces or a comma between, come off too, as release 5.150 leaves
+    "Structural survey of the fan deck Priya Shah". The rest is what follows, exactly as typed (markup, its marks kept),
+    its full stop or comma too (1413); a name anywhere else in it stays. A line that doesn't start with the title (a task
+    renamed since, 1416) gives the title as the link's words and the whole line, the people off, as the rest, a space
+    before it. None when the task isn't known or no words are left at all."""
+    t = model.tasks.get(task_id)
+    words = title_words(t.title) if t is not None else ""
+    if not words:
+        return None
+    lead = LIST_LEAD.match(text).group(0)
+    body = markup.text_of(text[len(lead):])  # a line kept from reading as a heading, without its backslash
+    plain = markup.plain_line(body)
+    people = _people_re(model, task_id)
+    title = _words_re(words)
+    at, took, hit = 0, False, None
+    while True:
+        at = _AFTER_PEOPLE.match(plain, at).end() if took else at
+        hit = title.match(plain, at)
+        if hit is None and took and (verb := _SUBJECT_VERB.match(plain, at)):
+            hit = title.match(plain, verb.end())
+        if hit is not None:
+            break
+        who = (people.match(plain, at) if people else None) or _UNKNOWN_AT.match(plain, at)
+        if who is None and took and people is not None and (joined := _AND.match(plain, at)):
+            who = people.match(plain, joined.end())  # "Priya Shah and Tom Becker send…"
+        if who is None:
+            break
+        at, took = who.end(), True
+    if hit is None:  # a task renamed since (1416): its title, then the line's words
+        if not plain[at:].strip():
+            return None
+        return lead, words, " " + markup.tail(body, at)
+    end, after = hit.end(), False
+    while people is not None:
+        who = people.match(plain, (_PEOPLE_GAP if after else _TITLE_GAP).match(plain, end).end())
+        if who is None:
+            break
+        end, after = who.end(), True
+    return lead, plain[hit.start():hit.end()], markup.tail(body, end)
+
+
 def change_line(words: str, task_id: str, did: str, level: int = 0) -> str:
     """A change line (release 5.150, decision 654): a line of notes as its words without the operators, a link to the task
     it changed, and what it did: ``[Rigging plan](change:T000012) · Due Mon 30 Nov · Lead Tom Becker``. ``level``: its

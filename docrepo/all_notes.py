@@ -169,6 +169,17 @@ def compose(model: Model, task_id: str, weeks: int | None = WEEKS, only: str = "
     return AllNotes(task_id, days, pages, since if earlier else None, earlier, only, inner)
 
 
+def is_follow_up(model: Model, b: Block) -> bool:
+    """Whether a block is a follow-up's own block (release 5.293, the design workspace's ``docs/mods/task-lines-plan.md``,
+    decision 1412): its caption's capture is an item that made a task (``item == "task"``), not discarded, that task is
+    the block's page and isn't discarded, and its first line is text: the item's line as kept on its page, then its
+    sub-bullets (release 5.120). Quiet, All notes draws its first line as one line (``detail.Pages.one_line_html``)."""
+    c = model.captures.get(b.capture or "")
+    t = model.tasks.get(b.page)
+    return (c is not None and c.item == "task" and c.created_task == b.page and not c.discarded and t is not None
+            and not t.discarded and bool(b.lines) and b.lines[0].kind == "text")
+
+
 def follow_up_block(model: Model, notes_id: str, task_ref: str, cache: dict[str, list[Block]] | None = None) -> Block | None:
     """The block a follow-up's page holds from the notes that made it: what its task line opens into (decision 604)."""
     item = next((c.id for c in model.captures.values()

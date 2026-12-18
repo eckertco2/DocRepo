@@ -127,3 +127,15 @@ def test_the_bands_grounds_keep_their_hue_faint():
         r, g, b = _rgb(theme["head_medium"])
         sr, sg, _sb = _rgb(theme["selected"])
         assert b > g and g - r >= 8 > sg - sr  # a sky blue, its green well above its red; the accent's indigo tint has them level
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_a_task_lines_words_are_a_faint_blue_that_reads(theme):
+    """Release 5.293 (the design workspace's task lines plan, decision 1419): a task line's words in All notes are
+    ``task_words``, a faint blue between ``text`` and ``accent``, keeping 4.5:1 on ``content``; the pages draw them as
+    ``.tw``."""
+    t = colours.THEMES[theme]
+    assert _contrast(t["task_words"], t["content"]) >= 4.5, (theme, t["task_words"])
+    assert t["task_words"] not in (t["text"], t["accent"])
+    r, g, b = _rgb(t["task_words"])
+    assert b > r and b > g  # blue, not a grey

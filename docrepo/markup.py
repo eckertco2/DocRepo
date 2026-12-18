@@ -395,6 +395,25 @@ def replace_spans(text: str, spans: list[tuple[int, int, str]]) -> str:
     return marks_text([(escape_inline(t), marks, colour) for t, marks, colour in merged])
 
 
+def plain_line(text: str) -> str:
+    """A line's text (after any list marker) as plain text, its marks dropped and its escapes undone, character for
+    character as ``tail`` counts it (release 5.293)."""
+    return "".join(part for part, _marks, _colour in _segments(text))
+
+
+def tail(text: str, start: int) -> str:
+    """A line's text (after any list marker) from character ``start`` of its plain text (``plain_line``) to its end, as
+    markup that keeps the marks those characters had (release 5.293, the design workspace's ``docs/mods/task-lines-plan.md``,
+    decision 1413): what follows a task's words on its line, as typed."""
+    merged: list[tuple[str, frozenset[str], str | None]] = []
+    for ch, marks, colour in [(ch, marks, colour) for part, marks, colour in _segments(text) for ch in part][max(0, start):]:
+        if merged and merged[-1][1] == marks and merged[-1][2] == colour:
+            merged[-1] = (merged[-1][0] + ch, marks, colour)
+        else:
+            merged.append((ch, marks, colour))
+    return marks_text([(escape_inline(t), marks, colour) for t, marks, colour in merged])
+
+
 def to_plain(markup: str) -> str:
     """The plain text: marks dropped, escapes undone. A list item keeps its marker and indent ("  - item"); a heading is
     its words alone."""

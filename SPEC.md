@@ -1162,7 +1162,25 @@ state on a soft square-cornered fill). From 540 px wide the two sit side by side
     DocRepo added it (`quiet_notes.quiet_blocks`, the `trim` that `all_notes.compose` and `topics.grouped` take), no set
     line and no change line's "what it did". Band lines, By meeting's occasion lines, By day's day lines and "Not under a
     topic heading" stay. A page read in place in the work window (`workspace.read_html`) is drawn the same way, and it and
-    a meeting row's unfolded notes roll a run of files up into one line too.
+    a meeting row's unfolded notes roll a run of files up into one line too. Since release 5.293 (the design workspace's
+    `docs/mods/task-lines-plan.md`, decisions 1411 to 1419), while Show what DocRepo added is off, a follow-up's own block
+    (`all_notes.is_follow_up`: its caption's capture an item that made the block's task, neither discarded, its first line
+    text) is a **task line**: By day with no page chip before it, By meeting and By topic, and where a meeting's task line
+    opens into it with no "follow-up, on its page" head and no bar (the work window's soft edge kept), its first line is
+    one line (`Pages.one_line_html`): the task's circle at 12 px (the state menu's `state:` link, ticked when it's done),
+    then its words as the task's link in a faint blue (`.tw`, the colour token `task_words`; never struck or greyed), then
+    the rest of the line as typed, in the text's colour. `notes_page.one_line` reads the line as kept: its list mark comes
+    off; the task's leads and assignees (names, aliases, an `@` before any, or an `@` and a first name) come off its start,
+    any number of them, "and" or "&" between, an `@` and a name the people list doesn't know too, and a subject's verb
+    after them ("to", "will" and the like) when the title follows; then the task's title, spacing and case aside and a
+    lead word left at its end ("Target", "Due", "By") taken off, is the link's words as typed, and the task's people
+    straight after it, with only spaces or a comma between, come off too. What follows is the rest, its marks and its full
+    stop or comma kept; a name anywhere else in it stays. A line that doesn't start with the title (a task renamed since)
+    has the title as its words and the whole line, the people off, as the rest; a line with no words left is drawn as
+    before. The block's other lines are drawn under it as before, a line typed with no list mark as a first-level
+    sub-bullet. With Show what DocRepo added on, every path draws as before; a meeting row's unfolded notes, a page read
+    in place, the editor, Task.md and anything written don't change. Since the same release Parse and populate's title
+    doesn't end in "target" or "targeted" once the date after it went to Due (`parse.TRAIL_WORDS`).
   - **The Notes heading** (release 5.113, decision 423) is a section's head over the notes (Notes, Saved, the format
     bar while typing, the outline's button, Jump to and the menu), not a band inside it. Since release 5.186 (the redesign's
     decision 860) it sat under the page's one hairline; since release 5.225 (the design workspace's
