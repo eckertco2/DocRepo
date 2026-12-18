@@ -49,7 +49,8 @@ OTHER_KEYS = (
     ("Q", "On the Timeline: Quick edit for the selected row (release 5.91). Edit task is on its right-click menu; Enter and a "
           "double-click open the task, as everywhere (release 5.228)"),
     ("R", "In Review's Projects step: marks the selected project reviewed (release 5.128)"),
-    ("Ctrl+Down, Ctrl+Up", "In the task tree: the next or the previous project shown, its page beside (release 5.221)"),
+    ("Ctrl+Down, Ctrl+Up", "In the task tree: the next or the previous project shown, its page beside (release 5.221); in the "
+                           "Agendas view's Coming up, the first event of the next or the previous day (release 5.232)"),
     ("Space", "In the task tree's Choose projects: ticks or unticks the current row, making it a project or taking the mark off "
               "(release 5.221)"),
     ("Alt+Right, Alt+Left", "In Review, from its list: the next step, or back, passing over empty ones. On a task page, Alt+Left "

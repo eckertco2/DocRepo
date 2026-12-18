@@ -156,6 +156,14 @@ class CalendarScope(QObject):
             new = meetings.new_meeting(a)
             self.finish(Chip(new.value, new.title, new=True))
 
+    def put_on(self, r: meetings.PickRow) -> bool:
+        """What a pick in the list does, asked from outside it (release 5.232: Coming up's Add to agenda…): the event's
+        chip, or for a recurring one not linked the question. True when it asks, so the caller leaves the keyboard there.
+        The week is read first (kept 5 minutes, so it's the one the caller showed), for the question's repeat."""
+        self.read()
+        self._picked(r)
+        return bool(r.appointment is not None and not r.target and r.appointment.recurring)
+
     def finish(self, chip: Chip) -> None:
         """The chip in the box, the scope switched off and any question put away, the box keeping the keyboard for the next."""
         self.cancel_ask()

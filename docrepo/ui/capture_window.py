@@ -1543,7 +1543,7 @@ class CaptureWindow(QWidget):
     def show_capture(self, task: str | None = None, mode: str | None = None, content: str | None = None, mods: bool = False,
                      agenda: list[str] | None = None, agenda_focus: bool = False, from_capture: str | None = None, meeting: bool = False,
                      keep: bool = False, meeting_name: str | None = None, title: str | None = None, as_meeting: bool = False,
-                     pinned: bool = False, agenda_from: str | None = None) -> None:
+                     pinned: bool = False, agenda_from: str | None = None, start_agenda: bool = False) -> None:
         """Open the window. ``mode`` checks only that capture type ("note", "new_task" or "update"). ``agenda`` picks
         agenda targets under Add to agenda. ``from_capture`` starts Make it a task from an unfiled capture. ``meeting``
         turns on meeting notes (release 5.8), for the picked task's meeting. A pinned capture comes back in full, unless
@@ -1553,7 +1553,9 @@ class CaptureWindow(QWidget):
         From Today's meetings (release 5.127, the cold-eyes plan's decisions 491 and 492): ``meeting_name`` names the meeting
         notes' meeting, as if typed; ``title`` is New task's title, and ``as_meeting`` ticks its Meeting, as if clicked.
         ``agenda_from`` (release 5.223, decision 984) is the agenda a new meeting's notes work through: the person of a
-        one-to-one, or the task a meeting under it is about. A command without one starts with none.
+        one-to-one, or the task a meeting under it is about. A command without one starts with none. ``start_agenda``
+        (release 5.232, decision 983: Discussion or meeting from a meeting's row on Today, from Coming up, or from the
+        Agendas view) writes the agenda's open items into the notes while they're empty, as Start from the agenda does.
 
         Every open starts empty, as closing files what the window held in Drafts (release 5.77, decision 333). While it's
         open, with something in it, a command for a task, a meeting, some text or Make it a task (``is_command``) puts that
@@ -1615,6 +1617,8 @@ class CaptureWindow(QWidget):
             target.setFocus()
             if target is self.meet_name:  # a discussion's name as it started, selected so typing replaces it (release 5.241)
                 self.meet_name.selectAll()
+            if start_agenda:
+                self._start_agenda()
         self.read_items()
         self._sync_drafts()
         if note:
@@ -1872,6 +1876,17 @@ class CaptureWindow(QWidget):
         if a.id in self.agenda_ticks:
             return self.agenda_ticks[a.id]
         return items.discussed(self.reading, a.subject) if self.reading else False
+
+    def _start_agenda(self) -> None:
+        """On the day, the notes start from the agenda (release 5.232, decision 983): with meeting notes on, the notes
+        empty and open items on the agenda they work through, the items are written in as Start from the agenda writes
+        them. A regular meeting's own start (``meeting_start.follow``) has put them in already, so its notes aren't empty."""
+        if not self.meeting_on or self.content.plain().strip():
+            return
+        m = self.ctx.model()
+        target = self.notes_agenda(m)
+        if target and m.open_items_for(target):
+            self.start_from_agenda()
 
     def start_from_agenda(self) -> None:
         """Each open agenda item goes into the notes: a note on its own as an "Agenda:" line, then each task as a # heading."""
