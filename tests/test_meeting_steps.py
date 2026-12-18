@@ -7,12 +7,13 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
-from docrepo import db, meeting_check, meeting_clean, meeting_pack, meeting_record, meeting_steps, tagged, transcripts, vocabulary
+from docrepo import db, meeting_check, meeting_clean, meeting_file, meeting_pack, meeting_record, meeting_steps, tagged, transcripts
+from docrepo import vocabulary
 from docrepo.cli import main
 from docrepo.config import Settings, init_data_root
 from docrepo.meeting_clean import Named
@@ -382,3 +383,72 @@ def test_the_window_as_proposed_writes_what_confirm_as_proposed_writes(w, capsys
     lines = zip(clean_by_cli.splitlines(), (folder / meeting_pack.CLEAN).read_text(encoding="utf-8").splitlines(), strict=True)
     differ = [(a, b) for a, b in lines if a != b]  # only the line saying when and how it was confirmed
     assert len(differ) == 1 and "(as proposed)" in differ[0][0] and "(in the Confirm window)" in differ[0][1]
+
+
+# ---- Settle (release 5.290, stage H's part 2 of meeting processing, call H1) ----
+PROPOSALS = (DEBRIEF / "proposals-good.json").read_text(encoding="utf-8")
+
+
+def keep(w: World) -> None:
+    w.drop("normalize.json", NORMALIZE)
+    w.drop("record.md", RECORD)
+    w.confirm()
+    assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, WHEN).error
+
+
+def settle_step(w: World, today=None) -> meeting_steps.Step | None:
+    return meeting_steps.settle_step(w.conn, w.root, w.settings, w.model(), w.meeting, today or WHEN.date())
+
+
+def test_settle_waits_after_keep_and_says_how_many_and_when_the_record_was_kept(w):
+    w.drop("proposals.json", PROPOSALS)
+    w.drop("normalize.json", NORMALIZE)
+    w.drop("record.md", RECORD)
+    assert w.step().kind == "confirm"
+    assert settle_step(w) is None  # no record kept on the meeting yet
+    w.confirm()
+    assert w.step().kind == "keep"
+    keep(w)
+    step = w.step()
+    assert (step.kind, step.usable, step.title) == ("settle", True, "14 proposals from this meeting")
+    assert settle_step(w).line == "From its meeting record, kept today. Follow-ups your notes back start accepted."
+    assert settle_step(w, date(2026, 12, 17)).line.startswith("From its meeting record, kept Tue 15 Dec. ")
+    assert meeting_steps.STEPS[-1] is meeting_steps.settle_step
+
+
+def test_proposals_settled_wait_no_more(w):
+    w.drop("proposals.json", PROPOSALS)
+    keep(w)
+    run = meeting_steps.read_proposals(w.conn, w.root, w.settings, w.model(), w.meeting)
+    assert run is not None and run.mode == meeting_pack.BOTH and run.kept == WHEN.date() and run.confirmed
+    assert "T030" in run.known_turns() and "N" in run.known_turns()
+    choices = {k: replace(c, accepted=True if c.accepted is None else c.accepted)
+               for k, c in meeting_file.starting(run.report, run.mode).items()}
+    meeting_file.settle(w.conn, w.root, w.fs, w.settings, w.meeting, run.report, run.text, choices, WHEN, [], run.known_turns())
+    assert settle_step(w) is None and w.step() is None
+
+
+def test_proposals_refused_whole_cant_be_used_and_say_why(w):
+    keep(w)
+    (w.folder / f"{w.meeting}-proposals.json").write_text(PROPOSALS.replace(MEETING, "T000999"), encoding="utf-8")
+    step = w.step()
+    assert (step.kind, step.usable, step.title, step.codes) == ("settle", False, "The proposals can't be used", ("wrong-meeting",))
+    assert step.line.endswith("Have meeting-reconcile write it again; DocRepo checks the new one when it lands.")
+    data = json.loads(PROPOSALS.replace(MEETING, w.meeting))
+    data["items"] = []
+    (w.folder / f"{w.meeting}-proposals.json").write_text(json.dumps(data), encoding="utf-8")
+    step = w.step()
+    assert not step.usable and step.line.startswith("It proposes nothing.")
+
+
+def test_the_record_kept_day_and_the_turns_a_citation_shows(w):
+    assert meeting_steps.kept_words(None, WHEN.date()) == "From its meeting record."
+    assert meeting_steps.kept_words(date(2026, 12, 14), WHEN.date()) == "From its meeting record, kept Mon 14 Dec."
+    found = meeting_steps.meeting_turns(w.model(), w.root, w.meeting)
+    assert found is not None and found[1] is False and len(found[0]) == 40
+    w.drop("normalize.json", NORMALIZE)
+    w.confirm()
+    cleaned, confirmed = meeting_steps.meeting_turns(w.model(), w.root, w.meeting)
+    assert confirmed and [t.id for t in cleaned] == [t.id for t in found[0]]
+    assert cleaned != found[0]  # the speakers named, the corrections made
+    assert meeting_steps.meeting_turns(w.model(), w.root, "T000001") is None  # no transcript

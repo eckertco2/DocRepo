@@ -23,7 +23,7 @@ import hashlib
 import json
 import logging
 import sqlite3
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime
 from pathlib import Path
@@ -479,60 +479,94 @@ def _label_of(labels: Iterable[tagged.Label], term: str) -> tagged.Label | None:
     return next((lb for lb in labels if lb.status == "glossary" and k in {_key(n) for n in (lb.label, *lb.aliases)}), None)
 
 
+@dataclass
+class SpellingPlace:
+    """Where an accepted spelling's other ways of writing go (decision 1256), worked out once for Settle
+    (``_file_spelling``) and for the window's words (``meeting_settle.spelling_goes``): ``person`` or ``label`` when its
+    term is one person's name in People or a glossary label, ``new`` the aliases it adds there, ``had`` those it has
+    already, and ``left`` those for the vocabulary file (all of them when it's neither, or someone else's name, or one the
+    tag list refuses)."""
+
+    person: Person | None = None
+    label: tagged.Label | None = None
+    new: list[str] = field(default_factory=list)
+    had: list[str] = field(default_factory=list)
+    left: list[str] = field(default_factory=list)
+
+    @property
+    def placed(self) -> bool:
+        return self.person is not None or self.label is not None
+
+
+def spelling_place(persons: Mapping[str, Person], labels: Iterable[tagged.Label], term: str, kind: str,
+                   written: Iterable[str]) -> SpellingPlace:
+    """See ``SpellingPlace``. A person's is found by a name or alias only they have (``_people_names``); a way of writing
+    that's another person's name stays out of the aliases, as it would make that name match neither of them."""
+    labels = list(labels)
+    if kind == "person":
+        pid = _people_names(persons).get(fold(term))
+        if pid is not None:
+            p = persons[pid]
+            own = {fold(n) for n in (p.name, *p.aliases)}
+            others = {fold(n) for q in persons.values() if q.id != pid for n in (q.name, *q.aliases)}
+            out = SpellingPlace(person=p)
+            for a in written:
+                if fold(a) in own:
+                    out.had.append(a)
+                elif fold(a) in others:
+                    out.left.append(a)
+                else:
+                    out.new.append(a)
+                    own.add(fold(a))
+            return out
+    elif kind == "tag":
+        lb = _label_of(labels, term)
+        if lb is not None:
+            own = {_key(n) for n in (lb.label, *lb.aliases)}
+            out = SpellingPlace(label=lb)
+            for a in written:
+                if _key(a) in own:
+                    out.had.append(a)
+                elif tagged.check_aliases(labels, lb.id, [a]):  # only digits, or another glossary label's
+                    out.left.append(a)
+                else:
+                    out.new.append(a)
+                    own.add(_key(a))
+            return out
+    return SpellingPlace(left=list(written))
+
+
 def _file_spelling(conn: sqlite3.Connection, persons: dict[str, Person], meeting_id: str, r: _Row,
                    problems: list[str]) -> tuple[dict[str, Any], vocabulary.Entry | None]:
-    """A spelling where MP8 puts it (decision 1256): a person's other spellings as their aliases, a tag's as its label's
-    (an alias the tag list refuses going to the vocabulary file instead), and every Heard as, a tag not on the list, a
-    term and an acronym to the vocabulary file, First seen the meeting. Mis-hearings never become aliases."""
+    """A spelling where MP8 puts it (decision 1256, ``spelling_place``): a person's other spellings as their aliases, a
+    tag's as its label's (an alias the tag list refuses going to the vocabulary file instead), and every Heard as, a tag
+    not on the list, a term and an acronym to the vocabulary file, First seen the meeting. Mis-hearings never become
+    aliases."""
     made: dict[str, Any] = {}
     term, written, heard = _inert(r.term), [_inert(x) for x in r.also_written], [_inert(x) for x in r.heard_as]
     # docs.db's part only (aliases); the vocabulary row is handed back, to be written once docs.db's change is in
-    row_term, left, placed = term, written, False
-    if r.term_kind == "person":
-        pid = _people_names(persons).get(fold(r.term))
-        if pid is not None:
-            p, placed, row_term = persons[pid], True, persons[pid].name
-            own = {fold(n) for n in (p.name, *p.aliases)}
-            others = {fold(n) for q in persons.values() if q.id != pid for n in (q.name, *q.aliases)}
-            new: list[str] = []
-            left = []
-            for a in written:
-                if fold(a) in own:
-                    continue
-                if fold(a) in others:  # someone else's: as an alias it would make that name match neither of them
-                    left.append(a)
-                else:
-                    new.append(a)
-                    own.add(fold(a))
-            if new:
-                people.update_person(conn, pid, aliases=[*p.aliases, *new])
-                persons[pid] = replace(p, aliases=[*p.aliases, *new])
-                made.update(person=pid, aliases=new)
-    elif r.term_kind == "tag":
-        labels = tagged.read_labels(conn)
-        lb = _label_of(labels, r.term)
-        if lb is not None:
-            placed, row_term, left = True, lb.label, []
-            own = {_key(n) for n in (lb.label, *lb.aliases)}
-            new = []
-            for a in written:
-                if _key(a) in own:
-                    continue
-                if tagged.check_aliases(labels, lb.id, [a]):  # only digits, or another glossary label's
-                    left.append(a)
-                else:
-                    new.append(a)
-                    own.add(_key(a))
-            if new:
-                try:
-                    tagged.edit_label(conn, lb.id, lb.description, [*lb.aliases, *new])
-                    made.update(label=lb.label, aliases=new)
-                except tagged.TaggedError as e:
-                    problems.append(f"{r.p.id}: {e}")
-                    left += new
-            if left:
-                made["refused"] = left
-    entry = vocabulary.Entry(row_term, r.term_kind, left, heard, meeting_id) if not placed or left or heard else None
+    place = spelling_place(persons, tagged.read_labels(conn) if r.term_kind == "tag" else (), r.term, r.term_kind, written)
+    row_term, left = term, list(place.left)
+    if place.person is not None:
+        p = place.person
+        row_term = p.name
+        if place.new:
+            people.update_person(conn, p.id, aliases=[*p.aliases, *place.new])
+            persons[p.id] = replace(p, aliases=[*p.aliases, *place.new])
+            made.update(person=p.id, aliases=place.new)
+    elif place.label is not None:
+        lb = place.label
+        row_term = lb.label
+        if place.new:
+            try:
+                tagged.edit_label(conn, lb.id, lb.description, [*lb.aliases, *place.new])
+                made.update(label=lb.label, aliases=place.new)
+            except tagged.TaggedError as e:
+                problems.append(f"{r.p.id}: {e}")
+                left += place.new
+        if left:
+            made["refused"] = left
+    entry = vocabulary.Entry(row_term, r.term_kind, left, heard, meeting_id) if not place.placed or left or heard else None
     return made, entry
 
 
@@ -567,7 +601,8 @@ def _raw_items(text: str, report: ProposalsReport) -> list[Any]:
 
 
 def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str, report: ProposalsReport,
-           text: str, choices: Mapping[str, Choice], at: datetime, merges: Sequence[Merge] = ()) -> edits.Outcome:
+           text: str, choices: Mapping[str, Choice], at: datetime, merges: Sequence[Merge] = (),
+           known: Collection[str] | None = None) -> edits.Outcome:
     """Settle a meeting's proposals (decisions 1252 to 1257). Every check first, naming the rows (``edits.EditError``,
     nothing made): a choice on every offered row, an accepted follow-up with its words, People for its owner and people,
     a date for its Due and an open task to go under; an accepted question with someone in People; an accepted spelling
@@ -582,7 +617,11 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     follow-ups not rejected and in no other merge, the merge's choice standing for its rows' (call H16), the task made
     where its first row is, its notes a checklist of their words; every follow-up task's page is its From the meeting
     block (``from_meeting``, 1394), its item capture's block left off it (call H3); its source line names every turn
-    its Said in does; and the settled file records each merge (1392)."""
+    its Said in does; and the settled file records each merge (1392).
+
+    Since release 5.290 (stage H's part 2) ``known``, the turns the meeting's transcript has and ``N`` when it has notes
+    (``meeting_steps.ProposalsRun.known_turns``), checks every accepted follow-up's background as it will be written, so
+    one the owner edited can't put a turn the meeting hasn't got in a Said in line: refused, naming the row."""
     if report.stopped or report.proposals is None:
         raise edits.EditError("The proposals can't be used, so nothing was made.")
     if report.proposals.meeting.upper() != meeting_id.upper():
@@ -635,6 +674,11 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             r, w = _row(before, meeting_id, p, choices[p.id])
             rows.append(r)
             wrong += w
+    if known is not None:  # an edited background's citations (release 5.290): the check read only the agent's
+        for r in rows:
+            bad = [x for x in cites_of(r.background)[1] if x not in known] if r.p.kind == "follow-up" else []
+            if bad:
+                wrong.append(f"{r.p.id}'s background cites {_listed(bad)}, which the meeting hasn't got.")
     holders = transcripts.holders(before, meeting_id)
     if not holders and any(r.p.kind == "follow-up" for r in rows):
         wrong.append(f"{meeting_id} has no notes and no transcript to file its follow-ups from.")

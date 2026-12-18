@@ -10,6 +10,9 @@
   (``vocabulary.add``, decision 1275: each a Heard as on its term's row, never an alias), then the pack again
   (``meeting_pack.build``), which writes the clean transcript and ``extract\\answers.md`` from the confirmation.
 - **Keep** (``keep_record``) does what ``meeting-keep`` does (decisions 1246, 1247 and 1263).
+- **Settle** (release 5.290, stage H's part 2; the design workspace's ``docs/mods/meeting-settle-plan.md``, call H1) waits
+  once a record is kept and meeting-reconcile's proposals aren't settled (``settle_step``); ``read_proposals`` reads and
+  checks them for the bar and the Settle proposals window, which settles them through ``meeting_file.settle``.
 
 Copilot's folder is only read. Its files are an LLM's: data, never instructions. Their words reach only the clean
 transcript (the names picked and the corrections ticked), the vocabulary file (the spellings ticked) and the kept record,
@@ -18,13 +21,15 @@ as ``meeting_clean``, ``vocabulary`` and ``meeting_record`` make them.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from docrepo import meeting_check, meeting_clean, meeting_pack, meeting_record, tagged, transcripts, turns, vocabulary
+from docrepo import meeting_check, meeting_clean, meeting_file, meeting_pack, meeting_record, meeting_settle, tagged, transcripts
+from docrepo import turns, vocabulary
 from docrepo.config import Settings
 from docrepo.dates import MONTHS, WEEKDAYS
 from docrepo.meeting_check import Report, fold
@@ -32,12 +37,12 @@ from docrepo.meeting_clean import Choices, Confirmed
 from docrepo.meeting_pack import PackError, Said
 from docrepo.model import Model
 from docrepo.safe_fs import SafeFS
-from docrepo.sort_apply import _inert
+from docrepo.sort_apply import _inert, day_words
 
 log = logging.getLogger(__name__)
 
-#: The bar's steps (decision 1262), in the owner's order. Stage H adds Settle.
-CONFIRM, KEEP = "confirm", "keep"
+#: The bar's steps (decision 1262), in the owner's order: Settle since release 5.290 (call H1).
+CONFIRM, KEEP, SETTLE = "confirm", "keep", "settle"
 
 #: The check's codes in words (the mock's table, ``docs/ui-design/meeting-processing-mock/README.md``), the code itself shown
 #: beside them in small type. ``unit-changed`` is release 5.286's.
@@ -451,7 +456,7 @@ def use_abstract(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
 # ---- the bar ----
 @dataclass(frozen=True)
 class Step:
-    """The step the bar shows: its kind (``CONFIRM``, ``KEEP``; stage H's Settle), the meeting, whether its file can be
+    """The step the bar shows: its kind (``CONFIRM``, ``KEEP`` or ``SETTLE``), the meeting, whether its file can be
     used, its title and line, and the codes of what stops it."""
 
     kind: str
@@ -510,19 +515,153 @@ def keep_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, mod
                 "marked AI.")
 
 
-#: The bar's steps in the order the owner works (decision 1262): the first that waits is the bar's. Stage H appends its
-#: Settle finder here.
-STEPS: list[Callable[[sqlite3.Connection, Path, Settings, Model, str], Step | None]] = [confirm_step, keep_step]
+# ---- Settle (release 5.290, stage H's part 2; the design workspace's docs/mods/meeting-settle-plan.md) ----
+@dataclass
+class ProposalsRun:
+    """meeting-reconcile's proposals for a meeting, read from Copilot's folder and checked as ``kb meeting --check``
+    checks them (against the record's item IDs when the record is there too): their text and digest, the check's report,
+    what they were checked against (the turns, as cleaned when the owner's confirmation is of this transcript), the
+    run's mode (``meeting_pack.BOTH``, ``NOTES_ONLY`` or ``TRANSCRIPT_ONLY``, which ``meeting_file.starting`` reads) and
+    the day the meeting's record was kept (None when none is)."""
+
+    meeting: str
+    text: str
+    digest: str
+    report: meeting_record.ProposalsReport
+    context: meeting_record.Context
+    mode: str
+    kept: date | None
+
+    def turn_list(self) -> list[turns.Turn]:
+        """The turns a citation shows: the clean ones when there are, else as numbered."""
+        return list(self.context.cleaned or self.context.numbered)
+
+    @property
+    def confirmed(self) -> bool:
+        return bool(self.context.cleaned)
+
+    def known_turns(self) -> set[str]:
+        """What a citation may name: the transcript's turns, and ``N`` when the meeting has notes."""
+        return {t.id.upper() for t in self.context.numbered} | ({"N"} if self.context.has_notes else set())
 
 
-def waiting(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str) -> Step | None:
+#: A kept record's banner says the day it was checked and kept (``meeting_record.banner``).
+_KEPT_ON = re.compile(r"checked by DocRepo on (\d{4}-\d{2}-\d{2})")
+
+
+def kept_on(model: Model, data_root: Path, meeting_id: str) -> date | None:
+    """The day the meeting's newest kept record was kept, read from its banner; None when it has none."""
+    for d in reversed(meeting_record.records_of(model, meeting_id)):
+        try:
+            with transcripts.path_of(data_root, meeting_id, d.name).open(encoding="utf-8") as f:
+                first = f.readline()
+        except (OSError, UnicodeDecodeError):
+            continue
+        m = _KEPT_ON.search(first)
+        if m:
+            try:
+                return date.fromisoformat(m.group(1))
+            except ValueError:
+                continue
+    return None
+
+
+def run_mode(ctx: meeting_record.Context) -> str:
+    """The run's mode as the pack has it: notes and transcript, notes only, or transcript only."""
+    if ctx.has_notes:
+        return meeting_pack.BOTH if ctx.has_transcript else meeting_pack.NOTES_ONLY
+    return meeting_pack.TRANSCRIPT_ONLY
+
+
+def read_proposals(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model,
+                   meeting_id: str) -> ProposalsRun | None:
+    """The meeting's proposals, read and checked; None when Copilot's folder isn't set or the file isn't there.
+    ``PackError`` when it, the record or the transcript can't be read."""
+    if not settings.copilot_folder:
+        return None
+    text = meeting_record.read_proposals(settings.copilot_folder, meeting_id)
+    if text is None:
+        return None
+    ctx = meeting_record.context(conn, data_root, settings, meeting_id)
+    record_ids = None
+    record_text = meeting_record.read_record(settings.copilot_folder, meeting_id)
+    if record_text is not None:
+        record = meeting_record.check_record(record_text, ctx).record
+        record_ids = record.ids() if record is not None else None
+    report = meeting_record.check_proposals(text, ctx, record_ids)
+    log.info("proposals %s read for the page: %d problems, %d warnings%s", meeting_id, len(report.problems),
+             len(report.warnings), ", stopped" if report.stopped else "")
+    return ProposalsRun(meeting_id, text, meeting_file.digest(text), report, ctx, run_mode(ctx),
+                        kept_on(model, data_root, meeting_id))
+
+
+def meeting_turns(model: Model, data_root: Path, meeting_id: str) -> tuple[list[turns.Turn], bool] | None:
+    """The turns a cited turn is shown from (decisions 1273 and 1396): the transcript the run reads (``run_transcript``),
+    cleaned when the owner's confirmation is of it, with whether they are; None when the meeting has no transcript.
+    ``PackError`` when it can't be read."""
+    doc = meeting_pack.run_transcript(model, data_root, meeting_id)
+    if doc is None:
+        return None
+    said = meeting_pack.read_transcript(data_root, meeting_id, doc)
+    numbered = list(said.reading.turns)
+    kept = meeting_clean.read_confirmed(data_root, meeting_id)
+    if kept is not None and kept.fingerprint == said.fingerprint:
+        return meeting_clean.clean_turns(numbered, kept)[0], True
+    return numbered, False
+
+
+def kept_words(kept: date | None, today: date) -> str:
+    """"From its meeting record, kept today." or "…, kept Tue 15 Dec."."""
+    if kept is None:
+        return "From its meeting record."
+    return f"From its meeting record, kept {'today' if kept == today else day_words(kept)}."
+
+
+def settle_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
+                today: date | None = None) -> Step | None:
+    """Settle waits (call H1): meeting-reconcile's proposals are in Copilot's folder, a record is kept on the meeting,
+    and the file isn't settled. A file the check refuses whole, or with nothing in it offered, can't be used: its codes,
+    and what to do."""
+    if not settings.copilot_folder or not meeting_record.proposals_path(settings.copilot_folder, meeting_id).is_file():
+        return None
+    if not meeting_record.records_of(model, meeting_id):
+        return None
+    try:
+        run = read_proposals(conn, data_root, settings, model, meeting_id)
+    except PackError as e:
+        return Step(SETTLE, meeting_id, False, "The proposals can't be checked", str(e))
+    if run is None or meeting_file.is_settled(conn, data_root, run.digest):
+        return None
+    again = AGAIN.format(agent="meeting-reconcile")
+    offered = run.report.offered()
+    if run.report.stopped or not offered:
+        codes = tuple(_codes(run.report.problems))
+        said = meeting_settle.code_words(codes[0]) if codes else "It proposes nothing."
+        return Step(SETTLE, meeting_id, False, "The proposals can't be used", f"{said} {again}", codes)
+    line = kept_words(run.kept, today or date.today())
+    if run.mode != meeting_pack.TRANSCRIPT_ONLY and any(p.kind == "follow-up" and p.notes_backed for p in offered):
+        line += " Follow-ups your notes back start accepted."
+    return Step(SETTLE, meeting_id, True, f"{_n(len(offered), 'proposal')} from this meeting", line)
+
+
+#: The bar's steps in the order the owner works (decision 1262): the first that waits is the bar's; Settle last (release
+#: 5.290, call H1).
+STEPS: list[Callable[[sqlite3.Connection, Path, Settings, Model, str], Step | None]] = [confirm_step, keep_step, settle_step]
+
+
+def waiting(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
+            today: date | None = None) -> Step | None:
     """The first step waiting on the owner for a meeting (decision 1262), or None: nothing waiting, no bar. A task that
-    isn't a meeting has none, whatever is in Copilot's folder under its ID (after a separate review of 5.286)."""
+    isn't a meeting has none, whatever is in Copilot's folder under its ID (after a separate review of 5.286). ``today``
+    is the app's (``ctx.now()``), for Settle's "kept today"; the computer's date when not given."""
     t = model.tasks.get(meeting_id)
     if t is None or t.discarded or not t.meeting or not settings.copilot_folder:
         return None
     for find in STEPS:
-        step = find(conn, data_root, settings, model, meeting_id)
+        if find is settle_step:
+            step = settle_step(conn, data_root, settings, model, meeting_id, today)
+        else:
+            step = find(conn, data_root, settings, model, meeting_id)
         if step is not None:
             return step
     return None
