@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from docrepo import items, markup, notes_page
+from docrepo import items, markup, notes_page, transcripts
 from docrepo.model import Capture, Model
 
 #: How many meetings the section lists before "Show all" (as Email conversations and Decisions).
@@ -51,9 +51,12 @@ class MeetingRow:
 
 
 def meeting_of(model: Model, notes_id: str | None) -> str | None:
-    """The live meeting a notes capture is on (its task, a task with Meeting ticked), or None."""
+    """The live meeting a notes capture is on (its task, a task with Meeting ticked), or None. Since release 5.289 any
+    capture holding what was said there counts (``transcripts.holds``): one holding only its transcript or summary too,
+    so a follow-up settled from a meeting with only a transcript is credited to it (the design workspace's
+    ``docs/mods/meeting-settle-plan.md``, call H14)."""
     notes = model.captures.get(notes_id or "")
-    if notes is None or notes.discarded or notes.item != "notes":
+    if notes is None or not transcripts.holds(model, notes):
         return None
     t = model.tasks.get(notes.task or "")
     return t.id if t is not None and t.meeting and not t.discarded else None

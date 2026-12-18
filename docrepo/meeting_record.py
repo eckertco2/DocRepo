@@ -21,6 +21,11 @@ explained, as paragraphs B1 on, with no label (decision 1367). The check warns, 
 items than the bar's scale for the meeting's length (decision 1366, ``many-findings`` and the like, ``SCALE``), and when an
 item cites more turns than the bar allows (decision 1368, ``many-citations``); these warnings are decision 1369's.
 
+Since release 5.289 (stage H's part 1, the design workspace's ``docs/mods/meeting-settle-plan.md``; decision 1380, a
+follow-up's background) a follow-up proposal may have a ``background``: one to three sentences on why it was asked,
+citing turns as the record does (``[T021]``). It's optional, so a file written before still passes; its turns must be
+there, an ``[N]`` needs notes, and an address or a path in it is a problem, each stopping only its own proposal.
+
 ``keep`` (decision 1247) is the owner's Keep, run by the ``meeting-keep`` command: a record with no problem is kept on
 the meeting as a saved file of DocRepo's own, ``record.md`` (then ``record-2.md``; never over a file), its first line an
 AI banner, described "Meeting record (AI, unreviewed)", its text read for search; its abstract becomes the meeting's
@@ -102,6 +107,8 @@ MAX_CITED, MAX_CITED_BACKGROUND = 3, 5
 COMMON_FIELDS = ("kind", "id", "text", "source", "cites")
 KIND_FIELDS = {"follow-up": ("owner", "due", "explicit", "notes_backed", "task"), "decision": ("label",),
                "question": ("person",), "spelling": ("term", "term_kind", "also_written", "heard_as")}
+#: The fields a kind may have and needn't (release 5.289, decision 1380: a follow-up's background).
+OPTIONAL_FIELDS = {"follow-up": ("background",)}
 LETTERS = {"follow-up": "A", "decision": "D", "question": "Q", "spelling": "V"}
 SOURCES = ("both", "transcript only", "notes only", "conflict")
 EXPLICIT = ("stated", "implied")
@@ -642,6 +649,7 @@ class Proposal:
     ok: bool = True
     owner_id: str | None = None
     person_id: str | None = None
+    background: str = ""
 
 
 @dataclass
@@ -702,10 +710,11 @@ class _ProposalsCheck:
         self.report.warnings.append(Finding(kind, where))
 
     def fields(self, item: dict[str, Any], kind: str, where: str) -> bool:
-        """An item holding exactly its kind's fields, each of its type. Every fault found is a problem."""
-        names = COMMON_FIELDS + KIND_FIELDS[kind]
+        """An item holding exactly its kind's fields, each of its type, and any of its optional ones (``OPTIONAL_FIELDS``),
+        each of its type when there. Every fault found is a problem."""
+        names, optional = COMMON_FIELDS + KIND_FIELDS[kind], OPTIONAL_FIELDS.get(kind, ())
         bad = False
-        if any(key not in names for key in item):
+        if any(key not in names and key not in optional for key in item):
             self.problem(UNKNOWN_FIELD, where)
             bad = True
         for key in names:
@@ -715,6 +724,9 @@ class _ProposalsCheck:
             elif not _typed(key, item[key]):
                 self.problem(BAD_FIELD, where)
                 bad = True
+        if any(key in item and not _typed(key, item[key]) for key in optional):
+            self.problem(BAD_FIELD, where)
+            bad = True
         return not bad
 
     def person(self, value: str, where: str) -> str | None:
@@ -756,7 +768,7 @@ class _ProposalsCheck:
         strings: list[Any] = [raw["id"], raw["text"], raw["source"], *raw["cites"]]
         if kind == "follow-up":
             self.follow_up(p, raw, where)
-            strings += [raw["owner"], raw["due"], raw["explicit"], raw["task"]]
+            strings += [raw["owner"], raw["due"], raw["explicit"], raw["task"], raw.get("background")]
         elif kind == "decision":
             p.label = raw["label"].strip().lower()
             if p.label not in PROPOSED_DECISIONS:
@@ -801,6 +813,12 @@ class _ProposalsCheck:
         if p.owner:
             p.owner_id = self.person(p.owner, where)
         p.task = raw["task"].strip().upper() if isinstance(raw["task"], str) and raw["task"].strip() else None
+        p.background = " ".join((raw.get("background") or "").split())
+        cited = [m.group(1).upper() for m in _CITE.finditer(p.background)]  # its turns, checked as the row's own (1380)
+        if any(c != "N" and c not in self.turns for c in cited):
+            self.problem(NO_SUCH_TURN, where)
+        if "N" in cited and not self.ctx.has_notes:
+            self.problem(NO_NOTES, where)
 
     def spelling(self, p: Proposal, raw: dict[str, Any], where: str) -> None:
         p.term, p.term_kind = raw["term"].strip(), raw["term_kind"].strip().lower()
@@ -834,7 +852,7 @@ def _typed(key: str, value: Any) -> bool:
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     if key == "notes_backed":
         return isinstance(value, bool)
-    if key in ("owner", "due", "task"):
+    if key in ("owner", "due", "task", "background"):
         return value is None or isinstance(value, str)
     return isinstance(value, str)
 

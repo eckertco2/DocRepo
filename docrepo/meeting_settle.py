@@ -1,0 +1,251 @@
+"""The Settle proposals window's rules, without Qt (release 5.289, stage H's part 1 of meeting processing; the design
+workspace's ``docs/mods/meeting-settle-plan.md``, drawn on boards 6, 7 and 9 of ``docs/ui-design/meeting-processing-mock/``).
+
+The window (part 2) shows a meeting's proposals (``meeting_record.check_proposals``) in parts, as ``parts`` gives them:
+the follow-ups to judge (a conflict, or one the notes don't back: decision 1283), those the notes back, then the
+decisions, the questions, the spellings and, last, what the check stopped, by their IDs and codes only (1281). Several
+follow-ups may be made one task (``make_one``, decisions 1386 to 1389) and split back (``split``, 1390); a merge counts as
+one follow-up (``counts``, 1391). ``footer_words`` and ``settled_words`` are the window's sentences (1278, 1285, 1294),
+and ``WORDS`` says each of the check's codes in words. What Settle makes is ``meeting_file.settle``'s; nothing here
+writes anything.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+
+from docrepo import meeting_record
+from docrepo.meeting_file import Choice, Merge, Settled, _starts
+from docrepo.meeting_record import Proposal, ProposalsReport
+from docrepo.model import Model, Person
+from docrepo.sort_apply import _listed, _n, day_words
+
+#: The parts, in the window's order: their keys and their heads.
+TO_JUDGE, IN_NOTES, DECISIONS, QUESTIONS, SPELLINGS, STOPPED = "to judge", "in your notes", "decisions", "questions", "spellings", "stopped"
+HEADS = {TO_JUDGE: "To judge", IN_NOTES: "In your notes too", DECISIONS: "Decisions", QUESTIONS: "Questions",
+         SPELLINGS: "Spellings", STOPPED: "Stopped"}
+#: Each kind's name in the footer, and the part each is in.
+KINDS = {"follow-up": ("follow-up", "Follow-ups"), "decision": ("decision", "Decisions"), "question": ("agenda item", "Questions"),
+         "spelling": ("spelling", "Spellings")}
+_PARTS = {"decision": DECISIONS, "question": QUESTIONS, "spelling": SPELLINGS}
+_MERGE_ID = re.compile(r"M(\d{1,4})")
+
+#: The proposals check's codes in words (its problems stop a row or the file; its warnings stand under a row).
+WORDS = {
+    meeting_record.NOT_JSON: "The file isn't JSON DocRepo can read.",
+    meeting_record.WRONG_FORMAT: "The file doesn't say it's meeting proposals in the format DocRepo reads.",
+    meeting_record.WRONG_MEETING: "The file is for another meeting.",
+    meeting_record.MISSING_FIELD: "A field it needs is missing.",
+    meeting_record.UNKNOWN_FIELD: "It has a field the format hasn't got.",
+    meeting_record.BAD_FIELD: "A field holds something the format doesn't allow.",
+    meeting_record.ADDRESS: "It holds a web address or a path, which proposals never may.",
+    meeting_record.DUPLICATE: "Its ID is used twice.",
+    meeting_record.UNKNOWN_PERSON: "It names a People ID that isn't in People.",
+    meeting_record.NO_SUCH_TURN: "It cites a turn the transcript hasn't got.",
+    meeting_record.NO_CITATION: "It cites nothing.",
+    meeting_record.NO_NOTES: "It cites the notes, and the meeting has none.",
+    meeting_record.OWNER_NOT_IN_PEOPLE: "Its owner isn't someone People has once: pick who, or leave it with no one yet.",
+    meeting_record.PERSON_NOT_IN_PEOPLE: "Who it's for isn't someone People has once: pick who, or it can't be accepted.",
+    meeting_record.UNKNOWN_TASK: "The task it names isn't open, so it goes under the meeting's home task.",
+    meeting_record.NOT_IN_RECORD: "The record has no item with its ID.",
+    meeting_record.ALREADY_KNOWN: "Everything in it is known already.",
+}
+
+
+def code_words(code: str) -> str:
+    """A code in words; a code with none, as it is."""
+    return WORDS.get(code, code)
+
+
+# ---- the parts ----
+@dataclass
+class Part:
+    """One part of the window: its key, its head, its note and its rows' IDs in order (a merge's in its first row's
+    place; a stopped row's as the check names it)."""
+
+    key: str
+    head: str
+    note: str
+    rows: list[str] = field(default_factory=list)
+
+
+def _merged_ids(merges: Iterable[Merge]) -> tuple[dict[str, Merge], dict[str, Merge]]:
+    """Each row taken into a merge, and each merge's first row, to its merge."""
+    taken: dict[str, Merge] = {}
+    heads: dict[str, Merge] = {}
+    for g in merges:
+        heads.setdefault(g.rows[0], g)
+        for x in g.rows:
+            taken.setdefault(x, g)
+    return taken, heads
+
+
+def parts(report: ProposalsReport, merges: Sequence[Merge] = ()) -> list[Part]:
+    """The window's parts with rows in them, in order (decisions 1267, 1281, 1283): the follow-ups to judge first (a
+    conflict, or one the notes don't back, which starts with no choice: ``meeting_file._starts``), then the follow-ups the
+    notes back, accepted to start with; the decisions, questions and spellings; then what the check stopped."""
+    taken, heads = _merged_ids(merges)
+    out = {k: Part(k, HEADS[k], "") for k in HEADS}
+    for p in report.offered():
+        if p.kind == "follow-up":
+            if p.id in taken and p.id not in heads:
+                continue
+            row = heads[p.id].id if p.id in heads else p.id
+            out[TO_JUDGE if _starts(p) is None else IN_NOTES].rows.append(row)
+        else:
+            out[_PARTS[p.kind]].rows.append(p.id)
+    items = report.proposals.items if report.proposals else []
+    out[STOPPED].rows = [p.id or f"items[{i}]" for i, p in enumerate(items) if not p.ok]
+    out[TO_JUDGE].note = f"{len(out[TO_JUDGE].rows):,} from the transcript alone, or at odds with your notes"
+    out[IN_NOTES].note = f"{len(out[IN_NOTES].rows):,} accepted to start with"
+    out[DECISIONS].note = "decided and agreed go to the decision register"
+    out[QUESTIONS].note = "each goes on its person's agenda"
+    out[SPELLINGS].note = "each goes where the vocabulary is read from"
+    out[STOPPED].note = "the check stopped them, so they aren't offered and their words aren't shown"
+    return [x for x in out.values() if x.rows]
+
+
+# ---- one task from several ----
+def _next_id(merges: Iterable[Merge]) -> str:
+    numbers = [int(m.group(1)) for g in merges if (m := _MERGE_ID.fullmatch(g.id))]
+    return f"M{max(numbers, default=0) + 1}"
+
+
+def make_one(rows: Sequence[str], choices: Mapping[str, Choice], report: ProposalsReport,
+             merges: Sequence[Merge] = ()) -> Merge:
+    """Several follow-ups made one task (decisions 1386 to 1389): two or more offered follow-ups, none rejected (1384)
+    and none in a merge already, in the window's order, the first its title row. Its rows' choices are kept as they were
+    (``before``), for Split back (1390) and the settled file (1392); its own choice is accepted whatever theirs were
+    (1389), and leaves every value to Settle, which takes the first row's words, owner, due and Under, every row's
+    people and their backgrounds joined (1387, ``meeting_file._merged``). Raises ``ValueError`` naming what's wrong."""
+    rows = list(dict.fromkeys(rows))
+    offered = {p.id: p for p in report.offered("follow-up")}
+    taken, _ = _merged_ids(merges)
+    wrong = [x for x in rows if x not in offered]
+    if wrong:
+        raise ValueError(f"Only follow-ups offered can be one task: {', '.join(wrong)}.")
+    if len(rows) < 2:
+        raise ValueError("One task needs two or more follow-ups.")
+    held = [x for x in rows if x in taken]
+    if held:
+        raise ValueError(f"{', '.join(held)} {'is' if len(held) == 1 else 'are'} in one task already.")
+    rejected = [x for x in rows if (choices.get(x) or Choice(x)).accepted is False]
+    if rejected:
+        raise ValueError(f"A rejected follow-up can't be picked: {', '.join(rejected)}.")
+    mid = _next_id(merges)
+    return Merge(mid, rows, {x: replace(choices.get(x) or Choice(x)) for x in rows}, Choice(mid, True))
+
+
+def split(merge: Merge) -> dict[str, Choice]:
+    """Split back (decision 1390): each row's choice as it was before the merge; the merged row's edits are dropped."""
+    return {x: replace(merge.before.get(x) or Choice(x)) for x in merge.rows}
+
+
+# ---- the counts and the footer ----
+@dataclass
+class Counts:
+    accepted: int = 0
+    rejected: int = 0
+    undecided: int = 0
+
+
+def _choice(choices: Mapping[str, Choice], row: str) -> bool | None:
+    c = choices.get(row)
+    return c.accepted if c is not None else None
+
+
+def counts(report: ProposalsReport, choices: Mapping[str, Choice], merges: Sequence[Merge] = ()) -> dict[str, Counts]:
+    """Each kind's rows accepted, rejected and with no choice yet, a merge counted once, by its own choice (1391)."""
+    taken, _ = _merged_ids(merges)
+    out = {k: Counts() for k in KINDS}
+
+    def add(kind: str, accepted: bool | None) -> None:
+        c = out[kind]
+        if accepted is None:
+            c.undecided += 1
+        elif accepted:
+            c.accepted += 1
+        else:
+            c.rejected += 1
+
+    for p in report.offered():
+        if p.id not in taken:
+            add(p.kind, _choice(choices, p.id))
+    for g in merges:
+        add("follow-up", g.choice.accepted)
+    return out
+
+
+def _owner(p: Proposal, c: Choice | None) -> str | None:
+    """A follow-up's owner as it stands: the owner's edit over the proposal's ("" for no one)."""
+    if c is not None and c.owner is not None:
+        return c.owner or None
+    return p.owner_id
+
+
+def footer_words(report: ProposalsReport, choices: Mapping[str, Choice], merges: Sequence[Merge] = (),
+                 picked: Sequence[str] = (), people: Mapping[str, Person] | None = None) -> str:
+    """The footer's sentence (decisions 1278, 1285, 1385, board 6, 7 and 9). With two or more follow-ups picked, the
+    pick's: "3 follow-ups picked, all Tyler Nguyen's. One task takes their place; Split puts them back." With a row with
+    no choice yet, the first part holding one, counted (call H10): "Follow-ups: 9 accepted, 1 rejected, 1 with no choice
+    yet. Settle needs a choice on every row." Else what Settle makes, a merge one follow-up (1391): "Every row has a
+    choice. Settle makes 8 follow-ups, 2 decisions, 2 agenda items and 3 spellings, and keeps 1 rejection with its
+    reason." """
+    people = people or {}
+    if len(picked) >= 2:
+        offered = {p.id: p for p in report.offered("follow-up")}
+        owners = list(dict.fromkeys(_owner(offered[x], choices.get(x)) for x in picked if x in offered))
+        named = [x for x in owners if x]
+        if len(owners) == 1 and owners[0]:
+            name = people[owners[0]].name if owners[0] in people else owners[0]
+            whose = f"all {name}'s"
+        elif not named:
+            whose = "with no one yet"
+        else:
+            whose = f"for {_n(len(named), 'person', 'people')}" + (", some with no one yet" if None in owners else "")
+        return f"{len(picked):,} follow-ups picked, {whose}. One task takes their place; Split puts them back."
+    by_kind = counts(report, choices, merges)
+    for part in parts(report, merges):
+        if part.key == STOPPED:
+            continue
+        kind = "follow-up" if part.key in (TO_JUDGE, IN_NOTES) else next(k for k, v in _PARTS.items() if v == part.key)
+        if by_kind[kind].undecided:
+            c = by_kind[kind]
+            said = ", ".join(x for x in (f"{c.accepted:,} accepted" if c.accepted else "", f"{c.rejected:,} rejected" if c.rejected else "",
+                                         f"{c.undecided:,} with no choice yet") if x)  # as board 6 says it
+            return f"{KINDS[kind][1]}: {said}. Settle needs a choice on every row."
+    made = _listed([_n(by_kind[k].accepted, KINDS[k][0]) for k in KINDS if by_kind[k].accepted])
+    rejected = sum(c.rejected for c in by_kind.values())
+    kept = (f"keeps {_n(rejected, 'rejection')} with {'its reason' if rejected == 1 else 'their reasons'}" if rejected else "")
+    if made and kept:
+        return f"Every row has a choice. Settle makes {made}, and {kept}."
+    if made:
+        return f"Every row has a choice. Settle makes {made}."
+    return f"Every row has a choice. Settle makes nothing, and {kept}." if kept else "Every row has a choice."
+
+
+def settled_words(settled: Settled, message: str, model: Model, me: str, at: datetime) -> list[str]:
+    """The Settled panel's three sentences (decision 1294, board 7): when, what Settle said, and whose the follow-ups
+    are and what's kept: "6 follow-ups yours, 3 on Waiting on others, 1 with no one yet. The settled file and the
+    rejection's reason are kept in Imports." Yours are the owner's (Settings' ``me``), Waiting on others another's."""
+    when = f"Settled, {day_words(at.date())}, {at:%H:%M}"
+    yours = waiting = no_one = 0
+    for task_id, _ in settled.follow_ups:
+        t = model.tasks.get(task_id)
+        who = t.assignees if t is not None else []
+        if not who:
+            no_one += 1
+        elif me in who:
+            yours += 1
+        else:
+            waiting += 1
+    said = [(n, words) for n, words in ((yours, "yours"), (waiting, "on Waiting on others"), (no_one, "with no one yet")) if n]
+    whose = ", ".join(f"{_n(n, 'follow-up') if i == 0 else f'{n:,}'} {words}" for i, (n, words) in enumerate(said))
+    merged = {x for g in settled.merges for x in g.rows}
+    rejected = (sum(1 for c in settled.choices if c.accepted is False and c.id not in merged)
+                + sum(1 for g in settled.merges if g.choice.accepted is False))
+    kept = ("The settled file and the rejection's reason are kept in Imports." if rejected == 1
+            else "The settled file and the rejections' reasons are kept in Imports." if rejected else "The settled file is kept in Imports.")
+    return [when, message, f"{whose}. {kept}" if whose else kept]

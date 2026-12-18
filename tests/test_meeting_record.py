@@ -414,6 +414,10 @@ def test_a_fault_at_the_top_stops_the_whole_file(text, expected):
     (item(12, term_kind="word"), ("bad-field", "V1")),
     (item(13, heard_as=[]), ("bad-field", "V2")),
     (item(13, heard_as=["see www.example.com"]), ("address", "V2")),
+    (item(0, background="Asked at the trip [T099]."), ("no-such-turn", "A1")),  # release 5.289, decision 1380
+    (item(0, background="The history is in C:\\Records [T010]."), ("address", "A1")),
+    (item(0, background=7), ("bad-field", "items[0]")),
+    (item(9, background="Agreed [T028]."), ("unknown-field", "items[9]")),  # a follow-up's alone
 ])
 def test_a_fault_in_a_proposal_stops_only_it(edit, expected):
     report = changed(edit)
@@ -424,6 +428,22 @@ def test_a_fault_in_a_proposal_stops_only_it(edit, expected):
 def test_notes_cited_when_the_run_has_none_stops_those_proposals():
     report = proposals(has_notes=False)
     assert {k for k, _ in found(report)} == {"no-notes"} and len(report.offered()) == 3  # A9, D2, Q1
+    # a background citing the notes too (release 5.289, decision 1380)
+    report = changed(item(8, background="As the notes say [N]."), has_notes=False)
+    assert ("no-notes", "A9") in found(report) and [p.id for p in report.offered()] == ["D2", "Q1"]
+
+
+def test_a_follow_ups_background_is_optional_and_read_as_one_line():
+    """Release 5.289 (decision 1380): a follow-up may say why it was asked, citing turns; a file without one, or with
+    null, still passes, so a file written before is as it was."""
+    report = proposals()
+    assert report.problems == [] and report.warnings == []
+    backgrounds = {p.id: p.background for p in report.offered() if p.background}
+    assert set(backgrounds) == {"A1", "A4", "A5", "A8"}
+    assert backgrounds["A1"] == "The pump has tripped twice since its seal was changed [T010], and its history may show why [T011]."
+    assert changed(item(0, background=_DROP)).offered()[0].background == ""
+    assert found(changed(item(0, background=None))) == [] and changed(item(0, background=" Two\n lines [T010]. ")).offered()[
+        0].background == "Two lines [T010]."
 
 
 # ---- the proposals' warnings ----
@@ -509,6 +529,7 @@ def test_the_reconcile_agents_examples_pass_the_checks():
     (data,) = _blocks(meeting_agents.RECONCILE, "json")
     p = proposals(data, report.record.ids(), **AGENT_CTX)
     assert p.problems == [] and p.warnings == [] and len(p.offered()) == p.count() == 5
+    assert p.offered()[0].background.startswith("The pump has tripped twice") and p.offered()[1].background == ""  # 1380
     assert f"`{meeting_record.RECORD_FORMAT}`" in meeting_agents.RECONCILE
     assert f'"format": "{meeting_record.PROPOSALS_FORMAT}"' in meeting_agents.RECONCILE
 

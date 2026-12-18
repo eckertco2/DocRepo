@@ -2379,7 +2379,10 @@ class Pages:
     def log_item(self, e: Event) -> str:
         """One status log entry as a line, with a link to the capture that made it: since release 5.203 (decision 904), an
         update whose capture brought an email, files or links has a mark there instead, an envelope or a paperclip, whose
-        tooltip names them (``brought``)."""
+        tooltip names them (``brought``). Since release 5.289 (decision 1398, "from C000456") a task an item made, from a
+        meeting's notes or a settle of its proposals, says so: "Created under P-204A seal failures, from C000456.", the
+        capture's ID its link, in place of the note link (the design workspace's ``docs/mods/meeting-settle-plan.md``,
+        call H13)."""
         src = f' <a href="capture:{esc(e.via)}" title="Open the capture, {esc(e.via)}"><span class="sub">note</span></a>' if e.via in self.m.captures else ""
         if src and e.kind == "update":
             if self._mails is None:
@@ -2394,7 +2397,12 @@ class Pages:
         if e.kind == "created":
             head = {"import": "Imported from the Excel tracker", "unfiled": "Made into a task from an unfiled capture", "new": "Created"}[e.how]
             where = f" under {' and '.join(self.task_link(p) for p in e.parents)}" if e.parents else "" if e.how == "import" else " as a top-level task"
-            out = f"<p>{state_chip(e.state)} {head}{where}.{src}"
+            item = self.m.captures.get(e.via or "")
+            if src and item is not None and item.item == "task" and item.from_notes:  # an item's task (decision 1398)
+                made = f'<a href="capture:{esc(e.via)}" title="Open the capture, {esc(e.via)}">{esc(e.via)}</a>'
+                out = f"<p>{state_chip(e.state)} {head}{where}, from {made}."
+            else:
+                out = f"<p>{state_chip(e.state)} {head}{where}.{src}"
             if e.text:
                 out += f"<br>{multiline(e.text)}"
             if e.status:
