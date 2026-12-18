@@ -20,7 +20,7 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
-from docrepo import agent_pack, meeting_check, meeting_clean, meeting_pack, tasks, transcripts  # noqa: E402
+from docrepo import agent_files, meeting_check, meeting_clean, meeting_pack, tasks, transcripts  # noqa: E402
 from docrepo import db  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.detail import PageState  # noqa: E402
@@ -244,7 +244,7 @@ def test_enter_prepares_and_the_result_has_the_folder_the_counts_and_the_next_st
     assert "Transcript" in texts and "transcript.md, read as vtt: 40 turns, 5 speakers" in texts
     assert "Record" in texts and "Full, from notes and transcript" in texts
     words = d.next_label.text().replace(ZWSP, "")
-    assert words.startswith("<b>Next:</b> in VS Code, open Agent.code-workspace, and in a new chat, /meeting-normalize ")
+    assert words.startswith("<b>Next:</b> in VS Code, open DocRepo.code-workspace, and in a new chat, /meeting-normalize ")
     assert str(root) not in words  # the workspace by its name, as board 2 says it
     assert d.done_button.isDefault()
     d.copy_button.click()
@@ -290,15 +290,15 @@ def test_open_in_vs_code_hands_the_workspace_to_windows_on_the_click(setup, monk
     d.run()
     assert browse.started == []  # nothing started before the click
     d.code_button.click()
-    assert browse.started == [str(agent_pack.workspace_file(browse.ctx.data_root))]
-    assert d.problem.isHidden() and d.said.text() == "Opening Agent.code-workspace."
+    assert browse.started == [str(agent_files.workspace_file(browse.ctx.data_root))]
+    assert d.problem.isHidden() and d.said.text() == "Opening DocRepo.code-workspace."
 
     def refuse(path: str) -> None:
         raise OSError("no program")
 
     monkeypatch.setattr(meeting_prepare, "STARTER", refuse)
     d.code_button.click()
-    assert not d.problem.isHidden() and d.problem.text().startswith("Windows has no program for Agent.code-workspace (OSError).")
+    assert not d.problem.isHidden() and d.problem.text().startswith("Windows has no program for DocRepo.code-workspace (OSError).")
 
 
 def test_the_meeting_is_unchanged_by_preparing(setup):

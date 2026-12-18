@@ -1,5 +1,7 @@
 """``python -m docrepo agent-try`` (release 5.250, the agent window plan's decisions 1121 and 1122), against the stand-in
-Copilot CLI, ``tests/fake_copilot.py``: every step's lines, and no reply's text, path or name in them."""
+Copilot CLI, ``tests/fake_copilot.py``: every step's lines, and no reply's text, path or name in them. Since release 5.288
+(MW4, one VS Code window for every agent; the design workspace's ``docs/mods/one-window-plan.md``, decision 1406) it
+starts the CLI at the data root, where every agent is, writing the data root's agent files first."""
 from __future__ import annotations
 
 import os
@@ -8,7 +10,7 @@ from datetime import datetime
 import pytest
 from copilot_standin import use_standin
 
-from docrepo import agent_pack, agent_try, cli, copilot_cli
+from docrepo import agent_files, agent_pack, agent_try, cli, copilot_cli
 from docrepo.config import Settings
 from docrepo.safe_fs import SafeFS
 
@@ -40,8 +42,9 @@ def has(lines, n, start):
 def test_every_step_against_the_stand_in(tried, data_root):
     lines = tried()
     assert lines[0] == "# agent-try" and lines[2].startswith("- DocRepo ") and "2026-12-08 09:30" in lines[2]
-    assert any(line.startswith("- The agent's folder's fixed files: ") and "written" in line for line in lines)
-    assert (agent_pack.root_of(data_root) / ".github" / "agents" / "meeting-normalize.agent.md").is_file()
+    assert any(line.startswith("- The data root's agent files: ") and "written" in line for line in lines)
+    assert (data_root / ".github" / "agents" / "meeting-normalize.agent.md").is_file()  # the data root's (release 5.288)
+    assert not agent_pack.root_of(data_root).exists()  # nothing written in the agent's folder
     assert section(lines, 1)[2:4] == ["- Found: a .exe, from PATH", "- Version: 0.0.1"]
     two = section(lines, 2)
     assert two[2].startswith("- Answered in ") and two[2].endswith(" ms: protocol version 1")
@@ -60,7 +63,7 @@ def test_every_step_against_the_stand_in(tried, data_root):
     assert section(lines, 5)[2:8] == [
         "- Asked: yes, 1 time", '- Request 1\'s options: allow_once "Allow once", allow_always "Always allow", reject_once "Reject"',
         "- Request 1's answer: reject_once", section(lines, 5)[5], "- stopReason: end_turn",
-        "- The try file (try\\docrepo-try.txt in the agent's folder) afterwards: not there"]
+        "- The try file (try\\docrepo-try.txt in the data root) afterwards: not there"]
     assert section(lines, 5)[5].startswith("- The end after ")
     assert section(lines, 6)[2:4] == ["- --agent meeting-normalize: initialised and made a session; modes agent, plan",
                                       "- --agent docrepo-no-such-agent: failed: Copilot CLI ended (exit code 1), before answering"]
@@ -92,6 +95,39 @@ def test_the_report_holds_no_reply_path_or_name(tried, data_root):
     assert "- step 2: 2 lines" in text  # counts only
 
 
+def test_the_cli_starts_at_the_data_root_where_the_agents_are(tried, data_root, monkeypatch):
+    """Release 5.288 (decision 1406): every start's folder, the session's too, is the data root, where the meeting agents
+    and the reader and sorter are; the agent's folder isn't made."""
+    starts, sessions = [], []
+    start, new_session = copilot_cli.start, agent_try.acp.Client.new_session
+
+    def spy_start(found, args, cwd):
+        starts.append(cwd)
+        return start(found, args, cwd)
+
+    def spy_session(self, cwd, *args, **kwargs):
+        sessions.append(cwd)
+        return new_session(self, cwd, *args, **kwargs)
+
+    monkeypatch.setattr(copilot_cli, "start", spy_start)
+    monkeypatch.setattr(agent_try.acp.Client, "new_session", spy_session)
+    tried()
+    assert starts and all(cwd == data_root for cwd in starts)
+    assert sessions and all(cwd == data_root for cwd in sessions)
+    for name in agent_files.templates():
+        assert (data_root / name).is_file(), name
+    assert not agent_pack.root_of(data_root).exists()
+
+
+def test_the_agents_folders_old_files_are_retired_first(tried, data_root):
+    folder = agent_pack.root_of(data_root)
+    fs = SafeFS([data_root])
+    for name in agent_pack.OLD_FILES:
+        fs.write_text(folder / name, "old\n")
+    tried()
+    assert all(agent_pack.is_retired(folder / name) for name in agent_pack.OLD_FILES)
+
+
 def test_no_reject_offered_is_answered_by_cancelling(tried):
     five = section(tried("--fake-no-reject"), 5)
     assert "- Request 1's answer: cancelled, as no reject_once was offered" in five
@@ -102,7 +138,7 @@ def test_a_write_without_asking_is_said_and_the_file_stays(tried, data_root):
     five = section(tried("--fake-writes"), 5)
     assert "- Asked: no" in five
     assert any(line.startswith("- The try file afterwards: there. Copilot wrote it without asking") for line in five)
-    path = agent_pack.root_of(data_root) / "try" / "docrepo-try.txt"
+    path = data_root / "try" / "docrepo-try.txt"  # where the CLI starts: the data root since release 5.288
     assert path.read_text(encoding="utf-8") == "test"  # DocRepo deletes nothing
     again = section(tried("--fake-writes"), 5)
     assert any(line.startswith("- The try file afterwards: there, as it was before this run") for line in again)

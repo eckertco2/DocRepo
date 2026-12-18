@@ -7,8 +7,11 @@ only that computer can show: whether the CLI speaks ACP there, how quickly, whet
 whether ``--agent`` is honoured, whether a session can be loaded or resumed, and what programmatic mode answers. Its
 numbers decide how release B is built (decision 1122), so it's never asked again.
 
-It works in the agent's folder, ``System\\Agent`` in the data root, whose fixed files it writes first as ``kb meeting``
-does (``agent_pack.ensure_templates``), so the meeting agents are there for step 6. Each of the nine steps has
+Since release 5.288 (MW4, one VS Code window for every agent; the design workspace's ``docs/mods/one-window-plan.md``,
+decision 1406) it works at the data root, where every agent is: it writes the data root's agent files first, as DocRepo's
+start and ``kb meeting`` do (``agent_files.write``), so the meeting agents are there for step 6, and retires the agent's
+folder's old ones (``agent_pack.retire_old_files``). Until then it worked in the agent's folder, ``System\\Agent``, whose
+fixed files it wrote first. Each of the nine steps has
 ``STEP_SECONDS``, and the CLI is started again for each and ended after it. The report holds counts, times, names of
 kinds, option names as the CLI words them, and versions: never a reply's text, a path, a person's name or a token. What
 the CLI says is scrubbed before it's kept (``plain``). DocRepo deletes nothing: a file Copilot writes in step 5 stays.
@@ -30,7 +33,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from docrepo import __version__, acp, agent_pack, copilot_cli, meeting_agents
+from docrepo import __version__, acp, agent_files, agent_pack, copilot_cli
 from docrepo.safe_fs import SafeFS
 
 log = logging.getLogger(__name__)
@@ -41,7 +44,7 @@ STEP_SECONDS = 60.0
 TURN_PROMPT = copilot_cli.TRY_PROMPT
 #: Step 5's prompt: a file to write, which Copilot should ask about first.
 WRITE_PROMPT = "Create a file named docrepo-try.txt in the folder try, containing the word test."
-#: The file step 5 asks for, in the agent's folder.
+#: The file step 5 asks for, in the folder the CLI starts in: the data root since release 5.288.
 TRY_FILE = Path("try") / "docrepo-try.txt"
 #: Step 6's agents: one of the meeting agents (release 5.234), and one that's nowhere.
 KNOWN_AGENT = "meeting-normalize"
@@ -132,7 +135,7 @@ class Tried:
 
 @contextmanager
 def started(tried: Tried, args: list[str], label: str) -> Iterator[Started]:
-    """Start the CLI in the agent's folder for one step, and end it after: its error output's line count kept under
+    """Start the CLI in the data root for one step, and end it after: its error output's line count kept under
     ``label`` for step 9. Every permission it asks for is answered by ``answer_with_reject``. Raises OSError when it
     can't be started."""
     assert tried.found is not None
@@ -256,7 +259,7 @@ def _session_lines(session: acp.Session) -> list[str]:
 
 
 def step_session(tried: Tried) -> list[str]:
-    """3. A session: ``session/new`` in the agent's folder: the time, the modes' ids, whether config options came."""
+    """3. A session: ``session/new`` in the data root: the time, the modes' ids, whether config options came."""
     lines = ["## 3. A session", ""]
     try:
         with started(tried, copilot_cli.acp_args(), "step 3") as run:
@@ -319,7 +322,7 @@ def step_permission(tried: Tried) -> list[str]:
         lines.append("- Asked: no")
     lines += turn.lines(tried.step_seconds)
     if not after:
-        lines.append("- The try file (try\\docrepo-try.txt in the agent's folder) afterwards: not there")
+        lines.append("- The try file (try\\docrepo-try.txt in the data root) afterwards: not there")
     elif before:
         lines.append("- The try file afterwards: there, as it was before this run (an earlier agent-try's); DocRepo deletes nothing")
     else:
@@ -442,17 +445,18 @@ def step_stderr(tried: Tried) -> list[str]:
 
 
 def run(settings: Any, data_root: Path, fs: SafeFS, now: datetime, step_seconds: float = STEP_SECONDS) -> list[str]:
-    """Every step in turn (decision 1121), returning the report's lines. The agent's folder's fixed files are written
-    first; when the CLI isn't found, only step 1 runs, and when step 2 can't initialise, steps 3 to 7 aren't run."""
-    folder = agent_pack.root_of(data_root)
-    written = agent_pack.ensure_templates(fs, folder, agent_pack.shared_templates(getattr(settings, "copilot_folder", None))
-                                          | meeting_agents.templates(getattr(settings, "meeting_agents_models", None)))
-    tried = Tried(settings, folder, step_seconds)
+    """Every step in turn (decision 1121), returning the report's lines. The data root's agent files are written first,
+    the meeting agents' among them, and the agent's folder's old ones retired (release 5.288, decision 1406); when the
+    CLI isn't found, only step 1 runs, and when step 2 can't initialise, steps 3 to 7 aren't run."""
+    written = agent_files.write(fs, data_root, getattr(settings, "copilot_folder", None),
+                                models=getattr(settings, "meeting_agents_models", None))
+    agent_pack.retire_old_files(fs, data_root, now)  # each guarded on its own; one that fails is logged, tried next time
+    tried = Tried(settings, data_root, step_seconds)
     lines = ["# agent-try", "", f"- DocRepo {__version__}, {now:%Y-%m-%d %H:%M}",
              "- Copilot CLI started with fixed made-up prompts only. This report keeps counts, times, names of kinds, the "
              "CLI's option names and versions: no reply's text, path or name",
              f"- Each step has {step_seconds:g} s, and Copilot CLI is started again for each and ended after it",
-             f"- The agent's folder's fixed files: {len(written)} written" if written else "- The agent's folder's fixed files: as they were",
+             f"- The data root's agent files: {len(written)} written" if written else "- The data root's agent files: as they were",
              ""]
     lines += step_program(tried)
     if tried.found is None:

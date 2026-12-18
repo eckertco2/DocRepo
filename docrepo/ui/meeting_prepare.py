@@ -20,7 +20,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QRadioButton,
                                QVBoxLayout, QWidget)
 
-from docrepo import agent_pack, meeting_pack, opener
+from docrepo import agent_files, meeting_pack, opener
 from docrepo import meeting_prepare as mp
 from docrepo.safe_fs import WriteRefused
 from docrepo.ui import tokens
@@ -313,7 +313,7 @@ class PrepareDialog(QDialog):
 
         self.code_button = QPushButton("Open in VS Code")
         self.code_button.setAutoDefault(False)
-        self.code_button.setToolTip(f"Open {agent_pack.WORKSPACE}, which VS Code opens with the agents")
+        self.code_button.setToolTip(f"Open {agent_files.WORKSPACE_FILE}, which VS Code opens with the agents")
         self.code_button.clicked.connect(self.open_in_code)
         self.done_button = QPushButton("Done", objectName="primary")
         self.done_button.setDefault(True)
@@ -337,7 +337,7 @@ class PrepareDialog(QDialog):
             self.said.hide()
         else:
             self.problem.hide()
-            self._say(f"Opening {agent_pack.WORKSPACE}.")
+            self._say(f"Opening {agent_files.WORKSPACE_FILE}.")
         self.fit()
 
     def _say(self, words: str) -> None:
@@ -400,7 +400,7 @@ class PrepareDialog(QDialog):
 def next_html(words: str, data_root) -> str:
     """The next step's words (``cli._meeting_next``) as the result's box says them: "Next:" in semibold, and the workspace
     named by its file's name, as board 2 does, since Open in VS Code is beside it."""
-    words = words.replace(str(agent_pack.workspace_file(data_root)), agent_pack.WORKSPACE)
+    words = words.replace(str(agent_files.workspace_file(data_root)), agent_files.WORKSPACE_FILE)
     if words.startswith("Next:"):
         return f"<b>Next:</b>{escape(breakable(words.removeprefix('Next:')))}"
     return escape(breakable(words))

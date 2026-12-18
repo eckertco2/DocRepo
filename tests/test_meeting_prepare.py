@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import agent_pack, cli, db, meeting_check, meeting_clean, meeting_pack, opener, tasks, transcripts
+from docrepo import agent_files, cli, db, meeting_check, meeting_clean, meeting_pack, opener, tasks, transcripts
 from docrepo.captures import read_content
 from docrepo.detail import PageState, Pages
 from docrepo import meeting_prepare as mp
@@ -186,7 +186,7 @@ def test_prepare_writes_the_pack_as_kb_meeting_does_with_the_picks_and_leaves_do
     pack = done.pack
     assert pack.folder == root / "System" / "Agent" / "meetings" / meeting
     assert (pack.tier, pack.transcript, pack.mode) == ("light", "transcript.md", meeting_pack.BOTH)
-    assert (pack.folder / "transcript_numbered.md").is_file() and agent_pack.workspace_file(root).is_file()
+    assert (pack.folder / "transcript_numbered.md").is_file() and agent_files.workspace_file(root).is_file()
     assert done.rows == [("Record", "Light, from notes and transcript"),
                          ("Transcript", "transcript.md, read as vtt: 40 turns, 5 speakers"),
                          ("Notes", "1 block. Attendees: 4, 3 in People, from the notes' Attendees line"),
@@ -227,7 +227,7 @@ def test_after_a_confirmation_the_next_step_never_undoes_the_pick(env, tmp_path)
     other = mp.prepare(root, settings, fs, meeting, None, "transcript-2.md", WHEN)
     assert other.pack.transcript == "transcript-2.md" and not other.pack.normalize_waiting
     assert "--confirm-as-proposed" not in other.next_step
-    assert other.next_step == (f"Next: in VS Code, open {agent_pack.workspace_file(root)}, and in a new chat, "
+    assert other.next_step == (f"Next: in VS Code, open {agent_files.workspace_file(root)}, and in a new chat, "
                                f"/meeting-normalize {meeting} (or pick the meeting-normalize agent).")
     assert cli._meeting_next(other.pack, settings) == other.next_step  # kb meeting --transcript transcript-2.md says it too
 
@@ -288,19 +288,19 @@ def test_the_next_step_is_kb_meetings_own(env):
     meeting = debrief(env)
     done = mp.prepare(root, SETTINGS, fs, meeting, None, None, WHEN)
     assert done.next_step == cli._meeting_next(done.pack, SETTINGS)
-    assert done.next_step.startswith(f"Next: in VS Code, open {agent_pack.workspace_file(root)}, and in a new chat, "
+    assert done.next_step.startswith(f"Next: in VS Code, open {agent_files.workspace_file(root)}, and in a new chat, "
                                       f"/meeting-normalize {meeting}")
     unset = mp.prepare(root, Settings(me="P001"), fs, meeting, None, None, WHEN)
     assert unset.next_step.startswith("Copilot's folder isn't set in Settings") and unset.pack.folder.is_dir()
 
 
 def test_the_workspace_is_named_in_one_place(env, monkeypatch):
-    """5.288 moves the agents to the data root's workspace: ``agent_pack.workspace_file`` names it for the command's next
-    step and Open in VS Code alike."""
+    """5.288 moves the agents to the data root's workspace (decision 1406): ``agent_files.workspace_file`` names it for
+    the command's next step and Open in VS Code alike, and Prepare writes it, as ``kb meeting`` does."""
     _, root, fs = env
-    assert agent_pack.workspace_file(root) == root / "System" / "Agent" / "Agent.code-workspace"
+    assert agent_files.workspace_file(root) == root / "DocRepo.code-workspace"
     done = mp.prepare(root, SETTINGS, fs, debrief(env), None, None, WHEN)
-    monkeypatch.setattr(agent_pack, "workspace_file", lambda data_root: data_root / "Elsewhere.code-workspace")
+    monkeypatch.setattr(agent_files, "workspace_file", lambda data_root: data_root / "Elsewhere.code-workspace")
     assert f"open {root / 'Elsewhere.code-workspace'}," in mp.next_step(done.pack, SETTINGS)
 
 
@@ -309,12 +309,11 @@ def test_open_in_vs_code_hands_windows_the_workspace_and_only_that(env):
     """Decision 1261, through ``opener.start_workspace``: DocRepo's own generated file, when it's there."""
     _, root, fs = env
     started: list[str] = []
-    assert opener.start_workspace(root, started.append) == "Agent.code-workspace isn't in " \
-        f"{root / 'System' / 'Agent'}: prepare the meeting first."
+    assert opener.start_workspace(root, started.append) == f"DocRepo.code-workspace isn't in {root}: prepare the meeting first."
     assert started == []
     mp.prepare(root, SETTINGS, fs, debrief(env), None, None, WHEN)
     assert opener.start_workspace(root, started.append) is None
-    assert started == [str(root / "System" / "Agent" / "Agent.code-workspace")]
+    assert started == [str(root / "DocRepo.code-workspace")]
 
 
 def test_open_in_vs_code_says_what_windows_refused(env):
@@ -324,14 +323,14 @@ def test_open_in_vs_code_says_what_windows_refused(env):
     def refuse(path: str) -> None:
         raise OSError("no association")
 
-    assert opener.start_workspace(root, refuse) == ("Windows has no program for Agent.code-workspace (OSError). Open it "
+    assert opener.start_workspace(root, refuse) == ("Windows has no program for DocRepo.code-workspace (OSError). Open it "
                                                     "from VS Code: File, Open Workspace from File….")
 
 
 def test_open_in_vs_code_opens_nothing_that_isnt_a_workspace(env, monkeypatch):
     _, root, fs = env
     mp.prepare(root, SETTINGS, fs, debrief(env), None, None, WHEN)
-    monkeypatch.setattr(agent_pack, "workspace_file", lambda data_root: data_root / "Config" / "settings.json")
+    monkeypatch.setattr(agent_files, "workspace_file", lambda data_root: data_root / "Config" / "settings.json")
     started: list[str] = []
     assert opener.start_workspace(root, started.append) == "settings.json isn't a VS Code workspace."
     assert started == []

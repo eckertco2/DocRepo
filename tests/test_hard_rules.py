@@ -202,13 +202,14 @@ def test_startfile_is_caught_in_any_spelling_and_only_opener_uses_it():
 def test_windows_open_is_reached_only_through_the_opens_the_rules_name():
     """The hard rules' Open bullet names each function of ``opener.py`` that hands something to Windows' "open"
     (``os.startfile``): a document on the allow-list, a checked web link, the wheels' config, and since release 5.287
-    (decision 1261) Open in VS Code's workspace, DocRepo's own generated file, named only by ``agent_pack.workspace_file``."""
+    (decision 1261) Open in VS Code's workspace, DocRepo's own generated file, named only by ``agent_files.workspace_file``: the
+    data root's ``DocRepo.code-workspace`` since release 5.288 (decision 1406)."""
     tree = ast.parse((PACKAGE / "opener.py").read_text(encoding="utf-8"))
     starting = {fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and startfile_uses(fn)}
     assert starting == {"start", "start_link", "start_own_file", "start_workspace"}
     rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
     for name in starting:
         assert f"`opener.{name}`" in rules, name
-    assert "`System\\Agent\\Agent.code-workspace`" in rules and "`agent_pack.workspace_file`" in rules
+    assert "`DocRepo.code-workspace`" in rules and "`agent_files.workspace_file`" in rules
     workspace = next(fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "start_workspace")
-    assert "agent_pack.workspace_file(data_root)" in ast.unparse(workspace)
+    assert "agent_files.workspace_file(data_root)" in ast.unparse(workspace)

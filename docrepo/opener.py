@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from docrepo import agent_pack, foreground
+from docrepo import agent_files, foreground
 from docrepo.links import read_address
 from docrepo.overview import Record
 
@@ -96,10 +96,10 @@ def start_own_file(path: Path, starter: Callable[[str], None] | None = None) -> 
 
 def start_workspace(data_root: Path, starter: Callable[[str], None] | None = None) -> str | None:
     """Open in VS Code (release 5.287, decision 1261): the agents' VS Code workspace, DocRepo's own generated file
-    (``agent_pack.workspace_file``), in the program Windows has for a ``.code-workspace`` file, on the owner's click only,
+    (``agent_files.workspace_file``: the data root's ``DocRepo.code-workspace`` since release 5.288), in the program Windows has for a ``.code-workspace`` file, on the owner's click only,
     as ``start_own_file`` opens the wheels' config. Only that file, and only when it's there. Returns what went wrong, in
     words, or None when it was handed over. Without a program for it, Windows shows its own picker or refuses."""
-    path = agent_pack.workspace_file(data_root)
+    path = agent_files.workspace_file(data_root)
     if path.suffix != ".code-workspace":
         return f"{path.name} isn't a VS Code workspace."
     if not path.is_file():
