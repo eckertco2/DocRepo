@@ -19,7 +19,7 @@ from docrepo.model import Model, load_tasks  # noqa: E402
 from docrepo.templates import Choice, Library  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.settings_view import SettingsProblem, check_values  # noqa: E402
+from docrepo.ui.settings_view import SettingsProblem, SettingsView, check_values  # noqa: E402
 from docrepo.ui.tree_import import EditReviewDialog, TextWindow, TreeImportDialog  # noqa: E402
 
 NOW = datetime(2026, 11, 1, 9, 15)
@@ -405,3 +405,24 @@ def test_the_folder_cant_be_in_the_data_root(browse, tmp_path):
         check_values(browse.ctx, {**base, "copilot_folder": "Copilot"})
     assert check_values(browse.ctx, {**base, "copilot_folder": str(tmp_path / "Copilot")})["copilot_folder"] == str(tmp_path / "Copilot")
     assert check_values(browse.ctx, {**base, "copilot_folder": "  "})["copilot_folder"] is None
+
+
+def test_the_models_for_the_meeting_agents_are_plain_ids_shown_and_saved(browse):
+    """Release 5.280 (the design workspace's docs/mods/memos-2026-12-16-evening-plan.md, decision 1370): a row under
+    Copilot's folder, the IDs in order with commas between; only plain IDs are kept, and blank is Copilot's choice."""
+    base = {**browse.ctx.settings.__dict__}
+    for bad in ("x;y", "x\nname: other", "GPT-6 Sol, 'quoted'"):
+        with pytest.raises(SettingsProblem, match="letters, digits, spaces"):
+            check_values(browse.ctx, {**base, "meeting_agents_models": bad})
+    out = check_values(browse.ctx, {**base, "meeting_agents_models": " GPT-6 Sol ,, Claude Sonnet 4.5 (copilot), GPT-6 Sol "})
+    assert out["meeting_agents_models"] == ["GPT-6 Sol", "Claude Sonnet 4.5 (copilot)"]
+    assert check_values(browse.ctx, {**base, "meeting_agents_models": " "})["meeting_agents_models"] == []
+    view = SettingsView(browse.ctx, lambda text: None, lambda title, text: True)
+    view.load()
+    assert view.agents_models.text() == "" and view.agents_models.placeholderText() == "Copilot's choice"
+    assert view.save() == []
+    view.agents_models.setText("GPT-6 Sol, Claude Sonnet 4.5 (copilot)")
+    assert view.save() == ["meeting_agents_models"]
+    assert browse.ctx.settings.meeting_agents_models == ["GPT-6 Sol", "Claude Sonnet 4.5 (copilot)"]
+    view.load()
+    assert view.agents_models.text() == "GPT-6 Sol, Claude Sonnet 4.5 (copilot)"

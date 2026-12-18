@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -354,6 +355,21 @@ def test_the_agent_files_are_fixed_templates_put_back_when_changed(env):
     again = build(env, m)
     assert again.written == [".github/copilot-instructions.md"] and rules.read_text(encoding="utf-8") == agent_pack.RULES
     assert pack.folder.parent.parent == agent
+
+
+def test_kb_meeting_writes_settings_models_into_the_meeting_agents_files(env):
+    """Release 5.280 (decision 1370): Settings' models for the meeting agents are each meeting agent's model line;
+    none takes it out again."""
+    m = meeting(env)
+    agents = env[1] / "System" / "Agent" / ".github" / "agents"
+    build(env, m, settings=replace(SETTINGS, meeting_agents_models=["GPT-6 Sol", "Claude Sonnet 4.5"]))
+    for name in ("normalize", "extract", "reconcile", "email"):
+        lines = (agents / f"meeting-{name}.agent.md").read_text(encoding="utf-8").split("\n")
+        assert lines[4] == "model: ['GPT-6 Sol', 'Claude Sonnet 4.5']"
+    assert "model:" not in (env[1] / "System" / "Agent" / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+    again = build(env, m)
+    assert sorted(again.written) == [f".github/agents/meeting-{n}.agent.md" for n in ("email", "extract", "normalize", "reconcile")]
+    assert (agents / "meeting-reconcile.agent.md").read_text(encoding="utf-8") == meeting_agents.RECONCILE
 
 
 def test_the_workspace_opens_the_folder_read_only_beside_copilots_folder(env):

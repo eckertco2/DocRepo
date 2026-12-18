@@ -88,6 +88,7 @@ from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import page_tasks as page_tasks_ui
 from docrepo.ui.widgets import SAVE_KEYS, FlowLayout, Option, ViewStack, label_options, people_options
 from docrepo.views import (
+    COMING,
     LIST_IDS,
     RETIRED_VIEWS,
     TASK_VIEWS,
@@ -99,6 +100,7 @@ from docrepo.views import (
     view_counts,
 )
 from docrepo.ui.lists import choose_projects
+from docrepo.ui.lists import coming_up
 from docrepo.ui.lists.base import ListBasics
 from docrepo.ui.lists.tasks import TaskLists
 from docrepo.ui.lists.today import TodayList
@@ -375,6 +377,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.tree.picked.connect(self._row_picked)
         self.tree.ticked.connect(self._tick)
         choose_projects.ProjectKeys(self)  # Ctrl+Down and Ctrl+Up from project to project (release 5.221, decision 991)
+        coming_up.DayKeys(self)  # and from day to day in the Agendas view's Coming up (release 5.232, decision 999)
         self.tree.itemExpanded.connect(lambda item: self._expanded(item, True))
         self.tree.itemCollapsed.connect(lambda item: self._expanded(item, False))
         self.tree.itemDoubleClicked.connect(lambda item, _col: self.double_click(item))
@@ -1120,7 +1123,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                 self.select(*line.open, keep_row=True)
             return
         self.act["line"] = None
-        self.select(*key)
+        # In Coming up (release 5.232) a meeting's page is on a row for each time it meets: the row clicked stays current
+        self.select(*key, keep_row=self.view == "agenda" and self.target == COMING)
 
     def select(self, kind: str, item: str, tab: str | None = None, update_list: bool = False, keep_row: bool = False) -> None:
         """Show an item's page. Each task opens with the scope at With subtasks, and its chapters closed."""
@@ -1186,6 +1190,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         """The Agendas view for one target, with the target's page selected. Today has a view of its own."""
         if target == TODAY:
             self.set_view("today")
+            return
+        if target == COMING:  # Coming up (release 5.232, decision 999): the page shown stays until an event is clicked
+            self.view, self.target = "agenda", target
+            self.render_all()
             return
         self.view, self.target = "agenda", target
         self.select("person" if is_person(target) else "task", target, update_list=True)
@@ -1260,6 +1268,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         elif v == "discarded":
             first = next(iter(discarded_rows(m, self.today())), None)
             new = (first.kind, first.id) if first else None
+        elif v == "agenda" and self.target == COMING and self.ctx.settings.today_meetings:  # Coming up (release 5.232): as it was
+            new = self.sel
         elif v == "agenda":
             target = current_target(m, self.target)
             new = (("person" if is_person(target) else "task"), target) if target else None

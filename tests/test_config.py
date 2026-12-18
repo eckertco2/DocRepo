@@ -128,6 +128,25 @@ def test_settings_match_the_example_apart_from_the_backup_folder(tmp_path):
     assert (root / "Config" / "settings.json").read_text(encoding="utf-8") == example_block("Config/settings.json")
 
 
+def test_the_models_for_the_meeting_agents_are_kept_once_set_and_only_as_plain_ids(tmp_path, caplog):
+    """Release 5.280 (decision 1370): empty by default and not written; a list with an ID that isn't plain is ignored."""
+    root = tmp_path / "DocRepoData"
+    fs = make_safe_fs(root, Settings())
+    assert Settings().meeting_agents_models == []
+    Settings(me="P001").save(fs, root)
+    assert "meeting_agents_models" not in json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))
+    Settings(me="P001", meeting_agents_models=["GPT-6 Sol", "Claude Sonnet 4.5 (copilot)"]).save(fs, root)
+    assert Settings.load(root).meeting_agents_models == ["GPT-6 Sol", "Claude Sonnet 4.5 (copilot)"]
+    (root / "Config" / "settings.json").write_text('{"me": "P001", "meeting_agents_models": [" a ", "", "a", "b"]}', encoding="utf-8")
+    assert Settings.load(root).meeting_agents_models == ["a", "b"]
+    for bad in ('["x\\nname: other"]', '["ok", "x\'y"]', '"GPT-6 Sol"', "[42]"):
+        (root / "Config" / "settings.json").write_text(f'{{"me": "P001", "meeting_agents_models": {bad}}}', encoding="utf-8")
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            assert Settings.load(root).meeting_agents_models == []
+        assert "meeting_agents_models" in caplog.text
+
+
 def test_unreadable_settings_raise_rather_than_being_replaced(tmp_path):
     root = tmp_path / "DocRepoData"
     (root / "Config").mkdir(parents=True)

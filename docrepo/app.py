@@ -585,7 +585,7 @@ class CaptureApp(QObject):
         except Exception:  # noqa: BLE001 - a background check must never stop the app
             log.exception("the sort's check failed")
             return
-        for f in found:
+        for f in sort_apply.merge(found):  # a tick's files of one sort run as one, with one toast (release 5.281)
             sort_review.run_found(self.browse, f, lambda work: QTimer.singleShot(0, work))
 
     def tick_follow(self) -> None:

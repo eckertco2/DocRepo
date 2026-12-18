@@ -59,7 +59,8 @@ FOLDER = "meetings"
 TIERS = ("light", "full")
 TIER_SECTIONS = {
     "light": "Abstract, Decisions and leanings, Follow-ups, Conflicts and unresolved details, and Vocabulary additions",
-    "full": "Abstract, Timeline (when the meeting recounts events), Findings, Hypotheses, Decisions and leanings, "
+    "full": "Abstract, Background (what the meeting explained), Timeline (when the meeting recounts events), Findings, "
+            "Hypotheses, Decisions and leanings, "
             "Follow-ups, Conflicts and unresolved details, and Vocabulary additions",
 }
 #: What a run has to work from.
@@ -664,7 +665,7 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
         pack.written.append(README)
 
     root = agent_pack.root_of(data_root)
-    shared = agent_pack.shared_templates(settings.copilot_folder) | meeting_agents.templates()
+    shared = agent_pack.shared_templates(settings.copilot_folder) | meeting_agents.templates(settings.meeting_agents_models)
     pack.written += agent_pack.ensure_templates(fs, root, shared)
     log.info("meeting pack %s: tier %s, %s, %d turns, %d blocks, %d files written, %d retired",
              meeting_id, tier, mode, pack.turns, blocks, len(pack.written), len(pack.retired))

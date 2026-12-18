@@ -42,7 +42,9 @@ def test_a_version_1_database_is_brought_up_to_date(data_root, fs):
     old.close()
     conn = db.connect(fs, data_root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 36
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 37
+        assert conn.execute("SELECT count(*) FROM sort_files").fetchone()[0] == 0  # version 37 (release 5.281): no sort file yet
+        assert conn.execute("SELECT count(*) FROM sort_batches").fetchone()[0] == 0  # and no batch numbered yet
         assert conn.execute("SELECT count(*) FROM follows").fetchone()[0] == 0  # version 36 (release 5.274): nothing followed yet
         assert conn.execute("SELECT count(*) FROM intake_emails").fetchone()[0] == 0  # version 34 (release 5.265): nothing pulled yet
         assert conn.execute("SELECT count(*) FROM intake_folders").fetchone()[0] == 0

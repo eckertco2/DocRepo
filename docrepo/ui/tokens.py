@@ -456,6 +456,7 @@ QFrame#itemCard QLabel#itemValue:disabled { color: $disabled; }
 QListWidget#refPopup, QListWidget#headingList, QListWidget#suggestions { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; padding: 2px; }
 QListWidget#refPopup::item:selected, QListWidget#headingList::item:selected, QListWidget#suggestions::item:selected { background: $hover; color: $text; }
 QFrame#taskPicker { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_xl}px; }
+QFrame#eventAsk { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }  /* release 5.231 */
 QListWidget#taskPickerList { background: $content; border: none; padding: 0; }
 QListWidget#taskPickerList::item:selected { background: $hover; color: $text; }
 QFrame#divider { color: $stroke; }
@@ -465,6 +466,9 @@ QPushButton#today:checked { background: $selected; color: $accent; border-color:
 QFrame#fileRow { border: 1px solid $stroke; border-radius: ${radius_l}px; background: $content; }
 QToolButton#chip { border: 1px solid transparent; border-radius: ${radius_s}px; background: $sunken; padding: 1px 8px; font-size: ${caption}pt; }
 QToolButton#chip[filled="true"] { background: $caution_bg; border-color: $caution_line; color: $text; }
+/* a chip picker's scope, its tag in the accent's tint (release 5.231: the agenda box's Outlook events) */
+QToolButton#chip[scope="true"] { background: $selected; border-color: $info_line; color: $accent; padding: 1px 6px; }
+QWidget#chips QToolButton#iconButton { padding: 2px; }  /* its scope's button, 22 px, inside the box */
 QFrame#personChip { border: 1px solid transparent; border-radius: ${radius_s}px; background: $sunken; }
 QFrame#personChip:focus { border: 1px solid $accent; }
 QFrame#personChip QLabel { font-size: ${caption}pt; background: transparent; }

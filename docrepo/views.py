@@ -12,7 +12,7 @@ cells of ``model.js`` (``dueCell``, ``remText``).
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
@@ -21,6 +21,7 @@ from docrepo.dates import day_diff, days_text, long_date, monday_of, short, to_d
 from docrepo.lists import LISTS, TaskList, key_dates_due, list_tasks
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, Task, place_key
 from docrepo.kinds import NOT_IN_A_PROJECT, is_work
+from docrepo.meetings import PickRow
 from docrepo.schedule import DueDate, due_of
 
 #: The capacity view's number of weeks.
@@ -692,7 +693,79 @@ def agenda_markdown(m: Model, target: str, today: date) -> str:
     for name, items in agenda_groups(m, target):
         lines.append(f"### {name}")
         for a in items:
-            lines.append(f"- {m.task(a.subject).title + (': ' + a.note if a.note else '') if a.subject else a.note}")
+            lines.append(f"- {item_words(m, a)}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+# ---- Coming up, in the Agendas view (release 5.232, the design workspace's docs/mods/calendar-agendas-plan.md, decision
+# 999) ----
+#: "Agenda for"'s entry after Today: never a task's or a person's ID.
+COMING = "coming"
+
+
+@dataclass(frozen=True)
+class ComingEvent:
+    """An event in Coming up: its row as the agenda box's list has it (``meetings.event_rows``: its day, time, linked words
+    and live target); its target's open items, under the first event linked to that target; and for a later one linked
+    to the same, where those items are shown ("Same agenda as Thu 8 Oct")."""
+
+    row: PickRow
+    items: tuple[AgendaItem, ...] = ()
+    same_as: str = ""
+
+
+def same_agenda_words(first: PickRow, later: PickRow, today: date) -> str:
+    """A later event's words for an agenda shown under an earlier one: "Same agenda as today's", "as tomorrow's", "as Thu 8
+    Oct"; on the same day "Same agenda as the one at 10:00", "as the all-day one", or "as the one until 11:00" for one
+    that began the day before."""
+    if first.day == later.day:
+        if first.time == "All day":
+            return "Same agenda as the all-day one"
+        return f"Same agenda as the one {first.time}" if first.time.startswith("until ") else f"Same agenda as the one at {first.time}"
+    n = (first.day - today).days
+    return "Same agenda as " + ("today's" if n == 0 else "tomorrow's" if n == 1 else long_date(first.day, today))
+
+
+def coming_up(m: Model, rows: Sequence[PickRow], today: date) -> list[tuple[str, list[ComingEvent]]]:
+    """Coming up's groups (decision 999): ``rows`` (``meetings.event_rows``: today and the next 6 days, by day under heads,
+    today's ended and private ones left out) as (day head, events). A linked event has its target's open items under it,
+    the first time that target comes; a later event linked to the same, a recurring meeting's next times, says where
+    they are instead. An event not linked has none."""
+    groups: list[tuple[str, list[ComingEvent]]] = []
+    shown: dict[str, PickRow] = {}
+    for r in rows:
+        if r.appointment is None:
+            groups.append((r.head, []))
+            continue
+        if not groups:  # rows always start with a head; a list without one still has a group
+            groups.append(("", []))
+        if not r.target:
+            groups[-1][1].append(ComingEvent(r))
+        elif r.target in shown:
+            groups[-1][1].append(ComingEvent(r, same_as=same_agenda_words(shown[r.target], r, today)))
+        else:
+            shown[r.target] = r
+            groups[-1][1].append(ComingEvent(r, tuple(m.open_items_for(r.target))))
+    return [(head, events) for head, events in groups if events]
+
+
+def item_words(m: Model, a: AgendaItem) -> str:
+    """An agenda item in Markdown's words, as Copy as Markdown has them: its task's title and its note, or the note alone."""
+    return m.task(a.subject).title + (": " + a.note if a.note else "") if a.subject else a.note
+
+
+def coming_markdown(m: Model, groups: Sequence[tuple[str, Sequence[ComingEvent]]]) -> str:
+    """Coming up as Markdown, for its Copy as Markdown (decision 999): each day, its events with what they're linked to, and
+    under each its agenda's open items."""
+    lines = ["## Coming up", ""]
+    for head, events in groups:
+        lines.append(f"### {head}")
+        for e in events:
+            a = e.row.appointment
+            words = e.same_as or e.row.linked
+            lines.append(f"- {e.row.time} {a.title if a else ''}" + (f" ({words})" if words else ""))
+            lines += [f"  - {item_words(m, x)}" for x in e.items]
         lines.append("")
     return "\n".join(lines)
 

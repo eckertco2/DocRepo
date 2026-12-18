@@ -246,14 +246,15 @@ def open_notes(browse: BrowseWindow, x: Meeting) -> None:
     meeting under it; for a one-to-one linked to a person, or a meeting not linked yet, a new meeting, top-level until a
     task is picked in the window. A new meeting is named by its day and subject (``notes_name``). The agenda comes with the
     row (release 5.223, decision 984): a one-to-one's notes work through the person's agenda, and a new meeting under a
-    task through that task's (``agenda_from``); a meeting task's notes through its own, as before."""
+    task through that task's (``agenda_from``); a meeting task's notes through its own, as before. Since release 5.232
+    (decision 983) the notes start from that agenda, its open items written in, while they're empty (``start_agenda``)."""
     t = browse.model().tasks.get(x.target) if x.target and not is_person(x.target) else None
     if t is not None and t.meeting:
-        browse.open_capture(task=t.id, meeting=True)
+        browse.open_capture(task=t.id, meeting=True, start_agenda=True)
     elif t is not None:
-        browse.open_capture(task=t.id, meeting=True, meeting_name=notes_name(x), agenda_from=t.id)
+        browse.open_capture(task=t.id, meeting=True, meeting_name=notes_name(x), agenda_from=t.id, start_agenda=True)
     elif x.target and is_person(x.target):
-        browse.open_capture(meeting=True, meeting_name=notes_name(x), agenda_from=x.target)
+        browse.open_capture(meeting=True, meeting_name=notes_name(x), agenda_from=x.target, start_agenda=True)
     else:
         browse.open_capture(meeting=True, meeting_name=notes_name(x))
 

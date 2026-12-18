@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from PySide6.QtCore import QDate, QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QKeySequence, QPainter, QShortcut, QTextCharFormat
@@ -46,6 +46,8 @@ from docrepo.ui.look import LOOK, _Gate
 
 
 SAVE_KEYS = ("Ctrl+Return", "Ctrl+Enter")
+SCOPE_BUTTON = 22  # a chip picker's scope button, inside its box (release 5.231; the style's QWidget#chips QToolButton#iconButton)
+EDIT_LEAST = 64  # the least room a chip picker's typing shares a line with its chips in, with a scope's button, whatever its hint (release 5.231)
 
 
 def ask(parent: QWidget | None, title: str, text: str, yes: str, no: str = "Cancel") -> bool:
@@ -617,6 +619,39 @@ class Chip:
     filled: bool = False
 
 
+class ScopeList(Protocol):
+    """The list a chip picker's scope shows in place of its own suggestions (release 5.231): it picks into the picker
+    itself (``ChipPicker.add``, then ``ChipPicker.set_scope(None)``)."""
+
+    def show_for(self, text: str) -> None: ...
+
+    def hide(self) -> None: ...
+
+    def switched_off(self) -> None:
+        """The scope switched off: its list hidden, and anything it was asking put away."""
+
+    def isVisible(self) -> bool: ...  # noqa: N802 - as a widget's
+
+    def key(self, key: int, mods: Any) -> bool: ...
+
+
+@dataclass(frozen=True)
+class Scope:
+    """Another search a chip picker can switch to (release 5.231, the design workspace's
+    ``docs/mods/calendar-agendas-plan.md``, decision 997): the agenda box's Outlook events. Switched on by its button at the
+    box's right end (``icon``, ``tip``) or by one of its ``words`` typed at the start of the box with a space after, which is
+    taken out; while it's on, its ``tag`` stands before the typing as a chip with its ×, the box's placeholder is
+    ``placeholder``, the button shows as pressed, and ``list`` shows in place of the picker's own suggestions. Switched off
+    by the tag's ×, the button, Backspace in the empty box, Esc with the list hidden, or a pick."""
+
+    words: tuple[str, ...]
+    tag: str
+    placeholder: str
+    icon: str
+    tip: str
+    list: ScopeList
+
+
 def label_options(model: Model, text: str, picked: list[str]) -> list[Option]:
     """The labels a label picker suggests for what's typed: active ones not picked yet, by name. A sublabel shows as
     "Production line › Line 1", and typing either name finds it; a parent label is a heading, never offered on its own
@@ -663,8 +698,15 @@ class ChipPicker(QWidget):
         self._options = options
         self._create_text = create_text
         self._chips: list[Chip] = []
-        #: Its narrow and wide widths, when it fits itself (``fit_widths``); None keeps whatever width it's given.
+        self._placeholder = placeholder
+        #: Its scopes, their buttons, and the one switched on (release 5.231, ``add_scope``).
+        self._scopes: list[tuple[Scope, QToolButton]] = []
+        self.scope: Scope | None = None
+        self._tag: QToolButton | None = None
+        #: Its narrow and wide widths, when it fits itself (``fit_widths``); None keeps whatever width it's given. And its
+        #: width while a scope is on, when it's wider (release 5.231): its tag and placeholder beside the typing.
         self._widths: tuple[int, int] | None = None
+        self._scoped_width: int | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
@@ -688,16 +730,123 @@ class ChipPicker(QWidget):
         layout.addWidget(self.list)
         self.box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
 
-    def fit_widths(self, narrow: int, wide: int) -> None:
+    def fit_widths(self, narrow: int, wide: int, scoped: int | None = None) -> None:
         """Narrow while nothing's picked and the box hasn't the keyboard, wide once it has either (release 5.268, the
-        capture window's top line: its Agenda as small as board A draws it, so the task box has the room)."""
+        capture window's top line: its Agenda as small as board A draws it, so the task box has the room); ``scoped``
+        while a scope is on (release 5.231), so its tag and its placeholder show whole beside the typing."""
         self._widths = (narrow, wide)
+        self._scoped_width = scoped
         self._fit()
 
     def _fit(self) -> None:
         if self._widths is not None:
-            narrow, wide = self._widths
-            self.setFixedWidth(wide if self._chips or self.edit.hasFocus() else narrow)
+            self.setFixedWidth(self._width_to_be())
+        self._edit_room()
+
+    def _width_to_be(self) -> int:
+        """The width ``fit_widths`` gives it now: narrow, wide, or its scope's."""
+        if self._widths is None:
+            return self.width()
+        narrow, wide = self._widths
+        if self.scope is not None:
+            return max(wide, self._scoped_width or wide)
+        return wide if self._chips or self.edit.hasFocus() else narrow
+
+    # ---- scopes (release 5.231) ----
+    def add_scope(self, scope: Scope) -> None:
+        """A scope and its button, at the box's right end inside its frame. The button takes the mouse only, so the box
+        keeps the keyboard; the box's typing is narrowed to leave it room."""
+        from docrepo.ui.icons import icon, icon_size  # here, so the widgets don't need the icons to load
+
+        button = QToolButton(self.box)
+        button.setObjectName("iconButton")
+        button.setIcon(icon(scope.icon))
+        button.setIconSize(icon_size(14))
+        button.setFixedSize(SCOPE_BUTTON, SCOPE_BUTTON)
+        button.setCheckable(True)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setToolTip(scope.tip)
+        button.setAccessibleName(scope.tip)
+        button.clicked.connect(lambda _=False, s=scope: self._toggle_scope(s))
+        self._scopes.append((scope, button))
+        m = self._flow.contentsMargins()
+        self._flow.setContentsMargins(m.left(), m.top(), 4 + SCOPE_BUTTON * len(self._scopes) + 2, m.bottom())
+        self.box.installEventFilter(self)
+        self._place_scope_buttons()
+        self._edit_room()
+
+    def scope_button(self, scope: Scope | None = None) -> QToolButton | None:
+        """A scope's button (the first scope's when none is named)."""
+        return next((b for s, b in self._scopes if scope is None or s is scope), None)
+
+    def _toggle_scope(self, scope: Scope) -> None:
+        self.set_scope(None if self.scope is scope else scope)
+        self.edit.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def set_scope(self, scope: Scope | None) -> None:
+        """Switch a scope on (its tag, placeholder, pressed button and list) or off (None: the usual search again)."""
+        if scope is self.scope:
+            return
+        if self.scope is not None:
+            self.scope.list.switched_off()
+        self.scope = scope
+        for s, b in self._scopes:
+            b.setChecked(s is scope)
+        self.edit.setPlaceholderText(scope.placeholder if scope is not None else self._placeholder)
+        self.list.hide()
+        self._render()
+        if scope is not None and (self.edit.hasFocus() or self.edit.text()):
+            scope.list.show_for(self.edit.text())
+        elif scope is None and self.edit.hasFocus() and self.edit.text():
+            self._suggest()
+
+    def _scope_typed(self) -> bool:
+        """A scope's word typed at the start of the box, with a space: the scope switched on and the word taken out."""
+        if self.scope is not None:
+            return False
+        text = self.edit.text()
+        low = text.casefold()
+        for scope, _ in self._scopes:
+            word = next((w for w in scope.words if low.startswith(w.casefold() + " ")), None)
+            if word is not None:
+                self.edit.setText(text[len(word) + 1:])
+                self.set_scope(scope)
+                return True
+        return False
+
+    def _place_scope_buttons(self) -> None:
+        """The scope buttons at the box's right end, centred on its first line."""
+        line = self.edit.sizeHint().height() + self._flow.contentsMargins().top() + self._flow.contentsMargins().bottom()
+        x = self.box.width() - 3
+        for _, b in reversed(self._scopes):
+            x -= SCOPE_BUTTON
+            b.setGeometry(x, max(0, (min(line, self.box.height()) - SCOPE_BUTTON) // 2), SCOPE_BUTTON, SCOPE_BUTTON)
+            b.raise_()
+
+    def _edit_room(self) -> None:
+        """With scopes, the typing takes the room the box's last line leaves it, after the chips and the tag, not its own
+        wider wish, so the buttons stay on the first line in the box's narrow width; with too little left there for its whole
+        hint (and at least ``EDIT_LEAST``), it has a line of its own (release 5.231)."""
+        if not self._scopes:
+            return
+        m = self._flow.contentsMargins()
+        line = self._width_to_be() - m.left() - m.right() - 2
+        gap, x = self._flow.spacing(), 0
+        for i in range(self._flow.count() - 1):  # the chips and the tag, flowed as the layout flows them; the typing is last
+            w = self._flow.itemAt(i).widget()
+            if w is None:
+                continue
+            w.ensurePolished()  # the style's padding, so it's measured as it's drawn
+            width = min(w.sizeHint().width(), line)
+            x = width if x and x + gap + width > line else x + (gap if x else 0) + width
+        room = line - x - (gap if x else 0)
+        least = self.hint_room()
+        self.edit.setFixedWidth(room if room >= least else max(least, line))
+
+    def hint_room(self) -> int:
+        """The least the typing takes beside the chips: its hint whole, with the style's 7 px padding a side and Qt's own
+        2 px margins, and never under ``EDIT_LEAST`` (release 5.231)."""
+        return max(EDIT_LEAST, self.edit.fontMetrics().horizontalAdvance(self.edit.placeholderText()) + 2 * 7 + 2 * 2 + 2)
 
     # ---- the chips ----
     def chips(self) -> list[Chip]:
@@ -735,21 +884,47 @@ class ChipPicker(QWidget):
             button = self._chip_widget(i, chip)
             self._flow.insert_widget(i, button)  # before the search box, which stays last
             button.show()
+        self._tag = None
+        if self.scope is not None:  # the scope's tag, before the typing (release 5.231)
+            self._tag = QToolButton()
+            self._tag.setObjectName("chip")
+            self._tag.setProperty("scope", True)
+            self._tag.setText(f"{self.scope.tag} ×")
+            self._tag.setToolTip("Search as usual again (Backspace)")
+            self._tag.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self._tag.clicked.connect(lambda _=False: (self.set_scope(None), self.edit.setFocus()))
+            self._flow.insert_widget(len(self._chips), self._tag)
+            self._tag.show()
         self.box.updateGeometry()
         self._fit()
 
     def _chip_widget(self, i: int, chip: Chip) -> QWidget:
-        """A chip: a click takes it off."""
+        """A chip: a click takes it off. A new one is made when the capture is saved. With a scope's button in the box
+        (release 5.231), a long name is cut to the room beside it, its "new" and its × kept."""
         button = QToolButton()
-        button.setText(f"{chip.label}{'  new' if chip.new else ''}  ×")
         button.setObjectName("chip")
         button.setProperty("filled", chip.filled)
-        button.setToolTip(f"Remove {chip.label}")
+        suffix = f"{'  new' if chip.new else ''}  ×"
+        label = chip.label
+        if self._scopes:
+            button.ensurePolished()  # the style's font, so the cut is measured in it
+            fm = button.fontMetrics()
+            m = self._flow.contentsMargins()
+            room = self._width_to_be() - m.left() - m.right() - 2 - 20 - fm.horizontalAdvance(suffix)  # less its border and padding
+            label = fm.elidedText(label, Qt.TextElideMode.ElideRight, max(40, room))
+        button.setText(f"{label}{suffix}")
+        button.setToolTip(f"Remove {chip.label}" + ("\nCreated when you save" if chip.new else ""))
         button.clicked.connect(lambda _=False, i=i: self.remove(i))
         return button
 
     # ---- suggestions ----
     def _suggest(self) -> None:
+        if self._scope_typed():
+            return
+        if self.scope is not None:
+            self.list.hide()
+            self.scope.list.show_for(self.edit.text())
+            return
         text = self.edit.text()
         options = self._options(text, self.values())
         query = text.strip()
@@ -773,6 +948,8 @@ class ChipPicker(QWidget):
         self.edit.setFocus()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
+        if watched is self.box and event.type() == QEvent.Type.Resize and self._scopes:
+            self._place_scope_buttons()
         if watched is self.edit:
             if event.type() == event.Type.FocusIn:
                 self._fit()
@@ -780,7 +957,11 @@ class ChipPicker(QWidget):
             elif event.type() == event.Type.FocusOut:
                 if not self.list.underMouse():
                     self.list.hide()
+                if self.scope is not None:
+                    self.scope.list.hide()
                 self._fit()
+            elif event.type() == event.Type.KeyPress and isinstance(event, QKeyEvent) and self.scope is not None:
+                return self._scope_key(event)
             elif event.type() == event.Type.KeyPress and isinstance(event, QKeyEvent):
                 key = event.key()
                 if key in (Qt.Key.Key_Down, Qt.Key.Key_Up) and self.list.isVisible():
@@ -798,6 +979,27 @@ class ChipPicker(QWidget):
                     self.remove(len(self._chips) - 1)
                     return True
         return super().eventFilter(watched, event)
+
+    def _scope_key(self, event: QKeyEvent) -> bool:
+        """A key in the box while a scope is on (decision 997): its list's keys first; then Esc with the list hidden, or
+        Backspace in the empty box, switches the scope off (the tag goes before any chip); Tab closes the list."""
+        scope, key = self.scope, event.key()
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            scope.list.hide()
+            return False
+        if key == Qt.Key.Key_Escape and not event.modifiers():
+            if scope.list.isVisible():
+                scope.list.hide()
+            else:
+                self.set_scope(None)
+            return True
+        if key == Qt.Key.Key_Backspace and not self.edit.text() and not event.modifiers():
+            self.set_scope(None)
+            return True
+        if key in (Qt.Key.Key_Down, Qt.Key.Key_Up) and not scope.list.isVisible() and not event.modifiers():
+            scope.list.show_for(self.edit.text())
+            return True
+        return scope.list.key(key, event.modifiers())
 
 
 class _StayOpenMenu(QMenu):
