@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Second train of 2026-12-18
 
-Releases 5.283 and 5.284, committed at the owner's word ("If they're ready to go, then ship them out please", relayed by Remote sessions setup, 2026-12-18), to be merged and pushed (decision 1041), after the train of 2026-12-18 (5.231, 5.232, 5.281 and 5.282): the meeting workflow's next steps and prompt files, ask 9 of the owner's memos of the evening of 2026-12-16, and stage G of meeting processing, filing what's accepted from a meeting's proposals. No schema change (docs.db stays at 37, 5.281's), no new setting, no new package, no new term; version 5.284.
+Releases 5.283 and 5.284 together, pushed to GitHub on Friday 2026-12-18 at the owner's word ("If they're ready to go, then ship them out please", relayed by Remote sessions setup), after the train of 2026-12-18 (5.231, 5.232, 5.281 and 5.282): the meeting workflow's next steps and prompt files, ask 9 of the owner's memos of the evening of 2026-12-16, and stage G of meeting processing, filing what's accepted from a meeting's proposals (the design workspace's `docs/mods/meeting-processing-plan.md`, decisions 1251 to 1257). A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.284.
 
 | Release | Date | What |
 |---|---|---|
