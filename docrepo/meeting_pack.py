@@ -335,16 +335,17 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"| `{ANSWERS.as_posix()}` | The owner's answers to meeting-normalize's questions, from the same confirmation: each "
             "question, its turn and the answer. Not there when there are none |",
             "", "## The steps", "",
-            f"1. **meeting-normalize** reads this pack and writes `{meeting_id}-normalize.json` in Copilot's folder: the "
-            "speaker map, corrections and questions.",
-            f"2. The owner checks and confirms them in DocRepo (`kb meeting {meeting_id} --check`, then the Confirm window; "
-            f"until it comes, `--confirm-as-proposed`), which writes `{CLEAN.as_posix()}` here.",
-            f"3. **meeting-extract**, in a new chat, reads only `{CLEAN.as_posix()}`, blind to the notes, and writes "
-            f"`{meeting_id}-extract.md` in Copilot's folder.",
-            f"4. **meeting-reconcile** reads the notes, the clean transcript, the owner's answers and the extraction, and "
-            f"writes `{meeting_id}-record.md` and `{meeting_id}-proposals.json` in Copilot's folder.",
-            f"5. The owner checks them (`kb meeting {meeting_id} --check`), keeps the record (`meeting-keep {meeting_id}`), "
-            "and settles the proposals in DocRepo (from a later release).",
+            f"1. **meeting-normalize** (`/meeting-normalize {meeting_id}` in a chat) reads this pack and writes "
+            f"`{meeting_id}-normalize.json` in Copilot's folder: the speaker map, corrections and questions.",
+            f"2. The owner confirms them in DocRepo (until the Confirm window comes, `kb meeting {meeting_id} "
+            f"--confirm-as-proposed`, which checks them first), which writes `{CLEAN.as_posix()}` here.",
+            f"3. **meeting-extract** (`/meeting-extract {meeting_id}` in a new chat) reads only `{CLEAN.as_posix()}`, blind "
+            f"to the notes, and writes `{meeting_id}-extract.md` in Copilot's folder.",
+            f"4. **meeting-reconcile** (`/meeting-reconcile {meeting_id}` in a new chat) reads the notes, the clean "
+            f"transcript, the owner's answers and the extraction, and writes `{meeting_id}-record.md` and "
+            f"`{meeting_id}-proposals.json` in Copilot's folder.",
+            f"5. The owner keeps the record (`meeting-keep {meeting_id}`, which checks it first), and settles the proposals "
+            "in DocRepo (from a later release).",
             f"6. **meeting-email**, when asked, drafts from the kept record and the settled proposals into "
             f"`{meeting_id}-email.json`.", "",
             "Steps 1 to 3 are skipped when the meeting has no transcript. Steps 1 to 4 are ready; settling the proposals "

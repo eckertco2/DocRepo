@@ -368,7 +368,8 @@ def test_kb_meeting_writes_settings_models_into_the_meeting_agents_files(env):
         assert lines[4] == "model: ['GPT-6 Sol', 'Claude Sonnet 4.5']"
     assert "model:" not in (env[1] / "System" / "Agent" / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
     again = build(env, m)
-    assert sorted(again.written) == [f".github/agents/meeting-{n}.agent.md" for n in ("email", "extract", "normalize", "reconcile")]
+    assert sorted(again.written) == sorted([f".github/agents/meeting-{n}.agent.md" for n in ("email", "extract", "normalize", "reconcile")]
+                                           + [f".github/prompts/meeting-{n}.prompt.md" for n in ("extract", "normalize", "reconcile")])
     assert (agents / "meeting-reconcile.agent.md").read_text(encoding="utf-8") == meeting_agents.RECONCILE
 
 
@@ -565,7 +566,20 @@ def test_a_normalize_file_waits_until_this_transcript_is_confirmed(env, tmp_path
 
 def test_the_readme_says_how_the_owner_checks_and_confirms(env):
     readme = text(build(env, meeting(env)), "README.md")
-    assert "--check`, then the Confirm window; until it comes, `--confirm-as-proposed`), which writes " in readme
+    # Release 5.283 (decision 1371): the confirmation checks first, so --check isn't a step of its own.
+    assert "(until the Confirm window comes, `kb meeting T" in readme and "--confirm-as-proposed`, which checks them first)" in readme
+    assert "--check" not in readme
+
+
+def test_kb_meeting_writes_the_meeting_agents_prompt_files(env):
+    """Release 5.283 (decision 1372): the three prompt files beside the agents' files, each picking its agent."""
+    build(env, meeting(env))
+    prompts = env[1] / "System" / "Agent" / ".github" / "prompts"
+    assert sorted(p.name for p in prompts.iterdir()) == [f"meeting-{n}.prompt.md" for n in ("extract", "normalize", "reconcile")]
+    for name in ("extract", "normalize", "reconcile"):
+        text = (prompts / f"meeting-{name}.prompt.md").read_text(encoding="utf-8")
+        assert f"agent: meeting-{name}\n" in text and text == meeting_agents.templates()[
+            meeting_agents.PROMPTS_DIR / f"meeting-{name}.prompt.md"]
 
 
 # ---- kb meeting --check and --confirm-as-proposed ----
@@ -618,9 +632,8 @@ def test_the_next_line_says_to_check_a_waiting_normalize_file(env, tmp_path, cap
     m = trip(env)
     normalize_file(settings, m)
     assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
-    assert capsys.readouterr().out.strip().split("\n")[-1] == (
-        f"Next: meeting-normalize's file is in Copilot's folder. Check it with kb meeting {m} --check, then confirm it "
-        f"with kb meeting {m} --confirm-as-proposed.")
+    assert capsys.readouterr().out.strip().split("\n")[-1] == (  # release 5.283 (decision 1371): the step that checks first
+        f"Next: confirm meeting-normalize's file with kb meeting {m} --confirm-as-proposed, which checks it first.")
 
 
 def test_check_says_what_stops_the_file_and_the_problems_by_code_and_turn(env, tmp_path, capsys):
@@ -669,7 +682,9 @@ def test_confirm_as_proposed_keeps_the_confirmation_and_writes_the_clean_transcr
         f"Normalize file for {m}: 5 speakers (2 in People, 3 unknown), 3 corrections, 2 questions.",
         "No problems. No warnings.",
         "Confirmed as proposed: 2 speakers named, 3 kept as their labels, 3 corrections made, 2 questions unanswered."]
-    assert lines[3].startswith("Pack ready: ") and lines[-1].startswith("Clean transcript: from your confirmation of ")
+    assert lines[3].startswith("Pack ready: ") and lines[-2].startswith("Clean transcript: from your confirmation of ")
+    assert lines[-1] == (f"Next: in a new chat, /meeting-extract {m} (or pick the meeting-extract agent); then, in another, "
+                         f"/meeting-reconcile {m}.")  # release 5.283 (decision 1371)
     no_words(out)
     kept = json.loads((root / "Imports" / f"{m}-confirmed.json").read_text(encoding="utf-8"))
     assert kept["format"] == "docrepo-meeting-confirmed-1" and kept["how"] == "as proposed" and kept["answers"] == {}
@@ -680,8 +695,8 @@ def test_confirm_as_proposed_keeps_the_confirmation_and_writes_the_clean_transcr
     assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
     out = capsys.readouterr().out
     assert "Clean transcript: from your confirmation of " in out and "Files written: 0" in out
-    assert out.strip().split("\n")[-1] == (f"Next: in a new chat, have meeting-extract extract {m}, then meeting-reconcile "
-                                           "reconcile it.")
+    assert out.strip().split("\n")[-1] == (f"Next: in a new chat, /meeting-extract {m} (or pick the meeting-extract "
+                                           f"agent); then, in another, /meeting-reconcile {m}.")
     assert clean.read_bytes() == data and clean.stat().st_mtime_ns == when
     no_words(out)
     assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 0  # confirmed: no line saying how

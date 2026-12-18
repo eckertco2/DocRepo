@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.283, built and waiting for the owner's word to commit, merge and push (decision 1041): the meeting workflow's next steps and prompt files, ask 9 of the owner's memos of the evening of 2026-12-16.
+
+| Release | Date | What |
+|---|---|---|
+| 5.283 | 2026-12-17 | The meeting workflow made simpler, its first two steps (the design workspace's `docs/mods/memos-2026-12-16-evening-plan.md`, section 8, MW1 and MW2 taken as decisions 1371 and 1372 at the owner's word relayed by the standby session, 2026-12-17). Every step names the next one: `kb meeting --confirm-as-proposed` ends with "Next: in a new chat, /meeting-extract T000123…", meeting-normalize and meeting-extract end by naming the next step, and meeting-reconcile and `kb meeting` send the owner straight to `meeting-keep`, which checks first, with no `--check` before it. `kb meeting`'s ten lines always end with the next step, its counts giving way. Three prompt files, `/meeting-normalize`, `/meeting-extract` and `/meeting-reconcile`, written beside the agents' files, run the agent on the meeting typed after them, with the first of Settings' models; the agent menu stays the way when VS Code doesn't offer them. No schema change, no new setting, no new package, no new term. |
+
 ## Sixth train of 2026-12-17
 
 Release 5.280 alone, pushed to GitHub on Thursday 2026-12-17 at the owner's word ("Yes, ship it"), after the fifth train of 2026-12-17 (5.277 to 5.279): the meeting record's bar, ask 3 of the owner's memos of the evening of 2026-12-16. No schema change (docs.db stays at 36), one new setting (`meeting_agents_models`), no new package, no new term; version 5.280.
