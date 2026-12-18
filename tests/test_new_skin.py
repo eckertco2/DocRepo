@@ -28,10 +28,16 @@ def test_the_scales_have_the_plans_numbers():
     assert (tokens.PAGE_TITLE, tokens.VIEW_TITLE, tokens.SECTION, tokens.BODY, tokens.NOTES, tokens.CAPTION, tokens.LABEL) == (
         19, 11.5, 10, 10.5, 11, 9.5, 9)
     assert (tokens.CONTROL, tokens.FIELD, tokens.TREE_ROW, tokens.LIST_ROW) == (32, 34, 30, 30)  # rows: lane B's 5.183 (decision 850)
+    # The notes' text (release 5.282, decisions 1311 to 1316): Georgia, falling back to Cambria; lines 1.45 times the type, 22 px
+    # at 11 pt and 100%; 6 px under a paragraph; a checkbox's corners 4 px; the bar over a selection's 9 px.
+    assert (tokens.NOTES_FAMILY, tokens.NOTES_FALLBACKS, tokens.NOTES_LINE_EM, tokens.NOTES_GAP, tokens.NOTES_LINE_PX) == (
+        "Georgia", ("Cambria",), 1.45, 6, 22)
+    assert (tokens.RADIUS_CHECK, tokens.RADIUS_SELECTION_BAR) == (4, 9)
+    assert tokens._SIZES["notes_line"] == 22 and tokens._SIZES["notes_gap"] == 6 and tokens._SIZES["radius_selection_bar"] == 9
 
 
 def test_the_new_colours_are_in_both_themes():
-    for name in ("sunken", "field", "nav_selected", "text3", "accent_fill"):
+    for name in ("sunken", "field", "nav_selected", "text3", "accent_fill", "shadow"):  # the bar over a selection's (5.282)
         assert re.fullmatch(r"#[0-9a-f]{6}", tokens.LIGHT[name]) and re.fullmatch(r"#[0-9a-f]{6}", tokens.DARK[name]), name
     assert (tokens.LIGHT["base"], tokens.LIGHT["accent"], tokens.DARK["content"]) == ("#f6f6f7", "#4a54d1", "#1b1b1e")
 

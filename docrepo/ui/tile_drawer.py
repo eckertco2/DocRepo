@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QToolTip, QWidget
 
 from docrepo import drawers as facts_of
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import tile_edit, tokens
+from docrepo.ui import notes_look, tile_edit, tokens
 from docrepo.ui.icons import tinted
 
 NOTES, UPDATES = "notes", "updates"
@@ -466,7 +466,8 @@ class Drawers(QObject):
             box = DrawerBox(self.edit.viewport(), kind, f, self._today)
             box.open_page.connect(lambda: self._open_page(box))
             box.all_updates.connect(lambda: self._all_updates(box))
-            o = _Open(QTextCursor(block), task, kind, box, block.blockFormat().bottomMargin())
+            # Its line's normal room is the notes' gap (release 5.282, decision 1312), where it comes back to when it closes.
+            o = _Open(QTextCursor(block), task, kind, box, notes_look.gap())
             self._open.append(o)
         o.kind = kind
         self._margin(block, o.base + self._room(o.box))

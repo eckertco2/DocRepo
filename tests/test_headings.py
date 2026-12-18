@@ -10,7 +10,7 @@ from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtGui import QFont, QFontInfo, QTextCursor, QTextDocument  # noqa: E402
+from PySide6.QtGui import QFont, QTextCursor, QTextDocument  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -19,6 +19,7 @@ from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.notes_page import add_block, lines_of  # noqa: E402
 from docrepo.save import CaptureDraft, item_names, save_capture  # noqa: E402
+from docrepo.ui import tokens  # noqa: E402
 from docrepo.ui.capture_window import ContentEdit  # noqa: E402
 from docrepo.ui.rich_edit import FOLDED, GUTTER, FormatBar, RichEdit, document_markup  # noqa: E402
 
@@ -123,7 +124,7 @@ def test_keys_make_headings_and_enter_starts_text(qapp):
 
 def test_saved_headings_come_back_at_the_box_s_sizes(qapp):
     e = _box(qapp, "# Pumps\nText\n### Detail")
-    base = QFontInfo(e.font()).pointSizeF()
+    base = tokens.NOTES  # the notes' size, whatever the box's font (release 5.282, decision 1311)
     h1, h3 = e.document().begin(), e.document().lastBlock()
     assert h1.blockFormat().headingLevel() == 1 and h3.blockFormat().headingLevel() == 3
     assert h1.begin().fragment().charFormat().fontPointSize() == pytest.approx(base + 3.5)

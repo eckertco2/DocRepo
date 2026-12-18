@@ -86,6 +86,19 @@ def test_settings_file_has_the_documented_fields(tmp_path):
     ]
 
 
+def test_show_the_format_bar_is_off_and_written_only_once_its_on(tmp_path):
+    """Release 5.282 (decision 1314): the fixed format bars come back with Show the format bar, off to start; settings.json
+    says so only once it's turned on, and reads it back."""
+    root = tmp_path / "DocRepoData"
+    fs = make_safe_fs(root, Settings())
+    assert Settings().format_bar is False
+    Settings(me="P001").save(fs, root)
+    assert "format_bar" not in json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))
+    Settings(me="P001", format_bar=True).save(fs, root)
+    assert json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))["format_bar"] is True
+    assert Settings.load(root).format_bar is True
+
+
 def test_the_task_card_switch_is_written_only_once_its_off(tmp_path):
     """Release 5.218 (decision 945): Show a task's card when the pointer rests on it, on to start; settings.json says so only
     once it's turned off, and reads it back."""

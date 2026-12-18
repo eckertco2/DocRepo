@@ -27,6 +27,8 @@ from docrepo.ui.rich_edit import MARKER, RichEdit
 class LineEdit(RichEdit):
     """A row's words: a one-line box with the capture window's formatting keys. Enter finishes; it never adds a line."""
 
+    notes_words = False  # a row of the summary, in the window's words, not the notes' (release 5.282)
+
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("checkText")

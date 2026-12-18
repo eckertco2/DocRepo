@@ -68,6 +68,9 @@ LIGHT = {
     "own_edge": "#a4a9e8",
     # Ticked checklist lines' words (decision 91) and the highlights, as pages and the editor show them (``markup``).
     "ticked": "#5c5c66", "mark_yellow": "#fff1a8", "mark_green": "#cdeccd", "mark_pink": "#f8d0e3",
+    # Release 5.282 (decision 1314): the shadow under a bar drawn in a window rather than as one, the bar over the words
+    # selected, at 14% as board E draws it; a top-level floating window's is Windows' own.
+    "shadow": "#18181b",
     # DocRepo's own icon, for the tray, the title bars and the taskbar (``app_icon``): the same in every theme, the light
     # accent's indigo since release 5.196 (decision 871), white on it 6.0:1.
     "brand": "#4a54d1", "brand_ink": "#ffffff",
@@ -110,6 +113,7 @@ DARK = {
     "nest_bar": "#3d4380", "unfold_bar": "#38383f", "moved_bar": "#4f8f80",
     "own_edge": "#55598a",
     "ticked": "#a3a3ad", "mark_yellow": "#5a4d12", "mark_green": "#1f4224", "mark_pink": "#4d2438",
+    "shadow": "#000000",
     "brand": "#4a54d1", "brand_ink": "#ffffff",
     # Lane D, release 5.187: the danger button's fill, dark enough for white words (6.5 to 1), as accent_fill is.
     "critical_fill": "#b8372f", "critical_hover": "#c4453c", "critical_pressed": "#a3302a",
