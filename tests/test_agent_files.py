@@ -9,8 +9,11 @@ Since release 5.263 (the sorter's side; the design workspace's ``docs/mods/email
 Settings names one, as a second folder whose only writable files, written without asking, are the sorter's two kinds at
 its top. With none named the workspace is 5.261's, word for word. Since release 5.281 (the sorter in batches; the design
 workspace's ``docs/mods/memos-2026-12-16-plan.md``, decisions 1350 to 1357): the sorter sorts the list's batches, up to
-five a run, writing a sort file for each in format ``docrepo-sort-2``, an email it can't place said as not placed. The
-paths here are made up."""
+five a run, writing a sort file for each in format ``docrepo-sort-2``, an email it can't place said as not placed. Since
+release 5.285 (the same plan's section 3.9, decisions 1373, 1374 and 1378): the sorter's prompt file,
+``.github\\prompts\\sort-email.prompt.md``, nine files in all, with the first of Settings' models for the meeting agents;
+the workspace turning prompt files on; and the skill's newest email and decisions on a closed task. The paths and model
+IDs here are made up."""
 from __future__ import annotations
 
 import ast
@@ -29,7 +32,8 @@ from docrepo.pages import write_pages
 from docrepo.safe_fs import SafeFS
 from docrepo.sample import SAMPLE_AS_OF
 
-#: The workspace's text, as the plan's section 7.1 has it: with no Copilot's folder, still word for word (decision 1201).
+#: The workspace's text, as the plan's section 7.1 has it: with no Copilot's folder, still word for word (decision 1201),
+#: with prompt files on since release 5.285 (decision 1378).
 WORKSPACE = """{
   "folders": [
     {
@@ -53,6 +57,7 @@ WORKSPACE = """{
       "**/*.msg": true
     },
     "chat.useAgentsMdFile": true,
+    "chat.promptFiles": true,
     "github.copilot.chat.cli.customAgents.enabled": true
   }
 }
@@ -60,15 +65,16 @@ WORKSPACE = """{
 
 #: Each file's text as the plan's sections 7.2 to 7.6 have it, pinned by its SHA-256: a change to a text is a change to
 #: the plan, made in both. Since release 5.263 the reader's step 4 names the sorter, and the sorter's text is the email
-#: intake plan's section 7.1, its skill written from that section's steps in 5.261's skills' voice.
+#: intake plan's section 7.1, its skill written from that section's steps in 5.261's skills' voice. Since release 5.285 the
+#: sorter and its skill name /sort-email, and the skill says an email's newest decides and a decision may name a closed task.
 PINNED = {
     ".github/agents/docrepo-reader.agent.md": "fa6a5b86a8fc221f76ec7f7176c08277e4d9e69893397ed620c3a88427bcf1af",
-    ".github/agents/docrepo-sorter.agent.md": "bcfed5211b9a6685aeb24f6af70ea66dc729badb7119524d583bda2a175e37ea",
+    ".github/agents/docrepo-sorter.agent.md": "fb043c6e0c7c030a1e600a14371da3f7c3cc5195c7fba696a4a08a2153cc7d36",
     ".github/skills/email-draft/SKILL.md": "01c77b2d71ce18e59bffc0eaf2173dfde98efbd5f56ad1dca55b400b27ce4768",
     ".github/skills/meeting-outline/SKILL.md": "4576d6286d346bf124bae7ef2323868168eb92318859f7b2b1c491584baa4c5b",
     ".github/skills/label-list/SKILL.md": "5e33acad5f37b467b97ae16931da18b6ab96f4d59ddafce6b86be62e35d3b976",
     ".github/skills/form-fields/SKILL.md": "8a96988e9200a743841c820dd401536e7d7e385afc69ceb8326b36acce1cfad9",
-    ".github/skills/email-sort/SKILL.md": "233799a3f932e8587ea4ba93d26b368cf2d09c9e12e018065d09010105753353",
+    ".github/skills/email-sort/SKILL.md": "49ad3a4a03cc53280c69f975499c007c40eddacbfba88ede9ad8f1458d66bf23",
 }
 
 #: A made-up Copilot's folder, as Settings would hold it, and as the workspace writes it.
@@ -79,9 +85,23 @@ FOLDER_POSIX = "D:/Sample/Copilot"
 SKILL_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
-def texts(copilot_folder: str | None = None) -> dict[str, str]:
-    """The eight files, each as a path with forward slashes, and its text."""
-    return {Path(name).as_posix(): text for name, text in agent_files.templates(copilot_folder).items()}
+#: The sorter's prompt file with no models set (release 5.285, decision 1378), word for word.
+PROMPT = """---
+name: sort-email
+description: Sort the unfiled emails in DocRepo a batch at a time, with the DocRepo sorter
+agent: 'DocRepo sorter'
+---
+
+Sort the owner's unfiled emails with the `email-sort` skill, as your agent's file and the skill say: the batches `Views\\Unfiled emails.md`'s count line names, lowest first, up to five, a sort file each.
+"""
+PROMPT_FILE = ".github/prompts/sort-email.prompt.md"
+#: Made-up model IDs, as Settings' "Models for the meeting agents" would hold them.
+MODELS = ["Model One 4.5 (copilot)", "Model Two"]
+
+
+def texts(copilot_folder: str | None = None, models: list[str] | None = None) -> dict[str, str]:
+    """The nine files, each as a path with forward slashes, and its text."""
+    return {Path(name).as_posix(): text for name, text in agent_files.templates(copilot_folder, models).items()}
 
 
 def front_matter(text: str) -> dict[str, str]:
@@ -91,13 +111,14 @@ def front_matter(text: str) -> dict[str, str]:
     return dict(line.split(": ", 1) for line in head.rstrip("\n").split("\n"))
 
 
-def test_eight_files_the_workspace_two_agents_and_five_skills():
-    assert sorted(texts()) == sorted([agent_files.WORKSPACE_FILE, *PINNED]) and len(texts()) == 8
-    assert sorted(texts(FOLDER)) == sorted(texts())
+def test_nine_files_the_workspace_two_agents_five_skills_and_the_prompt_file():
+    assert sorted(texts()) == sorted([agent_files.WORKSPACE_FILE, PROMPT_FILE, *PINNED]) and len(texts()) == 9
+    assert sorted(texts(FOLDER)) == sorted(texts()) == sorted(texts(models=MODELS))
     assert agent_files.WORKSPACE_FILE == "DocRepo.code-workspace"
     assert agent_files.AGENT_FILE.as_posix() == ".github/agents/docrepo-reader.agent.md"
     assert agent_files.SORTER_FILE.as_posix() == ".github/agents/docrepo-sorter.agent.md"
     assert agent_files.SKILLS_DIR.as_posix() == ".github/skills"
+    assert agent_files.PROMPTS_DIR.as_posix() == ".github/prompts" and agent_files.SORT_PROMPT_FILE.as_posix() == PROMPT_FILE
 
 
 def test_every_file_is_under_github_or_is_the_workspace():
@@ -123,6 +144,9 @@ def test_the_workspace_is_the_plans_one_folder_the_data_root():
     assert settings["files.readonlyInclude"] == {"**": True}  # every file read-only (decision 1165)
     assert settings["chat.tools.edits.autoApprove"] == {"**/*": False}  # every edit asks first
     assert settings["chat.useAgentsMdFile"] is True and settings["github.copilot.chat.cli.customAgents.enabled"] is True
+    assert settings["chat.promptFiles"] is True  # release 5.285 (decision 1378): /sort-email's prompt file loads
+    assert list(settings) == ["files.readonlyInclude", "chat.tools.edits.autoApprove", "files.exclude", "chat.useAgentsMdFile",
+                              "chat.promptFiles", "github.copilot.chat.cli.customAgents.enabled"]
     hidden = settings["files.exclude"]  # DocRepo's own files and every .msg (decision 1166), nothing else
     assert sorted(hidden) == sorted(["System/docs.db*", "System/logs/**", "System/Drafts/**", "System/export/**",
                                      "Config/settings.json", "**/*.msg"])
@@ -164,6 +188,7 @@ def test_the_sorter_agent_has_reading_searching_and_editing_tools_only():
     assert not any("/" in tool for tool in tools)
     body = agent_files.SORTER.split("---\n", 2)[2]
     assert "you never change a file in the data root" in body
+    assert "When the owner says `/email-sort` or `/sort-email`, follow the skill." in body  # release 5.285 (decision 1378)
     assert ("You write sort files only: one `email-sort-<YYYY-MM-DD-HHMM>-b<NN>.json` for each batch you sort, at the top of "
             "Copilot's folder") in body
     assert body.rstrip("\n").endswith("`Sorted: N emails (S sure, L likely, U unsure, X not work, P not placed); D decisions, "
@@ -202,8 +227,8 @@ def test_the_email_sort_skill_says_the_rules():
     text = agent_files.EMAIL_SORT
     head = front_matter(text)
     assert head["description"] == ("Sort the owner's unfiled emails in DocRepo by project and task and propose decisions and "
-                                   "tasks from them. Use when the owner says /email-sort, or asks to sort, file or go "
-                                   "through their email.")
+                                   "tasks from them. Use when the owner says /email-sort or /sort-email, or asks to sort, "
+                                   "file or go through their email.")
     assert len(head["description"]) < 1024
     body = text.split("---\n", 2)[2]
     assert body.startswith("\n# ") and "**Guards:**" in body
@@ -214,12 +239,12 @@ def test_the_email_sort_skill_says_the_rules():
                  "then the next one named, one batch at a time",
                  "A batch whose page says it has no emails to sort is skipped, and doesn't count toward the 5.",
                  "**Stop after 5 batches,** or sooner if your context is filling",
-                 '"Run /email-sort again for the rest."',
+                 '"Type /sort-email again for the rest."',  # release 5.285 (decision 1378)
                  "Open its `capture.md` only when its words were cut short and the cut part decides it",
                  "a closed one when the email was sent on or before the day it closed",  # decision 1355
                  "An email you can't place even as unsure is **not placed**",  # decision 1353
                  "Every email of the batch is in its sort file, once.",
-                 "An email the batch marks **Old** (sent more than 30 days before)",  # decision 1356
+                 "An email the batch marks **Old** (its newest email sent more than 30 days before)",  # decisions 1356 and 1373
                  "No new task, task or wait from it",
                  "Always **likely**, never sure",
                  "**Sure** only when it's plainly that.",
@@ -237,7 +262,24 @@ def test_the_email_sort_skill_says_the_rules():
         assert said in body, said
     steps = re.findall(r"^(\d)\. \*\*", body, re.M)
     assert steps == ["1", "2", "3", "4"]
-    assert "oldest 50" not in body and "docrepo-sort-1" not in body
+    assert "oldest 50" not in body and "docrepo-sort-1" not in body and "Run /email-sort" not in body
+
+
+def test_the_email_sort_skill_says_the_newest_email_decides_and_a_decision_may_go_on_a_closed_task():
+    """Release 5.285 (decisions 1373 and 1374): a closed task and Old by an email's newest, and a decision on a closed task
+    by the same date as the email's place; a new task's project and a task's task still open."""
+    body = agent_files.EMAIL_SORT.split("---\n", 2)[2]
+    assert ("by its ID: an open one, or a closed one when the email (its newest, when the batch gives several) was sent on or "
+            "before the day it closed;") in body
+    assert "An email the batch marks **Old** (its newest email sent more than 30 days before)" in body
+    assert ("- **a decision:** something agreed or settled, with who settled it (a name as `Contents.md`'s People has it, or "
+            "empty) and its words quoted exactly, on the task it's about: an open one, or a closed one when the email was sent "
+            "on or before the day it closed, as its place may be;") in body
+    assert ("- **IDs as the pages give them** (`T000412`, `C004211`): an email's task and a decision's task not discarded, and "
+            "Closed only when the email was sent on or before the day it closed; a new task's project and a task's task open; "
+            "a project only from `Views\\Projects.md`.") in body
+    assert "the open task it's about" not in body and "a decision's task and a task's task open" not in body
+    assert "- **a task:** something the owner or someone else is to do, under the open task it belongs to" in body
 
 
 def test_the_skills_example_is_a_sort_file_in_the_format_the_check_reads():
@@ -254,8 +296,49 @@ def test_the_skills_example_is_a_sort_file_in_the_format_the_check_reads():
 def test_no_template_holds_an_address_or_a_path():
     for name, text in texts().items():
         assert not agent_pack.ADDRESS.search(text), name
-    for text in (agent_files.SORTER, agent_files.EMAIL_SORT):
+    for text in (agent_files.SORTER, agent_files.EMAIL_SORT, agent_files.sort_prompt(), agent_files.sort_prompt(MODELS)):
         assert not agent_pack.ADDRESS.search(text)
+
+
+# ---- the sorter's prompt file (release 5.285, decision 1378) ----
+def test_the_prompt_file_with_no_models_names_the_sorter_and_runs_the_skill():
+    for none in (None, [], ["", "  "]):
+        assert agent_files.sort_prompt(none) == PROMPT
+    assert texts()[PROMPT_FILE] == PROMPT
+    head = front_matter(PROMPT)
+    assert list(head) == ["name", "description", "agent"]
+    assert head["name"] == "sort-email" and head["agent"] == "'DocRepo sorter'"
+    assert front_matter(agent_files.SORTER)["name"] == "DocRepo sorter"  # the agent it names
+    body = PROMPT.split("---\n", 2)[2]
+    assert "the `email-sort` skill" in body and "email-sort" in agent_files.SKILLS
+    assert PROMPT.endswith("\n") and not PROMPT.endswith("\n\n") and "\r" not in PROMPT
+
+
+def test_the_prompt_file_takes_only_the_first_model_quoted():
+    text = agent_files.sort_prompt(MODELS)
+    head = front_matter(text)
+    assert list(head) == ["name", "description", "agent", "model"]
+    assert head["model"] == "'Model One 4.5 (copilot)'" and "Model Two" not in text
+    assert text == PROMPT.replace("agent: 'DocRepo sorter'\n", "agent: 'DocRepo sorter'\nmodel: 'Model One 4.5 (copilot)'\n")
+    assert texts(models=MODELS)[PROMPT_FILE] == text
+    assert agent_files.sort_prompt(["  Model Two  "]).count("model: 'Model Two'\n") == 1  # stripped
+
+
+@pytest.mark.parametrize("models, model", [
+    (["Model's one"], None),  # a quote would end its value
+    (["Model one\nagent: other"], None),  # a line break would add a line
+    (["Model [one]", "Model Two"], "'Model Two'"),  # the first that's plain
+    (["Model, one"], None),
+])
+def test_a_model_id_that_isnt_plain_is_left_out(models, model):
+    head = front_matter(agent_files.sort_prompt(models))
+    assert head.get("model") == model
+    assert list(head)[:3] == ["name", "description", "agent"] and len(head) == 3 + (model is not None)
+
+
+def test_only_the_prompt_file_changes_with_the_models():
+    with_models, without = texts(models=MODELS), texts()
+    assert [n for n in with_models if with_models[n] != without[n]] == [PROMPT_FILE]
 
 
 # ---- the workspace with Copilot's folder (decision 1201) ----
@@ -277,7 +360,7 @@ def test_with_copilots_folder_the_workspace_has_two_folders_and_the_sorters_two_
     rest = {k: v for k, v in settings.items() if k not in ("files.readonlyExclude",)}
     assert rest == json.loads(WORKSPACE)["settings"] | {"chat.tools.edits.autoApprove": {"**/*": False, **writes}}
     assert list(settings) == ["files.readonlyInclude", "files.readonlyExclude", "chat.tools.edits.autoApprove", "files.exclude",
-                              "chat.useAgentsMdFile", "github.copilot.chat.cli.customAgents.enabled"]
+                              "chat.useAgentsMdFile", "chat.promptFiles", "github.copilot.chat.cli.customAgents.enabled"]
     assert agent_files.workspace_text(FOLDER).endswith("}\n")
 
 
@@ -318,10 +401,15 @@ def test_only_the_workspace_changes_with_copilots_folder():
 
 def test_copilots_folder_comes_from_settings(data_root, fs, tmp_path):
     assert agent_files.copilot_folder_of(data_root) is None  # no settings.json: the defaults
+    assert agent_files.settings_of(data_root) == (None, [])
     Settings(copilot_folder=str(tmp_path / "Copilot")).save(fs, data_root)
     assert agent_files.copilot_folder_of(data_root) == str(tmp_path / "Copilot")
+    assert agent_files.settings_of(data_root) == (str(tmp_path / "Copilot"), [])
+    Settings(copilot_folder=str(tmp_path / "Copilot"), meeting_agents_models=MODELS).save(fs, data_root)
+    assert agent_files.settings_of(data_root) == (str(tmp_path / "Copilot"), MODELS)  # release 5.285
     (data_root / "Config" / "settings.json").write_text("{not json", encoding="utf-8")
     assert agent_files.copilot_folder_of(data_root) is None  # unreadable: none, as the other pages read theirs
+    assert agent_files.settings_of(data_root) == (None, [])
 
 
 def test_written_exactly_then_not_again(data_root, fs):
@@ -365,6 +453,21 @@ def test_a_whole_write_takes_copilots_folder_from_settings(sample_conn, data_roo
     assert not folder.exists()  # named, never written to
 
 
+def test_a_whole_write_takes_the_models_from_settings_and_a_change_rewrites_the_prompt_file(sample_conn, data_root, fs):
+    """Release 5.285 (decision 1378): the prompt file's ``model:`` is the first of Settings' models for the meeting agents,
+    written again when they change."""
+    path = data_root / agent_files.SORT_PROMPT_FILE
+    write_pages(Model(sample_conn), data_root, fs, SAMPLE_AS_OF.date(), SAMPLE_AS_OF)
+    assert path.read_text(encoding="utf-8") == PROMPT
+    Settings(meeting_agents_models=MODELS).save(fs, data_root)
+    write_pages(Model(sample_conn), data_root, fs, SAMPLE_AS_OF.date(), SAMPLE_AS_OF)
+    assert path.read_text(encoding="utf-8") == agent_files.sort_prompt(MODELS)
+    assert front_matter(path.read_text(encoding="utf-8"))["model"] == "'Model One 4.5 (copilot)'"
+    Settings(meeting_agents_models=["Model Two"]).save(fs, data_root)
+    write_pages(Model(sample_conn), data_root, fs, SAMPLE_AS_OF.date(), SAMPLE_AS_OF)
+    assert front_matter(path.read_text(encoding="utf-8"))["model"] == "'Model Two'"
+
+
 # ---- at each start of the app (decision 1171) ----
 class Failing(SafeFS):
     """A SafeFS whose writes fail as a LAN drive that's gone does, naming the path in its error."""
@@ -374,12 +477,15 @@ class Failing(SafeFS):
 
 
 def test_the_start_writes_the_guide_and_the_agents_files(data_root, fs):
-    assert agent_files.write_at_start(fs, data_root) == 9
+    assert agent_files.write_at_start(fs, data_root) == 10  # the guide and nine files, the prompt file one (release 5.285)
     assert agent_guide.path_of(data_root).read_text(encoding="utf-8") == agent_guide.GUIDE
     assert all((data_root / name).exists() for name in texts())
-    assert agent_files.write_at_start(fs, data_root) == 0  # nine small files compared, none written
+    assert agent_files.write_at_start(fs, data_root) == 0  # ten small files compared, none written
     assert agent_files.write_at_start(fs, data_root, FOLDER) == 1  # Copilot's folder named: the workspace again
     assert json.loads((data_root / agent_files.WORKSPACE_FILE).read_text(encoding="utf-8"))["folders"][1]["path"] == FOLDER_POSIX
+    assert agent_files.write_at_start(fs, data_root, FOLDER, models=MODELS) == 1  # the models named: the prompt file again
+    assert (data_root / agent_files.SORT_PROMPT_FILE).read_text(encoding="utf-8") == agent_files.sort_prompt(MODELS)
+    assert agent_files.write_at_start(fs, data_root, FOLDER, models=MODELS) == 0
 
 
 def test_a_failing_write_at_the_start_is_logged_and_never_stops_it(data_root, caplog):
@@ -396,14 +502,14 @@ def test_the_guide_failing_doesnt_stop_the_agents_files(data_root, fs, monkeypat
         raise PermissionError("held open")
 
     monkeypatch.setattr(agent_guide, "write", refuse)
-    assert agent_files.write_at_start(fs, data_root) == 8
+    assert agent_files.write_at_start(fs, data_root) == 9
     assert (data_root / agent_files.WORKSPACE_FILE).exists() and not agent_guide.path_of(data_root).exists()
 
 
 def test_the_app_writes_them_at_each_start_before_the_daily_work():
     """``app.run`` calls ``write_at_start`` before ``app.daily()``, outside any try of its own (the guard is in
-    ``write_at_start``), with Settings' Copilot's folder (release 5.263). Read from app.py's syntax tree, so this test
-    needs no Qt."""
+    ``write_at_start``), with Settings' Copilot's folder (release 5.263) and its models for the meeting agents (release
+    5.285). Read from app.py's syntax tree, so this test needs no Qt."""
     source = Path(agent_files.__file__).with_name("app.py").read_text(encoding="utf-8")
     run = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "run")
     lines: dict[str, int] = {}
@@ -413,4 +519,5 @@ def test_the_app_writes_them_at_each_start_before_the_daily_work():
             lines.setdefault(ast.unparse(stmt.value.func), stmt.lineno)
             calls.setdefault(ast.unparse(stmt.value.func), ast.unparse(stmt.value))
     assert lines["agent_files.write_at_start"] < lines["app.daily"]
-    assert calls["agent_files.write_at_start"] == "agent_files.write_at_start(fs, data_root, settings.copilot_folder)"
+    assert calls["agent_files.write_at_start"] == ("agent_files.write_at_start(fs, data_root, settings.copilot_folder, "
+                                                   "models=settings.meeting_agents_models)")

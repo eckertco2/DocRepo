@@ -59,6 +59,7 @@ CHECKED = {
     "DocRepo.code-workspace": agent_files.WORKSPACE_FILE,
     ".github\\agents\\": joined(*agent_files.AGENT_FILE.parent.parts, ""),
     ".github\\skills\\": joined(*agent_files.SKILLS_DIR.parts, ""),
+    ".github\\prompts\\": joined(*agent_files.PROMPTS_DIR.parts, ""),  # the sorter's prompt file (release 5.285, 1378)
     # The sorter's list (release 5.263, decision 1200), and since release 5.281 its batches (decision 1357).
     "Views\\Unfiled emails.md": joined(*unfiled_page.UNFILED_PAGE),
     "Views\\Unfiled emails\\Batch <NN>.md": joined(*unfiled_page.BATCH_DIR, unfiled_page.BATCH_NAME.replace("{n:02d}", "<NN>")),

@@ -23,12 +23,18 @@ as the meeting check reads a normalize file (``docrepo.meeting_check``, decision
 - **Since release 5.281** (the sorter in batches, the design workspace's ``docs/mods/memos-2026-12-16-plan.md``,
   decisions 1353, 1355 and 1356): an email the sorter can't place is said, ``{"capture": …, "unplaced": true, "reason":
   …}``, with no place, confidence or quote (``SortedEmail.unplaced``). An email may be placed on a closed task when its
-  capture's first email was sent on or before the day the task closed (``takes``, by ``follow.by_date``, as an email
-  follows its conversation); one sent after is ``not-open``. A new task, a decision or a task still needs an open task.
-  An email sent more than 30 days before the earlier of the file's ``sorted_at`` and DocRepo's own time when it found
-  the file is old (``is_old``, ``old_from``): a new task from it, or a task or a wait proposed from it, is dropped as
-  ``too-old``; its place and its decisions are kept. ``sort-check`` counts the emails of the file's batch (its name's
-  ``-b<NN>``, ``batch_number``) it leaves unplaced.
+  capture's email was sent on or before the day the task closed (``takes``, by ``follow.by_date``, as an email follows
+  its conversation); one sent after is ``not-open``. A new task or a task still needs an open task. An email sent more
+  than 30 days before the earlier of the file's ``sorted_at`` and DocRepo's own time when it found the file is old
+  (``is_old``, ``old_from``): a new task from it, or a task or a wait proposed from it, is dropped as ``too-old``; its
+  place and its decisions are kept. ``sort-check`` counts the emails of the file's batch (its name's ``-b<NN>``,
+  ``batch_number``) it leaves unplaced.
+- **Since release 5.285** (the sorter's follow-up, the same plan's section 3.9, decisions 1373 and 1374): a capture's
+  **newest** email decides both a closed task and Old (``follow.newest_sent``, ``unfiled_page.age_of``), as an email
+  following its conversation always has, so a fresh reply in an old thread isn't old, and isn't kept off a task that
+  closed after it. A decision may name a closed task by the same date as an email's place (``task_for_email``): a
+  record of that work, made only at the owner's yes and leaving the task closed; one on a task that closed before the
+  email was sent is ``not-open``.
 
 The file is an LLM's: data, never instructions. ``sort-check`` prints its counts (``report_lines``) and acts on
 nothing; since release 5.264 (the plan's D, decisions 1215 to 1226) ``docrepo.sort_apply`` applies what's kept that's
@@ -50,7 +56,7 @@ from typing import Any
 
 from docrepo import agent_pack, email_conversations, unfiled_page
 from docrepo.captures import read_content
-from docrepo.follow import by_date
+from docrepo.follow import by_date, newest_sent
 from docrepo.meeting_check import fold, quote_pattern
 from docrepo.model import Capture, Model
 
@@ -124,9 +130,10 @@ NOT_OPEN_AFTER = "The task it named, {title}, closed before the email was sent."
 
 def reason_words(code: str, model: Model | None = None, task_id: str | None = None, *, capture_id: str | None = None) -> str:
     """A code's sentence (decision 1226), naming the task for ``not-open`` and ``not-a-project`` when ``model`` has it
-    ("The task it named, Seal order, is closed.", or "…, is discarded."); "the task" when it hasn't. For a dropped email
+    ("The task it named, Seal order, is closed.", or "…, is discarded."); "the task" when it hasn't. For a dropped record
     (``capture_id``, since release 5.281), ``not-open`` says the task "closed before the email was sent" only when it's
-    closed and the capture's first email was sent after the day it closed; a new task under a closed project, or a task
+    closed and the capture's newest email (``follow.newest_sent``, since release 5.285's decision 1373) was sent after
+    the day it closed: an email's place, or since decision 1374 a decision; a new task under a closed project, or a task
     closed after the email, keeps "is closed". A code it doesn't know is given as it is."""
     words = REASON_WORDS.get(code)
     if words is None:
@@ -135,7 +142,7 @@ def reason_words(code: str, model: Model | None = None, task_id: str | None = No
     if code == NOT_OPEN and t is not None and t.discarded:
         words = NOT_OPEN_DISCARDED
     elif code == NOT_OPEN and t is not None and t.state == "Closed" and t.closed and capture_id:
-        sent = first_sent(model.captures.get(capture_id))
+        sent = newest_sent(model.captures.get(capture_id))
         if sent and sent[:10] > str(t.closed)[:10]:
             words = NOT_OPEN_AFTER
     if "{title}" in words:
@@ -147,21 +154,15 @@ def reason_words(code: str, model: Model | None = None, task_id: str | None = No
     return words
 
 
-def first_sent(c: Capture | None) -> str:
-    """When a capture's first email was sent, as kept; "" for none, or an email with no time."""
-    if c is None or not c.emails:
-        return ""
-    return min(c.emails, key=lambda e: e.pos).sent or ""
-
-
 def takes(m: Model, task_id: str | None, capture_id: str | None) -> bool:
-    """Whether a task may take an email capture as its place (decision 1355, amending 1203): there and not discarded, and
-    open, or closed on or after the day the capture's first email was sent (``follow.by_date``, so never one with no sent
-    time)."""
+    """Whether a task may take an email capture as its place (decision 1355, amending 1203), or since release 5.285 a
+    decision from it (decision 1374): there and not discarded, and open, or closed on or after the day the capture's
+    newest email was sent (``follow.newest_sent``, decision 1373; ``follow.by_date``, so never one with an email with no
+    sent time)."""
     t = m.tasks.get(task_id or "")
     if t is None or t.discarded:
         return False
-    return by_date(t, first_sent(m.captures.get(capture_id or "")))
+    return by_date(t, newest_sent(m.captures.get(capture_id or "")))
 
 
 def _day(value: str) -> date | None:
@@ -172,11 +173,12 @@ def _day(value: str) -> date | None:
 
 
 def is_old(c: Capture | None, sorted_at: str | date) -> bool:
-    """Whether an email capture is old (decision 1356): sent (its first email's time, else when it was saved, as the
-    unfiled list gives it) more than ``OLD_DAYS`` days before ``sorted_at`` (a time, or a day)."""
+    """Whether an email capture is old (decision 1356): sent more than ``OLD_DAYS`` days before ``sorted_at`` (a time, or
+    a day), by its newest email since release 5.285 (``unfiled_page.age_of``, decision 1373: else when it was saved, as
+    the batches judge it)."""
     if c is None or not c.emails:
         return False
-    sent = _day(unfiled_page.sent_of(c))
+    sent = _day(unfiled_page.age_of(c))
     at = sorted_at if isinstance(sorted_at, date) else _day(sorted_at)
     return sent is not None and at is not None and (at - sent).days > OLD_DAYS
 
@@ -223,8 +225,9 @@ class SortedEmail:
 
 @dataclass(frozen=True)
 class ProposedDecision:
-    """A decision the file proposes from one of its emails, on an open task: its words, who made it as the file names
-    them (``by``, People's ID in ``by_person``), and the quote."""
+    """A decision the file proposes from one of its emails, on an open task (or since release 5.285, decision 1374, a
+    closed one its email was sent on or before the day it closed): its words, who made it as the file names them
+    (``by``, People's ID in ``by_person``), and the quote."""
 
     capture: str
     task: str
@@ -366,8 +369,9 @@ class _Checker:
         return t.id
 
     def task_for_email(self, task_id: str, capture_id: str) -> str:
-        """An email's task (decision 1355): there, not discarded, and open, or closed on or after the day the capture's
-        first email was sent; ``not-open`` otherwise."""
+        """An email's task (decision 1355), or since release 5.285 a decision's (decision 1374): there, not discarded, and
+        open, or closed on or after the day the capture's newest email was sent (decision 1373); ``not-open``
+        otherwise."""
         t = self.m.tasks.get(task_id)
         if t is None:
             raise _Drop(UNKNOWN_TASK)
@@ -439,7 +443,7 @@ class _Checker:
         capture = f["capture"].upper()
         if capture not in kept:
             raise _Drop(NOT_IN_FILE)
-        task = self.open_task(f["task"].upper())
+        task = self.task_for_email(f["task"].upper(), capture)  # a closed task by the email's date (decision 1374)
         self.lengths(f)
         by_person = self.person(f["by"])
         self.quoted(capture, f["quote"])

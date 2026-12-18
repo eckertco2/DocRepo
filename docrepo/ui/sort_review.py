@@ -175,18 +175,23 @@ def dropped_line(m: Model, found: list[Item]) -> str:
     said = " and ".join(p for p in (f"{d:,} decision{'s' if d != 1 else ''}" if d else "", f"{t:,} task{'s' if t != 1 else ''}" if t else "") if p)
     codes = {x.dropped for x in gone}
     why = ""
-    if len(codes) == 1:
-        reason = sort_file.reason_words(next(iter(codes)) or "", m, gone[0].proposal.get("task") if len(gone) == 1 else None)
+    if len(codes) == 1:  # one record: its task, and its email for "closed before the email was sent" (release 5.285, 1374)
+        one = len(gone) == 1
+        reason = sort_file.reason_words(next(iter(codes)) or "", m, gone[0].proposal.get("task") if one else None,
+                                        capture_id=gone[0].capture if one else None)
         why = f": {reason[:1].lower()}{reason[1:].rstrip('.')}"
     return f"The check dropped {said} on the other tab too{why}."
 
 
 def decision_line(m: Model, x: Item, task_id: str, waiting: bool) -> str:
-    """A decision's grey line (board 3): "by Dana Reyes · on Pump P-101 seal trial · from Dana Reyes's email of Wed 16:20"."""
+    """A decision's grey line (board 3): "by Dana Reyes · on Pump P-101 seal trial · from Dana Reyes's email of Wed 16:20";
+    "on Seal order (closed)" for a closed task, as ``proposal_words`` marks an email's (release 5.285, decision 1374)."""
     by = x.proposal.get("by", "")
     if x.proposal.get("by_person") in m.people:
         by = m.people[x.proposal["by_person"]].name
-    return " · ".join(p for p in (f"by {by}" if by else "", f"on {_title(m, task_id)}", _from(m, x), "its email isn't filed yet" if waiting else "") if p)
+    t = m.tasks.get(task_id)
+    on = f"on {_title(m, task_id)}" + (" (closed)" if t is not None and t.state == "Closed" else "")
+    return " · ".join(p for p in (f"by {by}" if by else "", on, _from(m, x), "its email isn't filed yet" if waiting else "") if p)
 
 
 def task_line(m: Model, x: Item, task_id: str, kind: str, waiting: bool) -> str:

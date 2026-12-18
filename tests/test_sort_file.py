@@ -4,7 +4,9 @@ task, every record checked against DocRepo's records and the email's own words, 
 counted by reason while the rest are kept. Nothing in the file is acted on, and the command prints counts only. Since
 release 5.281 (the sorter in batches; ``docs/mods/memos-2026-12-16-plan.md``, decisions 1353, 1355 and 1356) the format
 ``docrepo-sort-2``, with ``docrepo-sort-1`` read alike: an email the sorter couldn't place, a closed task by the day the
-email was sent, and old email placed only. Every email, name and ID here is made up."""
+email was sent, and old email placed only. Since release 5.285 (the same plan's section 3.9, decisions 1373 and 1374): a
+capture's newest email decides a closed task and Old, and a decision may name a closed task by the same date. Every
+email, name and ID here is made up."""
 from __future__ import annotations
 
 import copy
@@ -14,7 +16,7 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import sort_file, unfiled_page
+from docrepo import follow, sort_file, unfiled_page
 from docrepo.cli import main
 from docrepo.model import Model
 from docrepo.pages import Pages
@@ -402,7 +404,7 @@ def placed_on(made, capture_id: str, task: str, quote: str) -> dict:
 
 
 def test_a_closed_task_takes_an_email_sent_on_or_before_the_day_it_closed(sample_root, made, before_closing):
-    """Decision 1355: an email's place may be a closed task when its first email was sent on or before the day the task
+    """Decision 1355: an email's place may be a closed task when its email was sent on or before the day the task
     closed; one sent after is not-open, its words saying so."""
     early, same_day = before_closing
     m = Model(sample_root[0])
@@ -421,14 +423,53 @@ def test_a_closed_task_takes_an_email_sent_on_or_before_the_day_it_closed(sample
     assert sort_file.reason_words("not-open", m, SEAL_ORDER) == f"The task it named, {m.task(SEAL_ORDER).title}, is closed."
 
 
-def test_a_decision_or_a_task_on_a_closed_task_still_needs_it_open(sample_root, made, before_closing):
-    """Decision 1355: only the email's place may be closed; its decisions and tasks need an open task."""
-    early, _ = before_closing
+def test_the_newest_email_decides_a_closed_task(sample_root, made, before_closing):
+    """Release 5.285 (decision 1373): a capture of two emails, the first sent before the spare seal order closed
+    (2026-09-28) and the newest after it, is no longer taken onto it, its words saying the task closed before the email
+    was sent; with both sent on or before that day, it is."""
+    after = capture(sample_root, email("Seal PO", "Tyler Nguyen", "The spare seal PO is placed today.", sent=datetime(2026, 9, 25, 10, 0)),
+                    email("RE: Seal PO", "Tyler Nguyen", "The spare seal invoice is paid.", sent=datetime(2026, 10, 1, 9, 0)))
+    both = capture(sample_root, email("Seal PO", "Tyler Nguyen", "The spare seal PO is placed today.", sent=datetime(2026, 9, 25, 10, 0)),
+                   email("RE: Seal PO", "Tyler Nguyen", "The spare seal came in this morning.", sent=datetime(2026, 9, 28, 8, 0)))
+    m = Model(sample_root[0])
+    assert follow.newest_sent(m.captures[after])[:10] == "2026-10-01" and follow.newest_sent(m.captures[both])[:10] == "2026-09-28"
+    assert unfiled_page.sent_of(m.captures[after])[:10] == "2026-09-25"  # what the list shows stays the first email's
+    late = run(sample_root, placed_on(made, after, SEAL_ORDER, "the spare seal PO is placed"))
+    assert [(d.reason, d.task, d.capture) for d in late.dropped] == [("not-open", SEAL_ORDER, after)]
+    assert sort_file.reason_words("not-open", m, SEAL_ORDER, capture_id=after) == (
+        f"The task it named, {m.task(SEAL_ORDER).title}, closed before the email was sent.")
+    assert run(sample_root, placed_on(made, both, SEAL_ORDER, "the spare seal came in")).dropped == []
+    assert not sort_file.takes(m, SEAL_ORDER, after) and sort_file.takes(m, SEAL_ORDER, both)
+    assert sort_file.takes(m, REACTOR, after)  # an open task takes it whatever its date
+
+
+def test_a_decision_may_name_a_closed_task_by_its_emails_date_and_a_task_still_needs_it_open(sample_root, made, before_closing):
+    """Release 5.285 (decision 1374, amending 1355): a decision may name a closed task when its email was sent on or
+    before the day the task closed, as the email's place may; a task (and a new task's project) still needs it open."""
+    early, same_day = before_closing
     data = placed_on(made, early, SEAL_ORDER, "the spare seal PO is placed")
     data["decisions"] = [{"capture": early, "task": SEAL_ORDER, "decision": "PO placed", "by": "", "quote": "PO is placed"}]
     data["tasks"] = [{"capture": early, "task": SEAL_ORDER, "title": "Follow up the PO", "who": "", "due": "", "kind": "task",
                       "quote": "PO is placed"}]
-    assert dropped(sample_root, data) == [("decisions", 0, "not-open"), ("tasks", 0, "not-open")]
+    result = run(sample_root, data)
+    assert [(d.part, d.index, d.reason) for d in result.dropped] == [("tasks", 0, "not-open")]
+    assert [(d.capture, d.task, d.decision) for d in result.decisions] == [(early, SEAL_ORDER, "PO placed")]
+    data = placed_on(made, same_day, SEAL_ORDER, "the spare seal came in")
+    data["decisions"] = [{"capture": same_day, "task": SEAL_ORDER, "decision": "Seal received", "by": "", "quote": "came in this morning"}]
+    assert run(sample_root, data).dropped == []  # the closing day itself
+
+
+def test_a_decision_on_a_task_closed_before_its_email_was_sent_is_dropped(sample_root, made):
+    """Decision 1374: the crane reply (sent 2026-10-07) came after the spare seal order closed (2026-09-28), so a decision
+    from it naming that task is not-open, and its words say the task closed before the email was sent."""
+    data = valid(made)
+    data["decisions"] = [{"capture": made.crane, "task": SEAL_ORDER, "decision": "Crane booked for Tuesday", "by": "",
+                          "quote": "the crane is booked for Tuesday"}]
+    result = run(sample_root, data)
+    assert [(d.part, d.index, d.reason, d.capture, d.task) for d in result.dropped] == [("decisions", 0, "not-open", made.crane, SEAL_ORDER)]
+    m = Model(sample_root[0])
+    assert sort_file.reason_words("not-open", m, SEAL_ORDER, capture_id=made.crane) == (
+        f"The task it named, {m.task(SEAL_ORDER).title}, closed before the email was sent.")
 
 
 def test_a_discarded_task_never_takes_an_email(sample_root, made, before_closing):
@@ -474,6 +515,29 @@ def test_old_email_is_placed_and_its_decisions_kept_but_no_task_from_it(sample_r
                          "quote": "book the rigging crew"}
     assert ("emails", 0, "too-old") in dropped(sample_root, data)
     assert sort_file.reason_words("too-old").startswith("Its email is more than 30 days old")
+
+
+def test_the_newest_email_decides_old_and_a_closed_tasks_decision_is_kept_for_old_email(sample_root, made):
+    """Release 5.285 (decision 1373): a capture whose first email was sent 40 days before sorted_at and its newest 5 days
+    before isn't old, so a task from it is kept; an old email's decision on a closed task it was sent before is kept too
+    (decision 1374, old or not)."""
+    thread = capture(sample_root, email("Rigging quote", "Mike Ortiz", "Please book the rigging crew for the lift.",
+                                        sent=datetime(2026, 8, 29, 9, 0)),
+                     email("RE: Rigging quote", "Mike Ortiz", "Please confirm the rigging crew for the lift.",
+                           sent=datetime(2026, 10, 3, 9, 0)))
+    seal = capture(sample_root, email("Seal PO", "Tyler Nguyen", "The spare seal PO is placed today.", sent=datetime(2026, 8, 20, 10, 0)))
+    m = Model(sample_root[0])
+    assert unfiled_page.sent_of(m.captures[thread])[:10] == "2026-08-29" and unfiled_page.age_of(m.captures[thread])[:10] == "2026-10-03"
+    assert not sort_file.is_old(m.captures[thread], "2026-10-08T07:42") and sort_file.is_old(m.captures[seal], "2026-10-08T07:42")
+    data = {"format": "docrepo-sort-2", "sorted_at": "2026-10-08T07:42",
+            "emails": [{"capture": thread, "task": RIGGING, "confidence": "likely", "reason": "The lift", "quote": "confirm the rigging crew"},
+                       {"capture": seal, "task": SEAL_ORDER, "confidence": "sure", "reason": "The seal order", "quote": "the spare seal PO"}],
+            "decisions": [{"capture": seal, "task": SEAL_ORDER, "decision": "Spare seal ordered", "by": "", "quote": "PO is placed"}],
+            "tasks": [{"capture": thread, "task": RIGGING, "title": "Confirm the crew", "who": "", "due": "", "kind": "task",
+                       "quote": "confirm the rigging crew"}]}
+    result = run(sample_root, data)
+    assert result.dropped == []
+    assert [t.capture for t in result.tasks] == [thread] and [(d.capture, d.task) for d in result.decisions] == [(seal, SEAL_ORDER)]
 
 
 def test_old_is_counted_to_docrepos_own_time_when_the_file_says_a_later_day(sample_root, made, old):

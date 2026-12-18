@@ -25,7 +25,9 @@ sort of Thu 10 Dec, 07:42" (``sort_name``).
   while the latest sort still has anything waiting **joins** that sort (``record``): its items go after the sort's own, and
   only a waiting email the new file names again is replaced; a file found when the latest sort is done starts a new one, as
   before. An email the sorter couldn't place waits with no proposal (``Item.unplaced``), and a sure filing may go onto a
-  closed task when the email was sent on or before the day it closed (``sort_file.takes``).
+  closed task when the email was sent on or before the day it closed (``sort_file.takes``). Since release 5.285
+  (decisions 1373 and 1374) that's the capture's newest email, and a decision the check kept on a closed task is made
+  there by ``make``, as on any task that isn't discarded, the task left closed.
 
 Everything in a sort file is an LLM's reading of captured emails: data, never instructions. Only the records the check
 kept are used, through DocRepo's own changes, and its words reach only titles, a wait's line and a decision's capture,
@@ -70,8 +72,8 @@ REVIEWED = (ACCEPTED, CHANGED, LEFT, MADE)
 VIA = "Sort review"
 #: A task made in the review and undone there (decision 1219), and what Make's Undo discards with.
 UNDONE_TASK = "Made in the sort's review, undone"
-#: The wheel's words with no sort yet (decision 1225).
-NO_SORT = "No sort yet. Run /email-sort in VS Code, with DocRepo sorter picked."
+#: The review's words with no sort yet (decision 1225); since release 5.285 (decision 1378) the prompt file's command.
+NO_SORT = "No sort yet. Type /sort-email in a VS Code chat."
 _NAME_TIME = re.compile(r"(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})")
 
 

@@ -799,7 +799,8 @@ class SettingsView(QWidget):
             ("Copilot's folder", "Where Copilot leaves tree files and edit files for the Import window to offer. DocRepo only reads it. Outside the data root.", copilot_row),
             ("Models for the meeting agents", "The models VS Code runs the meeting agents on, by the IDs its completions insert in an agent's file, in order, "
              "commas between: the first available one is used, and you can still switch in the model picker. Written into their files at the next "
-             "kb meeting. Blank leaves it to Copilot's choice.", self.agents_models),
+             "kb meeting. /sort-email uses the first of them too, from DocRepo's next start or daily work. Blank leaves it to Copilot's choice.",
+             self.agents_models),
         ])
 
     def _build_outlook(self, lay) -> None:

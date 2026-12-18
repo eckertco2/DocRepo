@@ -849,6 +849,7 @@ def write_pages(
     if task_ids is None:
         written += agent_guide.write(fs, data_root)
         # The workspace, the reader and sorter agents and their skills (releases 5.261 and 5.263), the workspace with
-        # Settings' Copilot's folder (decision 1201).
-        written += len(agent_files.write(fs, data_root, agent_files.copilot_folder_of(data_root)))
+        # Settings' Copilot's folder (decision 1201), and the sorter's prompt file with Settings' models (5.285, 1378).
+        folder, models = agent_files.settings_of(data_root)
+        written += len(agent_files.write(fs, data_root, folder, models=models))
     return written
