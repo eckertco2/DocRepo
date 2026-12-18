@@ -296,8 +296,9 @@ def test_each_page_has_its_commands():
     assert 'href="tmail:T9"' in ws.page_commands("T9", "emails")
     meetings = plain(ws.page_commands("T9", "meetings"))
     assert meetings == "Discussion or meeting"
-    assert plain(ws.page_commands("T9", "meetings", meeting=True)).split() == ["Add", "summary…", "Add", "transcript…", "Discussion",
-                                                                               "or", "meeting"]
+    assert plain(ws.page_commands("T9", "meetings", meeting=True)).split() == ["Add", "summary…", "Add", "transcript…", "Prepare",
+                                                                               "for", "Copilot…", "Discussion", "or", "meeting"]
+    assert 'href="prepare:T9"' in ws.page_commands("T9", "meetings", meeting=True)  # release 5.287, decision 1258
     assert 'href="copydecisions:T9"' in ws.page_commands("T9", "decisions") and ws.page_commands("T9", "files") == ""
 
 

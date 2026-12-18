@@ -540,6 +540,17 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         pack.clean = "kept"
 
 
+def _normalize_for(settings: Settings, meeting_id: str, transcript: str) -> bool:
+    """Whether meeting-normalize's waiting file is for ``transcript`` (release 5.287): it names it, case aside, or names
+    none, or can't be read, so the confirmation's own check says what's wrong with it."""
+    try:
+        text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+    except PackError:
+        return True
+    named = meeting_check.transcript_named(text) if text is not None else None
+    return named is None or named.casefold() == transcript.casefold()
+
+
 def _questions(settings: Settings, model: Model, meeting_id: str, said: Said) -> dict[str, meeting_check.Question]:
     """meeting-normalize's questions, by ID, read again from its file in Copilot's folder and checked as ``--check``
     checks them: only those no problem stopped. None when the file is gone, can't be read or can't be used."""
@@ -650,9 +661,11 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     _answers(pack, fs, data_root, settings, model, said, when)
     if said is not None and settings.copilot_folder:
         waiting = meeting_check.normalize_path(settings.copilot_folder, meeting_id).is_file()
-        # No confirmation of this transcript is kept, or the one kept is of an earlier file (release 5.286).
-        pack.normalize_waiting = waiting and (not pack.confirmed_at or _normalize_since(settings, meeting_id,
-                                                                                         pack.confirmed_source))
+        # The file waiting is for this transcript (release 5.287: one written for another isn't offered to confirm, as
+        # confirming it would move the pack back to that one), and no confirmation of this transcript is kept, or the
+        # one kept is of an earlier file (release 5.286).
+        pack.normalize_waiting = (waiting and _normalize_for(settings, meeting_id, said.name)
+                                  and (not pack.confirmed_at or _normalize_since(settings, meeting_id, pack.confirmed_source)))
     if settings.copilot_folder:
         from docrepo import meeting_record  # it reads this module's files
 

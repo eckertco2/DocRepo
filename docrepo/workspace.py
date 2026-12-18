@@ -47,7 +47,7 @@ from docrepo import (decisions, edits, email_conversations, items, key_dates, la
 from docrepo.config import Settings
 from docrepo.dates import days_words, long_date, short, stamp, to_date
 from docrepo.db import transaction
-from docrepo.detail import Pages, esc, link
+from docrepo.detail import PREPARE, PREPARE_TIP, Pages, esc, link
 from docrepo.file_rows import dated_name, type_name
 from docrepo.model import Model
 from docrepo.overview import file_type
@@ -731,8 +731,8 @@ def whose_chip(m: Model, task_id: str, picked: str, words: list[str]) -> str:
 
 def page_commands(picked: str, page: str, meeting: bool = False) -> str:
     """A page's commands at its top right (release 5.275, decision 1317; Resources' sections' before it): Emails' New
-    T-mail, Meetings' Discussion or meeting (release 5.170) with a meeting's Add summary… and Add transcript… before it,
-    and Decisions' Copy. "" for a page with none."""
+    T-mail, Meetings' Discussion or meeting (release 5.170) with a meeting's Add summary…, Add transcript… and Prepare for
+    Copilot… (release 5.287, decision 1258) before it, and Decisions' Copy. "" for a page with none."""
     if page == "emails":
         return link(f"tmail:{picked}", "New T-mail", "A new email in Outlook, tagged for the task")
     if page == "meetings":
@@ -740,7 +740,7 @@ def page_commands(picked: str, page: str, meeting: bool = False) -> str:
         if meeting:
             out = (link(f"addsummary:{picked}", "Add summary…", "Paste the summary: a Zoom AI summary, or one made later") + " &nbsp;"
                    + link(f"addtranscript:{picked}", "Add transcript…", "Paste the transcript: kept whole as a file of the meeting's")
-                   + " &nbsp;" + out)
+                   + " &nbsp;" + link(f"prepare:{picked}", PREPARE, PREPARE_TIP) + " &nbsp;" + out)
         return out
     if page == "decisions":
         return link(f"copydecisions:{picked}", "Copy", "Copy the decision register")

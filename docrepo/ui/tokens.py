@@ -722,6 +722,35 @@ QFrame#sortRow[done="true"] QLabel { color: $text3; }
 QFrame#sortDone { background: $head; border: none; border-radius: ${radius_s}px; }
 QWidget#sortList { background: $content; }
 QScrollArea#sortScroll { background: $content; border: none; }
+/* release 5.287 (the design workspace's meeting-prepare-plan.md, decisions 1258 to 1261), lane D: Prepare for Copilot, a small
+   dialog of radio cards (a transcript, the record's tier), the one picked on the accent's tint with an accent edge; then its
+   result: the pack's folder in a sunken box, its counts, the next step on the sunken ground. A radio's ring is 16 px, round. */
+QDialog#prepare, QWidget#prepPage { background: $content; }
+QWidget#prepFoot { background: $content; border: none; border-top: 1px solid $stroke; }
+QLabel#prepTitle { color: $text; font-size: ${subtitle}pt; font-weight: 600; }
+QLabel#prepLead, QLabel#prepUnder { color: $text2; }
+QLabel#prepGroup { color: $text2; font-size: ${caption}pt; font-weight: 600; }
+QFrame#prepOption { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; }
+QFrame#prepOption[picked="true"] { background: $selected; border-color: $accent; }
+QFrame#prepOption QLabel, QFrame#prepOption QRadioButton { background: transparent; }
+QLabel#prepName { color: $text; }
+QFrame#prepOption[picked="true"] QLabel#prepName { font-weight: 600; }
+QLabel#prepWhat { color: $text2; font-size: ${caption}pt; }
+QRadioButton#prepRadio { spacing: 0; }
+QRadioButton#prepRadio::indicator { width: 14px; height: 14px; border: 1px solid $control; border-radius: 8px; background: $content; }
+QRadioButton#prepRadio::indicator:hover { border-color: $text2; }
+QRadioButton#prepRadio::indicator:checked { border: 1px solid $accent_fill;
+    background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5, stop: 0 $on_accent, stop: 0.36 $on_accent,
+        stop: 0.44 $accent_fill, stop: 1 $accent_fill); }
+QFrame#prepOption[focused="true"] { border: 2px solid $accent; }  /* reached by Tab or an arrow key */
+QFrame#prepPathBox { background: $sunken; border: none; border-radius: ${radius}px; }
+QLabel#prepPath { background: transparent; color: $text; font-family: 'Cascadia Mono', 'Consolas'; font-size: ${caption}pt; }
+QLabel#prepKey { color: $text3; }
+QLabel#prepValue { color: $text; }
+QLabel#prepRemark { color: $text2; font-size: ${caption}pt; }
+QFrame#prepNext { background: $sunken; border: none; border-radius: ${radius}px; }
+QFrame#prepNext QLabel { background: transparent; color: $text; }
+QFrame#prepNext QLabel#prepArrow { color: $accent; font-weight: 600; }
 /* release 5.268 (the design workspace's notes-tasks-plan.md, release E, decisions 1300 to 1305), lane D: the capture window's
    top line. The type switch draws its own track and segments (ui/type_switch.py); the task box is a field, its accent edge
    when it has the cursor, with the chain picked as crumbs in it, a task to make dashed; its list is the # list's. */
@@ -953,6 +982,7 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 .grid { margin-top: 16px; }
 .pill { background-color: $sunken; }
 .cmd { color: $text2; font-size: ${caption}pt; }
+.cmdgo { color: $accent; font-size: ${caption}pt; font-weight: 600; }  /* release 5.287: Prepare for Copilot…, a head's lead command */
 .tile { border-top: 1px solid $stroke; padding-top: 6px; padding-bottom: 6px; }
 /* release 5.186 (lane C): the notes' days, and the other pages' soft panels */
 .anday { color: $text3; font-size: ${label}pt; font-weight: 600; margin-top: 16px; margin-bottom: 4px; }

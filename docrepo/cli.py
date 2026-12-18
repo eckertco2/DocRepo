@@ -539,8 +539,9 @@ def _within_ten(lines: list[str], next_line: str) -> list[str]:
 def _meeting_next(pack: Pack, settings: Settings) -> str:
     """The one next step for a meeting's run (release 5.283, decision 1371), from what's waiting: always the step that's
     needed, a command that checks before it acts rather than a check of its own, and a chat's prompt file
-    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered."""
-    from docrepo import meeting_pack
+    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered. Prepare for Copilot shows
+    these same words (release 5.287, ``meeting_prepare.next_step``)."""
+    from docrepo import agent_pack, meeting_pack
 
     m = pack.meeting
     if not settings.copilot_folder:
@@ -554,7 +555,7 @@ def _meeting_next(pack: Pack, settings: Settings) -> str:
     if pack.confirmed_at:
         return (f"Next: in a new chat, /meeting-extract {m} (or pick the meeting-extract agent); then, in another, "
                 f"/meeting-reconcile {m}.")
-    workspace = pack.folder.parents[1] / "Agent.code-workspace"
+    workspace = agent_pack.workspace_file(pack.folder.parents[3])
     agent = "meeting-reconcile" if pack.mode == meeting_pack.NOTES_ONLY else "meeting-normalize"
     return f"Next: in VS Code, open {workspace}, and in a new chat, /{agent} {m} (or pick the {agent} agent)."
 
