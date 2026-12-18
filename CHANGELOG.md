@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.291, waiting to be merged and pushed (decision 1041): a fix to Notes ⋯ → Show what DocRepo added in a work window. No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.291.
+
+| Release | Date | What |
+|---|---|---|
+| 5.291 | 2026-12-18 | Show what DocRepo added works from every notes pane (the owner's report of 2026-12-18): in a work window showing a project's notes, or a parent's read in place, Notes ⋯ → Show what DocRepo added moved its tick and did nothing else, since the menu's handler stopped where no one page is open to edit, as it does for a page's own commands (fold, Page history). It's one setting for every page (release 5.201, decision 895), so it's now handled before that stop: kept, and every open notes page, All notes and work window drawn again, from any pane. `docrepo/ui/lists/notes_pages.py`; `tests/test_notes_switch_ui.py`. |
+
 ## Third train of 2026-12-18
 
 Release 5.285 alone, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Yes, ship it", relayed by Remote sessions setup), after the second train of 2026-12-18 (5.283 and 5.284): the sorter's follow-up, the owner's answers on the sorter of 2026-12-18 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, sections 3.8 and 3.9: an email capture's newest email decides a closed task and Old, a decision may go onto a closed task by the email's date, and `/sort-email` as one command). A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.285.
