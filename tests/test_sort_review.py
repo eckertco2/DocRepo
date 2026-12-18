@@ -2,7 +2,9 @@
 ``docs/mods/email-intake-plan.md``, decisions 1219 to 1225): the steps a found sort runs and the toast after them, with
 Undo and Review; the Unfiled band; the review window's emails (Enter, typing and picking, a new task, Delete, Space, F2,
 Ctrl+Z), its decisions and tasks (ticks, a wait with no Who, Make and its Undo), its Done screen and No sort yet; a filed
-email's page; and the Execution wheel's Review the sort. Every email, name and ID here is made up."""
+email's page; and the Execution wheel's Review the sort. Since release 5.281 (the sorter in batches; the design workspace's
+``docs/mods/memos-2026-12-16-plan.md``, decisions 1353 and 1354): NOT PLACED, a joined sort's title counting its files,
+and the unfiled list written when the window closes after a leave. Every email, name and ID here is made up."""
 from __future__ import annotations
 
 import os
@@ -182,6 +184,31 @@ def test_f2_retypes_the_new_task_s_title(world):
     key(review.body, Qt.Key.Key_Return)
     item = sort_apply.get_item(world.conn, f.sort, "email", 2)
     assert item.state == "changed" and world.ctx.model().task(item.made).title == "Pump trial, old seals"
+
+
+def test_a_redraw_builds_again_only_the_rows_that_change(world):
+    """Release 5.281's fixes: after Enter, the email rows still waiting are the same rows, left where they were; a row that
+    held F2's editor is built afresh; Ctrl+Z brings the email's row back."""
+    m = world.made
+    text = sort_text(m, emails=[
+        {"capture": m.crane, "task": RIGGING, "confidence": "likely", "reason": "The crane booking", "quote": "the crane is booked for Tuesday"},
+        {"capture": m.seals, "project": REACTOR, "new_task": "Pump trial on the old seals", "confidence": "likely", "reason": "Seals",
+         "quote": "keep running on the old seals until Thursday"}], decisions=[], tasks=[])
+    f = found(world, text)
+    review = review_open(world)
+    crane, seals = review.rows
+    key(review.body, Qt.Key.Key_Return)  # the crane email filed on the rigging plan
+    assert sort_apply.get_item(world.conn, f.sort, "email", 0).state == "accepted"
+    assert review.rows == [seals] and review.body_lay.indexOf(seals) > 0
+    key(review.body, Qt.Key.Key_F2)
+    key(review.editing, Qt.Key.Key_Escape)
+    [again] = review.rows
+    assert again is not seals and review.editing is None and "Pump trial on the old seals" in texts(review.body)
+    key(review.body, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert [r.key for r in review.rows] == [("email", 0), ("email", 1)] and review.rows[1] is again
+    QApplication.processEvents()  # a row put in the list is shown by a posted event
+    assert not any(isinstance(w, sort_review._Row) and w.isHidden() for w in review.body.findChildren(QFrame)
+                   if review.body_lay.indexOf(w) >= 0)
 
 
 def test_typing_opens_the_hash_list_and_a_pick_files_it_there(world):
@@ -400,3 +427,66 @@ def test_a_proposal_moves_onto_a_closed_task(world):
     review.make_ticked()
     item = sort_apply.get_item(world.conn, f.sort, "decision", 0)
     assert item.state == "made" and item.changes["task"] == FAN_GEARBOX
+
+
+# ---- the sorter in batches (release 5.281) ----
+def test_an_email_not_placed_is_listed_before_the_check_dropped(world):
+    """Decision 1353: NOT PLACED, before THE CHECK DROPPED, "No proposal" and the sorter's reason; Enter says to type."""
+    text = sort_text(world.made, emails=[
+        {"capture": world.made.news, "unplaced": True, "reason": "No thread or task it fits"},
+        {"capture": world.made.seals, "task": REACTOR, "confidence": "likely", "reason": "Seals", "quote": "words it never said"}],
+        decisions=[], tasks=[])
+    f = found(world, text)
+    review = review_open(world)
+    words = texts(review.body)
+    assert "NOT PLACED · 1" in words and "THE CHECK DROPPED · 1" in words
+    assert words.index("NOT PLACED · 1") < words.index("THE CHECK DROPPED · 1")
+    assert "The sorter couldn't place it: No thread or task it fits" in words and words.count("No proposal") == 2
+    key(review.body, Qt.Key.Key_Return)
+    assert review.toast.label.text().startswith("The sorter couldn't place this one, so it has no proposal")
+    assert sort_apply.get_item(world.conn, f.sort, "email", 0).state == "waiting"
+    key(review.body, None, text="i")
+    review.picker.search.setText("Installation")
+    review.picker.pick(INSTALLATION)
+    assert sort_apply.get_item(world.conn, f.sort, "email", 0).state == "changed"
+    assert world.ctx.model().captures[world.made.news].filed_to == INSTALLATION
+
+
+def test_a_joined_sort_s_title_counts_its_files(world):
+    """Decision 1354: a second file found while the sort waits joins it, and the title says so."""
+    first = found(world)
+    second = found(world, sort_text(world.made, emails=[], decisions=[], tasks=[]), name="email-sort-2026-10-08-0800-b02.json")
+    assert second.sort == first.sort
+    review = review_open(world)
+    assert review.title.text() == "The sort of Thu 8 Oct, 07:42, and 1 more file"
+    assert review.line.text() == "3 emails sorted. When they came in, DocRepo filed the 1 sure one and put aside 1 sure as not work."
+
+
+def test_the_unfiled_list_is_written_when_the_review_closes_after_a_leave(world):
+    from docrepo import unfiled_page
+
+    f = found(world)
+    page = world.root.joinpath(*unfiled_page.UNFILED_PAGE)
+    assert "1 waiting in the review, 0 left by you." in page.read_text(encoding="utf-8")
+    review = review_open(world)
+    key(review.body, Qt.Key.Key_Delete)
+    assert sort_apply.get_item(world.conn, f.sort, "email", 2).state == "left"
+    review.close()
+    assert "0 waiting in the review, 1 left by you." in page.read_text(encoding="utf-8")
+
+
+def test_a_proposal_onto_a_closed_task_says_so_and_enter_files_it(world):
+    """Decision 1355: the seals email was sent 2026-10-06, so a task closed on 2026-10-07 may take it."""
+    world.conn.execute("UPDATE tasks SET state = 'Closed', closed = '2026-10-07' WHERE id = ?", (INSTALLATION,))
+    world.conn.commit()
+    text = sort_text(world.made, emails=[{"capture": world.made.seals, "task": INSTALLATION, "confidence": "likely",
+                                          "reason": "The install", "quote": "the replacement seals ship Thursday"}],
+                     decisions=[], tasks=[])
+    f = found(world, text)
+    review = review_open(world)
+    title = world.ctx.model().task(INSTALLATION).title
+    assert f"{title} (closed)" in texts(review.body)
+    key(review.body, Qt.Key.Key_Return)
+    assert sort_apply.get_item(world.conn, f.sort, "email", 0).state == "accepted"
+    m = world.ctx.model()
+    assert m.captures[world.made.seals].filed_to == INSTALLATION and m.task(INSTALLATION).state == "Closed"

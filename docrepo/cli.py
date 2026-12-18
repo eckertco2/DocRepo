@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from docrepo import (__version__, backup, capacity, db, diagnose, hotkey, intake_try, outlook, prompts, search, sort_file,
-                     tagged, tree_files, turns)
+                     tagged, tree_files, turns, unfiled_page)
 from docrepo.config import (
     SETTINGS_FILE,
     Settings,
@@ -804,7 +804,9 @@ def cmd_sort_check(args: argparse.Namespace) -> int:
         except OSError as e:
             print(f"Can't read {args.file}: {e.strerror or type(e).__name__}", file=sys.stderr)
             return 1
-        result = sort_file.check(Model(conn), root, text)
+        n = sort_file.batch_number(Path(args.file).name)
+        batch = unfiled_page.batch_captures(conn, n) if n is not None else None
+        result = sort_file.check(Model(conn), root, text, found_at=datetime.now(), batch=batch)
     log.info("sort-check: %s; %d emails, %d decisions and %d tasks kept, %d dropped", result.failed or "read",
              len(result.emails), len(result.decisions), len(result.tasks), len(result.dropped))
     _utf8_stdout()

@@ -26,7 +26,7 @@ from docrepo.safe_fs import SafeFS
 log = logging.getLogger(__name__)
 
 DB_FILE = Path("System") / "docs.db"
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 37
 #: How long, in seconds, a statement waits for docs.db while another connection holds it (SQLite's busy timeout, release
 #: 5.102) before it gives up with "database is locked". A backup's copy holds it for as long as the copy takes. Python's
 #: own default is 5 seconds.
@@ -866,6 +866,35 @@ CREATE TABLE follows (
     PRIMARY KEY (capture, at)
 );
 CREATE INDEX follows_capture ON follows (capture);
+""",
+    37: """
+-- The sorter in batches (release 5.281, the design workspace's docs/mods/memos-2026-12-16-plan.md, decision 1354): each
+-- sort file DocRepo found in Copilot's folder, the sort it went to (a file found while the latest sort still has anything
+-- waiting joins that sort), its name as kept in Imports, its text's digest (unique, so a file is applied once), the
+-- file's sorted_at, when it was found and the check's code when it failed. Every sort's own file is copied in as its first
+-- row. Written only by docrepo.sort_apply.
+CREATE TABLE sort_files (
+    id        INTEGER PRIMARY KEY,
+    sort      INTEGER REFERENCES sorts(id),
+    file      TEXT,
+    digest    TEXT NOT NULL UNIQUE,
+    sorted_at TEXT,
+    found     TEXT,
+    failed    TEXT
+);
+CREATE INDEX sort_files_sort ON sort_files (sort);
+INSERT INTO sort_files (sort, file, digest, sorted_at, found, failed)
+    SELECT id, file, digest, sorted_at, found, failed FROM sorts ORDER BY id;
+-- The batch each unfiled email to sort was given (release 5.281): kept, so an email stays in its batch while the sorter
+-- works through them, and new email goes into the last batch or after it; an email that leaves the list keeps its row,
+-- so its batch only shortens. Every row is cleared and the emails numbered again from Batch 01, newest first, only on a
+-- write when no sort file has been found for an hour. Written only by docrepo.unfiled_page.
+CREATE TABLE sort_batches (
+    capture TEXT PRIMARY KEY,
+    batch   INTEGER NOT NULL,
+    given   TEXT NOT NULL
+);
+CREATE INDEX sort_batches_batch ON sort_batches (batch);
 """,
 }
 

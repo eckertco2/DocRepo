@@ -370,6 +370,9 @@ def test_a_callers_keep_leaves_tasks_out_everywhere(env):
     p.search.setText("installation")
     assert labels(p) == ["No open or parked task matches."]
     p.close()
+    import shiboken6
+
+    shiboken6.delete(p)  # deleted here, not by a later test's garbage collection, which cleared it before Qt was done with its event filter
 
 
 # ---- Task search ----
