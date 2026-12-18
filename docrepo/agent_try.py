@@ -446,7 +446,7 @@ def run(settings: Any, data_root: Path, fs: SafeFS, now: datetime, step_seconds:
     first; when the CLI isn't found, only step 1 runs, and when step 2 can't initialise, steps 3 to 7 aren't run."""
     folder = agent_pack.root_of(data_root)
     written = agent_pack.ensure_templates(fs, folder, agent_pack.shared_templates(getattr(settings, "copilot_folder", None))
-                                          | meeting_agents.templates())
+                                          | meeting_agents.templates(getattr(settings, "meeting_agents_models", None)))
     tried = Tried(settings, folder, step_seconds)
     lines = ["# agent-try", "", f"- DocRepo {__version__}, {now:%Y-%m-%d %H:%M}",
              "- Copilot CLI started with fixed made-up prompts only. This report keeps counts, times, names of kinds, the "

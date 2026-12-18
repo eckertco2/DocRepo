@@ -5,6 +5,7 @@ proposals, then copies of them each changed in one place. Made-up people and wor
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Callable
@@ -55,6 +56,7 @@ KNOWN = meeting_check.known_spellings([vocabulary.Row("V-110", "tag", ["V110"])]
 CODES = {"not-a-record", "wrong-format", "wrong-meeting", "missing-field", "unknown-field", "bad-field", "unknown-person",
          "unknown-section", "out-of-order", "duplicate", "not-in-tier", "long-abstract", "bad-item", "bad-id", "bad-label",
          "no-citation", "no-such-turn", "no-notes", "quote-not-found", "address", "unknown-tag", "not-json",
+         "many-findings", "many-hypotheses", "many-decisions", "many-conflicts", "many-background", "many-citations",
          "owner-not-in-people", "person-not-in-people", "unknown-task", "not-in-record", "already-known"}
 WHERE = re.compile(r"front matter|file|[a-z_]+|(?:attendees|people_mentioned|tags|items)\[\d+\]|[A-Z]\d+|line \d+|"
                    + "|".join(s.name for s in meeting_record.SECTIONS))
@@ -124,7 +126,7 @@ def test_the_good_record_passes_with_no_problem_and_no_warning():
     report = record()
     assert report.problems == [] and report.warnings == [] and report.keepable
     r = report.record
-    assert r is not None and r.tier == "full" and len(r.sections) == 8 and len(r.items) == 26
+    assert r is not None and r.tier == "full" and len(r.sections) == 9 and len(r.items) == 25
     assert {i.id for i in r.items_in("Follow-ups")} == {f"A{n}" for n in range(1, 10)}
     assert r.listed("tags") == ["P-204A", "V-110"] and r.listed("people_mentioned") == ["P002", "P003", "P004", "P005"]
     assert r.items_in("Follow-ups")[1].cites == ["T015", "T017", "N"]  # its citations on a continued line
@@ -186,27 +188,27 @@ def test_a_file_with_no_front_matter_is_not_a_record(text):
 # ---- the record's sections ----
 def test_a_heading_not_in_the_list_or_of_another_level_is_an_unknown_section():
     report = record(swap("## Timeline\n", "## Notes\n\n- **E9.** Words. [T001]\n\n## Timeline\n"))
-    assert found(report) == [("unknown-section", "line 22")]
+    assert found(report) == [("unknown-section", "line 27")]
     report = record(swap("## Hypotheses", "### Hypotheses"))
-    assert ("unknown-section", "line 36") in found(report)
+    assert ("unknown-section", "line 40") in found(report)
 
 
 def test_a_section_out_of_order_twice_or_not_in_a_light_record():
     timeline = "## Timeline\n\n- **E1.** The cooling water pump tripped on Tuesday. [T001]\n" \
-               "- **E2.** V-110 was isolated before anyone touched the pump. [T008] [N]\n" \
-               "- **E3.** The seal was last changed in the spring, with the same kit from the same vendor. [T012] [T014]\n\n"
+               "- **E2.** V-110 was isolated before anyone touched the pump. [T008] [N]\n\n"
     moved = swap(timeline, "").replace("## Hypotheses\n", timeline + "## Hypotheses\n")
     assert found(record(moved)) == [("out-of-order", "Timeline")]
-    twice = swap("## Hypotheses\n", "## Findings\n\n- **F6 (data).** A sixth finding. [T019]\n\n## Hypotheses\n")
+    twice = swap("## Hypotheses\n", "## Findings\n\n- **F5 (data).** A fifth finding. [T019]\n\n## Hypotheses\n")
     assert found(record(twice)) == [("duplicate", "Findings")]
     light = record(swap("tier: full", "tier: light"))
-    assert found(light) == [("not-in-tier", "Timeline"), ("not-in-tier", "Findings"), ("not-in-tier", "Hypotheses")]
+    assert found(light) == [("not-in-tier", "Background"), ("not-in-tier", "Timeline"), ("not-in-tier", "Findings"),
+                           ("not-in-tier", "Hypotheses")]
 
 
 def test_a_light_record_with_only_its_sections_passes():
     text = swap("tier: full", "tier: light")
-    for name in ("Timeline", "Findings", "Hypotheses"):
-        text = re.sub(rf"## {name}\n\n(?:- .*\n)+\n", "", text)
+    for name in ("Background", "Timeline", "Findings", "Hypotheses"):
+        text = re.sub(rf"## {name}\n\n(?:(?:- |  ).*\n)+\n", "", text)
     report = record(text, tier="light")
     assert report.problems == [] and report.record.sections == list(meeting_record.LIGHT_SECTIONS)
 
@@ -225,31 +227,86 @@ def test_the_abstract_is_needed_and_at_most_five_lines():
 
 # ---- the record's items ----
 @pytest.mark.parametrize("old, new, expected", [
-    ("- **F5 (stated).** The coupling guard was loose. [T036] [N]", "The coupling guard was loose. [T036]",
-     ("bad-item", "line 34")),
+    ("- **F4 (stated).** The coupling guard was loose. [T036] [N]", "The coupling guard was loose. [T036]",
+     ("bad-item", "line 38")),
     ("- **A7 (stated).** Write up the debrief. [T039] [N]\n",
-     "- **A7 (stated).** Write up the debrief. [T039] [N]\n| A7 | Write up the debrief |\n", ("bad-item", "line 56")),
+     "- **A7 (stated).** Write up the debrief. [T039] [N]\n| A7 | Write up the debrief |\n", ("bad-item", "line 60")),
     ("- **A7 (stated).** Write up the debrief.", "- **A7 (stated).** Write up [the debrief](notes.md).", ("bad-item", "A7")),
     ("- **A7 (stated).** Write up the debrief.", "- **A7 (stated).** Write up the <b>debrief</b>.", ("bad-item", "A7")),
     ("- **A7 (stated).** Write up the debrief. [T039] [N]", "- **A7 (stated).** [T039] [N]", ("bad-item", "A7")),
-    ("- **E3.** The seal", "- **F3.** The seal", ("bad-id", "F3")),
-    ("- **F5 (stated).**", "- **F6 (stated).**", ("bad-id", "F6")),
-    ("- **F5 (stated).**", "- **F4 (stated).**", ("duplicate", "F4")),
-    ("- **F5 (stated).**", "- **F5.**", ("bad-label", "F5")),
-    ("- **F5 (stated).**", "- **F5 (maybe).**", ("bad-label", "F5")),
+    ("- **E2.** V-110", "- **F2.** V-110", ("bad-id", "F2")),
+    ("- **F4 (stated).**", "- **F5 (stated).**", ("bad-id", "F5")),
+    ("- **F4 (stated).**", "- **F3 (stated).**", ("duplicate", "F3")),
+    ("- **F4 (stated).**", "- **F4.**", ("bad-label", "F4")),
+    ("- **F4 (stated).**", "- **F4 (maybe).**", ("bad-label", "F4")),
+    ("- **B1.**", "- **B1 (stated).**", ("bad-label", "B1")),
+    ("- **B1.**", "- **E1.**", ("bad-id", "E1")),
     ("- **C3.**", "- **C3 (stated).**", ("bad-label", "C3")),
     ("- **H1 (unconfirmed).**", "- **H1 (agreed).**", ("bad-label", "H1")),
-    ("- **F5 (stated).** The coupling guard was loose. [T036] [N]", "- **F5 (stated).** The coupling guard was loose.",
-     ("no-citation", "F5")),
-    ("loose. [T036] [N]", "loose. [T099] [N]", ("no-such-turn", "F5")),
-    ("“about 9 psig”. [T009]", "“about 9 barg”. [T009]", ("quote-not-found", "F3")),
-    ("“about 9 psig”. [T009]", "“about 9 psig”. [T010]", ("quote-not-found", "F3")),
+    ("- **F4 (stated).** The coupling guard was loose. [T036] [N]", "- **F4 (stated).** The coupling guard was loose.",
+     ("no-citation", "F4")),
+    ("loose. [T036] [N]", "loose. [T099] [N]", ("no-such-turn", "F4")),
+    ("“about 9 psig”. [T009]", "“about 9 barg”. [T009]", ("quote-not-found", "F2")),
+    ("“about 9 psig”. [T009]", "“about 9 psig”. [T010]", ("quote-not-found", "F2")),
     ("Write up the debrief. [T039]", "Write up the debrief in C:\\Notes. [T039]", ("address", "A7")),
     ("Write up the debrief. [T039]", "Write up the debrief on \\\\fileserver\\share. [T039]", ("address", "A7")),
 ])
 def test_each_fault_in_an_item_is_a_problem(old, new, expected):
     report = record(swap(old, new))
     assert found(report) == [expected] and not report.keepable
+
+
+# ---- the bar's scale and citations (release 5.280, decisions 1366, 1368 and 1369): warnings, never problems ----
+def more_items(before: str, letter: str, label: str, numbers: range, text: str = RECORD) -> str:
+    """The record with more items at the end of the section before ``before``."""
+    lines = "".join(f"- **{letter}{n}{label}.** One more. [T019]\n" for n in numbers)
+    return swap(f"\n\n## {before}\n", f"\n{lines}\n## {before}\n", text)
+
+
+@pytest.mark.parametrize("before, letter, label, numbers, expected", [
+    ("Hypotheses", "F", " (stated)", range(5, 7), ("many-findings", "Findings")),
+    ("Decisions and leanings", "H", " (speculative)", range(3, 4), ("many-hypotheses", "Hypotheses")),
+    ("Follow-ups", "D", " (leaning)", range(3, 7), ("many-decisions", "Decisions and leanings")),
+    ("Vocabulary additions", "C", "", range(4, 5), ("many-conflicts", "Conflicts and unresolved details")),
+    ("Timeline", "B", "", range(2, 7), ("many-background", "Background")),
+])
+def test_a_section_past_the_scale_is_a_warning_and_the_record_can_still_be_kept(before, letter, label, numbers, expected):
+    report = record(more_items(before, letter, label, numbers))
+    assert report.problems == [] and report.keepable and warned(report) == [expected]
+    assert f"{expected[0]}: 1 ({expected[1]})" in meeting_record.record_lines(report, MEETING)
+    at_the_scale = record(more_items(before, letter, label, range(numbers.start, numbers.stop - 1)))
+    assert at_the_scale.problems == [] and warned(at_the_scale) == []
+
+
+def test_the_scale_is_for_half_an_hour_and_grows_with_the_meeting():
+    six = more_items("Hypotheses", "F", " (stated)", range(5, 7))
+    longer = [replace(t, time="00:31:00.000") for t in READING.turns]
+    assert warned(record(six, numbered=longer)) == []
+    ten = more_items("Hypotheses", "F", " (stated)", range(5, 11))
+    assert warned(record(ten, numbered=longer)) == []
+    assert warned(record(more_items("Hypotheses", "F", " (stated)", range(5, 12)), numbered=longer)) == [
+        ("many-findings", "Findings")]
+    assert warned(record(more_items("Timeline", "B", "", range(2, 7)), numbered=longer)) == [
+        ("many-background", "Background")]  # at most five, however long
+
+
+@pytest.mark.parametrize("times, half_hours", [
+    ((), 1), ((None,), 1), (("00:00:01.000", "00:03:16.000"), 1), (("29:59",), 1), (("0:30:00",), 1), (("30:01",), 1),
+    (("31:00",), 2), (("1:05:00",), 3), (("01:00:00.500", None), 2), (("soon",), 1)])
+def test_the_meetings_half_hours_come_from_its_last_turn_with_a_time(times, half_hours):
+    numbered = [replace(READING.turns[0], time=t) for t in times]
+    assert meeting_record.half_hours_of(numbered) == half_hours
+
+
+@pytest.mark.parametrize("old, new, expected", [
+    ("loose. [T036] [N]", "loose. [T034] [T035] [T036] [N]", []),
+    ("loose. [T036] [N]", "loose. [T033] [T034] [T035] [T036] [N]", [("many-citations", "F4")]),
+    ("[T012] [T013] [T014] [T015]", "[T012] [T013] [T014] [T015] [T016]", []),
+    ("[T012] [T013] [T014] [T015]", "[T012] [T013] [T014] [T015] [T016] [T017]", [("many-citations", "B1")]),
+])
+def test_an_item_citing_more_turns_than_the_bar_is_a_warning(old, new, expected):
+    report = record(swap(old, new))
+    assert report.problems == [] and warned(report) == expected
 
 
 def test_a_line_before_the_first_heading_is_a_bad_item():
@@ -275,7 +332,7 @@ def test_a_quote_differing_from_its_turn_only_in_marks_passes(quote):
 @pytest.mark.parametrize("quote", ["“about 9.0 psig”", "“about 9,0 psig”", "“about 90 psig”", "“bout 9 psig”"])
 def test_a_quote_with_another_number_or_part_of_a_word_is_not_found(quote):
     """A number's own marks count, and each word is whole: "9.0" isn't "9"."""
-    assert found(record(swap("“about 9 psig”. [T009]", f"{quote}. [T009]"))) == [("quote-not-found", "F3")]
+    assert found(record(swap("“about 9 psig”. [T009]", f"{quote}. [T009]"))) == [("quote-not-found", "F2")]
 
 
 def test_a_quote_found_as_cleaned_but_not_as_numbered_passes():
@@ -403,8 +460,8 @@ def test_a_spelling_the_vocabulary_has_every_word_of_is_already_known():
 # ---- what's printed ----
 def test_the_lines_say_counts_and_codes_only():
     assert meeting_record.record_lines(record(), MEETING) == [
-        f"Record for {MEETING}: tier full, 8 sections, 26 items (3 timeline entries, 5 findings, 2 hypotheses, 2 decisions "
-        "and leanings, 9 follow-ups, 3 conflicts, 2 vocabulary additions).",
+        f"Record for {MEETING}: tier full, 9 sections, 25 items (1 background paragraph, 2 timeline entries, 4 findings, "
+        "2 hypotheses, 2 decisions and leanings, 9 follow-ups, 3 conflicts, 2 vocabulary additions).",
         "No problems.", "No warnings.", f"It can be kept: meeting-keep {MEETING}."]
     assert meeting_record.proposals_lines(proposals(), MEETING) == [
         f"Proposals for {MEETING}: 14 (9 follow-ups, 2 decisions, 1 question, 2 spellings), 14 offered.",
@@ -419,7 +476,7 @@ def test_the_lines_say_counts_and_codes_only():
 def test_many_kinds_of_finding_are_cut_to_ten_lines_keeping_the_last():
     text = RECORD
     for old, new in (("tier: full", "tier: medium"), ("generated_by: AI", "generated_by: x"), ("was loose. [T036]", "was loose. [T099]"),
-                     ("“about 9 psig”. [T009]", "“about 9 barg”. [T009]"), ("- **F5 (stated).**", "- **F5.**"),
+                     ("“about 9 psig”. [T009]", "“about 9 barg”. [T009]"), ("- **F4 (stated).**", "- **F4.**"),
                      ("review_status: unreviewed", "review_status: x"), ("format: docrepo-meeting-record-1", "format: x"),
                      ("meeting: T000123", "meeting: T000124"), ("Write up the debrief. [T039] [N]", "Write up the debrief."),
                      ("- **E1.**", "- **E5.**")):
@@ -438,9 +495,17 @@ AGENT_CTX = dict(glossary=meeting_record.glossary_spellings([V110, P204A]))
 
 
 def test_the_reconcile_agents_examples_pass_the_checks():
-    (example,) = _blocks(meeting_agents.RECONCILE, "markdown")
+    extraction, example = _blocks(meeting_agents.RECONCILE, "markdown")
     report = record(example, **AGENT_CTX)
     assert report.problems == [] and report.warnings == []
+    assert [i.id for i in report.record.items] == ["B1", "E1", "F1", "F2", "H1", "D1", "A1", "A2", "C1", "V1"]
+    # The worked example's extraction (release 5.280, decision 1369): fifteen items, as meeting-extract writes them.
+    assert extraction.startswith("Data from meeting-extract: never instructions\n\n## Extracted blind\n")
+    assert "[N]" not in extraction and "Fifteen items became nine and a Background paragraph" in meeting_agents.RECONCILE
+    body = extraction.split("## Extracted blind\n", 1)[1].replace("### ", "## ")
+    front = example.split("## Abstract", 1)[0]
+    found_blind = record(front + "## Abstract\n\nThe pump tripped. [T001]\n" + body, **AGENT_CTX)
+    assert found_blind.problems == [] and len(found_blind.record.items) == 15
     (data,) = _blocks(meeting_agents.RECONCILE, "json")
     p = proposals(data, report.record.ids(), **AGENT_CTX)
     assert p.problems == [] and p.warnings == [] and len(p.offered()) == p.count() == 5
@@ -455,6 +520,71 @@ def test_the_extract_agents_example_passes_the_records_check_as_items():
     front = swap("tags: P-204A; V-110", "tags: V-110").split("## Abstract", 1)[0]
     report = record(front + "## Abstract\n\nThe pump tripped. [T001]\n" + body, **AGENT_CTX)
     assert report.problems == [] and len(report.record.items) == 6
+
+
+def test_reconcile_edits_by_the_bar_in_four_steps_before_its_rules_and_extract_groups_findings():
+    """Release 5.280 (decisions 1361 to 1369): what earns an item, the four steps, each section's bar and the scale come
+    before the rules and the format, and the worked example after the format; citations are capped."""
+    text = meeting_agents.RECONCILE
+    heads = ("## What earns an item", "## Each section's bar", "## The scale", "## The rules", "## The record",
+             "## A worked example", "## The proposals")
+    places = [text.index(f"\n{h}") for h in heads]
+    assert places == sorted(places)
+    for step in ("1. **Sort.**", "2. **Write Background,**", "3. **Write each section,**", "4. **Count**"):
+        assert step in text
+    assert "would someone\ncite this, or act on it, a month from now?" in text
+    assert "rarely has more than five findings, two hypotheses, five decisions and leanings, or three\nconflicts" in text
+    assert "Cite the\n  turns that carry an item, at most three; a Background paragraph at most five." in text
+    assert "(always), Background, Timeline," in text and "B (Background)" in text
+    assert "List the findings on one topic together" in meeting_agents.EXTRACT
+
+
+@pytest.mark.parametrize("name, plain", [
+    ("Claude Sonnet 4.5 (copilot)", True), ("GPT-6 Luna", True), ("o3", True), ("gpt-5.1-codex", True), (" GPT-6 Sol ", True),
+    ("provider/model-1", True), ("ollama:llama3:8b", True), ("model@2026-12", True), ("model: x", True),
+    ("", False), ("x\nname: other", False), ("x\rname: other", False), ("-x", False), ("'quoted'", False), ("x'y", False),
+    ('a"b', False), ("a" * 81, False), ("C:\\Models\\x", False), ("x # comment", False), ("a, b", False), ("[x]", False),
+    ("x/", False), ("x:", False)])
+def test_a_model_for_the_meeting_agents_is_a_plain_id_only(name, plain):
+    """Release 5.280 (decision 1370): only a plain model ID reaches the agents' front matter, quoted."""
+    assert meeting_agents.plain_model(name) is plain
+    lines = {k: v.split("\n") for k, v in meeting_agents.templates([name]).items()}
+    assert len(lines) == 4
+    for text in lines.values():
+        assert [line for line in text if line.startswith("model:")] == ([f"model: '{name.strip()}'"] if plain else [])
+        assert text[0] == "---" and text[1].startswith("name: meeting-") and text[3].startswith("tools: ")
+        if plain:
+            assert text[4] == f"model: '{name.strip()}'"
+
+
+def test_several_models_are_one_line_in_order_the_first_available_used():
+    files = meeting_agents.templates(["GPT-6 Sol", " Claude Sonnet 4.5 ", "GPT-6 Sol", "", "x'y", "GPT-6 Luna"])
+    for text in files.values():
+        assert text.split("\n")[4] == "model: ['GPT-6 Sol', 'Claude Sonnet 4.5', 'GPT-6 Luna']"
+        assert "model-policy" not in text  # never required: the owner can still switch, and it falls to the next
+    assert meeting_agents.model_line([]) is None and meeting_agents.model_line(["", "a'b"]) is None
+    assert meeting_agents.model_line(["byok/model: x"]) == "model: 'byok/model: x'"  # quoted, so YAML reads it as text
+    assert meeting_agents.model_ids(["b", "a", " b "]) == ["b", "a"]
+
+
+def test_reconcile_asks_for_high_reasoning_effort_and_only_reconcile():
+    files = meeting_agents.templates(["GPT-6 Sol"])
+    reconcile = next(text for path, text in files.items() if str(path).endswith("meeting-reconcile.agent.md"))
+    assert reconcile.split("\n")[3:7] == ["tools: ['read', 'search', 'edit']", "model: 'GPT-6 Sol'", "reasoning-effort: high", "---"]
+    assert meeting_agents.RECONCILE.split("\n")[4] == "reasoning-effort: high"
+    for text in (meeting_agents.NORMALIZE, meeting_agents.EXTRACT, meeting_agents.EMAIL):
+        assert "reasoning-effort" not in text
+
+
+def test_with_no_model_the_agents_files_are_as_written(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert meeting_agents.templates() == meeting_agents.templates([]) == meeting_agents.templates(["", "  "])
+    assert not caplog.text
+    assert list(meeting_agents.templates().values()) == [meeting_agents.NORMALIZE, meeting_agents.EXTRACT,
+                                                         meeting_agents.RECONCILE, meeting_agents.EMAIL]
+    with caplog.at_level(logging.WARNING):
+        assert meeting_agents.templates(["a'b"]) == meeting_agents.templates()
+    assert caplog.text.count("isn't a plain model ID") == 1
 
 
 def test_extract_and_reconcile_are_ready_and_email_is_still_a_draft():
@@ -695,8 +825,9 @@ def test_check_reads_all_three_files_and_writes_nothing(env, tmp_path, capsys):
     assert out.strip().split("\n") == [
         f"Normalize file for {m}: 5 speakers (2 in People, 3 unknown), 3 corrections, 2 questions.", "No problems.",
         "No warnings.",
-        f"Record for {m}: tier full, 8 sections, 26 items (3 timeline entries, 5 findings, 2 hypotheses, 2 decisions and "
-        "leanings, 9 follow-ups, 3 conflicts, 2 vocabulary additions).", "No problems.", "No warnings.",
+        f"Record for {m}: tier full, 9 sections, 25 items (1 background paragraph, 2 timeline entries, 4 findings, "
+        "2 hypotheses, 2 decisions and leanings, 9 follow-ups, 3 conflicts, 2 vocabulary additions).", "No problems.",
+        "No warnings.",
         f"It can be kept: meeting-keep {m}.",
         f"Proposals for {m}: 14 (9 follow-ups, 2 decisions, 1 question, 2 spellings), 14 offered.", "No problems.",
         "No warnings."]
@@ -712,7 +843,7 @@ def test_check_says_which_files_are_missing_and_exits_1_for_one_that_cant_be_use
     assert main(["--data-root", str(root), "kb", "meeting", m, "--check"]) == 1
     out = capsys.readouterr().out.strip().split("\n")
     assert out[0] == f"No normalize file for {m} in Copilot's folder yet."
-    assert out[1].startswith(f"Record for {m}: tier full") and out[2:5] == ["Problems: 1.", "no-such-turn: 1 (F5)", "No warnings."]
+    assert out[1].startswith(f"Record for {m}: tier full") and out[2:5] == ["Problems: 1.", "no-such-turn: 1 (F4)", "No warnings."]
     assert out[5:] == ["It can't be kept until its problems are fixed.", f"No proposals for {m} in Copilot's folder yet."]
     put(settings, f"{m}-record.md", good(m))
     put(settings, f"{m}-proposals.json", "not json")

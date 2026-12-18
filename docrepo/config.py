@@ -201,6 +201,11 @@ class Settings:
     outlook_category_colour: str = "Teal"
     #: Where Copilot leaves files for DocRepo to read (release 5.56, the tree files plan's item 84). DocRepo only reads it, and it's outside the data root.
     copilot_folder: str | None = None
+    #: The models for the meeting agents (release 5.280, the design workspace's docs/mods/memos-2026-12-16-evening-plan.md,
+    #: decision 1370): model IDs in order, as VS Code's completions insert them, written as the meeting agents' ``model:``
+    #: line by ``kb meeting``, the first available one used. Empty by default, leaving Copilot's choice; only plain IDs are
+    #: kept (``meeting_agents.plain_model``).
+    meeting_agents_models: list[str] = field(default_factory=list)
     #: Tag patterns (release 5.80, the tagged labels plan's item 106, decision 372): each a name, a mask (``tagged_masks``)
     #: and whether a space may stand between its parts, as {"name": ..., "mask": ..., "space": false}. They're the plant's
     #: own conventions, so DocRepo ships none. docs.db keeps a copy for matching (``tagged.use_settings``).
@@ -288,6 +293,16 @@ class Settings:
                 log.warning("Ignoring tagged_never in %s: it isn't a list of words", file)
                 never = []
             data["tagged_never"] = never
+        # The models for the meeting agents (release 5.280, decision 1370): plain model IDs, or they're all left out.
+        models = data.get("meeting_agents_models")
+        if models is not None:
+            from docrepo.meeting_agents import model_ids, plain_model
+
+            if not (isinstance(models, list) and all(isinstance(m, str) and (not m.strip() or plain_model(m)) for m in models)):
+                log.warning("Ignoring meeting_agents_models in %s: it isn't a list of plain model IDs", file)
+                del data["meeting_agents_models"]
+            else:
+                data["meeting_agents_models"] = model_ids(models)
         # The quick summary's pins and recents (release 5.131): lists of words; anything else is left out.
         for key in ("summary_pins", "summary_recent", "glossary_recent", "glossary_named_only"):  # and the glossary lookup's (releases 5.172 and 5.239)
             value = data.get(key)
@@ -378,7 +393,7 @@ class Settings:
         data = asdict(self)
         for key in ("wheel_hotkeys", "today_panel_hotkey", "copilot_folder", "reference_links", "tagged_patterns", "tagged_never",
                     "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey",
-                    "glossary_named_only", "mail_hotkey", "invite_hotkey"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177, 5.239 and 5.252)
+                    "glossary_named_only", "mail_hotkey", "invite_hotkey", "meeting_agents_models"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177, 5.239, 5.252 and 5.280)
             if not data[key]:
                 del data[key]
         for key in ("progress_sends", "progress_category", "reply_category"):  # releases 5.139, 5.237 and 5.251: written once turned off
