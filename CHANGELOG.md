@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Train of 2026-12-18
 
-Releases 5.231, 5.232, 5.281 and 5.282, committed and waiting to be merged and pushed (decision 1041): the calendar in the agenda box and Coming up, with the capture starting from the agenda (the design workspace's `docs/mods/calendar-agendas-plan.md`); the sorter in batches, release B of the memo of 2026-12-16's ask 1 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, section 3); and the notes' text, release L of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`, decisions 1311 to 1316). Schema 37 (`sort_files` and `sort_batches`, after 5.274's 36), one new setting (`format_bar`, off), no new package; one new term, **batch** (of unfiled emails); version 5.282.
+Releases 5.231, 5.232, 5.281 and 5.282 together, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Ship all four"), after the sixth train of 2026-12-17 (5.280): the calendar in the agenda box and Coming up in the Agendas view, with the capture starting from the agenda (the design workspace's `docs/mods/calendar-agendas-plan.md`); the sorter in batches, release B of the memo of 2026-12-16's ask 1 (the design workspace's `docs/mods/memos-2026-12-16-plan.md`, section 3); and the notes' text, release L of the notes plan (the design workspace's `docs/mods/notes-tasks-plan.md`, decisions 1311 to 1316). A release goes out as soon as it's tested, committed and merged (decision 1041). Schema 37 (`sort_files` and `sort_batches`, after 5.274's 36), one new setting (`format_bar`, off), no new package; one new term, **batch** (of unfiled emails); version 5.282.
 
 | Release | Date | What |
 |---|---|---|
