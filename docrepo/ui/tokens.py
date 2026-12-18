@@ -28,6 +28,17 @@ VIEW_TITLE = 11.5       # a view's title over its list (paneTitle), semibold
 SECTION = 10.0          # a section's head on a page, semibold
 BODY = 10.5             # body text and rows
 NOTES = 11.0            # the notes' words
+#: The notes' words (release 5.282, the design workspace's notes-tasks-plan.md, release L, decision 1311): Georgia, a serif
+#: made for reading on a screen, in every editor of the notes (``notes_font``); Cambria, then the default serif, if it's
+#: missing. The window's own words, and what's painted over the text, stay Segoe UI.
+NOTES_FAMILY = "Georgia"
+NOTES_FALLBACKS = ("Cambria",)
+#: A line of the notes' text is at least this many times the type's pixel size (decision 1312): 22 px at 11 pt and 100%.
+NOTES_LINE_EM = 1.45
+#: The room under each paragraph and list item of the notes, in px (decision 1312).
+NOTES_GAP = 6
+#: ``NOTES_LINE_EM`` in px at ``NOTES`` (11 pt is 15 px), for the pages' CSS: Qt's px are logical, so it holds at any scale.
+NOTES_LINE_PX = round(round(NOTES * 4 / 3) * NOTES_LINE_EM)
 CAPTION = 9.5           # facts and secondary lines, in the third grey
 LABEL = 9.0             # a field's name, a group's label (semibold), a column's head
 SUBTITLE, TITLE = 15.0, 21.0
@@ -58,6 +69,8 @@ RADIUS = 8        # buttons and fields
 RADIUS_L = 10     # cards and panels: the status card, a Priorities column, a settings card, a file's row, a Today bin
 RADIUS_XL = 12    # what floats: a popover, the task picker, a drop's overlay (Windows rounds the floating windows themselves)
 RADIUS_BOX = 5    # a tick box's corners and a key cap's, as the mock's Foundations board draws them
+RADIUS_CHECK = 4  # a checklist line's box in the notes' text, 14 px (release 5.282, decision 1313: board E)
+RADIUS_SELECTION_BAR = 9  # the bar over the words selected (release 5.282, decision 1314: board E)
 #: The small marks' corners (release 5.180), each the half of a thin bar's width or a mark's own.
 RADIUS_HAIR = 1     # a 2 px line's ends (the timing chart's), the Priorities board's drop line
 RADIUS_TICK = 0.75  # a depth tick's ends, 1.5 px wide (the task tile)
@@ -146,6 +159,18 @@ def numeric_font(size: float = BODY) -> QFont:
     """Dates, times, hours and counts: Segoe UI Regular, whose digits all have the same width, so columns line up."""
     f = QFont("Segoe UI")
     f.setPointSizeF(size)
+    return f
+
+
+def notes_font(size: float = NOTES, semibold: bool = False) -> QFont:
+    """The notes' words (release 5.282, decision 1311): Georgia at ``size`` points, else Cambria, else the default serif.
+    No font goes into what's saved or copied: this is only how the words look here."""
+    f = QFont(NOTES_FAMILY)
+    f.setFamilies([NOTES_FAMILY, *NOTES_FALLBACKS])
+    f.setStyleHint(QFont.StyleHint.Serif)
+    f.setPointSizeF(size)
+    if semibold:
+        f.setWeight(QFont.Weight.DemiBold)
     return f
 
 
@@ -708,6 +733,19 @@ QFrame#chainCard { background: $content; border: 1px solid $stroke; border-radiu
 QLineEdit#chainName { border: 1px solid transparent; background: transparent; padding: 0 2px; min-height: 22px; max-height: 22px; }
 QLineEdit#chainName:focus { border: 1px solid $accent; background: $content; padding: 0 2px; }
 QLabel#chainUnder { color: $text3; font-size: ${caption}pt; }
+/* release 5.282 (the design workspace's notes-tasks-plan.md, release L, decisions 1314 to 1316), lane D: the bar over the
+   words selected, a child of the text's window drawn as a floating surface (its shadow is ui/selection_bar.py's); and the capture
+   window's text with no frame (1315), its new task's title a line of the notes' type with no box. */
+QFrame#selectionBar { background: $content; border: 1px solid $stroke; border-radius: ${radius_selection_bar}px; }
+QFrame#selectionBar QToolButton { color: $text2; background: transparent; border: none; border-radius: ${radius_s}px; padding: 0;
+    font-size: ${body}pt; }
+QFrame#selectionBar QToolButton:hover { color: $text; background: $hover; }
+QFrame#selectionBar QToolButton:checked { color: $accent; background: $selected; }
+QFrame#selectionBar QToolButton::menu-indicator { image: none; width: 0; }
+QFrame#selectionBarRule { background: $stroke; border: none; }
+QFrame#editor[bare="true"] { background: transparent; border: none; border-radius: 0; }
+QFrame#editor[bare="true"] QTextEdit, QFrame#editor[bare="true"] QTextEdit:focus { border: none; background: transparent; padding: 0; }
+QLineEdit#newTitle, QLineEdit#newTitle:focus { border: none; background: transparent; padding: 0 0 0 2px; min-height: 30px; }  /* 2 px: its words start under the text's */
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */
@@ -759,7 +797,8 @@ QScrollArea#settingsScroll, QScrollArea#settingsScroll > QWidget > QWidget { bac
 _SIZES = {"page_title": PAGE_TITLE, "view_title": VIEW_TITLE, "section": SECTION, "body": BODY, "notes": NOTES, "caption": CAPTION,
           "label": LABEL, "subtitle": SUBTITLE, "topic": TOPIC,
           "radius_s": RADIUS_S, "radius": RADIUS, "radius_l": RADIUS_L, "radius_xl": RADIUS_XL, "radius_box": RADIUS_BOX,
-          "radius_hair": RADIUS_HAIR, "radius_edge": RADIUS_EDGE, "radius_bar": RADIUS_BAR}
+          "radius_hair": RADIUS_HAIR, "radius_edge": RADIUS_EDGE, "radius_bar": RADIUS_BAR,
+          "notes_line": NOTES_LINE_PX, "notes_gap": NOTES_GAP, "radius_selection_bar": RADIUS_SELECTION_BAR}
 
 
 def qss() -> str:
@@ -839,7 +878,6 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 .gap { margin: 0; color: $text2; }
 .stext { margin-top: 4px; margin-bottom: 0; }
 .src { color: $text3; font-size: ${caption}pt; font-weight: 400; margin-top: 8px; margin-bottom: 2px; }
-.nl { margin: 0; }
 .also { color: $text3; font-size: ${caption}pt; }
 .occ { font-weight: 600; }
 .topic { font-size: ${topic}pt; font-weight: 600; }
@@ -871,6 +909,8 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 .box { background-color: $sunken; }
 /* release 5.202 (lane C): the soft edge down the workspace's own blocks in All notes (the notes history plan's decision 899) */
 .ownedge { background-color: $own_edge; }
+/* release 5.282 (lane C): All notes' lines take the notes' line and the room under it (the notes plan's decision 1312) */
+.nl { margin: 0; margin-bottom: ${notes_gap}px; line-height: ${notes_line}px; }
 /* ---- end lane C ---- */
 
 /* ---- lane D (the floating windows) ---- */

@@ -43,20 +43,26 @@ its words in the link colour, underlined on hover, its address in a tooltip, a p
 (``text_links``); Ctrl+click opens it. Ctrl+K makes one on selected words, or changes or removes the link the caret is
 on (``link_box``); with no words selected and the caret on no link it's left to the window, whose command palette it
 opens. A paste keeps its links, Outlook's Safe Links unwrapped. They're kept as ``<a href="…">`` (``docrepo.markup``).
+
+The notes' text (release 5.282, the design workspace's ``docs/mods/notes-tasks-plan.md``, release L, decisions 1311 to 1316):
+a box of the notes' words (``notes_words``) is Georgia at 11 pt, its lines at least 1.45 times the type, 6 px under each
+paragraph and list item (``notes_look``); its bullets, rings, checkboxes and the guide lines down a nested list are painted
+over Qt's own, and a ticked line struck through in paint, so nothing saved changes. A bar over the words selected
+(``selection_bar``) takes the place of the fixed format bar, which "Show the format bar" brings back.
 """
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, QSizeF, Qt, QTimer, Signal
-from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontInfo, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QTextBlockFormat,
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSizeF, Qt, QTimer, Signal
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontInfo, QFontMetrics, QFontMetricsF, QKeySequence, QPainter, QPainterPath, QPen, QTextBlockFormat,
                            QTextCharFormat, QTextCursor, QTextDocument, QTextFormat, QTextListFormat)
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QTextEdit, QToolButton, QWidget
 
 from docrepo import markup, nesting
 from docrepo.ui.icons import icon
-from docrepo.ui import text_links, text_pictures, tile_bubbles, tile_edit, tokens
+from docrepo.ui import notes_look, text_links, text_pictures, tile_bubbles, tile_edit, tokens
 
 #: The new look's icons on the format bar (decision 4): the highlight, the lists and the checklist.
 ICONS = {"mark": "highlight", "ul": "bullets", "ol": "numbers", "check": "checklist"}
@@ -79,6 +85,12 @@ LEVEL_3_RETIRED = ("Level 3 headings are retired: Ctrl+Alt+1 makes a topic and C
                    "that leads with its words, make them bold (Ctrl+B).")
 #: The room left of the text for the fold arrows, while the box has a heading (release 5.28).
 GUTTER = 18
+#: The notes' marks (release 5.282, the design workspace's notes-tasks-plan.md, release L, decision 1313: board E), painted over
+#: Qt's own in a box of the notes' words: a bullet 5 px across, 12 px from the words, its foot 3 px over the line's
+#: baseline; a checklist line's box 14 px, 7 px from them; the room left of the words that Qt's mark is drawn in.
+BULLET, BULLET_GAP, BULLET_LIFT = 5.0, 12.0, 3.0
+CHECK_BOX, CHECK_GAP = 14.0, 7.0
+MARK_ROOM = 22.0
 
 NUMBERED = (QTextListFormat.Style.ListDecimal, QTextListFormat.Style.ListLowerAlpha, QTextListFormat.Style.ListUpperAlpha,
             QTextListFormat.Style.ListLowerRoman, QTextListFormat.Style.ListUpperRoman)
@@ -288,6 +300,9 @@ class RichEdit(QTextEdit):
     takes_pictures = False
     #: Whether its lines can be made headings, with the keys and the format bar's Heading menu (release 5.28).
     takes_headings = False
+    #: Whether it holds the notes' words (release 5.282, decisions 1311 and 1312): Georgia at 11 pt, the notes' spacing and
+    #: marks, and the bar over a selection. A checklist's row (``checklist_summary``) is a line of the window's words.
+    notes_words = True
     #: Whether this box draws and handles its headings' fold arrows itself (the capture window's; the notes page has its own).
     folds_here = False
     #: Whether another box shows the same document (``show_text_of``).
@@ -319,6 +334,9 @@ class RichEdit(QTextEdit):
         self.setAcceptRichText(True)
         self.setTabChangesFocus(False)
         self.document().setIndentWidth(INDENT)
+        if self.notes_words:  # the notes' words and their spacing from the first line (release 5.282, decisions 1311 and 1312)
+            self.setFont(tokens.notes_font())
+            self._space_first()
         self.currentCharFormatChanged.connect(lambda _: self.formatting.emit())
         # A stock heading's muted line goes once anything is written under it, which may be lines below it (decision 790).
         self.textChanged.connect(lambda: self.stock_headings is not None and self.viewport().update())
@@ -574,6 +592,7 @@ class RichEdit(QTextEdit):
         super().clear()
         text_pictures.forget(self)  # its pictures went with the document's resources (release 5.255)
         self.setCurrentCharFormat(QTextCharFormat())
+        self._space_first()
 
     def loadResource(self, kind: int, url):  # noqa: N802 - Qt's name
         """A picture or a file line in the text (release 5.255, ``text_pictures``) that Qt asks for again, or a path
@@ -594,6 +613,13 @@ class RichEdit(QTextEdit):
         text, formatted = self.value()
         return markup.to_plain(text) if formatted else text
 
+    def setPlainText(self, text: str) -> None:  # noqa: N802 - Qt's name
+        """Plain text, its lines given the notes' spacing (release 5.282, decision 1312): where Undo starts, as Qt has it."""
+        super().setPlainText(text)
+        if self.notes_words:
+            self.style_spacing()
+            self.undo_starts_here()
+
     def set_value(self, text: str, formatted: bool) -> None:
         """Show saved content text: markup when ``formatted``, else plain text."""
         if self.bubbles is not None:
@@ -603,10 +629,14 @@ class RichEdit(QTextEdit):
             self.style_headings()
             if self.takes_tiles:  # a draft's tiles to make, from their item lines (release 5.245)
                 self.tiles_from_lists()
-            if text_links.dress(self.document()):  # a path link's icon (release 5.257), shown, not something to undo
-                self.document().clearUndoRedoStacks()
+            self.style_spacing()  # the notes' spacing (release 5.282, decision 1312)
+            text_links.dress(self.document())  # a path link's icon (release 5.257)
         else:
             self.setPlainText(text)
+            self.style_spacing()
+        # The text as it was given, its look included, is where Undo starts: the spacing and a link's icon are shown, not
+        # something to undo.
+        self.undo_starts_here()
         cursor = self.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.setTextCursor(cursor)
@@ -750,7 +780,9 @@ class RichEdit(QTextEdit):
         return not block.blockFormat().headingLevel() and QTextCursor(block).currentTable() is None
 
     def style_tile(self, block) -> None:
-        """A tile's look beyond its block's format: the notes page's spacing and a made tile's words (``NotesEdit``)."""
+        """A tile's look beyond its block's format: a line's spacing (release 5.282); on the notes page a made tile's words
+        too (``NotesEdit``)."""
+        self.space_block(block)
 
     def tiles_from_lists(self) -> int:
         """The box's kept tiles to make, read back from their item lines as tiles (``tile_edit.from_lists``)."""
@@ -874,7 +906,77 @@ class RichEdit(QTextEdit):
             b = b.next()
 
     def _base_points(self) -> float:
+        """The size headings are sized from: the notes' (release 5.282, decision 1311) in a box of the notes' words."""
+        if self.notes_words:
+            return float(tokens.NOTES)
         return QFontInfo(self.font()).pointSizeF() or float(tokens.BODY)
+
+    # ---- the notes' spacing (release 5.282, decision 1312: ``notes_look``) ----
+    #: The bar over the words selected (release 5.282, decision 1314), once its window asks for it (``use_selection_bar``).
+    selection_bar = None
+
+    def use_selection_bar(self):
+        """The bar over the words selected, in a notes window's box (the notes page, a work window's, the capture window's):
+        made once, and shown only while the box can be edited (``selection_bar``)."""
+        if self.selection_bar is None:
+            from docrepo.ui.selection_bar import SelectionBar
+
+            self.selection_bar = SelectionBar(self)
+        return self.selection_bar
+
+    def fresh_block(self) -> QTextBlockFormat:
+        """A new line of text's format: the notes' spacing in a box of the notes' words, else none."""
+        return notes_look.text_format(self.font()) if self.notes_words else QTextBlockFormat()
+
+    def space_block(self, block) -> None:
+        """Give ``block`` its spacing as a heading or a line of text, keeping the rest of its format; a table's cell, a box
+        not of the notes' words and a line that has it already are left as they are."""
+        if not self.notes_words or QTextCursor(block).currentTable() is not None:
+            return
+        level = nesting.counted(block.blockFormat().headingLevel())
+        new = notes_look.heading_format(level, not block.previous().isValid()) if level else notes_look.text_format(self.font())
+        bf = block.blockFormat()
+        if not notes_look.same_spacing(bf, new):
+            QTextCursor(block).setBlockFormat(notes_look.apply(bf, new))
+
+    def undo_starts_here(self, modified: bool = False) -> None:
+        """Undo starts at the text as it is now, its look included, and the text counts as unchanged (as Qt's own
+        ``setPlainText`` leaves it) unless ``modified``. Qt marks a document modified once its undo steps differ from those
+        it had when it was last set unmodified, and clearing them doesn't move that mark: so it's set again here, or the
+        next edit block, even a highlighter's tint, would mark the text modified."""
+        doc = self.document()
+        doc.clearUndoRedoStacks()
+        if not modified:
+            doc.setModified(True)
+            doc.setModified(False)
+
+    def style_spacing(self, first: int = 0, last: int | None = None) -> None:
+        """Every line's spacing, ``first`` to ``last`` by number (all of them by default), in one edit block, so the text is
+        laid out once, not once a line, and its height changes once. The spacing is a look, not an edit: the document is
+        no more modified than it was."""
+        if not self.notes_words:
+            return
+        doc = self.document()
+        was = doc.isModified()
+        block = QTextCursor(doc)
+        block.beginEditBlock()
+        try:
+            b = doc.findBlockByNumber(first)
+            while b.isValid() and (last is None or b.blockNumber() <= last):
+                self.space_block(b)
+                b = b.next()
+        finally:
+            block.endEditBlock()
+        doc.setModified(was)
+
+    def _space_first(self) -> None:
+        """An empty box's line given the text's spacing, so what's typed and each Enter after it take it, with nothing to
+        undo; a box showing another's text (the pinned window's) leaves it to that box."""
+        doc = self.document()
+        if self.notes_words and doc.blockCount() == 1 and not doc.begin().text():
+            was = doc.isModified()
+            self.space_block(doc.begin())
+            self.undo_starts_here(was)
 
     def style_heading(self, block) -> None:
         """Give a heading its look (a little larger, semi-bold, room above), or a line of text back its own. A retired level 3
@@ -882,7 +984,10 @@ class RichEdit(QTextEdit):
         stored = block.blockFormat().headingLevel()
         level = nesting.counted(stored)
         bf = block.blockFormat()
-        if level:
+        if self.notes_words:  # the notes' spacing (release 5.282, decision 1312), a heading's or a line's
+            notes_look.apply(bf, notes_look.heading_format(level, not block.previous().isValid()) if level
+                             else notes_look.text_format(self.font()))
+        elif level:
             bf.setTopMargin({1: 10, 2: 8}.get(level, 6) if block.previous().isValid() else 2)
             bf.setBottomMargin(2)
         else:
@@ -1339,14 +1444,23 @@ class RichEdit(QTextEdit):
             if b.isVisible():
                 if layout.blockBoundingRect(b).top() - self.verticalScrollBar().value() > area.bottom():
                     break
-                if self.is_check(b) or (self.takes_tiles and tile_edit.is_tile(b)):
+                listed = self.notes_words and b.textList() is not None  # bullets and guide lines (release 5.282)
+                check = self.is_check(b)
+                tile = self.takes_tiles and tile_edit.is_tile(b)
+                if (listed or check) and not tile and b.textDirection() == Qt.LayoutDirection.RightToLeft:
+                    listed = check = False  # a right-to-left line keeps Qt's own marks, on its words' side (5.282)
+                if listed or check or tile:
                     if p is None:
                         p = QPainter(self.viewport())
                         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-                    if self.is_check(b):
+                    if check:
                         self._paint_box(p, b)
-                    else:
+                    elif tile:
                         self._paint_tiles(p, b)
+                    elif listed:
+                        self._paint_bullet(p, b)
+                    if listed:
+                        self._paint_guides(p, b)
             b = b.next()
         if self.bubbles is not None and self.bubbles.block() is not None:  # the caret's tile's pills (release 5.248)
             if p is None:
@@ -1356,19 +1470,22 @@ class RichEdit(QTextEdit):
             p.end()
 
     def _paint_box(self, p: QPainter, b) -> None:
+        """A checklist line's box over Qt's (release 5.282, decision 1313: 14 px, 4 px corners): the accent with its white
+        tick, or a 1 px edge in ``control``; a ticked line's words struck through in paint (``_paint_strike``)."""
         r = self.cursorRect(QTextCursor(b))
         # Qt's own box is covered with the page's white: the notes page's box is transparent, so its palette's would show it.
-        p.fillRect(QRectF(r.left() - 22, r.top(), 21, r.height()), QColor(tokens.colour("content")))
-        side = 13.0
-        box = QRectF(r.left() - 7 - side, r.center().y() - side / 2 + 0.5, side, side)
+        p.fillRect(QRectF(r.left() - MARK_ROOM, r.top(), MARK_ROOM - 1, r.height()), QColor(tokens.colour("content")))
+        side = CHECK_BOX
+        box = QRectF(r.left() - CHECK_GAP - side, r.center().y() - side / 2 + 0.5, side, side)
         if b.blockFormat().marker() == MARKER.Checked:
+            self._paint_strike(p, b)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(tokens.colour("accent")))
-            p.drawRoundedRect(box, tokens.RADIUS_S, tokens.RADIUS_S)
-            tick = QPainterPath()
-            tick.moveTo(box.left() + 3.2, box.center().y() + 0.2)
-            tick.lineTo(box.left() + 5.6, box.bottom() - 3.4)
-            tick.lineTo(box.right() - 3.0, box.top() + 3.6)
+            p.drawRoundedRect(box, tokens.RADIUS_CHECK, tokens.RADIUS_CHECK)
+            tick = QPainterPath()  # board E's tick, in a 14 px box
+            tick.moveTo(box.left() + 3.5, box.top() + 7.2)
+            tick.lineTo(box.left() + 6.0, box.top() + 9.6)
+            tick.lineTo(box.left() + 10.6, box.top() + 4.6)
             pen = QPen(QColor(tokens.colour("on_accent")), 1.7)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -1385,7 +1502,110 @@ class RichEdit(QTextEdit):
         else:
             p.setPen(QPen(QColor(tokens.colour("control")), 1))
             p.setBrush(QColor(tokens.colour("content")))
-            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), tokens.RADIUS_S, tokens.RADIUS_S)
+            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), tokens.RADIUS_CHECK, tokens.RADIUS_CHECK)
+
+    def _block_rect(self, b) -> QRectF:
+        """A line's rectangle on the viewport, as the page is scrolled."""
+        return self.document().documentLayout().blockBoundingRect(b).translated(-self.horizontalScrollBar().value(),
+                                                                                -self.verticalScrollBar().value())
+
+    def _paint_strike(self, p: QPainter, b) -> None:
+        """A ticked line's words struck through (release 5.282, decision 1313): a 1 px line in ``stroke_strong`` over each of
+        its laid-out lines, painted, so nothing is saved as struck."""
+        layout = b.layout()
+        rect = self._block_rect(b)
+        fm = QFontMetricsF(self.font())
+        p.save()
+        p.setPen(QPen(QColor(tokens.colour("stroke_strong")), 1))
+        for i in range(layout.lineCount()):
+            line = layout.lineAt(i)
+            if line.naturalTextWidth() <= 0:
+                continue
+            y = round(rect.top() + line.y() + line.ascent() - fm.strikeOutPos()) + 0.5
+            x = rect.left() + line.x()
+            p.drawLine(QPointF(x, y), QPointF(x + line.naturalTextWidth(), y))
+        p.restore()
+
+    def strike_lines(self, b) -> list[tuple[float, float, float]]:
+        """Where ``_paint_strike`` draws a ticked line's strokes: (y, left, right) for each laid-out line with words."""
+        layout, rect, fm = b.layout(), self._block_rect(b), QFontMetricsF(self.font())
+        return [(round(rect.top() + line.y() + line.ascent() - fm.strikeOutPos()) + 0.5, rect.left() + line.x(),
+                 rect.left() + line.x() + line.naturalTextWidth())
+                for line in (layout.lineAt(i) for i in range(layout.lineCount())) if line.naturalTextWidth() > 0]
+
+    def bullet_centre(self, b) -> QPointF:
+        """Where a list item's bullet is drawn: 12 px left of its words, its foot 3 px over the first line's baseline."""
+        r = self.cursorRect(QTextCursor(b))
+        line = b.layout().lineAt(0)
+        return QPointF(r.left() - BULLET_GAP - BULLET / 2, r.top() + line.ascent() - BULLET_LIFT - BULLET / 2)
+
+    def _paint_bullet(self, p: QPainter, b) -> None:
+        """A list item's mark over Qt's (release 5.282, decision 1313): a 5 px disc at odd levels and a ring at even ones,
+        in ``text3``; a numbered list's number in ``text2``. Qt's own is covered with the page's white, as a box is."""
+        lst = b.textList()
+        r = self.cursorRect(QTextCursor(b))
+        style = lst.format().style()
+        if style in NUMBERED:
+            words = lst.itemText(b)
+            fm = QFontMetricsF(self.font())
+            space = fm.horizontalAdvance(" ")
+            room = max(MARK_ROOM, fm.horizontalAdvance(words) + space + 2)
+            p.fillRect(QRectF(r.left() - room, r.top(), room - 1, r.height()), QColor(tokens.colour("content")))
+            p.save()
+            p.setFont(self.font())
+            p.setPen(QColor(tokens.colour("text2")))
+            p.drawText(QPointF(r.left() - space - fm.horizontalAdvance(words), r.top() + b.layout().lineAt(0).ascent()), words)
+            p.restore()
+            return
+        p.fillRect(QRectF(r.left() - MARK_ROOM, r.top(), MARK_ROOM - 1, r.height()), QColor(tokens.colour("content")))
+        c, half = self.bullet_centre(b), BULLET / 2
+        p.save()
+        if lst.format().indent() % 2:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(tokens.colour("text3")))
+            p.drawEllipse(c, half, half)
+        else:
+            p.setPen(QPen(QColor(tokens.colour("text3")), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, half - 0.5, half - 0.5)
+        p.restore()
+
+    def guide_lines(self, b) -> list[tuple[float, float, float]]:
+        """The guide lines beside the list item ``b`` (release 5.282, decision 1313), as (x, top, bottom) on the viewport: one
+        under the mark of each item it's nested in, through it, down to the last item nested there; and one from under its
+        own mark down to the next line, when items are nested under it."""
+        level = b.textList().format().indent()
+        nxt = b.next()
+        deeper = nxt.textList().format().indent() if nxt.isValid() and nxt.isVisible() and nxt.textList() is not None else 0
+        if level < 2 and deeper <= level:
+            return []
+        r = self.cursorRect(QTextCursor(b))
+        rect = self._block_rect(b)
+        layout = b.layout()
+        last = layout.lineAt(layout.lineCount() - 1)
+        words_end = rect.top() + last.y() + last.height()
+        next_top = self._block_rect(nxt).top() if deeper else words_end
+        out = []
+        for k in range(1, level + 1):
+            x = round(r.left() - (level - k) * INDENT - BULLET_GAP - BULLET / 2) + 0.5
+            if k == level:
+                if deeper <= level:
+                    continue
+                top = self.bullet_centre(b).y() + BULLET / 2 + 3  # from under its own mark
+            else:
+                top = rect.top()
+            out.append((x, top, next_top if deeper > k else words_end))
+        return out
+
+    def _paint_guides(self, p: QPainter, b) -> None:
+        lines = self.guide_lines(b)
+        if not lines:
+            return
+        p.save()
+        p.setPen(QPen(QColor(tokens.colour("stroke_strong")), 1))
+        for x, top, bottom in lines:
+            p.drawLine(QPointF(x, top), QPointF(x, bottom))
+        p.restore()
 
     # ---- moving about (mods log round 3, M0055) ----
     def to_paragraph(self, step: int, select: bool = False) -> None:
@@ -1469,8 +1689,11 @@ class RichEdit(QTextEdit):
         else:
             edit.insertText("\n".join(new))
         edit.endEditBlock()
+        edit.joinPreviousEditBlock()  # the lines' look is part of the move's one step of Undo
         if formatted:
             self.style_headings()
+        self.style_spacing()  # release 5.282 (decision 1312)
+        edit.endEditBlock()
         if folded:  # each folded heading stays folded where it went
             for i, n in enumerate(order):
                 doc.findBlockByNumber(i).setUserState(FOLDED if n in folded else -1)
@@ -1523,7 +1746,7 @@ class RichEdit(QTextEdit):
                 if self.folds_here:
                     self.refold()
             cursor.beginEditBlock()
-            cursor.insertBlock(QTextBlockFormat(), QTextCharFormat())
+            cursor.insertBlock(self.fresh_block(), QTextCharFormat())
             cursor.endEditBlock()
             self.setTextCursor(cursor)
             self.setCurrentCharFormat(QTextCharFormat())
@@ -1790,7 +2013,7 @@ class RichEdit(QTextEdit):
             return None
         if b.textList() is not None:
             c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-            c.insertBlock(QTextBlockFormat(), QTextCharFormat())
+            c.insertBlock(self.fresh_block(), QTextCharFormat())
             self.setTextCursor(c)
         return self.textCursor().blockNumber()
 
@@ -1854,12 +2077,15 @@ class RichEdit(QTextEdit):
         c.endEditBlock()
 
     def _style_pasted(self, first: int, last: int) -> None:
-        """The look of the lines a paste put in, ``first`` to ``last`` by number: a heading's size and weight."""
+        """The look of the lines a paste put in, ``first`` to ``last`` by number: a heading's size and weight, and every
+        line's spacing (release 5.282)."""
         doc = self.document()
         for n in range(first, last + 1):
             b = doc.findBlockByNumber(n)
             if b.isValid() and b.blockFormat().headingLevel():
                 self.style_heading(b)
+            elif b.isValid():
+                self.space_block(b)
 
     def say_pictures_left(self, count: int) -> None:
         """Say how many pictures a paste of words left out (release 5.249, decision 1114): each one's kept when it's
@@ -1872,8 +2098,29 @@ class RichEdit(QTextEdit):
             self.message.emit(f"{count} pictures among the pasted words weren't kept: copy each on its own to paste it.")
 
 
+def format_states(e: RichEdit) -> dict[str, bool]:
+    """Which formatting the caret is in, by the format bar's buttons' keys: the format bar's and the bar over the words
+    selected's (release 5.282) states."""
+    lst = e.textCursor().currentList()
+    states = {"b": e.fontWeight() >= QFont.Weight.DemiBold.value, "i": e.fontItalic(), "u": e.fontUnderline(),
+              "s": e.currentCharFormat().fontStrikeOut(), "mark": e.current_highlight() is not None,
+              "ul": lst is not None and lst.format().style() not in NUMBERED and not e.is_check(e.textCursor().block()),
+              "ol": lst is not None and lst.format().style() in NUMBERED, "check": e.is_check(e.textCursor().block())}
+    if e.takes_headings:
+        level = e.counted_level(e.textCursor().block())
+        states["heading"] = bool(level)
+        states["b"] = states["b"] and not level  # a heading's own weight isn't bold
+    return states
+
+
 class FormatBar(QWidget):
-    """The buttons above a RichEdit, each with its key in its tooltip."""
+    """The buttons above a RichEdit, each with its key in its tooltip. Since release 5.282 (decision 1314) the notes' windows
+    show it only with Show the format bar on (``set_fixed``); the bar over the words selected takes its place."""
+
+    #: Whether it shows at all: the template editor's always does; the capture window's and the Notes head row's only with
+    #: Show the format bar (``selection_bar.fixed_bars``).
+    fixed = True
+    _frame: QWidget | None = None
 
     def __init__(self, edit: RichEdit, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1954,9 +2201,18 @@ class FormatBar(QWidget):
         self.edit.installEventFilter(self)
         self._sync_shown()
 
+    def set_fixed(self, on: bool) -> None:
+        """Show the format bar, on or off (release 5.282): off, it's hidden and keeps no room, so the text moves up."""
+        self.fixed = on
+        if self._frame is not None:
+            policy = self.sizePolicy()
+            policy.setRetainSizeWhenHidden(on)
+            self.setSizePolicy(policy)
+            self._sync_shown()
+
     def _sync_shown(self) -> None:
         menu_open = any(b.menu() is not None and b.menu().isVisible() for b in self.buttons.values())
-        self.setVisible(self.edit.hasFocus() or self._frame.underMouse() or menu_open)
+        self.setVisible(self.fixed and (self.edit.hasFocus() or self._frame.underMouse() or menu_open))
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut, QEvent.Type.Enter, QEvent.Type.Leave):
@@ -1965,15 +2221,6 @@ class FormatBar(QWidget):
 
     def sync(self) -> None:
         """Show which formatting the cursor is in."""
-        e = self.edit
-        lst = e.textCursor().currentList()
-        states = {"b": e.fontWeight() >= QFont.Weight.DemiBold.value, "i": e.fontItalic(), "u": e.fontUnderline(),
-                  "s": e.currentCharFormat().fontStrikeOut(), "mark": e.current_highlight() is not None,
-                  "ul": lst is not None and lst.format().style() not in NUMBERED and not e.is_check(e.textCursor().block()),
-                  "ol": lst is not None and lst.format().style() in NUMBERED, "check": e.is_check(e.textCursor().block())}
-        if "heading" in self.buttons:
-            level = e.counted_level(e.textCursor().block())
-            states["heading"] = bool(level)
-            states["b"] = states["b"] and not level  # a heading's own weight isn't bold
-        for key, on in states.items():
-            self.buttons[key].setChecked(bool(on))
+        for key, on in format_states(self.edit).items():
+            if key in self.buttons:
+                self.buttons[key].setChecked(bool(on))

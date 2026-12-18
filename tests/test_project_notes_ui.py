@@ -305,13 +305,18 @@ def test_the_clicked_line_keeps_its_height_and_alt_left_comes_back_to_the_same_s
     view, bar = w.pane.all_view, w.pane.verticalScrollBar()
     w.pane.scroll_to_anchor(topics.band_anchor(work.crane))
     settle()
-    p = spot(view, "Lift plan step 30:", "shackles")
+    # The lowest step on the screen (the 30th until release 5.282's taller lines), the page scrolled to reach it.
+    def on_screen(n: int) -> bool:
+        return 0 < view.viewport().mapTo(w.pane.viewport(), spot(view, f"Lift plan step {n}:", "shackles")).y() < \
+            w.pane.viewport().height() - 10
+    n = max(n for n in range(1, 41) if on_screen(n))
+    p = spot(view, f"Lift plan step {n}:", "shackles")
     y, scroll = screen_y(view, p), bar.value()
-    assert 0 < view.viewport().mapTo(w.pane.viewport(), p).y() < w.pane.viewport().height()  # on the screen
+    assert n > 5 and scroll > 0
     click(view, p)
     assert not w.pane.all_mode
     text, at = caret(w)
-    assert text.startswith("Lift plan step 30:") and at == text.index("shackles") + 2
+    assert text.startswith(f"Lift plan step {n}:") and at == text.index("shackles") + 2
     assert abs(caret_y(w) - y) <= 3  # where it was clicked
     QApplication.sendEvent(w, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Left, Qt.KeyboardModifier.AltModifier))
     w.back()

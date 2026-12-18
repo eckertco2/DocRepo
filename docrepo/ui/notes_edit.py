@@ -93,7 +93,7 @@ from docrepo.notes_page import Line
 from docrepo import task_tile
 from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
-from docrepo.ui import page_extras, text_links, tile_drawer, tile_edit, tokens, topic_zoom
+from docrepo.ui import notes_look, page_extras, text_links, tile_drawer, tile_edit, tokens, topic_zoom
 from docrepo.ui.icons import icon, tinted
 from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, LEVEL_3_RETIRED, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
 
@@ -223,9 +223,8 @@ class NotesEdit(RichEdit):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("notesPage")
-        # The notes' words at their own size (release 5.181, decision 849), set here rather than in the style sheet so the
-        # pane measures its line with the font the words have.
-        self.setFont(tokens.ui_font(tokens.NOTES))
+        # The notes' words at their own size (release 5.181, decision 849), in Georgia since release 5.282 (decision 1311):
+        # RichEdit sets it, rather than the style sheet, so the pane measures its line with the font the words have.
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -517,27 +516,30 @@ class NotesEdit(RichEdit):
 
     # ---- formats ----
     def _block_format(self, kind: str, level: int = 0, day: bool = False) -> QTextBlockFormat:
-        f = QTextBlockFormat()
-        if kind == "heading" and not day and level not in nesting.LEVELS:  # a retired level 3: a line of text (1095)
+        """A line's spacing by its kind: a line of text's and a heading's are the notes' (release 5.282, decision 1312:
+        ``notes_look``); a caption's, a lead's and a picture's are the page's own."""
+        if kind == "heading":
+            if day or level in nesting.LEVELS:  # a day: a small label with air above (release 5.186), as level 1 has
+                f = notes_look.heading_format(1 if day else level)
+            else:  # a retired level 3: a line of text (1095)
+                f = notes_look.text_format(self.font())
             f.setHeadingLevel(level)
-            f.setBottomMargin(2)
-            f.setLineHeight(130, PROPORTIONAL)
-        elif kind == "heading":
-            f.setHeadingLevel(level)
-            f.setTopMargin(16 if day else {1: 16, 2: 10}.get(level, 8))  # a day: a small label with air above (release 5.186)
-            f.setBottomMargin(4)
-            f.setLineHeight(115, PROPORTIONAL)
         elif kind in ("caption", "lead"):
+            f = QTextBlockFormat()
             f.setTopMargin(10)
             f.setLineHeight(115, PROPORTIONAL)
         elif kind == "picture":  # a picture's line is as tall as the picture (release 5.27)
+            f = QTextBlockFormat()
             f.setTopMargin(4)
             f.setBottomMargin(4)
             f.setLineHeight(100, PROPORTIONAL)
         else:
-            f.setBottomMargin(2)
-            f.setLineHeight(130, PROPORTIONAL)
+            f = notes_look.text_format(self.font())
         return f
+
+    def fresh_block(self) -> QTextBlockFormat:
+        """A new line of text's format, as ``style_block`` gives one (release 5.282)."""
+        return self._block_format("text")
 
     def _char_format(self, kind: str, level: int = 0, href: str = "", day: bool = False) -> QTextCharFormat:
         f = QTextCharFormat()
@@ -548,7 +550,7 @@ class NotesEdit(RichEdit):
         elif kind == "heading" and level not in nesting.LEVELS:  # a retired level 3: bold words leading its line (1095)
             f.setFontWeight(QFont.Weight.Bold)
         elif kind == "heading":
-            f.setFontPointSize(tokens.BODY + HEADING_SIZES.get(level, 0.5))
+            f.setFontPointSize(tokens.NOTES + HEADING_SIZES.get(level, 0.5))  # from the notes' size (release 5.282, 1311)
             f.setFontWeight(QFont.Weight.DemiBold)
         elif kind in LINKED:
             f.setAnchor(True)

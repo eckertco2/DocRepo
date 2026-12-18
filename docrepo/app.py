@@ -39,7 +39,7 @@ from docrepo.ui import current_ui, follow_run
 from docrepo.ui.browse_window import BrowseWindow
 from docrepo.ui.capture_window import CaptureWindow
 from docrepo.ui.context import AppContext
-from docrepo.ui import motion
+from docrepo.ui import motion, selection_bar
 from docrepo.ui.app_icon import make_icon  # drawn in the accent (release 5.196, decision 871)
 from docrepo.ui.style import apply_look
 from docrepo.ui.wheels import Wheels
@@ -650,6 +650,7 @@ def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -
     qt.setApplicationName("DocRepo")
     apply_look(qt, settings.theme, settings.show_hints)  # Settings' Theme (release 5.194): light, dark, or as Windows is set
     motion.start()  # the four animations (release 5.195), when Windows' animation effects are on
+    selection_bar.set_fixed_bars(settings.format_bar)  # Show the format bar (release 5.282), before any window is made
     set_identity(qt)
     lock = QLockFile(str(fs.checked_path(data_root / LOCK_FILE)))
     lock.setStaleLockTime(0)

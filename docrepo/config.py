@@ -193,6 +193,10 @@ class Settings:
     #: hints, which brings back the help text, ⓘ buttons and key badges (decision 7). It takes effect when DocRepo starts.
     look: str = "new"
     show_hints: bool = False
+    #: Show the format bar (release 5.282, the design workspace's docs/mods/notes-tasks-plan.md, release L, decision 1314): the
+    #: fixed bars of buttons over the capture window's text and in the Notes head row, whose place the bar over the words
+    #: selected took. Off by default, and written only once it's on; the Notes ⋯ menu and the capture window's More turn it.
+    format_bar: bool = False
     #: Mark filed emails in Outlook (release 5.33, the knowledge base's decisions 24 to 26): each email a capture files on
     #: a task gets the task's name as a category in Outlook. Off until the owner turns it on, since it changes the email.
     outlook_categories: bool = False
@@ -378,7 +382,7 @@ class Settings:
         data = asdict(self)
         for key in ("wheel_hotkeys", "today_panel_hotkey", "copilot_folder", "reference_links", "tagged_patterns", "tagged_never",
                     "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey",
-                    "glossary_named_only", "mail_hotkey", "invite_hotkey"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177, 5.239 and 5.252)
+                    "glossary_named_only", "mail_hotkey", "invite_hotkey", "format_bar"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177, 5.239, 5.252 and 5.282)
             if not data[key]:
                 del data[key]
         for key in ("progress_sends", "progress_category", "reply_category"):  # releases 5.139, 5.237 and 5.251: written once turned off
