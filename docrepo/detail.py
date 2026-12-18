@@ -1135,8 +1135,10 @@ class Pages:
 
     def follow_up_ids(self, t: Task) -> list[str]:
         """A meeting's follow-ups (decision 611): the live tasks its notes made, wherever they are now, oldest first, then
-        any other task under it that isn't a meeting."""
-        notes = {c.id for c in self.m.captures.values() if c.item == "notes" and c.task == t.id and not c.discarded}
+        any other task under it that isn't a meeting. Since release 5.284 a task made from any of the meeting's holders
+        (``transcripts.holders``: its notes, or the capture holding its transcript) counts, so a follow-up settled from a
+        meeting with only a transcript is listed too."""
+        notes = {c.id for c in transcripts.holders(self.m, t.id)}
         made = [c.created_task for c in sorted(self.m.captures.values(), key=lambda c: c.id)
                 if c.from_notes in notes and c.item == "task" and not c.discarded and c.created_task in self.m.tasks
                 and not self.m.tasks[c.created_task].discarded]
