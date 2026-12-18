@@ -75,6 +75,12 @@ def root_of(data_root: Path) -> Path:
     return data_root / PACK_ROOT
 
 
+def workspace_file(data_root: Path) -> Path:
+    """The VS Code workspace the owner opens for the meeting agents: the one place it's named, for the command's next
+    step and Prepare for Copilot's Open in VS Code (release 5.287, decision 1261), so both follow it if it moves."""
+    return root_of(data_root) / WORKSPACE
+
+
 def write_pack_file(fs: SafeFS, path: Path, text: str) -> bool:
     """Write one of the folder's files in place, through SafeFS, when it's missing or its text differs. Says whether it
     wrote: a run that changes nothing leaves the file, and its time, as they were."""

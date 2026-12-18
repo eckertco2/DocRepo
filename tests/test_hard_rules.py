@@ -173,3 +173,42 @@ def test_copilot_cli_starts_a_program_as_allowed_and_the_rule_names_it():
     """``copilot_cli.py`` does start a program (so its entry checks something), and the failure names both modules."""
     assert banned_uses((PACKAGE / "copilot_cli.py").read_text(encoding="utf-8"))
     assert "opener.py and copilot_cli.py" in RULE
+
+
+def startfile_uses(tree: ast.AST) -> list[int]:
+    """The lines where ``tree`` reaches Windows' "open" in any spelling: ``os.startfile``, ``o.startfile`` after ``import os
+    as o``, ``from os import startfile`` and a bare ``startfile``, or ``getattr(os, "startfile")``."""
+    found = []
+    for node in ast.walk(tree):
+        if ((isinstance(node, ast.Attribute) and node.attr == "startfile")
+                or (isinstance(node, ast.Name) and node.id == "startfile")
+                or (isinstance(node, ast.ImportFrom) and any(a.name == "startfile" for a in node.names))
+                or (isinstance(node, ast.Constant) and node.value == "startfile")):
+            found.append(getattr(node, "lineno", 0))
+    return found
+
+
+def test_startfile_is_caught_in_any_spelling_and_only_opener_uses_it():
+    """Release 5.287's review: Windows' "open" is reached only in ``opener.py``, however it's written."""
+    for source in ("import os\nos.startfile('a')\n", "from os import startfile\n", "from os import startfile as s\ns('a')\n",
+                   "import os as o\no.startfile('a')\n", "import os\ngetattr(os, 'startfile')('a')\n",
+                   "def f(startfile):\n    startfile('a')\n"):
+        assert startfile_uses(ast.parse(source)), source
+    assert not startfile_uses(ast.parse('"""Opens through os.startfile, in opener.py only."""\nimport os\nos.getcwd()\n'))
+    users = {f.name for f in PACKAGE.rglob("*.py") if startfile_uses(ast.parse(f.read_text(encoding="utf-8")))}
+    assert users == {"opener.py"}, users
+
+
+def test_windows_open_is_reached_only_through_the_opens_the_rules_name():
+    """The hard rules' Open bullet names each function of ``opener.py`` that hands something to Windows' "open"
+    (``os.startfile``): a document on the allow-list, a checked web link, the wheels' config, and since release 5.287
+    (decision 1261) Open in VS Code's workspace, DocRepo's own generated file, named only by ``agent_pack.workspace_file``."""
+    tree = ast.parse((PACKAGE / "opener.py").read_text(encoding="utf-8"))
+    starting = {fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and startfile_uses(fn)}
+    assert starting == {"start", "start_link", "start_own_file", "start_workspace"}
+    rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+    for name in starting:
+        assert f"`opener.{name}`" in rules, name
+    assert "`System\\Agent\\Agent.code-workspace`" in rules and "`agent_pack.workspace_file`" in rules
+    workspace = next(fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "start_workspace")
+    assert "agent_pack.workspace_file(data_root)" in ast.unparse(workspace)
