@@ -9,11 +9,14 @@ again makes the same clean transcript without asking again; a newer confirmation
 ``clean`` makes the pack's ``extract\\transcript_clean.md`` from the meeting's turns and a confirmation: each turn with
 the same ID, its speaker's label replaced by the name confirmed (a label left unnamed, and every turn from where the
 speakers can't be told apart, keep the transcript's label), and each ticked correction made in its own turn only. Nothing
-else in any turn changes. The Confirm window (stage E) makes a confirmation; until it comes, ``kb meeting
---confirm-as-proposed`` takes everything as the agent proposed it (``as_proposed``).
+else in any turn changes. The Confirm window (release 5.286, stage E) makes a confirmation from the owner's picks, starting
+from ``starting``; ``kb meeting --confirm-as-proposed`` takes everything as the agent proposed it (``as_proposed``). Since
+release 5.286 a confirmation keeps a digest of the normalize file it was made from (``source``), so the meeting's page
+knows a file meeting-normalize wrote again waits to be confirmed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -21,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from docrepo import agent_pack, turns
-from docrepo.meeting_check import Correction, Normalize, Report, fold, words_pattern
+from docrepo.meeting_check import NUMBER_CHANGED, UNIT_CHANGED, Correction, Normalize, Report, fold, words_pattern
 from docrepo.safe_fs import SafeFS
 from docrepo.tree_files import IMPORTS, MAX_FILE
 
@@ -29,6 +32,9 @@ from docrepo.tree_files import IMPORTS, MAX_FILE
 CONFIRMED_FORMAT = "docrepo-meeting-confirmed-1"
 #: How a confirmation was made.
 AS_PROPOSED, IN_THE_WINDOW = "as proposed", "in the Confirm window"
+#: The warnings that leave a correction unticked when the Confirm window opens (decisions 1268 and 1269; release 5.286):
+#: a number or a unit changes.
+HELD = (NUMBER_CHANGED, UNIT_CHANGED)
 
 
 @dataclass(frozen=True)
@@ -53,7 +59,8 @@ class Choices:
 @dataclass
 class Confirmed:
     """A confirmation, as kept: the transcript it's for (its name and the pack's fingerprint of it), the labels named,
-    the corrections ticked (in the file's order), the answers, where separation breaks down, when and how."""
+    the corrections ticked (in the file's order), the answers, where separation breaks down, when and how; and since release
+    5.286 the digest of the normalize file it was made from (``digest``), "" in one kept before."""
 
     meeting: str
     transcript: str
@@ -64,6 +71,7 @@ class Confirmed:
     degraded_from: str | None = None
     confirmed_at: str = ""
     how: str = AS_PROPOSED
+    source: str = ""
 
 
 @dataclass(frozen=True)
@@ -81,16 +89,21 @@ def confirmed_path(data_root: Path, meeting_id: str) -> Path:
     return data_root / IMPORTS / f"{meeting_id}-confirmed.json"
 
 
+def digest(text: str) -> str:
+    """A normalize file's digest, as a confirmation keeps it (``source``): the SHA-256 of its text, in hex."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
 # ---- what the owner confirms ----
 def as_proposed(report: Report) -> Choices:
-    """Everything as the file proposes it, for ``--confirm-as-proposed`` now and the Confirm window's starting state in
-    stage E: each speaker offered as the file maps it (a person by People's name), except one it calls unknown, which
-    keeps its label; every correction offered, ticked; no answers; ``degraded_from`` as the file has it. Stopped items
-    are left out."""
+    """Everything as the file proposes it, for ``--confirm-as-proposed``: each speaker offered as the file maps it (a
+    person by People's name), except one it calls unknown, which keeps its label; every correction offered, ticked; no
+    answers; ``degraded_from`` as the file has it. Stopped items are left out. The Confirm window starts from
+    ``starting``."""
     n = report.normalize
     if n is None:
         return Choices()
@@ -99,9 +112,20 @@ def as_proposed(report: Report) -> Choices:
     return Choices(speakers, [i for i, c in enumerate(n.corrections) if c.ok], {}, n.degraded_from)
 
 
-def confirmed(normalize: Normalize, choices: Choices, fingerprint: str, at: datetime, how: str = AS_PROPOSED) -> Confirmed:
+def starting(report: Report) -> Choices:
+    """What the Confirm window starts with (release 5.286, decisions 1268 and 1269): everything as proposed, but a
+    correction the check warns changes a number or a unit (``HELD``) is unticked."""
+    choices = as_proposed(report)
+    held = {f.where for f in report.warnings if f.kind in HELD}
+    choices.corrections = [i for i in choices.corrections if f"corrections[{i}]" not in held]
+    return choices
+
+
+def confirmed(normalize: Normalize, choices: Choices, fingerprint: str, at: datetime, how: str = AS_PROPOSED,
+              source: str = "") -> Confirmed:
     """The confirmation to keep, from the owner's choices. Only items the check offered are taken: a choice for a stopped
-    item, or for a label, correction or question the file hasn't got, is ignored, as is a blank name or answer."""
+    item, or for a label, correction or question the file hasn't got, is ignored, as is a blank name or answer.
+    ``source`` is the normalize file's ``digest`` (release 5.286)."""
     labels = {s.label for s in normalize.speakers if s.ok}
     speakers = {label: Named(n.person, _one_line(n.name)) for label, n in choices.speakers.items()
                 if label in labels and n is not None and n.name.strip()}
@@ -110,7 +134,7 @@ def confirmed(normalize: Normalize, choices: Choices, fingerprint: str, at: date
     asked = {q.id for q in normalize.questions if q.ok}
     answers = {qid: a.strip() for qid, a in choices.answers.items() if qid in asked and a.strip()}
     return Confirmed(normalize.meeting, normalize.transcript, fingerprint, speakers, corrections, answers,
-                     choices.degraded_from, f"{at:%Y-%m-%d %H:%M}", how)
+                     choices.degraded_from, f"{at:%Y-%m-%d %H:%M}", how, source)
 
 
 # ---- kept in Imports ----
@@ -122,6 +146,8 @@ def to_json(c: Confirmed) -> str:
             "corrections": [{"turn": x.turn, "original": x.original, "corrected": x.corrected, "basis": x.basis}
                             for x in c.corrections],
             "answers": c.answers, "degraded_from": c.degraded_from}
+    if c.source:
+        data["source"] = c.source
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
@@ -161,7 +187,9 @@ def from_json(data: Any, meeting_id: str) -> Confirmed | None:
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in answers.items()):
         return None
     transcript, fingerprint, at, how = fields
-    return Confirmed(meeting_id, transcript, fingerprint, named, fixes, dict(answers), degraded, at, how)
+    source = data.get("source")
+    return Confirmed(meeting_id, transcript, fingerprint, named, fixes, dict(answers), degraded, at, how,
+                     source if isinstance(source, str) else "")
 
 
 def read_confirmed(data_root: Path, meeting_id: str) -> Confirmed | None:
