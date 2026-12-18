@@ -5,16 +5,19 @@ A window of its own, one at a time (a second open raises it), opened by the toas
 Execution wheel's SE, **Review the sort** (``sort.review``). It shows the latest sort: its header (its time, what was done
 when it came in, and the batch Undo), two tabs and a footer.
 
-- **Emails**, grouped SURE (a sure one whose step failed, or a sure new task), LIKELY, UNSURE, NOT WORK? and THE CHECK
-  DROPPED: Enter does the proposal; typing opens the ``#`` list's picker on the row, its last line a new task named the
-  words under a task or project picked next; F2 retypes a proposed new task's title; Delete leaves it unfiled; Space shows
-  the email's capture in the browse tool. Done rows fold to one line each with Undo; past three, into one line. The review's
-  pickers find closed tasks too, marked "(closed)", for an email whose work has closed since (``ReviewPicker``, release
-  5.271).
+- **Emails**, grouped SURE (a sure one whose step failed, or a sure new task), LIKELY, UNSURE, NOT WORK?, NOT PLACED (one
+  the sorter couldn't place, release 5.281, decision 1353) and THE CHECK DROPPED: Enter does the proposal; typing opens
+  the ``#`` list's picker on the row, its last line a new task named the words under a task or project picked next; F2
+  retypes a proposed new task's title; Delete leaves it unfiled; Space shows the email's capture in the browse tool.
+  Done rows fold to one line each with Undo; past three, into one line. The review's pickers find closed tasks too,
+  marked "(closed)", for an email whose work has closed since (``ReviewPicker``, release 5.271).
 - **Decisions and tasks**: none ticked at first; Space ticks, F2 edits the words, Who (the people list's names) and Due (in
   words) are changed in their boxes, Task or Wait switched, typing moves it to another task; Ctrl+Enter or Make the N
   ticked makes them, with the toast's ten-second Undo. Delete leaves one, not made.
 - **Done** (board 6), once nothing waits; or "No sort yet".
+
+Since release 5.281 (decision 1354) the sort files that joined a sort are counted in its title: "The sort of Wed 16 Dec,
+07:42, and 4 more files".
 
 Ctrl+Z undoes the last thing done here, back to the first, while the window is open (decision 1219). What changes goes
 through ``docrepo.sort_apply``; this module only draws and asks. Around the window: the steps a found sort runs one at a
@@ -58,7 +61,8 @@ WIDTH, HEIGHT = 860, 820
 #: Done rows each on a line of their own, up to this many; past it they fold into one line (board 5).
 FOLD_AFTER = 3
 #: The email groups, in order (decision 1222), by ``group_of``.
-GROUPS = (("sure", "SURE"), ("likely", "LIKELY"), ("unsure", "UNSURE"), ("not work", "NOT WORK?"), ("dropped", "THE CHECK DROPPED"))
+GROUPS = (("sure", "SURE"), ("likely", "LIKELY"), ("unsure", "UNSURE"), ("not work", "NOT WORK?"), ("unplaced", "NOT PLACED"),
+          ("dropped", "THE CHECK DROPPED"))
 INTRO = "Each is the sorter's reading of an email's own words. Nothing is made until you tick it and press Make."
 PROPOSAL_KEYS = "Space ticks · F2 edits · Ctrl+Enter makes the ticked"
 NO_WHO = "A wait needs someone it waits on: give it a Who first."
@@ -78,10 +82,12 @@ def when_words(sent: str, today: date) -> str:
 
 
 def group_of(x: Item) -> str:
-    """An email's group: dropped, sure (a sure filing or not-work whose step failed, or a sure new task), not work (not
-    sure), or its confidence."""
+    """An email's group: dropped, unplaced (one the sorter couldn't place, release 5.281), sure (a sure filing or not-work
+    whose step failed, or a sure new task), not work (not sure), or its confidence."""
     if x.dropped:
         return "dropped"
+    if x.unplaced:
+        return "unplaced"
     if x.confidence == "sure":
         return "sure"
     if x.not_work:
@@ -110,20 +116,24 @@ def place_words(m: Model, task_id: str | None) -> str:
 def proposal_words(m: Model, x: Item, retitled: str = "") -> tuple[str, str, str]:
     """An email's proposal as (its lead word, its words, where): ("→", "Pump P-101 seal trial", "in Line 2 reliability"),
     ("New task", "Cooling tower fan 2 vibration", "under Cooling water reliability"), ("Not work: put it aside", "", ""), or
-    ("No proposal", <the reason in words>, "")."""
+    ("No proposal", <the reason in words>, "") for one the check dropped or the sorter couldn't place."""
     if x.dropped:
-        return "No proposal", sort_file.reason_words(x.dropped, m, x.proposal.get("task")), ""
+        return "No proposal", sort_file.reason_words(x.dropped, m, x.proposal.get("task"), capture_id=x.capture), ""
+    if x.unplaced:
+        return "No proposal", f"The sorter couldn't place it: {x.proposal.get('reason', '')}", ""
     if x.not_work:
         return "Not work: put it aside", "", ""
     if x.project:
         return "New task", retitled or x.new_task or "", f"under {_title(m, x.project)}"
-    return "→", _title(m, x.task), place_words(m, x.task)
+    t = m.tasks.get(x.task or "")
+    closed = " (closed)" if t is not None and t.state == "Closed" else ""  # by the email's sent day (release 5.281, 1355)
+    return "→", _title(m, x.task) + closed, place_words(m, x.task)
 
 
 def keys_words(x: Item) -> str:
     """The selected email's keys (boards 1 and 5)."""
     rest = "Delete  Leave it unfiled  ·  Space  Read the email"
-    if x.dropped:
+    if not x.proposed:
         return "Type a task's name to file it  ·  " + rest
     if x.not_work:
         return "Enter  Put it aside  ·  Type a task's name to file it  ·  " + rest
@@ -403,11 +413,14 @@ class _Row(QFrame):
         self.key = key
         self._clicked = clicked
         self.setProperty("done", done)
+        self.setProperty("sel", False)
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(10, 6, 10, 6)
         self.lay.setSpacing(2)
 
     def select(self, on: bool) -> None:
+        if self.property("sel") == on:
+            return  # styled already: a long list isn't polished again row by row (release 5.281's fixes)
         self.setProperty("sel", on)
         self.style().unpolish(self)
         self.style().polish(self)
@@ -454,8 +467,18 @@ class SortReview(QWidget):
         self.tab = 0
         self.sel: dict[int, tuple[str, int] | None] = {0: None, 1: None}
         self.rows: list[_Row] = []
+        #: The email rows drawn last, by everything they show, and those of the draw before it not drawn yet (release
+        #: 5.281's fixes): a row that would be drawn the same is used again, so a redraw of a long sort builds only what
+        #: changed. A row left over once the draw is done is deleted.
+        self._kept_rows: dict[tuple[Any, ...], _Row] = {}
+        self._spare: dict[tuple[Any, ...], _Row] = {}
+        #: The widgets of the draw going on, in order (``_put``), which ``_sync`` brings the list to.
+        self._want: list[QWidget] = []
         #: What's done here, newest last, for Ctrl+Z (decision 1219): ("email", pos), ("make", Made) or ("left", part, pos).
         self.done_here: list[tuple[Any, ...]] = []
+        #: Whether an email was left unfiled here, or a leave undone, since the unfiled list was last written (release
+        #: 5.281): the list and its batches are written again when the window closes.
+        self.left_here = False
         #: A proposed new task's title, retyped with F2, by the email's place.
         self.retitled: dict[int, str] = {}
         #: The proposals' state before Make, by (part, pos): ticked, their words, task, Who, Due and kind.
@@ -538,6 +561,8 @@ class SortReview(QWidget):
         self.body.setFocus()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        if self.left_here:
+            self._write_list()
         self.done_here.clear()  # Ctrl+Z reaches back only while the window is open (decision 1219)
         self.retitled.clear()
         if self.picker is not None:
@@ -560,6 +585,15 @@ class SortReview(QWidget):
 
     def redraw(self) -> None:
         """Read the latest sort again and draw the tab that's showing, or Done, or No sort yet."""
+        try:
+            drew = self._draw()
+        finally:
+            self._sync()
+        if drew:
+            self._show_sel()
+
+    def _draw(self) -> bool:
+        """Put the widgets of the tab that's showing, or Done, or No sort yet (``_put``); whether it was a tab."""
         conn = self.ctx.conn
         sort = sort_apply.latest(conn)
         if self.sort is not None and (sort is None or sort.id != self.sort.id):
@@ -569,13 +603,14 @@ class SortReview(QWidget):
         self._clear()
         if sort is None:
             self._empty()
-            return
+            return False
         if sort_apply.is_done(self.found):
             self._done()
-            return
+            return False
         c = sort_apply.counts(self.found)
-        self.title.setText(sort_apply.sort_name(sort)[:1].upper() + sort_apply.sort_name(sort)[1:])
-        self.line.setText(sort_apply.header_words(sort, c))
+        files = sort_apply.files_of(conn, sort.id)
+        self.title.setText(sort_apply.title_words(sort, files))
+        self.line.setText(sort_apply.header_words(sort, c, files))
         n = sort_apply.can_undo_batch(conn, sort)
         self.undo_button.setText(f"Undo those {n:,}")
         self.undo_button.setVisible(bool(n))
@@ -590,8 +625,38 @@ class SortReview(QWidget):
             self._emails(c)
         else:
             self._proposals()
-        self.body_lay.addStretch(1)
-        self._show_sel()
+        return True
+
+    def _sync(self) -> None:
+        """Bring the list to what this draw put (``_want``), then a stretch (release 5.281's fixes): a widget it holds that
+        isn't wanted is taken out and deleted (a row of the last draw not drawn again too), each wanted one put in its
+        place, and a row drawn again left where it is, so a redraw of a long sort moves only what changed."""
+        lay, want = self.body_lay, self._want
+        wanted = {id(w) for w in want}
+        i = 0
+        while i < lay.count():
+            w = lay.itemAt(i).widget()
+            if w is not None and id(w) in wanted:
+                i += 1
+                continue
+            lay.takeAt(i)
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        for i, w in enumerate(want):
+            it = lay.itemAt(i)
+            if it is not None and it.widget() is w:
+                continue
+            at = lay.indexOf(w)
+            if at >= 0:
+                lay.takeAt(at)
+            lay.insertWidget(i, w)
+        lay.addStretch(1)
+        self._spare = {}
+
+    def _put(self, w: QWidget) -> None:
+        """A widget of this draw, in order (``_sync`` puts it in the list)."""
+        self._want.append(w)
 
     def _forget(self) -> None:
         for d in (self.retitled, self.words, self.task_of, self.who, self.due, self.kind):
@@ -603,12 +668,8 @@ class SortReview(QWidget):
     def _clear(self) -> None:
         self.editing = None
         self.rows = []
-        while self.body_lay.count():
-            it = self.body_lay.takeAt(0)
-            w = it.widget()
-            if w is not None:
-                w.hide()
-                w.deleteLater()
+        self._want = []
+        self._spare, self._kept_rows = self._kept_rows, {}  # for this draw to use again
         self.make_button.hide()
         self.title.setText("")
 
@@ -616,8 +677,7 @@ class SortReview(QWidget):
         for w in (self.header, self.tabs):
             w.hide()
         self.title.setText("Review the sort")
-        self.body_lay.addWidget(_label(sort_apply.NO_SORT, "sortLine", wrap=True))
-        self.body_lay.addStretch(1)
+        self._put(_label(sort_apply.NO_SORT, "sortLine", wrap=True))
         self.footer.setText("")
 
     def _done(self) -> None:
@@ -628,12 +688,11 @@ class SortReview(QWidget):
         lines = sort_apply.done_lines(self.sort, sort_apply.counts(self.found))
         self.title.setText(lines[0])
         for words in lines[1:]:
-            self.body_lay.addWidget(_label(words, "sortLine", wrap=True))
-        self.body_lay.addStretch(1)
+            self._put(_label(words, "sortLine", wrap=True))
         self.footer.setText("")
 
     def _group_head(self, words: str) -> None:
-        self.body_lay.addWidget(_label(words, "sortGroup"))
+        self._put(_label(words, "sortGroup"))
 
     def _emails(self, c: sort_apply.Counts) -> None:
         m = self.model()
@@ -646,10 +705,10 @@ class SortReview(QWidget):
             fl.addWidget(_label(done_here_words(done), "sortLine"))
             fl.addStretch(1)
             fl.addWidget(_label("Ctrl+Z undoes the last", "sortKeys"))
-            self.body_lay.addWidget(frame)
+            self._put(frame)
         else:
             for x in sorted(done, key=lambda x: x.at or ""):
-                self.body_lay.addWidget(self._done_row(m, x))
+                self._put(self._done_row(m, x))
         waiting = [x for x in emails if x.state == WAITING]
         line = dropped_line(m, self.found)
         for group, head in GROUPS:
@@ -660,16 +719,16 @@ class SortReview(QWidget):
             for x in members:
                 self._add(self._email_row(m, x))
             if group == "dropped" and line:
-                self.body_lay.addWidget(_label(line, "sortReason", wrap=True))
+                self._put(_label(line, "sortReason", wrap=True))
         if not waiting:
-            self.body_lay.addWidget(_label("No email waits here: the decisions and tasks are on the other tab.", "sortLine", wrap=True))
+            self._put(_label("No email waits here: the decisions and tasks are on the other tab.", "sortLine", wrap=True))
         here = len(done)
         self.footer.setText(f"{c.waiting_emails:,} email{'s' if c.waiting_emails != 1 else ''} to review"
                             + (f", {here:,} done here." if here else ".") + (" Ctrl+Z undoes the last." if self.done_here else ""))
 
     def _add(self, row: _Row) -> None:
         self.rows.append(row)
-        self.body_lay.addWidget(row)
+        self._put(row)
 
     def _done_row(self, m: Model, x: Item) -> QFrame:
         frame = _Row(x.key, lambda _key: None, done=True)
@@ -682,13 +741,25 @@ class SortReview(QWidget):
         return frame
 
     def _email_row(self, m: Model, x: Item) -> _Row:
-        row = _Row(x.key, self.select)
+        """An email waiting: the row drawn last time when everything it shows is the same, else a new one."""
         c = m.captures.get(x.capture or "")
         sent = unfiled_page.sent_of(c) if c is not None and c.emails else ""
-        row.lay.addLayout(_line(_label(sort_apply.sender_of(c) if c else "", "sortFrom"), _label(subject_of(c), "sortLine"),
-                                _label(when_words(sent, self.ctx.now().date()) if sent else "", "sortWhen"), stretch_after=1))
+        sender, subject = sort_apply.sender_of(c) if c else "", subject_of(c)
+        when = when_words(sent, self.ctx.now().date()) if sent else ""
         lead, words, where = proposal_words(m, x, self.retitled.get(x.pos, ""))
-        if x.dropped:
+        sig = (x.key, x.state, x.proposed, x.confidence, sender, subject, when, lead, words, where,
+               x.proposal.get("reason", ""), x.proposal.get("quote", ""), keys_words(x))
+        row = self._spare.pop(sig, None)
+        if row is None:
+            row = self._new_email_row(x, sender, subject, when, lead, words, where)
+            row.sig = sig  # type: ignore[attr-defined]
+        self._kept_rows[sig] = row
+        return row
+
+    def _new_email_row(self, x: Item, sender: str, subject: str, when: str, lead: str, words: str, where: str) -> _Row:
+        row = _Row(x.key, self.select)
+        row.lay.addLayout(_line(_label(sender, "sortFrom"), _label(subject, "sortLine"), _label(when, "sortWhen"), stretch_after=1))
+        if not x.proposed:
             row.lay.addWidget(_label(lead, "sortFrom"))
             row.lay.addWidget(_label(words, "sortReason", wrap=True))
         else:
@@ -705,7 +776,7 @@ class SortReview(QWidget):
             if reason:
                 row.lay.addWidget(_label(reason, "sortReason", wrap=True))
         quote = x.proposal.get("quote", "")
-        if quote and not x.dropped:
+        if quote and x.proposed:
             row.lay.addWidget(_label(f"“{quote}”", "sortQuote", wrap=True))
         keys = _label(keys_words(x), "sortKeys", wrap=True)
         keys.hide()
@@ -715,7 +786,7 @@ class SortReview(QWidget):
 
     def _proposals(self) -> None:
         m = self.model()
-        self.body_lay.addWidget(_label(INTRO, "sortLine", wrap=True))
+        self._put(_label(INTRO, "sortLine", wrap=True))
         waiting_emails = {x.capture for x in self.found if x.part == EMAIL and x.state == WAITING}
         for part, head in ((DECISION, "DECISIONS"), (TASK, "TASKS")):
             members = [x for x in self.found if x.part == part and x.state == WAITING]
@@ -725,7 +796,7 @@ class SortReview(QWidget):
             for x in members:
                 self._add(self._proposal_row(m, x, x.capture in waiting_emails))
         if not any(x.part != EMAIL and x.state == WAITING for x in self.found):
-            self.body_lay.addWidget(_label("No decision or task waits here.", "sortLine", wrap=True))
+            self._put(_label("No decision or task waits here.", "sortLine", wrap=True))
         n = len(self._ticked())
         self.footer.setText(PROPOSAL_KEYS + (". Ctrl+Z undoes the last." if self.done_here else ""))
         self.make_button.setText(f"Make the {n:,} ticked")
@@ -1009,7 +1080,17 @@ class SortReview(QWidget):
     def leave(self, x: Item) -> None:
         assert self.sort is not None
         sid, now = self.sort.id, self.ctx.now()
-        self._do(lambda: sort_apply.leave(self.ctx.conn, sid, x.pos, now), (EMAIL, x.pos))
+        if self._do(lambda: sort_apply.leave(self.ctx.conn, sid, x.pos, now), (EMAIL, x.pos)) is not None:
+            self.left_here = True
+
+    def _write_list(self) -> None:
+        """The unfiled list and its batches written again (release 5.281): an email left unfiled here leaves the batches, so
+        the sorter doesn't sort it again. Once, as the window closes, rather than at each Delete."""
+        self.left_here = False
+        try:
+            unfiled_page.write_now(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.now())
+        except Exception as e:  # noqa: BLE001 - the window closes all the same; the next write of the pages catches up
+            log.warning("the unfiled list couldn't be written after the review: %s", type(e).__name__)
 
     def read(self, x: Item) -> None:
         """Space: the email's capture, shown in the browse tool as its row there shows it."""
@@ -1022,7 +1103,7 @@ class SortReview(QWidget):
 
     def retitle(self, x: Item) -> None:
         """F2 on a proposed new task: its title retyped in the row, kept for Enter."""
-        if not x.project or x.dropped:
+        if not x.project or not x.proposed:
             return
         self._inline(x, self.retitled.get(x.pos) or x.new_task or "", lambda words: self.retitled.__setitem__(x.pos, words))
 
@@ -1034,6 +1115,8 @@ class SortReview(QWidget):
         row = next((r for r in self.rows if r.key == x.key), None)
         if row is None:
             return
+        if self._kept_rows.get(getattr(row, "sig", None)) is row:
+            del self._kept_rows[row.sig]  # type: ignore[attr-defined] - it holds the editor now: drawn afresh next time
         edit = QLineEdit(text)
         edit.setAccessibleName("Its words")
         row.lay.insertWidget(0 if x.part != EMAIL else 1, edit)
@@ -1133,6 +1216,7 @@ class SortReview(QWidget):
         sid, now, settings = self.sort.id, self.ctx.now(), self.ctx.settings
         self.retitled.pop(pos, None)
         if self._do(lambda: sort_apply.undo_review(*self._args(), settings, sid, pos, now)) is not None:
+            self.left_here = True  # a leave undone: the list's Stands says it waits again
             self.done_here = [d for d in self.done_here if d != (EMAIL, pos)]
 
     def _undo_make(self, done: sort_apply.Made) -> None:

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from docrepo import (__version__, backup, capacity, db, diagnose, hotkey, intake_try, outlook, prompts, search, sort_file,
-                     tagged, tree_files, turns)
+                     tagged, tree_files, turns, unfiled_page)
 from docrepo.config import (
     SETTINGS_FILE,
     Settings,
@@ -37,6 +37,7 @@ from docrepo.sample_scale import add_scale_extras, add_years
 
 if TYPE_CHECKING:
     from docrepo.meeting_check import Report as NormalizeReport
+    from docrepo.meeting_pack import Pack
 
 log = logging.getLogger(__name__)
 
@@ -518,26 +519,44 @@ def cmd_kb_meeting(args: argparse.Namespace) -> int:
             print(e, file=sys.stderr)
             return 1
     _utf8_stdout()
-    lines = pack.lines()
-    workspace = pack.folder.parents[1] / "Agent.code-workspace"
-    if not settings.copilot_folder:
-        lines.append("Copilot's folder isn't set in Settings: set it, then run this again, so the agents have a place to write.")
-    elif pack.record_waiting or pack.proposals_waiting:
-        lines.append(f"Next: check the record and the proposals with kb meeting {pack.meeting} --check, then keep the record "
-                     f"with meeting-keep {pack.meeting}.")
-    elif pack.normalize_waiting:
-        lines.append(f"Next: meeting-normalize's file is in Copilot's folder. Check it with kb meeting {pack.meeting} --check, "
-                     f"then confirm it with kb meeting {pack.meeting} --confirm-as-proposed.")
-    elif pack.confirmed_at and pack.extract_waiting:
-        lines.append(f"Next: have meeting-reconcile reconcile {pack.meeting}.")
-    elif pack.confirmed_at:
-        lines.append(f"Next: in a new chat, have meeting-extract extract {pack.meeting}, then meeting-reconcile reconcile it.")
-    elif pack.mode == meeting_pack.NOTES_ONLY:
-        lines.append(f"Next: in VS Code, open {workspace} and have the meeting-reconcile agent reconcile {pack.meeting}.")
-    else:
-        lines.append(f"Next: in VS Code, open {workspace} and have the meeting-normalize agent normalize {pack.meeting}.")
-    print("\n".join(lines[:10]))
+    print("\n".join(_within_ten(pack.lines(), _meeting_next(pack, settings))))
     return 0
+
+
+def _within_ten(lines: list[str], next_line: str) -> list[str]:
+    """At most ten lines (decision 1020), the next step always last (release 5.283, decision 1371). When there are more,
+    the pack's counts give way first, its notes and attendees, then its people and vocabulary (unless the vocabulary
+    file has rows that can't be read), then the lines before the last."""
+    keep = list(lines)
+    for gives_way in (lambda line: line.startswith("Notes: "),
+                      lambda line: line.startswith("People: ") and "can't be read" not in line):
+        if len(keep) < 10:
+            break
+        keep = [line for line in keep if not gives_way(line)]
+    return [*keep[:9], next_line]
+
+
+def _meeting_next(pack: Pack, settings: Settings) -> str:
+    """The one next step for a meeting's run (release 5.283, decision 1371), from what's waiting: always the step that's
+    needed, a command that checks before it acts rather than a check of its own, and a chat's prompt file
+    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered."""
+    from docrepo import meeting_pack
+
+    m = pack.meeting
+    if not settings.copilot_folder:
+        return "Copilot's folder isn't set in Settings: set it, then run this again, so the agents have a place to write."
+    if pack.record_waiting or pack.proposals_waiting:
+        return f"Next: keep the record with meeting-keep {m}, which checks it first."
+    if pack.normalize_waiting:
+        return f"Next: confirm meeting-normalize's file with kb meeting {m} --confirm-as-proposed, which checks it first."
+    if pack.confirmed_at and pack.extract_waiting:
+        return f"Next: in a new chat, /meeting-reconcile {m} (or pick the meeting-reconcile agent)."
+    if pack.confirmed_at:
+        return (f"Next: in a new chat, /meeting-extract {m} (or pick the meeting-extract agent); then, in another, "
+                f"/meeting-reconcile {m}.")
+    workspace = pack.folder.parents[1] / "Agent.code-workspace"
+    agent = "meeting-reconcile" if pack.mode == meeting_pack.NOTES_ONLY else "meeting-normalize"
+    return f"Next: in VS Code, open {workspace}, and in a new chat, /{agent} {m} (or pick the {agent} agent)."
 
 
 def _kb_meeting_check(args: argparse.Namespace, root: Path, settings: Settings, conn: sqlite3.Connection,
@@ -761,7 +780,7 @@ def _kb_meeting_normalize(args: argparse.Namespace, root: Path, settings: Settin
              f"{'its label' if len(labels) - named_now == 1 else 'their labels'}, {made}, "
              f"{_n_of(report.questions, 'question')} unanswered.",
              *pack.lines()]
-    print("\n".join(lines[:10]))
+    print("\n".join(_within_ten(lines, _meeting_next(pack, settings))))  # release 5.283 (decision 1371): the next step too
     return 0
 
 
@@ -804,7 +823,9 @@ def cmd_sort_check(args: argparse.Namespace) -> int:
         except OSError as e:
             print(f"Can't read {args.file}: {e.strerror or type(e).__name__}", file=sys.stderr)
             return 1
-        result = sort_file.check(Model(conn), root, text)
+        n = sort_file.batch_number(Path(args.file).name)
+        batch = unfiled_page.batch_captures(conn, n) if n is not None else None
+        result = sort_file.check(Model(conn), root, text, found_at=datetime.now(), batch=batch)
     log.info("sort-check: %s; %d emails, %d decisions and %d tasks kept, %d dropped", result.failed or "read",
              len(result.emails), len(result.decisions), len(result.tasks), len(result.dropped))
     _utf8_stdout()

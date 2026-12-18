@@ -2,7 +2,7 @@
 decision 1181): written on a whole write and not on a write with IDs, put back when edited by hand, short, with no
 address, and every path in its "Where things are" table one DocRepo writes or reads, part 2's meeting pages
 (decision 1188) among them, since release 5.261 the agent's files beside it (decision 1170), and since release 5.263 the
-sorter's list, ``Views\\Unfiled emails.md`` (decision 1200)."""
+sorter's list, ``Views\\Unfiled emails.md`` (decision 1200), and since release 5.281 its batches (decision 1357)."""
 from __future__ import annotations
 
 import re
@@ -59,8 +59,9 @@ CHECKED = {
     "DocRepo.code-workspace": agent_files.WORKSPACE_FILE,
     ".github\\agents\\": joined(*agent_files.AGENT_FILE.parent.parts, ""),
     ".github\\skills\\": joined(*agent_files.SKILLS_DIR.parts, ""),
-    # The sorter's list (release 5.263, decision 1200).
+    # The sorter's list (release 5.263, decision 1200), and since release 5.281 its batches (decision 1357).
     "Views\\Unfiled emails.md": joined(*unfiled_page.UNFILED_PAGE),
+    "Views\\Unfiled emails\\Batch <NN>.md": joined(*unfiled_page.BATCH_DIR, unfiled_page.BATCH_NAME.replace("{n:02d}", "<NN>")),
 }
 
 

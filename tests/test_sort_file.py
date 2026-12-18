@@ -1,20 +1,24 @@
 """The sort file's check, and ``sort-check`` (release 5.263, the sorter's side; the design workspace's
 ``docs/mods/email-intake-plan.md``, decisions 1202 and 1203): the file's format, each email's place, each decision and
 task, every record checked against DocRepo's records and the email's own words, and a record that fails dropped and
-counted by reason while the rest are kept. Nothing in the file is acted on, and the command prints counts only. Every
-email, name and ID here is made up."""
+counted by reason while the rest are kept. Nothing in the file is acted on, and the command prints counts only. Since
+release 5.281 (the sorter in batches; ``docs/mods/memos-2026-12-16-plan.md``, decisions 1353, 1355 and 1356) the format
+``docrepo-sort-2``, with ``docrepo-sort-1`` read alike: an email the sorter couldn't place, a closed task by the day the
+email was sent, and old email placed only. Every email, name and ID here is made up."""
 from __future__ import annotations
 
 import copy
 import json
 import re
+from datetime import date, datetime
 
 import pytest
 
-from docrepo import sort_file
+from docrepo import sort_file, unfiled_page
 from docrepo.cli import main
 from docrepo.model import Model
-from unfiled_emails import INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, SETTINGS, make
+from docrepo.pages import Pages
+from unfiled_emails import INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, SETTINGS, capture, email, make
 
 
 @pytest.fixture
@@ -26,7 +30,7 @@ def valid(made) -> dict:
     """A sort file that passes whole: each of the three unfiled emails placed (a task, a new task, not work), one
     decision and two tasks."""
     return {
-        "format": "docrepo-sort-1",
+        "format": "docrepo-sort-2",
         "sorted_at": "2026-10-08T07:42",
         "emails": [
             {"capture": made.crane, "task": RIGGING, "confidence": "sure", "reason": "A reply in the crane booking thread",
@@ -50,9 +54,11 @@ def valid(made) -> dict:
 
 
 def run(sample_root, data: dict | str) -> sort_file.SortCheck:
+    """The check, the file taken as sorting one batch that holds every unfiled email."""
     conn, root, _fs = sample_root
     text = data if isinstance(data, str) else json.dumps(data)
-    return sort_file.check(Model(conn), root, text)
+    m = Model(conn)
+    return sort_file.check(m, root, text, batch=[c.id for c in unfiled_page.unfiled_emails(m)])
 
 
 def test_a_valid_file_is_kept_whole(sample_root, made):
@@ -83,7 +89,7 @@ def test_ids_cases_and_blank_optional_fields_are_read_kindly(sample_root, made):
 @pytest.mark.parametrize("change, code", [
     (lambda d: "not json at all", "not-json"),
     (lambda d: "[1, 2]", "not-json"),
-    (lambda d: d | {"format": "docrepo-sort-2"}, "wrong-format"),
+    (lambda d: d | {"format": "docrepo-sort-3"}, "wrong-format"),
     (lambda d: {k: v for k, v in d.items() if k != "format"}, "wrong-format"),
     (lambda d: d | {"sorted_at": "yesterday"}, "bad-sorted-at"),
     (lambda d: d | {"sorted_at": None}, "bad-sorted-at"),
@@ -252,10 +258,11 @@ def test_the_report_is_counts_and_codes_only(sample_root, made):
                      "  To a task: 1 sure, 0 likely, 0 unsure.",
                      "  A new task: 0 sure, 1 likely, 0 unsure.",
                      "  Not work: 1 sure, 0 likely, 0 unsure.",
+                     "  Not placed: 0.",
                      "Decisions kept: 1.",
                      "Tasks kept: 1 (0 tasks, 1 wait).",
                      "Dropped: 1 (1 task): bad-date 1.",
-                     "Unfiled emails the file doesn't place: 0.",
+                     "Unfiled emails of its batch the file doesn't place: 0.",
                      "Nothing in the file was acted on."]
 
 
@@ -291,7 +298,7 @@ def test_sort_check_prints_numbers_and_codes_only(set_up, made, tmp_path, capsys
     assert set(re.sub(r"[\d,.():]", " ", out).split()) <= {
         "Emails", "kept", "To", "a", "task", "sure", "likely", "unsure", "A", "new", "Not", "work", "Decisions", "Tasks",
         "tasks", "wait", "waits", "Dropped", "email", "emails", "and", "decision", "decisions", "quote-not-found",
-        "not-in-file", "Unfiled", "the", "file", "doesn't", "place", "Nothing", "in", "was", "acted", "on"}
+        "not-in-file", "Unfiled", "the", "file", "doesn't", "place", "placed", "Nothing", "in", "was", "acted", "on"}
 
 
 def test_sort_check_fails_on_a_file_it_cant_use(set_up, made, tmp_path, capsys):
@@ -309,3 +316,178 @@ def test_sort_check_leaves_docs_db_as_it_was(set_up, made, tmp_path):
     stamp = db.stat().st_mtime_ns
     assert main(["--data-root", str(root), "sort-check", str(written(tmp_path, valid(made)))]) == 0
     assert db.stat().st_mtime_ns == stamp
+
+
+def test_sort_check_counts_only_the_emails_of_the_batch_its_name_says(set_up, sample_root, made, tmp_path, capsys, monkeypatch):
+    """Release 5.281's fixes: the emails left unplaced are counted in the file's batch only (its name's ``-b<NN>``, by the
+    batches kept in docs.db), and the line is left out for a name that says no batch."""
+    conn, root, fs = sample_root
+    monkeypatch.setattr(unfiled_page, "BATCH_SIZE", 2)
+    unfiled_page.write(Pages(Model(conn), date(2026, 10, 8), datetime(2026, 10, 8, 7, 30)), root, fs)
+    first = unfiled_page.batch_captures(conn, 1)
+    assert len(first) == 2 and len(unfiled_page.batch_captures(conn, 2) or []) == 1
+    data = valid(made)
+    for part in ("emails", "decisions", "tasks"):
+        data[part] = [r for r in data[part] if r["capture"] == first[0]]
+    path = tmp_path / "email-sort-2026-10-08-0742-b01.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert main(["--data-root", str(root), "sort-check", str(path)]) == 0
+    assert "Unfiled emails of its batch the file doesn't place: 1." in capsys.readouterr().out
+    assert main(["--data-root", str(root), "sort-check", str(written(tmp_path, data))]) == 0
+    assert "doesn't place" not in capsys.readouterr().out
+    assert sort_file.batch_number("email-sort-2026-10-08-0742-b07.json") == 7
+    assert sort_file.batch_number("email-sort-2026-10-08-0742.json") is None
+
+
+# ---- docrepo-sort-2 (release 5.281) ----
+def test_the_first_format_is_still_read_alike(sample_root, made):
+    """Decision 1353: the check takes docrepo-sort-1 too, as it was."""
+    two = run(sample_root, valid(made))
+    one = run(sample_root, valid(made) | {"format": "docrepo-sort-1"})
+    assert sort_file.FORMAT == "docrepo-sort-2" and sort_file.FORMATS == ("docrepo-sort-1", "docrepo-sort-2")
+    assert one.ok and one == two
+
+
+def test_an_email_the_sorter_couldnt_place_is_said(sample_root, made):
+    """Decision 1353: ``{"capture": …, "unplaced": true, "reason": …}`` is kept, as not placed, with no confidence or quote."""
+    data = valid(made)
+    data["emails"][2] = {"capture": made.news, "unplaced": True, "reason": "No thread or task it fits"}
+    result = run(sample_root, data)
+    assert result.dropped == [] and result.unplaced == 0  # it's named, so it isn't counted as left out
+    news = result.emails[2]
+    assert (news.kind, news.unplaced, news.reason, news.confidence, news.quote, news.task) == (
+        "not placed", True, "No thread or task it fits", "", "", None)
+    assert "  Not placed: 1." in sort_file.report_lines(result)
+
+
+@pytest.mark.parametrize("change, reason", [
+    (lambda e: e | {"task": RIGGING}, "bad-place"),
+    (lambda e: e | {"not_work": True}, "bad-place"),
+    (lambda e: e | {"project": REACTOR, "new_task": "Crane"}, "bad-place"),
+    (lambda e: e | {"confidence": "unsure"}, "bad-field"),
+    (lambda e: e | {"quote": "the canteen menu"}, "bad-field"),
+    (lambda e: {k: v for k, v in e.items() if k != "reason"}, "missing-field"),
+    (lambda e: e | {"reason": "x" * 201}, "too-long"),
+    (lambda e: e | {"reason": "Kept at C:\\Sample\\news.msg"}, "address"),
+    (lambda e: e | {"unplaced": "yes"}, "bad-field"),
+])
+def test_a_not_placed_line_with_more_or_less_is_dropped(sample_root, made, change, reason):
+    data = valid(made)
+    data["emails"][2] = change({"capture": made.news, "unplaced": True, "reason": "No thread or task it fits"})
+    assert dropped(sample_root, data) == [("emails", 2, reason)]
+
+
+def test_a_decision_from_an_email_not_placed_is_kept(sample_root, made):
+    data = valid(made)
+    data["emails"][1] = {"capture": made.seals, "unplaced": True, "reason": "Seals, but no task fits"}
+    data["tasks"] = []
+    result = run(sample_root, data)
+    assert result.dropped == [] and [d.capture for d in result.decisions] == [made.seals]
+
+
+@pytest.fixture
+def before_closing(sample_root, made):
+    """An unfiled email sent before the spare seal order closed (2026-09-28), one sent on that day, and the crane reply
+    (sent 2026-10-07, after)."""
+    early = capture(sample_root, email("Seal PO", "Tyler Nguyen", "The spare seal PO is placed today.", sent=datetime(2026, 9, 25, 10, 0)))
+    same_day = capture(sample_root, email("Seal received", "Tyler Nguyen", "The spare seal came in this morning.",
+                                          sent=datetime(2026, 9, 28, 8, 0)))
+    return early, same_day
+
+
+def placed_on(made, capture_id: str, task: str, quote: str) -> dict:
+    return {"format": "docrepo-sort-2", "sorted_at": "2026-10-08T07:42",
+            "emails": [{"capture": capture_id, "task": task, "confidence": "sure", "reason": "The seal order", "quote": quote}],
+            "decisions": [], "tasks": []}
+
+
+def test_a_closed_task_takes_an_email_sent_on_or_before_the_day_it_closed(sample_root, made, before_closing):
+    """Decision 1355: an email's place may be a closed task when its first email was sent on or before the day the task
+    closed; one sent after is not-open, its words saying so."""
+    early, same_day = before_closing
+    m = Model(sample_root[0])
+    assert m.task(SEAL_ORDER).state == "Closed" and m.task(SEAL_ORDER).closed[:10] == "2026-09-28"
+    assert run(sample_root, placed_on(made, early, SEAL_ORDER, "the spare seal PO is placed")).dropped == []
+    assert run(sample_root, placed_on(made, same_day, SEAL_ORDER, "the spare seal came in")).dropped == []
+    late = run(sample_root, placed_on(made, made.crane, SEAL_ORDER, "the crane is booked"))
+    assert [(d.reason, d.task) for d in late.dropped] == [("not-open", SEAL_ORDER)]
+    assert sort_file.takes(m, SEAL_ORDER, early) and not sort_file.takes(m, SEAL_ORDER, made.crane)
+    assert sort_file.reason_words("not-open", m, SEAL_ORDER, capture_id=made.crane) == (
+        f"The task it named, {m.task(SEAL_ORDER).title}, closed before the email was sent.")
+    # Sent on or before the day it closed (a new task under it, say, which needs it open): only "is closed".
+    assert sort_file.reason_words("not-open", m, SEAL_ORDER, capture_id=early) == (
+        f"The task it named, {m.task(SEAL_ORDER).title}, is closed.")
+    assert sort_file.reason_words("not-open", None, SEAL_ORDER, capture_id=made.crane) == "The task it named is closed."
+    assert sort_file.reason_words("not-open", m, SEAL_ORDER) == f"The task it named, {m.task(SEAL_ORDER).title}, is closed."
+
+
+def test_a_decision_or_a_task_on_a_closed_task_still_needs_it_open(sample_root, made, before_closing):
+    """Decision 1355: only the email's place may be closed; its decisions and tasks need an open task."""
+    early, _ = before_closing
+    data = placed_on(made, early, SEAL_ORDER, "the spare seal PO is placed")
+    data["decisions"] = [{"capture": early, "task": SEAL_ORDER, "decision": "PO placed", "by": "", "quote": "PO is placed"}]
+    data["tasks"] = [{"capture": early, "task": SEAL_ORDER, "title": "Follow up the PO", "who": "", "due": "", "kind": "task",
+                      "quote": "PO is placed"}]
+    assert dropped(sample_root, data) == [("decisions", 0, "not-open"), ("tasks", 0, "not-open")]
+
+
+def test_a_discarded_task_never_takes_an_email(sample_root, made, before_closing):
+    conn = sample_root[0]
+    early, _ = before_closing
+    conn.execute("UPDATE tasks SET discarded = '2026-10-08 09:00:00' WHERE id = ?", (SEAL_ORDER,))
+    conn.commit()
+    assert dropped(sample_root, placed_on(made, early, SEAL_ORDER, "the spare seal PO is placed")) == [("emails", 0, "not-open")]
+
+
+@pytest.fixture
+def old(sample_root, made):
+    """An unfiled email sent 2026-09-07, 31 days before the file's sorted_at (2026-10-08): old; and one sent 2026-09-08,
+    30 days before: not old."""
+    old_one = capture(sample_root, email("Rigging quote", "Mike Ortiz", "Please book the rigging crew for the lift.",
+                                         sent=datetime(2026, 9, 7, 9, 0)))
+    edge = capture(sample_root, email("Rigging crew", "Mike Ortiz", "Please confirm the rigging crew for the lift.",
+                                      sent=datetime(2026, 9, 8, 9, 0)))
+    return old_one, edge
+
+
+def test_old_email_is_placed_and_its_decisions_kept_but_no_task_from_it(sample_root, made, old):
+    """Decision 1356: more than 30 days before sorted_at, a new task, a task or a wait from it is too-old."""
+    old_one, edge = old
+    m = Model(sample_root[0])
+    assert sort_file.is_old(m.captures[old_one], "2026-10-08T07:42") and not sort_file.is_old(m.captures[edge], "2026-10-08T07:42")
+    data = {"format": "docrepo-sort-2", "sorted_at": "2026-10-08T07:42",
+            "emails": [{"capture": old_one, "task": RIGGING, "confidence": "likely", "reason": "The lift", "quote": "book the rigging crew"},
+                       {"capture": edge, "project": REACTOR, "new_task": "Rigging crew", "confidence": "likely", "reason": "The lift",
+                        "quote": "confirm the rigging crew"}],
+            "decisions": [{"capture": old_one, "task": RIGGING, "decision": "Book the crew", "by": "", "quote": "book the rigging crew"}],
+            "tasks": [{"capture": old_one, "task": RIGGING, "title": "Book the crew", "who": "", "due": "", "kind": "task",
+                       "quote": "book the rigging crew"},
+                      {"capture": old_one, "task": RIGGING, "title": "Mike to book the crew", "who": "Mike Ortiz", "due": "", "kind": "wait",
+                       "quote": "book the rigging crew"},
+                      {"capture": edge, "task": RIGGING, "title": "Confirm the crew", "who": "", "due": "", "kind": "task",
+                       "quote": "confirm the rigging crew"}]}
+    result = run(sample_root, data)
+    assert [(d.part, d.index, d.reason) for d in result.dropped] == [("tasks", 0, "too-old"), ("tasks", 1, "too-old")]
+    assert [e.capture for e in result.emails] == [old_one, edge] and len(result.decisions) == 1
+    assert [t.capture for t in result.tasks] == [edge]
+    data["emails"][0] = {"capture": old_one, "project": REACTOR, "new_task": "Rigging crew", "confidence": "likely", "reason": "The lift",
+                         "quote": "book the rigging crew"}
+    assert ("emails", 0, "too-old") in dropped(sample_root, data)
+    assert sort_file.reason_words("too-old").startswith("Its email is more than 30 days old")
+
+
+def test_old_is_counted_to_docrepos_own_time_when_the_file_says_a_later_day(sample_root, made, old):
+    """Release 5.281's fixes: an email's age is counted to the earlier of the file's sorted_at and DocRepo's own time when
+    it found the file, so a sorted_at the sorter copied from a later day can't make every email old."""
+    _old_one, edge = old
+    conn, root, _fs = sample_root
+    data = {"format": "docrepo-sort-2", "sorted_at": "2027-03-01T07:42",
+            "emails": [{"capture": edge, "project": REACTOR, "new_task": "Rigging crew", "confidence": "likely", "reason": "The lift",
+                        "quote": "confirm the rigging crew"}],
+            "decisions": [], "tasks": []}
+    m = Model(conn)
+    assert [d.reason for d in sort_file.check(m, root, json.dumps(data)).dropped] == ["too-old"]  # sorted_at alone
+    assert sort_file.check(m, root, json.dumps(data), found_at=datetime(2026, 10, 8, 7, 45)).dropped == []
+    assert sort_file.old_from("2027-03-01T07:42", datetime(2026, 10, 8, 7, 45)) == date(2026, 10, 8)
+    assert sort_file.old_from("2026-10-01T07:42", datetime(2026, 10, 8, 7, 45)) == date(2026, 10, 1)  # the earlier
+    assert sort_file.old_from("2026-10-01T07:42", None) == date(2026, 10, 1)

@@ -2,8 +2,10 @@
 ``docs/mods/email-intake-plan.md``, decisions 1215 to 1226), without Qt: a sort file found in Copilot's folder, checked,
 kept in Imports and recorded; its sure filings and sure not-work applied in steps; the batch Undo, with a saved file moved
 back and a held file refusing; a capture filed by hand before its step; a file seen twice; a later sort replacing what
-waits; the review's actions and Make, with their Undo; the words; and schema 32 upgraded to 33. Every email, name and ID
-here is made up."""
+waits; the review's actions and Make, with their Undo; the words; and schema 32 upgraded to 33. Since release 5.281 (the
+sorter in batches; ``docs/mods/memos-2026-12-16-plan.md``, decisions 1353 to 1355): a file found while the sort waits joins
+it, every file kept in ``sort_files``, an email the sorter couldn't place waiting with no proposal, a sure filing onto a
+closed task by the day its email was sent, and schema 36 upgraded to 37. Every email, name and ID here is made up."""
 from __future__ import annotations
 
 import json
@@ -18,7 +20,7 @@ from docrepo.config import Settings
 from docrepo.model import Model
 from docrepo.safe_fs import SafeFS
 from msg_builder import FakeAttachment, FakeEmail, build
-from unfiled_emails import G1, INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, capture, index, make
+from unfiled_emails import G1, INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, capture, email, index, make
 
 AT = datetime(2026, 10, 8, 7, 45)
 LATER = datetime(2026, 10, 8, 9, 0)
@@ -225,14 +227,248 @@ def test_a_step_that_fails_leaves_its_email_waiting(world, monkeypatch):
     assert states(conn, f.sort)[("email", 0)] == "waiting" and states(conn, f.sort)[("email", 1)] == "aside"
 
 
-def test_a_later_sort_replaces_what_waits(world):
+# ---- files joining the sort (release 5.281, decision 1354) ----
+def lift_email(world, sent: datetime = datetime(2026, 10, 7, 15, 0)) -> str:
+    """One more unfiled email, about the lift."""
+    return capture(world[:3], email("Lift plan", "Mike Ortiz", "The lift plan is ready for review.", sent=sent))
+
+
+def test_a_file_found_while_the_sort_waits_joins_it(world):
     conn, root, fs, settings, folder, made = world
     [first] = found(world)
-    [second] = found(world, sort_text(made, emails=[], decisions=[], tasks=[]), name="email-sort-2026-10-09-0700.json", at=LATER)
-    assert states(conn, first.sort) == {("email", 0): "filed", ("email", 1): "aside", ("email", 2): "replaced",
-                                        ("decision", 0): "replaced", ("task", 0): "replaced", ("task", 1): "replaced"}
-    assert sort_apply.latest(conn).id == second.sort
+    [second] = found(world, sort_text(made, emails=[], decisions=[], tasks=[]), name="email-sort-2026-10-08-0800-b01.json", at=LATER)
+    assert second.sort == first.sort and second.steps == ()
+    assert states(conn, first.sort) == {("email", 0): "filed", ("email", 1): "aside", ("email", 2): "waiting",
+                                        ("decision", 0): "waiting", ("task", 0): "waiting", ("task", 1): "waiting"}
+    assert conn.execute("SELECT count(*) FROM sorts").fetchone()[0] == 1
+    rows = conn.execute("SELECT sort, file, sorted_at, found, failed FROM sort_files ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [  # each file as it's kept in Imports
+        (first.sort, "2026-10-08 0745 email-sort-2026-10-08-0742.json", "2026-10-08T07:42", "2026-10-08 07:45:00", None),
+        (first.sort, "2026-10-08 0900 email-sort-2026-10-08-0800-b01.json", "2026-10-08T07:42", "2026-10-08 09:00:00", None)]
+    assert all((root / "Imports" / r[1]).exists() for r in rows)
+    sort = sort_apply.get_sort(conn, first.sort)
+    assert sort_apply.files_of(conn, sort.id) == 2
+    assert sort_apply.title_words(sort, 2) == "The sort of Thu 8 Oct, 07:42, and 1 more file"
+    assert sort_apply.title_words(sort, 5) == "The sort of Thu 8 Oct, 07:42, and 4 more files"
+    assert sort_apply.title_words(sort, 1) == "The sort of Thu 8 Oct, 07:42"
+    c = sort_apply.counts(sort_apply.items_of(conn, sort.id))
+    assert sort_apply.header_words(sort, c, 2) == "3 emails sorted. When they came in, DocRepo filed the 1 sure one and put aside 1 sure as not work."
+
+
+def test_a_joining_file_goes_after_the_sort_and_replaces_the_same_email_whole(world):
+    """Decision 1354, amended by release 5.281's fixes: its items are numbered after the sort's own in each part; the seals
+    email it places again replaces everything of it still waiting (its email, its decision and its wait), and nothing of
+    any other email; its own sure filing is its one step."""
+    conn, root, fs, settings, folder, made = world
+    lift = lift_email(world)
+    [first] = found(world)
+    text = sort_text(made, emails=[
+        {"capture": made.seals, "task": REACTOR, "confidence": "likely", "reason": "The reactor work", "quote": "the replacement seals ship Thursday"},
+        {"capture": lift, "task": RIGGING, "confidence": "sure", "reason": "The lift plan", "quote": "The lift plan is ready"}],
+        decisions=[{"capture": lift, "task": RIGGING, "decision": "The lift plan is ready", "by": "", "quote": "lift plan is ready"}], tasks=[])
+    [second] = found(world, text, name="email-sort-2026-10-08-0800-b02.json", at=LATER, apply=False)
+    assert second.sort == first.sort and second.steps == (4,)
+    got = states(conn, first.sort)
+    assert got[("email", 2)] == "replaced" and got[("email", 3)] == "waiting" and got[("email", 4)] == "waiting"
+    assert got[("decision", 0)] == "replaced" and got[("decision", 1)] == "waiting"  # the seals email's, and the lift's
+    assert got[("task", 0)] == "waiting" and got[("task", 1)] == "replaced" and ("task", 2) not in got  # the crane's kept
+    assert sort_apply.get_item(conn, first.sort, "email", 3).task == REACTOR
+    sort_apply.apply_all(conn, root, fs, second, LATER)
+    assert Model(conn).captures[lift].filed_to == RIGGING and states(conn, first.sort)[("email", 4)] == "filed"
+
+
+def test_a_dropped_email_already_waiting_in_the_sort_isnt_listed_twice(world):
+    conn, root, fs, settings, folder, made = world
+    [first] = found(world)
+    text = sort_text(made, emails=[{"capture": made.seals, "task": REACTOR, "confidence": "likely", "reason": "Seals", "quote": "never said"}],
+                     decisions=[], tasks=[])
+    found(world, text, name="email-sort-2026-10-08-0800-b02.json", at=LATER)
+    got = states(conn, first.sort)
+    assert got[("email", 2)] == "waiting" and got[("email", 3)] == "dropped"
+
+
+def test_a_file_found_when_the_sort_is_done_starts_a_new_one(world):
+    conn, root, fs, settings, folder, made = world
+    text = sort_text(made, emails=[
+        {"capture": made.crane, "task": RIGGING, "confidence": "sure", "reason": "A reply in the crane booking thread",
+         "quote": "the crane is booked for Tuesday"}], decisions=[], tasks=[])
+    [first] = found(world, text)
+    assert sort_apply.is_done(sort_apply.items_of(conn, first.sort))
+    [second] = found(world, sort_text(made, emails=[], decisions=[], tasks=[]), name="email-sort-2026-10-08-0800-b01.json", at=LATER)
+    assert second.sort != first.sort and sort_apply.latest(conn).id == second.sort
+    assert states(conn, first.sort) == {("email", 0): "filed"}
     assert sort_apply.can_undo_batch(conn, sort_apply.get_sort(conn, first.sort)) == 0  # no longer the latest
+    assert [r[0] for r in conn.execute("SELECT sort FROM sort_files ORDER BY id")] == [first.sort, second.sort]
+
+
+def test_a_file_that_fails_joins_nothing_and_is_kept_in_sort_files(world):
+    conn, root, fs, settings, folder, made = world
+    [first] = found(world)
+    [bad] = found(world, "{oops", name="email-sort-2026-10-08-0800-b02.json", at=LATER)
+    assert bad.failed == "not-json" and bad.sort != first.sort and sort_apply.latest(conn).id == first.sort
+    assert states(conn, first.sort)[("email", 2)] == "waiting"
+    assert conn.execute("SELECT sort, failed FROM sort_files ORDER BY id DESC LIMIT 1").fetchone()[:] == (bad.sort, "not-json")
+    assert found(world, "{oops", name="email-sort-2026-10-08-0801-b02.json", at=LATER) == []  # its digest is known
+
+
+def test_the_batch_undo_covers_every_file_of_the_joined_sort(world):
+    conn, root, fs, settings, folder, made = world
+    lift = lift_email(world)
+    [first] = found(world)
+    text = sort_text(made, emails=[{"capture": lift, "task": RIGGING, "confidence": "sure", "reason": "The lift plan",
+                                    "quote": "The lift plan is ready"}], decisions=[], tasks=[])
+    found(world, text, name="email-sort-2026-10-08-0800-b02.json", at=LATER)
+    sort = sort_apply.get_sort(conn, first.sort)
+    assert sort_apply.can_undo_batch(conn, sort) == 3  # the crane and the lift filed, the newsletter put aside
+    out = sort_apply.undo_batch(conn, root, fs, first.sort, LATER)
+    assert out.message == "Undid 3: they wait for you in the review."
+    m = Model(conn)
+    assert all(m.is_unfiled(m.captures[c]) for c in (made.crane, made.news, lift))
+
+
+def test_the_unfiled_list_is_written_once_a_file_is_found(world):
+    """The emails a file named leave the batches before the sorter reads its next one."""
+    from docrepo import unfiled_page
+
+    conn, root, fs, settings, folder, made = world
+    found(world, apply=False)
+    text = root.joinpath(*unfiled_page.UNFILED_PAGE).read_text(encoding="utf-8")
+    assert "3 unfiled: 0 to sort, 3 waiting in the review, 0 left by you." in text
+
+def test_an_email_two_files_name_is_proposed_once(world):
+    """Release 5.281's fixes: two files naming one email (a batch sorted twice) leave one set of its decisions and waits,
+    and the sort counts it as one email, on its header and its Done screen."""
+    conn, root, fs, settings, folder, made = world
+    seals = {"emails": [{"capture": made.seals, "project": REACTOR, "new_task": "Pump trial", "confidence": "likely",
+                         "reason": "Seals", "quote": "keep running on the old seals until Thursday"}],
+             "decisions": [{"capture": made.seals, "task": REACTOR, "decision": "Run on the old seals until Thursday", "by": "Priya",
+                            "quote": "Let's keep running on the old seals until Thursday."}],
+             "tasks": [{"capture": made.seals, "task": REACTOR, "title": "Confirm the pump trial date", "who": "Priya", "due": "2026-10-12",
+                        "kind": "wait", "quote": "confirm the pump trial date"}]}
+    [first] = found(world, sort_text(made, **seals), name="email-sort-2026-10-08-0742-b01.json")
+    [second] = found(world, sort_text(made, sorted_at="2026-10-08T08:02", **seals), name="email-sort-2026-10-08-0802-b01.json", at=LATER)
+    assert second.sort == first.sort
+    items = sort_apply.items_of(conn, first.sort)
+    waiting = [(x.part, x.pos) for x in items if x.state == "waiting"]
+    assert waiting == [("email", 1), ("decision", 1), ("task", 1)]  # the second file's, once each
+    c = sort_apply.counts(items)
+    assert (c.emails, c.waiting_decisions, c.waiting_tasks, c.decisions_not, c.tasks_not) == (1, 1, 1, 0, 0)
+    sort = sort_apply.get_sort(conn, first.sort)
+    assert sort_apply.header_words(sort, c, 2) == "1 email sorted."
+    sort_apply.leave(conn, first.sort, 1, LATER)
+    for x in sort_apply.items_of(conn, first.sort):
+        if x.part != "email" and x.state == "waiting":
+            sort_apply.decline(conn, first.sort, x.part, x.pos, LATER)
+    done = sort_apply.done_lines(sort, sort_apply.counts(sort_apply.items_of(conn, first.sort)))
+    assert done[2] == "1 left unfiled, in the Unfiled view" and done[3] == "1 decision and 1 task not made"
+
+
+def test_a_list_that_cant_be_written_loses_no_step(world, monkeypatch):
+    """Release 5.281's fixes: anything that goes wrong writing the list after a file is found is logged, and the file's
+    sure emails are still returned as its steps and applied."""
+    from docrepo import unfiled_page
+
+    conn, root, fs, settings, folder, made = world
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("made up")
+
+    monkeypatch.setattr(unfiled_page, "write_now", broken)
+    [f] = found(world)
+    assert f.steps == (0, 1)
+    assert states(conn, f.sort)[("email", 0)] == "filed" and Model(conn).captures[made.crane].filed_to == RIGGING
+
+
+def test_a_ticks_files_of_one_sort_run_as_one():
+    """Release 5.281's fixes: one run, and one toast, for the usable files a tick found for one sort; a failed file apart."""
+    got = sort_apply.merge([sort_apply.Found(4, None, (0, 1)), sort_apply.Found(5, "not-json"), sort_apply.Found(4, None, (3,))])
+    assert got == [sort_apply.Found(4, None, (0, 1, 3)), sort_apply.Found(5, "not-json")]
+    assert sort_apply.merge([]) == []
+
+
+# ---- the batches keep their numbers through a run (release 5.281's fixes) ----
+def batch_ids(root, n: int) -> list[str]:
+    from docrepo import unfiled_page
+
+    text = root.joinpath(*unfiled_page.BATCH_DIR, unfiled_page.BATCH_NAME.format(n=n)).read_text(encoding="utf-8")
+    return [line.split(". ", 1)[1] for line in text.split("\n") if line.startswith("## ")]
+
+
+def test_a_run_keeps_each_batch_and_new_email_goes_after_the_last(world, monkeypatch):
+    """The batches cut newest first; the sorter's Batch 01 found and its sure email filed; the intake saving three new
+    emails, each save writing the pages: Batch 02 and 03 still hold their own emails, the new ones are in batches after
+    the last, and the count line names the batches there are. A second file, for Batch 02, joins the sort and moves
+    nothing. A write more than an hour after the last file numbers them again from Batch 01, newest first."""
+    from docrepo import unfiled_page
+    from docrepo.pages import Pages
+
+    conn, root, fs, settings, folder, made = world
+    monkeypatch.setattr(unfiled_page, "BATCH_SIZE", 2)
+    b, c, d = (capture(world[:3], email(f"Lift plan part {n}", "Mike Ortiz", f"Part {n} of the lift plan is ready.",
+                                         sent=datetime(2026, 10, n + 1, 8, 0))) for n in (1, 2, 3))
+    start = datetime(2026, 10, 8, 7, 0)
+    unfiled_page.write(Pages(Model(conn), start.date(), start), root, fs)
+    assert [batch_ids(root, n) for n in (1, 2, 3)] == [[made.crane, made.news], [made.seals, d], [c, b]]
+    text = sort_text(made, emails=[
+        {"capture": made.crane, "task": RIGGING, "confidence": "sure", "reason": "The crane booking", "quote": "the crane is booked for Tuesday"},
+        {"capture": made.news, "not_work": True, "confidence": "likely", "reason": "Site newsletter", "quote": "the canteen menu"}],
+        decisions=[], tasks=[])
+    first = datetime(2026, 10, 8, 7, 5)
+    found(world, text, name="email-sort-2026-10-08-0704-b01.json", at=first)  # the crane filed at once, the news waits
+    new = [capture(world[:3], email(f"Crane lift {n}", "Dana Kim", f"Lift {n} is set.", sent=datetime(2026, 10, 8, 7, 5 + n)))
+           for n in (1, 2, 3)]  # the intake's, each saved (and the pages written) 5 minutes after it was sent
+    assert batch_ids(root, 2) == [made.seals, d] and batch_ids(root, 3) == [c, b]
+    assert batch_ids(root, 4) == [new[1], new[0]] and batch_ids(root, 5) == [new[2]]
+    assert "has no emails to sort now" in root.joinpath(*unfiled_page.BATCH_DIR, "Batch 01.md").read_text(encoding="utf-8")
+    listed = root.joinpath(*unfiled_page.UNFILED_PAGE).read_text(encoding="utf-8")
+    assert "\n8 unfiled: 7 to sort in 4 batches (02 to 05), 1 waiting in the review, 0 left by you.\n" in listed
+    second = sort_text(made, emails=[
+        {"capture": made.seals, "task": REACTOR, "confidence": "likely", "reason": "The reactor work", "quote": "the replacement seals ship Thursday"},
+        {"capture": d, "unplaced": True, "reason": "No thread or task it fits"}], decisions=[], tasks=[])
+    found(world, second, name="email-sort-2026-10-08-0718-b02.json", at=datetime(2026, 10, 8, 7, 20))
+    assert batch_ids(root, 3) == [c, b] and batch_ids(root, 4) == [new[1], new[0]]
+    assert unfiled_page.batch_captures(conn, 2) == sorted([made.seals, d])  # given to Batch 02, kept while they wait
+    later = datetime(2026, 10, 8, 8, 21)  # more than an hour after the last file
+    unfiled_page.write(Pages(Model(conn), later.date(), later), root, fs)
+    assert [batch_ids(root, n) for n in (1, 2, 3)] == [[new[2], new[1]], [new[0], c], [b]]
+    assert all("has no emails to sort now" in root.joinpath(*unfiled_page.BATCH_DIR, f"Batch 0{n}.md").read_text(encoding="utf-8")
+               for n in (4, 5))
+    assert unfiled_page.batch_captures(conn, 2) == sorted([new[0], c])  # numbered afresh, those to sort only
+
+
+
+# ---- an email not placed, and a closed task by date (decisions 1353 and 1355) ----
+def test_an_email_not_placed_waits_with_no_proposal(world):
+    conn, root, fs, settings, folder, made = world
+    text = sort_text(made, emails=[{"capture": made.news, "unplaced": True, "reason": "No thread or task it fits"}], decisions=[], tasks=[])
+    [f] = found(world, text, apply=False)
+    [x] = sort_apply.items_of(conn, f.sort)
+    assert (x.state, x.unplaced, x.proposed, x.kind, x.at_once, f.steps) == ("waiting", True, False, "not placed", False, ())
+    assert sort_apply.proposed_words(Model(conn), x) == "no proposal"
+    with pytest.raises(edits.EditError, match="couldn't place this one"):
+        sort_apply.accept(conn, root, fs, settings, f.sort, 0, LATER)
+    sort_apply.file_to(conn, root, fs, f.sort, 0, RIGGING, LATER)
+    x = sort_apply.get_item(conn, f.sort, "email", 0)
+    c = sort_apply.counts([x])
+    assert x.state == "changed" and (c.filed_by_you, c.kept, c.changed, c.left_proposals) == (1, 0, 0, 0)  # no proposal reviewed
+
+
+def test_a_sure_filing_onto_a_task_closed_after_the_email_is_made_at_once(world):
+    """Decision 1355: a sure filing onto a closed task, its email sent before it closed, is filed at once and the task
+    stays closed; Enter on a likely one files it too."""
+    conn, root, fs, settings, folder, made = world
+    early = lift_email(world, datetime(2026, 9, 25, 10, 0))
+    other = capture(world[:3], email("Seal PO", "Tyler Nguyen", "The seal PO number is in the system.", sent=datetime(2026, 9, 26, 9, 0)))
+    text = sort_text(made, emails=[
+        {"capture": early, "task": SEAL_ORDER, "confidence": "sure", "reason": "The seal order", "quote": "The lift plan is ready"},
+        {"capture": other, "task": SEAL_ORDER, "confidence": "likely", "reason": "The seal order", "quote": "seal PO number"}],
+        decisions=[], tasks=[])
+    [f] = found(world, text)
+    assert f.steps == (0,)
+    m = Model(conn)
+    assert m.captures[early].filed_to == SEAL_ORDER and m.task(SEAL_ORDER).state == "Closed"
+    sort_apply.accept(conn, root, fs, settings, f.sort, 1, LATER)
+    assert Model(conn).captures[other].filed_to == SEAL_ORDER
 
 
 # ---- the batch Undo (decisions 1218 and 1219) ----
@@ -538,7 +774,7 @@ def test_schema_32_comes_up_to_33_after_a_copy_to_the_backup_folder(tmp_path):
     settings.save(fs, root)
     conn = db.connect(fs, root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 35 since release 5.270
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 37 since release 5.281
         assert conn.execute("SELECT count(*) FROM sorts").fetchone()[0] == 0
         cols = [r[1] for r in conn.execute("PRAGMA table_info(sort_items)")]
         assert cols == ["sort", "part", "pos", "capture", "proposal", "state", "chosen", "made", "moved", "at"]
@@ -552,3 +788,36 @@ def test_schema_32_comes_up_to_33_after_a_copy_to_the_backup_folder(tmp_path):
         assert old.execute("PRAGMA user_version").fetchone()[0] == 32
     finally:
         old.close()
+
+
+# ---- schema 37 (release 5.281, decision 1354) ----
+def test_schema_36_comes_up_to_37_with_each_sort_as_its_files_first_row(tmp_path):
+    """The v36 root's docs.db, given two sorts (one failed) before the upgrade: each is copied into sort_files; and
+    sort_batches is there, empty, so the first write numbers the batches from Batch 01."""
+    import zipfile
+
+    root = tmp_path / "DocRepoData-v36"
+    with zipfile.ZipFile(ROOTS / "v36.zip") as z:
+        z.extractall(root)
+    old = sqlite3.connect(root / "System" / "docs.db")
+    try:
+        assert old.execute("PRAGMA user_version").fetchone()[0] == 36
+        old.execute("INSERT INTO sorts (file, digest, sorted_at, found, failed) VALUES ('email-sort-2026-10-08-0742.json', 'aa', "
+                    "'2026-10-08T07:42', '2026-10-08 07:45:00', NULL)")
+        old.execute("INSERT INTO sorts (file, digest, sorted_at, found, failed) VALUES ('email-sort-2026-10-08-0650.json', 'bb', '', "
+                    "'2026-10-08 07:46:00', 'not-json')")
+        old.commit()
+    finally:
+        old.close()
+    conn = db.connect(SafeFS([root]), root)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 37
+        rows = [tuple(r) for r in conn.execute("SELECT id, sort, file, digest, sorted_at, found, failed FROM sort_files ORDER BY id")]
+        assert rows == [(1, 1, "email-sort-2026-10-08-0742.json", "aa", "2026-10-08T07:42", "2026-10-08 07:45:00", None),
+                        (2, 2, "email-sort-2026-10-08-0650.json", "bb", "", "2026-10-08 07:46:00", "not-json")]
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO sort_files (sort, file, digest) VALUES (1, 'x', 'aa')")  # a digest once
+        assert conn.execute("SELECT count(*) FROM sort_batches").fetchone()[0] == 0
+        assert [r[1] for r in conn.execute("PRAGMA table_info(sort_batches)")] == ["capture", "batch", "given"]
+    finally:
+        conn.close()

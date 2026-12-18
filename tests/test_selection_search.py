@@ -444,6 +444,9 @@ def test_a_parents_picker_still_hides_closed_tasks(app):
     p._opening()
     p.search.setText(closed.title[:12])
     assert not any(o.ref == closed.id for o in p.rows())
+    import shiboken6
+
+    shiboken6.delete(p)  # deleted here, not by a later test's garbage collection, which cleared it before Qt was done with its event filter
 
 
 def test_no_match_offers_search_everything_with_what_was_typed(app):
