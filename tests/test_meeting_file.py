@@ -773,3 +773,29 @@ def test_a_follow_up_settled_from_a_transcript_alone_is_credited_to_its_meeting(
     assert not transcripts.holds(model, replace(holder, discarded=True))
     assert not transcripts.holds(model, replace(holder, page_made=True))
     assert not transcripts.holds(model, replace(holder, documents=[], summary=""))
+
+
+# ======== release 5.290: an edited background's citations checked at Settle ========
+def test_an_edited_background_citing_a_turn_the_meeting_hasnt_got_is_refused_naming_the_row(env):
+    """The check reads only the agent's background; the window's Settle passes the turns the meeting has (``known``), so
+    one the owner typed is checked too, and the whole settle is refused, nothing written."""
+    conn, root, fs = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    known = {t.id.upper() for t in context(env, m).numbered} | {"N"}
+    data = db.db_path(root).read_bytes()
+    choices = choose(report, A2={"background": "Asked of the vendor [T015] [T999]."}, A3={"background": "From [N]."})
+    with pytest.raises(edits.EditError) as e:
+        meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, WHEN, [], known)
+    assert str(e.value) == "A2's background cites T999, which the meeting hasn't got."
+    assert db.db_path(root).read_bytes() == data and settled_files(root) == []
+    # without ``known`` (part 1's callers) nothing changes: the same choices settle, T999 and all
+    out = meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, WHEN, [])
+    assert not out.problems and len(settled_files(root)) == 1
+    a2 = next(t for t in Model(conn).tasks.values() if t.title.startswith("Ask the vendor") and not t.discarded)
+    assert "Said in: T015 T017 T999 Notes" in notes_page.get(conn, a2.id)
+    meeting_file.undo_settle(conn, root, fs, SETTINGS, out.undo, LATER)
+    # a rejected row's background isn't made, so isn't checked
+    choices["A2"] = replace(choices["A2"], accepted=False, reason="Asked already")
+    out = meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, WHEN, [], known)
+    assert not out.problems

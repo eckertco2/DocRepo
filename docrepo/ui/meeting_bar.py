@@ -12,8 +12,11 @@ One bar under the facts, for the first step of the meeting's run that waits on t
   confirmation, the safe answer keeping the Summary). A record with a problem says it can't be kept, with its codes, and
   Read it only.
 
-Nothing waiting, no bar. Stage H adds Settle to ``meeting_steps.STEPS``; a step this module doesn't know gets the bar's words
-and no button. The bar reads Copilot's folder, which DocRepo never writes; what it found is kept until a file it reads, or
+- **18 proposals from this meeting** (release 5.290, stage H's part 2, call H1), once a record is kept and its proposals
+  aren't settled, with Settle, which opens the Settle proposals window (``ui/meeting_proposals.py``). A proposals file the
+  check refuses whole says it can't be used, with its codes, and Details, which opens the window on its empty state.
+
+Nothing waiting, no bar. A step this module doesn't know gets the bar's words and no button. The bar reads Copilot's folder, which DocRepo never writes; what it found is kept until a file it reads, or
 docs.db, changes, so a page drawn again doesn't read them again.
 """
 from __future__ import annotations
@@ -29,7 +32,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPus
 
 from docrepo import agent_pack, meeting_check, meeting_clean, meeting_pack, meeting_record, meeting_steps, transcripts, vocabulary
 from docrepo.meeting_pack import PackError
-from docrepo.meeting_steps import CONFIRM, KEEP, Step
+from docrepo.meeting_steps import CONFIRM, KEEP, SETTLE, Step
 from docrepo.ui import confirm, icons, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.style import style_sheet
@@ -78,11 +81,12 @@ def _stamp(browse: BrowseWindow, task_id: str) -> tuple | None:
         return None
     folder = ctx.settings.copilot_folder
     paths = [meeting_check.normalize_path(folder, task_id), meeting_record.record_path(folder, task_id),
+             meeting_record.proposals_path(folder, task_id),
              meeting_clean.confirmed_path(ctx.data_root, task_id), ctx.data_root / vocabulary.VOCABULARY_FILE,
              agent_pack.root_of(ctx.data_root) / meeting_pack.FOLDER / task_id / meeting_pack.MEETING,
              *(transcripts.path_of(ctx.data_root, task_id, d.name) for d in transcripts.meeting_transcripts(model, task_id))]
     patterns = repr((ctx.settings.tagged_patterns, ctx.settings.tagged_never))
-    return (read_at, folder, patterns, *(_stat(p) for p in paths))
+    return (read_at, folder, patterns, ctx.now().date(), *(_stat(p) for p in paths))
 
 
 def step_for(browse: BrowseWindow, task_id: str) -> Step | None:
@@ -96,7 +100,8 @@ def step_for(browse: BrowseWindow, task_id: str) -> Step | None:
     if stamp is not None and found is not None and found[0] == stamp:
         return found[1]
     try:
-        step = meeting_steps.waiting(browse.conn, ctx.data_root, ctx.settings, browse.model(), task_id)
+        step = meeting_steps.waiting(browse.conn, ctx.data_root, ctx.settings, browse.model(), task_id,
+                                     ctx.now().date())
     except Exception:  # noqa: BLE001 - the bar never stops a page being drawn
         log.exception("the meeting bar's step for %s couldn't be found", task_id)
         step = None
@@ -165,6 +170,12 @@ class MeetingBar(QFrame):
                 self._button("Read it", "meetingBarLink", self.read_it, "The record as meeting-reconcile wrote it")
             if step.usable:
                 self._button("Keep", "primary", self.keep, "Keep the record on the meeting, marked as an AI's")
+        elif step.kind == SETTLE:
+            if step.usable:
+                self._button("Settle", "primary", self.open_settle, "Accept or reject what meeting-reconcile proposed, "
+                             "then make it all at once")
+            elif step.codes:
+                self._button("Details", "subtle", self.open_settle, "Why meeting-reconcile's proposals can't be used")
 
     def _button(self, words: str, name: str, act: Callable[[], None], tip: str) -> None:
         b = QPushButton(words, objectName=name)
@@ -188,6 +199,11 @@ class MeetingBar(QFrame):
 
     def read_it(self) -> None:
         read_it(self.browse, self.step.meeting)
+
+    def open_settle(self) -> None:
+        from docrepo.ui import meeting_proposals  # the window imports this module's ``changed``
+
+        meeting_proposals.open_settle(self.browse, self.step.meeting)
 
     def keep(self) -> None:
         keep(self.browse, self.step.meeting)

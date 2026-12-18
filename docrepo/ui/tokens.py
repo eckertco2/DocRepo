@@ -825,6 +825,37 @@ QPushButton#mcOption:hover { background: $hover; }
 QPushButton#mcOption:checked { background: $selected; border-color: $accent; color: $accent; }
 QFrame#mcFoot { background: $content; border: none; border-top: 1px solid $stroke; }
 QWidget#mcEmpty { background: $content; }
+/* release 5.290 (stage H's part 2, the design workspace's meeting-settle-plan.md, decisions 1283 to 1296 and 1380 to
+   1400, boards 6, 7 and 9), lane D: the Settle proposals window on the Confirm window's frame. The row with focus edged in
+   the accent, a picked row on the selected ground; Accept and Reject as one switch, Accept down on the success ground,
+   Reject down on the critical's; a follow-up's background in the second grey; the source's badge grey, the transcript
+   only's caution and a conflict's critical; a decision's label in the success colour; no one yet in the third grey; the
+   merged row's count; an opened row's fields. The transcript view's words on the content's white. */
+QFrame#mcRow[current="true"] { border: 1px solid $accent; }
+QFrame#mcRow[picked="true"] { background: $selected; border-color: $accent; }
+QFrame#mcRow QLabel, QFrame#mcRow QCheckBox { background: transparent; }
+QLabel#msWords { color: $text; }
+QLabel#msBackground { color: $text2; font-size: ${caption}pt; }
+QFrame#msSwitch { background: transparent; border: none; }
+QPushButton#msAccept, QPushButton#msReject { background: $content; color: $text2; border: 1px solid $stroke_strong; padding: 2px 10px; min-height: 22px; }
+QPushButton#msAccept { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
+QPushButton#msReject { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+QPushButton#msAccept:hover, QPushButton#msReject:hover { background: $hover; color: $text; }
+QPushButton#msAccept:checked { background: $success_bg; color: $success; border-color: $success; border-right: none; font-weight: 600; }
+QPushButton#msReject:checked { background: $critical_bg; color: $critical; border-color: $critical; font-weight: 600; }
+QLabel#msBadge { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
+QLabel#msBadge[tone="caution"] { background: $caution_bg; color: $caution; border: 1px solid $caution_line; }
+QLabel#msBadge[tone="critical"] { background: $critical_bg; color: $critical; }
+QLabel#msBadge[tone="label"] { background: $success_bg; color: $success; font-weight: 600; }
+QLabel#msWho { color: $text; font-size: ${caption}pt; font-weight: 600; }
+QLabel#msWho[tone="none"] { color: $text3; font-weight: 400; }
+QLabel#msMerged { background: $info_bg; color: $accent; border: 1px solid $info_line; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
+QLabel#msField { color: $text3; font-size: ${label}pt; font-weight: 600; padding-top: 6px; }
+QWidget#msOpened { background: transparent; }
+QWidget#msOpened QLineEdit[unread="true"], QWidget#msOpened QLineEdit[unread="true"]:focus { border: 2px solid $critical; padding: 5px 7px; }
+QLabel#msUnread { color: $critical; font-size: ${caption}pt; }
+QWidget#mcPage { background: $base; }
+QTextBrowser#transcriptView { background: $content; border: 1px solid $stroke; border-radius: ${radius_l}px; padding: 8px; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */

@@ -193,3 +193,50 @@ def test_every_code_the_proposals_check_gives_has_words():
     assert found == set(meeting_settle.WORDS), set(meeting_settle.WORDS) ^ found
     assert all(meeting_settle.code_words(c).endswith(".") for c in found)
     assert meeting_settle.code_words("never-heard-of") == "never-heard-of"
+
+
+# ======== release 5.290: a cited turn's hover, and where a spelling goes ========
+def test_a_turns_tip_says_whose_and_when_and_the_turn_before_when_it_answers_someone_else():
+    said = turns.read(VTT).turns
+    tip = meeting_settle.turn_tip(said, "t030", confirmed=False)
+    assert tip is not None and tip.head.startswith("T030 · ") and tip.head.endswith(" · as transcribed")
+    assert ".000" not in tip.head and tip.words == " ".join(said[29].text.split())
+    if said[28].speaker != said[29].speaker:
+        assert tip.before.startswith(f"Before, T029 ({said[28].speaker}): ")
+    assert meeting_settle.turn_tip(said, "T030", confirmed=True).head.endswith(" · as confirmed")
+    assert meeting_settle.turn_tip(said, "T999", confirmed=True) is None
+    # a turn's own speaker again is no "before"; a long turn is cut
+    same = [turns.Turn(id="T001", speaker="Speaker 1", time="00:00:01.000", text="One.", line=1),
+            turns.Turn(id="T002", speaker="Speaker 1", time="00:00:02,500", text="Two " * 200, line=2)]
+    tip = meeting_settle.turn_tip(same, "T002", confirmed=False, limit=40)
+    assert tip.before == "" and tip.head == "T002 · Speaker 1 · 00:00:02 · as transcribed"
+    assert tip.words.endswith("…") and len(tip.words) <= 41
+
+
+def test_where_a_spelling_goes_as_settle_files_it():
+    report = report_of()
+    by_id = {p.id: p for p in report.offered("spelling")}
+    labels = [SimpleNamespace(id=1, label="V-110", aliases=[], description="Isolation valve", status="glossary")]
+    v1 = by_id["V1"]
+    # the tag list knows V110 as V-110 already (a tag-shaped name by its letters and digits): nothing to add
+    assert meeting_settle.spelling_goes(v1, None, PEOPLE, labels) == [
+        "“V110” is V-110's already", f"heard as “vee one ten” → {vocabulary.SHOWN}, never an alias"]
+    c = Choice("V1", True, also_written=["iso valve", "V110"])
+    assert meeting_settle.spelling_goes(v1, c, PEOPLE, labels)[:2] == [
+        "“iso valve” → V-110's aliases in the tag list", "“V110” is V-110's already"]
+    # a tag not on the list, and a term: the vocabulary file
+    assert meeting_settle.spelling_goes(v1, None, PEOPLE, [])[0] == f"“V110” → {vocabulary.SHOWN}, another way of writing V-110"
+    # the owner's edits are what goes: a person's other way of writing to their aliases
+    c = Choice("V1", True, term="Tyler Nguyen", term_kind="person", also_written=["Ty"], heard_as=[])
+    assert meeting_settle.spelling_goes(v1, c, PEOPLE, labels) == ["“Ty” → Tyler Nguyen's aliases in People"]
+    # where Settle puts them too (``meeting_file.spelling_place``): someone else's name, and a name two people share, go
+    # to the vocabulary file, never to an alias
+    c = replace(c, also_written=["Ty", "Tom"])
+    assert meeting_settle.spelling_goes(v1, c, PEOPLE, labels) == [
+        "“Ty” → Tyler Nguyen's aliases in People", f"“Tom” → {vocabulary.SHOWN}, another way of writing Tyler Nguyen"]
+    shared = {**PEOPLE, "P006": Person("P006", "Sam Park", 40, "active", None, ["Sam"]),
+              "P007": Person("P007", "Sam Lee", 40, "active", None, ["Sam"])}
+    c = Choice("V1", True, term="Sam", term_kind="person", also_written=["Sammy"], heard_as=[])
+    assert meeting_settle.spelling_goes(v1, c, shared, labels) == [f"“Sammy” → {vocabulary.SHOWN}, another way of writing Sam"]
+    assert meeting_settle.spelling_goes(by_id["V2"], None, PEOPLE, labels) == [
+        f"heard as “pea 204 eh” → {vocabulary.SHOWN}, never an alias"]
