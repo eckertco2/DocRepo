@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, 
 
 from docrepo import nesting, topics
 from docrepo.detail import esc
-from docrepo.ui import page_extras, tokens, topic_zoom
+from docrepo.ui import page_extras, selection_bar, tokens, topic_zoom
 from docrepo.ui.icons import icon
 from docrepo.ui.checklist_summary import ChecklistSummary
 from docrepo.ui.notes_edit import LEFT, NotesEdit
@@ -365,6 +365,7 @@ class TaskPane(QScrollArea):
         lay.setSpacing(0)
         self.top, self.bottom = FitPageView(), FitPageView()
         self.all_view = AllNotesView()  # All notes (release 5.140), shown in the notes' frame in their place
+        self.all_view.setFont(tokens.notes_font())  # its document's words, the notes' (release 5.282, decision 1311)
         for view in (self.top, self.bottom):
             view.document().setDefaultStyleSheet(css)
             view.document().setDocumentMargin(margin)
@@ -434,11 +435,20 @@ class TaskPane(QScrollArea):
         self.details_action.setToolTip("Every tile's people and Due at its line's end, on this page")
         self.details_action.triggered.connect(lambda: self.notes_menu.emit("details"))
         self.old_days_action.setVisible(False)
+        # Show the format bar (release 5.282, decision 1314): the fixed bar back in this row, and the capture window's over its
+        # text; one setting for every window (``selection_bar.set_fixed_bars``). Off, a selection has its bar over it.
+        self.format_bar_action = menu.addAction("Show the format bar")
+        self.format_bar_action.setCheckable(True)
+        self.format_bar_action.setToolTip("The bar of formatting buttons here and over the capture window's text; "
+                                          "without it, selecting words brings a bar over them")
+        self.format_bar_action.triggered.connect(lambda: self.notes_menu.emit("format_bar"))
         menu.addSeparator()
         menu.addAction("Page history…", lambda: self.notes_menu.emit("history"))
         self.menu_button.setMenu(menu)
         self.notes = NotesEdit()
+        self.notes.use_selection_bar()  # the bar over the words selected (release 5.282, decision 1314)
         self.format_bar = FormatBar(self.notes)  # the capture window's, with the Checklist button (release 5.26)
+        self.fixed_bar = False  # Show the format bar (release 5.282): off, the format bar is out of the row, room and all
         # A table (release 5.27, decision 128): rows and columns from the menu; Tab adds rows, right-click adds columns.
         self.table_button = QToolButton(objectName="notesTable")
         self.table_button.setIcon(icon("table"))
@@ -599,7 +609,7 @@ class TaskPane(QScrollArea):
         # have the keyboard moves no word; whether the bar has a line of its own depends on the pane's width alone.
         for w in (self.format_bar, self.table_button):
             sp = w.sizePolicy()
-            sp.setRetainSizeWhenHidden(True)
+            sp.setRetainSizeWhenHidden(w is self.table_button or self.fixed_bar)  # the format bar's only when it's shown (5.282)
             w.setSizePolicy(sp)
             # A click on the bar keeps the caret in the notes (release 5.186): a button that takes no focus hands the click's
             # focus up to the first ancestor that takes it, which was the pane, so the bar and the table button take it for
@@ -607,6 +617,7 @@ class TaskPane(QScrollArea):
             w.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
             w.setFocusProxy(self.notes)
             w.hide()
+        selection_bar.follow(self, self.set_fixed_bar)
         # The notes' container (decision 130's frame until release 5.186, the redesign's decision 860): no edge now, the notes
         # the page's body; its name and its "typing" property stay, and where you type shows by the caret and the format bar.
         self.card = QFrame(objectName="notesCard")
@@ -1108,7 +1119,9 @@ class TaskPane(QScrollArea):
         spare = self.viewport().width() - 2 * self.head_margin - 22 - GROUND_PAD  # the ground's room at its right end (5.225)
 
         def need(widgets) -> int:
-            return sum(w.sizeHint().width() + 8 for w in widgets if not w.isHidden() or w in (self.format_bar, self.table_button))
+            kept = (self.format_bar, self.table_button) if self.fixed_bar else (self.table_button,)
+            return sum(w.sizeHint().width() + 8 for w in widgets if (not w.isHidden() or w in kept)
+                       and (w is not self.format_bar or self.fixed_bar))
 
         row = (self.title, self.mode_strip, self.group_box, self.saved, self.table_button, self.outline_button, self.jump_button,
                self.menu_button)
@@ -1159,17 +1172,34 @@ class TaskPane(QScrollArea):
             self.bar_row.itemAt(i).layout().removeWidget(w)
         self.head_lines.removeItem(self.bar_row)
         self.bar_row = None
-        if self.format_bar in moved:
-            self.head_row.insertWidget(self.head_row.count() - 2, self.format_bar)
+        if self.format_bar in moved:  # back before the table button, where it was built
+            self.head_row.insertWidget(self.head_row.indexOf(self.table_button), self.format_bar)
         if self.group_box in moved:
             self.head_row.insertWidget(self.head_row.indexOf(self.saved), self.group_box)
         if self.mode_strip in moved:
             self.head_row.insertWidget(self._mode_at, self.mode_strip)
         self._show_again(shown)
 
-    def bar_widgets(self) -> tuple[QWidget, QWidget, QWidget]:
-        """What goes under the Notes heading in the narrowest pane, a line each, in this order (the bar alone in a narrow one)."""
-        return self.mode_strip, self.group_box, self.format_bar
+    def bar_widgets(self) -> tuple[QWidget, ...]:
+        """What goes under the Notes heading in the narrowest pane, a line each, in this order (the bar alone in a narrow one);
+        the format bar only with Show the format bar on (release 5.282)."""
+        return (self.mode_strip, self.group_box, self.format_bar) if self.fixed_bar else (self.mode_strip, self.group_box)
+
+    def set_fixed_bar(self, on: bool) -> None:
+        """Show the format bar on or off (release 5.282, decision 1314): on, it's in the heading's row as before release
+        5.282, shown while the notes have the caret, its room kept; off, it's out of the row and keeps no room."""
+        if on == self.fixed_bar:
+            self.format_bar_action.setChecked(on)
+            return
+        self._unstack_head()
+        self._head_level = 0
+        self.fixed_bar = on
+        self.format_bar_action.setChecked(on)
+        sp = self.format_bar.sizePolicy()
+        sp.setRetainSizeWhenHidden(on)
+        self.format_bar.setSizePolicy(sp)
+        self.format_bar.setVisible(on and not self.table_button.isHidden())
+        self._fit_head()
 
     def bar_lines(self) -> list[QWidget]:
         """The widget on each of those lines, for the tests; none while they sit in the heading's row."""
@@ -1330,10 +1360,10 @@ class TaskPane(QScrollArea):
             self._show_bar(False)
 
     def _show_bar(self, on: bool) -> None:
-        if self.format_bar.isHidden() != on:
+        if self.table_button.isHidden() != on:
             return
-        for w in (self.format_bar, self.table_button):
-            w.setVisible(on)
+        self.table_button.setVisible(on)
+        self.format_bar.setVisible(on and self.fixed_bar)  # the format bar only with Show the format bar (release 5.282)
         self._fit_head()
 
     # ---- the one scroll ----

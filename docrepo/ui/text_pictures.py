@@ -117,11 +117,11 @@ def image_format(kind: str, key: str, tip: str = "") -> QTextImageFormat:
     return f
 
 
-def own_line(cursor: QTextCursor) -> bool:
+def own_line(cursor: QTextCursor, spacing: QTextBlockFormat | None = None) -> bool:
     """Make the cursor's place an empty line of its own, of no list, heading or indent: the line before the cursor's
     words when it's at their start, the line after them at their end, and a line between them in the middle, the words
-    after it moved to a line of their own. Returns whether words follow it on the next line. Inside the caller's edit
-    block."""
+    after it moved to a line of their own. Its format is ``spacing`` (a line of text's in the notes' words, release
+    5.282), else none. Returns whether words follow it on the next line. Inside the caller's edit block."""
     if cursor.hasSelection():
         cursor.removeSelectedText()
     rest = False
@@ -140,7 +140,7 @@ def own_line(cursor: QTextCursor) -> bool:
     block = cursor.block()
     if block.textList() is not None:
         block.textList().remove(block)
-    cursor.setBlockFormat(QTextBlockFormat())
+    cursor.setBlockFormat(QTextBlockFormat(spacing) if spacing is not None else QTextBlockFormat())
     cursor.setBlockCharFormat(QTextCharFormat())
     return rest
 
@@ -150,12 +150,13 @@ def insert(edit: Any, kind: str, key: str, tip: str = "") -> None:
     after it, on a new empty line, or at the start of the words that followed it."""
     c = edit.textCursor()
     c.beginEditBlock()
-    rest = own_line(c)
+    spacing = edit.fresh_block() if hasattr(edit, "fresh_block") else None  # the gap under the picture too (release 5.282)
+    rest = own_line(c, spacing)
     c.insertImage(image_format(kind, key, tip))
     if rest:
         c.movePosition(QTextCursor.MoveOperation.NextBlock)
-    else:
-        c.insertBlock(QTextBlockFormat(), QTextCharFormat())
+    else:  # a line of text after it, with the text's spacing (release 5.282)
+        c.insertBlock(QTextBlockFormat(spacing) if spacing is not None else QTextBlockFormat(), QTextCharFormat())
     c.endEditBlock()
     edit.setTextCursor(c)
 

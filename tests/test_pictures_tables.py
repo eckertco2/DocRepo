@@ -279,7 +279,9 @@ def test_the_notes_frame_shows_where_you_type(browse):
     assert pane.card.property("typing") is True
     pane.notes.focus_changed.emit(False)
     assert pane.card.property("typing") is False
-    assert not pane.format_bar.isHidden() and pane.table_button.menu().actions()[0].text() == "2 columns, 2 rows"
+    # The table button comes with the caret; the format bar only with Show the format bar (release 5.282, decision 1314).
+    assert not pane.table_button.isHidden() and pane.format_bar.isHidden()
+    assert pane.table_button.menu().actions()[0].text() == "2 columns, 2 rows"
 
 
 def test_the_schema_has_page_made_captures(data_root, fs):

@@ -1626,10 +1626,13 @@ def clip_note(note: str, limit: int = 40) -> str:
 DISCARD_REASON = "Made by mistake"
 
 
-def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, reason: str, at: datetime) -> Outcome:
+def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, reason: str, at: datetime,
+                 *, all_pages: bool = True) -> Outcome:
     """Discard a task made by mistake. It's hidden from the task tree, the lists, the pickers, search and the capacity
     calendar, and kept in the Discarded view; nothing is deleted. A task with subtasks that aren't discarded, or with open
-    items on its own agenda, has to lose them first. It comes off the agendas it's on, as Removed."""
+    items on its own agenda, has to lose them first. It comes off the agendas it's on, as Removed. ``all_pages`` False
+    leaves the generated pages to the caller, which takes back several things and writes the pages they touch once
+    (release 5.284, ``meeting_file.undo_settle``)."""
     reason = " ".join(reason.split()) or DISCARD_REASON
     with transaction(conn):
         m = Model(conn)
@@ -1646,7 +1649,8 @@ def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         tasks.set_discarded(conn, settings, task_id, reason, at=at, via=BROWSE)
     off = f" It's off {len(removed)} agenda{'s' if len(removed) > 1 else ''}." if removed else ""
     out = Outcome(f"Discarded {t.title}.{off} It's in the Discarded view, where Bring back restores it.")
-    write_all_pages(conn, data_root, fs, at, out.problems)
+    if all_pages:
+        write_all_pages(conn, data_root, fs, at, out.problems)
     log.info("task %s discarded", task_id)
     return out
 
@@ -1668,14 +1672,14 @@ def bring_back_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, setti
 
 
 def discard_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_id: str, reason: str, at: datetime,
-                    off_edited_pages: bool = False) -> Outcome:
+                    off_edited_pages: bool = False, *, all_pages: bool = True) -> Outcome:
     """Discard a capture saved by mistake. It leaves its tasks' raw text logs, summaries and files, the Unfiled view and
     search, and is kept in the Discarded view. Its folder and capture.md stay as they are, and changes it made to tasks
     stay in their status logs. Its block comes off its tasks' notes pages (decision 106); a block the owner edited there
     stays, unless ``off_edited_pages`` (the browse tool asks first: ``notes_page.edited_blocks``). Its saved files leave its
     tasks' files too, the files staying in their tasks' Files folders, unless a live capture on the task lists the same
     document or the task has an old version of it (release 5.242, decision 1075: ``Model.copies``); Bring back lists them
-    again."""
+    again. ``all_pages`` as ``discard_task``'s."""
     model, stories = stories_for(conn, data_root, at)
     c = model.captures.get(capture_id)
     if c is None:
@@ -1690,7 +1694,8 @@ def discard_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, captu
     kept = [t for t, what in pages.items() if what == "edited"]
     out = Outcome(f"Discarded {capture_id}. Its folder stays; it's in the Discarded view, where Bring back restores it."
                   + (" Its block stays on the notes page, as you'd edited it there." if kept else ""))
-    write_all_pages(conn, data_root, fs, at, out.problems)
+    if all_pages:
+        write_all_pages(conn, data_root, fs, at, out.problems)
     log.info("capture %s discarded", capture_id)
     return out
 

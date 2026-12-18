@@ -1,0 +1,553 @@
+"""Filing what's accepted (release 5.284, stage G of meeting processing; the design workspace's
+``docs/mods/meeting-processing-plan.md``, decisions 1251 to 1257): the owner's choices on the made-up debrief's proposals
+(``tests/fixtures/meetings/debrief/proposals-good.json``), kept in ``app_state``, then Settle and its Undo, in a sample
+root with the debrief as a meeting and its record kept. Made-up people and words only."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import replace
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from docrepo import agenda, captures, db, decisions, edits, meeting_check, meeting_clean, meeting_file, meeting_pack
+from docrepo import meeting_record, notes_page, tagged, tasks, transcripts, tree_files, turns, vocabulary
+from docrepo.config import Settings
+from docrepo.detail import Pages
+from docrepo.meeting_file import Choice
+from docrepo.meeting_record import Context, check_proposals
+from docrepo.model import Model, Person
+from docrepo.sample import load_sample
+from docrepo.save import CaptureDraft, save_capture
+
+DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
+MEETING = "T000123"
+VTT = (DEBRIEF / "transcript.vtt").read_text(encoding="utf-8")
+NORMALIZE = (DEBRIEF / "normalize-good.json").read_text(encoding="utf-8")
+NOTES = (DEBRIEF / "notes.md").read_text(encoding="utf-8")
+RECORD = (DEBRIEF / "record-good.md").read_text(encoding="utf-8")
+PROPOSALS = (DEBRIEF / "proposals-good.json").read_text(encoding="utf-8")
+AT = datetime(2026, 12, 10, 16, 0)
+WHEN = datetime(2026, 12, 15, 9, 0)
+LATER = datetime(2026, 12, 15, 9, 5)
+SETTINGS = Settings(me="P001")
+PEOPLE = {
+    "P001": Person("P001", "Me", 40, "active", None, []),
+    "P002": Person("P002", "Priya Shah", 40, "active", None, ["Priya", "PS"]),
+    "P003": Person("P003", "Tom Becker", 40, "active", None, ["Tom", "Thomas"]),
+    "P004": Person("P004", "Mike Ortiz", 32, "active", None, ["Mike", "Michael"]),
+    "P005": Person("P005", "Tyler Nguyen", 40, "active", None, ["Tyler"]),
+}
+#: An operator's start left live: ``@``, ``#`` or ``**`` at a line's start, after a space or after "(".
+LIVE = re.compile(r"(^|[\s(])(@|#|\*\*)", re.M)
+
+
+# ---- the choices, on the file alone ----
+def report_of(text: str = PROPOSALS, **kw: Any) -> meeting_record.ProposalsReport:
+    """The proposals checked against the made-up debrief as a check reads it: notes and a transcript."""
+    base: dict[str, Any] = dict(meeting=MEETING, tier="full", has_notes=True, numbered=turns.read(VTT).turns, people=PEOPLE,
+                                open_tasks={MEETING})
+    base.update(kw)
+    return check_proposals(text, Context(**base))
+
+
+def edited(*edits_: tuple[int, dict[str, Any]], text: str = PROPOSALS, add: list[dict[str, Any]] | None = None) -> str:
+    """The good proposals with some items' fields changed, and any items added."""
+    data = json.loads(text)
+    for index, change in edits_:
+        data["items"][index].update(change)
+    data["items"] += add or []
+    return json.dumps(data, ensure_ascii=False)
+
+
+def test_starting_accepts_notes_backed_rows_and_leaves_transcript_only_ones_not_yet():
+    choices = meeting_file.starting(report_of(), meeting_pack.BOTH)
+    assert list(choices) == [*(f"A{n}" for n in range(1, 10)), "D1", "D2", "Q1", "V1", "V2"]
+    accepted = {k for k, c in choices.items() if c.accepted}
+    assert accepted == {*(f"A{n}" for n in range(1, 9)), "D1", "V1", "V2"}
+    assert all(c.accepted is None for k, c in choices.items() if k not in accepted)  # A9, D2 and Q1: transcript only
+    assert all(c.changes() == {} and c.reason == "" for c in choices.values())
+
+
+def test_with_a_transcript_only_every_row_starts_not_yet():
+    assert {c.accepted for c in meeting_file.starting(report_of(), meeting_pack.TRANSCRIPT_ONLY).values()} == {None}
+
+
+def test_a_stopped_row_isnt_offered_and_a_conflict_or_a_question_for_no_one_starts_not_yet():
+    text = edited((1, {"cites": ["T999"]}), (2, {"source": "conflict"}), (11, {"source": "both", "person": "Someone Else"}))
+    choices = meeting_file.starting(report_of(text), meeting_pack.BOTH)
+    assert "A2" not in choices  # no-such-turn stops it
+    assert choices["A3"].accepted is None and choices["Q1"].accepted is None
+    assert meeting_file.starting(report_of(edited((11, {"source": "both"}))), meeting_pack.BOTH)["Q1"].accepted is True
+
+
+def test_the_digest_leaves_line_endings_and_a_bom_aside():
+    d = meeting_file.digest(PROPOSALS)
+    assert d == meeting_file.digest("\ufeff" + PROPOSALS.replace("\n", "\r\n") + "\n\n")
+    assert d != meeting_file.digest(PROPOSALS.replace("Pull the pump", "Pull the motor"))
+    assert re.fullmatch(r"[0-9a-f]{64}", d)
+
+
+# ======== against a data root ========
+@pytest.fixture
+def env(data_root, fs):
+    conn = db.connect(fs, data_root)
+    load_sample(conn)
+    yield conn, data_root, fs
+    conn.close()
+
+
+def debrief(env, notes: str = NOTES, transcript: str | None = VTT) -> str:
+    """The made-up debrief as a meeting, V-110 on the tag list."""
+    conn, root, fs = env
+    if not any(lb.label == "V-110" for lb in tagged.read_labels(conn)):
+        tagged.add_label(conn, "V-110", AT, "Isolation valve", aliases=["V110"])
+    draft = CaptureDraft(content=notes, meeting=True, meeting_name="2026-12-10 Pump trip debrief", transcript=transcript or "")
+    return save_capture(conn, root, fs, SETTINGS, draft, AT).meeting
+
+
+def confirm(env, meeting_id: str) -> None:
+    """The good normalize file confirmed as proposed, as the command keeps it, so the record's quotes are found."""
+    conn, root, fs = env
+    model = Model(conn)
+    said = meeting_pack.read_transcript(root, meeting_id, meeting_pack.choose_transcript(model, meeting_id))
+    report = meeting_check.check_normalize(NORMALIZE.replace(MEETING, meeting_id), meeting_id, said.name, said.reading, model.people)
+    meeting_clean.write_confirmed(fs, root, meeting_clean.confirmed(report.normalize, meeting_clean.as_proposed(report),
+                                                                    said.fingerprint, WHEN))
+
+
+def context(env, meeting_id: str) -> Context:
+    return meeting_record.context(env[0], env[1], SETTINGS, meeting_id)
+
+
+def kept_debrief(env) -> tuple[str, str]:
+    """The debrief with its notes and transcript, confirmed, and its record kept: the meeting and the record's document."""
+    m = debrief(env)
+    confirm(env, m)
+    text = RECORD.replace(MEETING, m)
+    report = meeting_record.check_record(text, context(env, m))
+    return m, meeting_record.keep(env[0], env[1], env[2], SETTINGS, m, text, report, WHEN).document
+
+
+def proposals(env, m: str, text: str = PROPOSALS) -> tuple[str, meeting_record.ProposalsReport]:
+    text = text.replace(MEETING, m)
+    return text, check_proposals(text, context(env, m))
+
+
+def choose(report: meeting_record.ProposalsReport, mode: str = meeting_pack.BOTH, **rows: dict[str, Any]) -> dict[str, Choice]:
+    """The starting choices, every row not yet decided accepted, then each row named changed."""
+    choices = {k: replace(c, accepted=True if c.accepted is None else c.accepted)
+               for k, c in meeting_file.starting(report, mode).items()}
+    for k, change in rows.items():
+        choices[k] = replace(choices[k], **change)
+    return choices
+
+
+def settle(env, m: str, text: str, report: meeting_record.ProposalsReport, choices: dict[str, Choice],
+           at: datetime = WHEN) -> edits.Outcome:
+    conn, root, fs = env
+    return meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, at)
+
+
+def content(env, capture_id: str) -> str:
+    return captures.read_content(env[1], Model(env[0]).captures[capture_id]) or ""
+
+
+def vocab(env) -> dict[str, vocabulary.Entry]:
+    return {e.term: e for e in vocabulary.read(env[1]).entries}
+
+
+def settled_files(root: Path) -> list[Path]:
+    return sorted((root / tree_files.IMPORTS).glob("*proposals settled*.json"))
+
+
+def test_the_choices_round_trip_through_app_state(env):
+    conn = env[0]
+    key = meeting_file.digest(PROPOSALS)
+    assert meeting_file.load_choices(conn, key) == {}
+    choices = choose(report_of(), A4={"accepted": False, "reason": "Done at the meeting"},
+                     A2={"owner": "", "due": "2026-12-18", "people": ["P004"], "more_info": "Two lines\nof it", "task": "T000012"},
+                     V1={"also_written": ["V110", "VLV-110"], "heard_as": []}, Q1={"person": "P005", "text": "Asked again?"})
+    meeting_file.save_choices(conn, key, choices)
+    assert meeting_file.load_choices(conn, key) == choices
+    meeting_file.save_choices(conn, key, list(choices.values())[:2])  # a list does too, replacing what was kept
+    assert list(meeting_file.load_choices(conn, key)) == ["A1", "A2"]
+    db.set_state(conn, meeting_file.CHOICES_KEY + key, "not json")
+    assert meeting_file.load_choices(conn, key) == {}
+    db.set_state(conn, meeting_file.CHOICES_KEY + key, json.dumps([{"id": "A1", "accepted": "yes", "people": [3], "text": 7}]))
+    assert meeting_file.load_choices(conn, key) == {"A1": Choice("A1")}  # values of the wrong kind read as unchanged
+
+
+def test_settle_makes_each_kind_where_it_belongs(env):
+    conn, root, _ = env
+    m, record = kept_debrief(env)
+    text, report = proposals(env, m)
+    assert len(report.offered()) == 14
+    page_before = notes_page.get(conn, m)
+    choices = choose(report, A2={"owner": "P001", "people": ["P004", "P002"], "more_info": "Ask for the grade sheet too.",
+                                 "task": "T000012"},
+                     A3={"owner": "P005", "due": "2026-12-19"}, A4={"accepted": False, "reason": "Done at the meeting"},
+                     D2={"accepted": False, "reason": "Not a decision"}, V1={"accepted": False})
+    out = settle(env, m, text, report, choices)
+    assert out.message == "Made 8 follow-ups, 1 decision and 1 agenda item, and added 1 spelling. Rejected 3."
+    assert out.problems == []
+    done = out.undo
+    assert isinstance(done, meeting_file.Settled) and len(done.follow_ups) == 8 and done.record == record
+    model = Model(conn)
+    title = model.task(m).title
+    holder = transcripts.holders(model, m)[0]
+    assert holder.item == "notes"
+    made = {model.captures[c].title: (t, c) for t, c in done.follow_ups}
+    # A1: Tom as its owner, its Due, under the meeting (a one-off meeting is its own home), its item capture on the meeting
+    t1, c1 = made["Pull the pump's work order history"]
+    task = model.task(t1)
+    assert (task.assignees, task.due, model.parents_of(t1), task.created_by) == (["P003"], "2026-12-17", [m], c1)
+    c = model.captures[c1]
+    assert (c.task, c.created_task, c.from_notes, c.item, list(c.types)) == (m, t1, holder.id, "task", ["new_task"])
+    assert content(env, c1).split("\n") == [
+        "Pull the pump's work order history",
+        f"From the meeting record of {title} ({m}), settled Tue 15 Dec: [T010] [T011] [N]"]
+    # A2: Me as its owner, people and more info in its notes, under the task picked
+    t2, c2 = made["Ask the vendor about the seal kit's elastomer grade"]
+    assert (model.task(t2).assignees, model.task(t2).due, model.parents_of(t2)) == (["P001"], None, ["T000012"])
+    assert content(env, c2).split("\n") == [
+        "Ask the vendor about the seal kit's elastomer grade", "People: Mike Ortiz, Priya Shah", "Ask for the grade sheet too.",
+        f"From the meeting record of {title} ({m}), settled Tue 15 Dec: [T015] [T017] [N]"]
+    # A3: someone else, and its Due changed; A5: no one as owner; A9 (transcript only): its owner found in People
+    t3, _ = made["Replace the strainer's torn basket gasket"]
+    assert (model.task(t3).assignees, model.task(t3).due) == (["P005"], "2026-12-19")
+    assert model.task(made["Replace the V-110 packing at the next outage"][0]).assignees == []
+    assert model.task(made["Run the pipe rating calculation at the new temperature and share it"][0]).assignees == ["P002"]
+    assert "Check stores for packing" not in made  # A4 rejected
+    # every one in the meeting's Follow-ups, the one under another task too
+    ids = Pages(model, WHEN.date(), lambda cid: content(env, cid)).follow_up_ids(model.task(m))
+    assert {t for t, _ in done.follow_ups} <= set(ids) and t2 in ids
+    # D1 in the register on the meeting, its source line under it; D2 rejected
+    found = decisions.of_tasks(model, [m], lambda cid: content(env, cid))
+    assert [d.words for d in found] == ["Replace the packing at the next outage"]
+    assert found[0].capture == done.decisions[0]
+    assert f"From the meeting record of {title} ({m}), settled Tue 15 Dec: [T028] [T030] [N]" in found[0].more
+    assert done.pages[m] == (page_before, notes_page.get(conn, m)) and page_before != notes_page.get(conn, m)
+    # Q1 on Mike's agenda, the meeting its subject and the question its note
+    [item] = [a for a in model.agenda if a.id in done.agenda]
+    assert (item.target, item.subject, item.note, item.closed) == ("P004", m, "Do you know the pipe's rating at the new temperature?", None)
+    # V2: a tag not on the list, a row of the vocabulary file, first seen at the meeting; V1 rejected, so nothing heard
+    rows = vocab(env)
+    assert (rows["P-204A"].kind, rows["P-204A"].heard_as, rows["P-204A"].first_seen) == ("tag", ["pea 204 eh"], m)
+    assert "V-110" not in rows
+    # the record marked reviewed, in docs.db only
+    assert model.documents[record].description == "Meeting record (AI, reviewed Tue 15 Dec)"
+    assert meeting_record.records_of(model, m)[0].id == record
+
+
+def test_the_settled_file_keeps_every_row_its_choice_and_what_it_made(env):
+    conn, root, _ = env
+    m, record = kept_debrief(env)
+    text, report = proposals(env, m, edited((1, {"cites": ["T999"]})))  # A2 stopped, so not offered
+    choices = choose(report, A3={"owner": "", "more_info": "Gasket in stores"}, A4={"accepted": False, "reason": "Done at the meeting"})
+    key = meeting_file.digest(text)
+    meeting_file.save_choices(conn, key, choices)
+    out = settle(env, m, text, report, choices)
+    [path] = settled_files(root)
+    assert path.name == f"2026-12-15 0900 {m} proposals settled.json" and path.name == out.undo.file
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert (data["format"], data["meeting"], data["digest"], data["settled"], data["record"]) == (
+        "docrepo-meeting-settled-1", m, key, "2026-12-15 09:00:00", record)
+    rows = {r["id"]: r for r in data["rows"]}
+    assert [r["id"] for r in data["rows"]] == [*(f"A{n}" for n in range(1, 10)), "D1", "D2", "Q1", "V1", "V2"]
+    assert rows["A2"] == {"id": "A2", "kind": "follow-up", "item": json.loads(text)["items"][1], "choice": "not offered"}
+    assert rows["A4"]["choice"] == "rejected" and rows["A4"]["reason"] == "Done at the meeting" and rows["A4"]["made"] == {}
+    assert rows["A3"]["choice"] == "accepted" and rows["A3"]["changes"] == {"owner": "", "more_info": "Gasket in stores"}
+    t, c = out.undo.follow_ups[1]
+    assert rows["A3"]["made"] == {"task": t, "capture": c, "under": m}
+    assert rows["A1"]["item"]["text"] == "Pull the pump's work order history"  # as the file had it
+    assert rows["Q1"]["made"] == {"agenda_item": out.undo.agenda[0], "person": "P004"}
+    assert rows["D1"]["made"] == {"capture": out.undo.decisions[0]}
+    assert meeting_file.is_settled(conn, root, key) and meeting_file.load_choices(conn, key) == {}
+    with pytest.raises(edits.EditError, match="settled already"):
+        settle(env, m, text.replace("\n", "\r\n"), report, choices, LATER)  # the same file, line endings aside
+    assert len(settled_files(root)) == 1
+
+
+def test_spellings_go_where_each_belongs_and_heard_as_never_becomes_an_alias(env):
+    conn, root, _ = env
+    m = debrief(env)
+    more = [{"kind": "spelling", "id": "V3", "text": "Tyler is Ty N.", "source": "both", "cites": ["T008", "N"], "term": "Tyler Nguyen",
+             "term_kind": "person", "also_written": ["Ty N.", "Tom", "tyler"], "heard_as": ["tie ler"]},
+            {"kind": "spelling", "id": "V4", "text": "NPSH", "source": "both", "cites": ["T012", "N"], "term": "NPSH",
+             "term_kind": "acronym", "also_written": ["N.P.S.H."], "heard_as": ["en pea ess aitch"]},
+            {"kind": "spelling", "id": "V5", "text": "Dana", "source": "both", "cites": ["T012", "N"], "term": "Dana Reyes",
+             "term_kind": "person", "also_written": ["Dana R."], "heard_as": []}]
+    text, report = proposals(env, m, edited(add=more))
+    tyler = Model(conn).people["P005"].aliases
+    choices = {k: replace(c, accepted=False) for k, c in choose(report).items()}
+    choices.update(V1=Choice("V1", True, also_written=["V110", "VLV-110", "110"]), V2=Choice("V2", True), V3=Choice("V3", True),
+                   V4=Choice("V4", True), V5=Choice("V5", True))
+    out = settle(env, m, text, report, choices)
+    assert out.message == "Added 5 spellings. Rejected 12." and out.problems == []
+    model = Model(conn)
+    # a person's other spelling as their alias; someone else's name and their own left out of their aliases
+    assert model.people["P005"].aliases == [*tyler, "Ty N."]
+    v110 = next(lb for lb in tagged.read_labels(conn) if lb.label == "V-110")
+    assert (v110.aliases, v110.description) == (("V110", "VLV-110"), "Isolation valve")  # V110 its own already
+    rows = vocab(env)
+    # the alias the tag list refuses (only digits), and what was heard, in the vocabulary file under the tag's name
+    assert (rows["V-110"].kind, rows["V-110"].also_written, rows["V-110"].heard_as, rows["V-110"].first_seen) == (
+        "tag", ["110"], ["vee one ten"], m)
+    assert (rows["Tyler Nguyen"].kind, rows["Tyler Nguyen"].also_written, rows["Tyler Nguyen"].heard_as) == (
+        "person", ["Tom"], ["tie ler"])
+    assert (rows["NPSH"].kind, rows["NPSH"].also_written, rows["NPSH"].heard_as, rows["NPSH"].first_seen) == (
+        "acronym", ["N.P.S.H."], ["en pea ess aitch"], m)
+    assert (rows["Dana Reyes"].kind, rows["Dana Reyes"].also_written) == ("person", ["Dana R."])  # not in People
+    assert rows["P-204A"].heard_as == ["pea 204 eh"]
+    heard = {"vee one ten", "tie ler", "en pea ess aitch", "pea 204 eh"}
+    assert not heard & {a for p in model.people.values() for a in p.aliases}
+    assert not heard & {a for lb in tagged.read_labels(conn) for a in lb.aliases}
+
+
+def test_a_vocabulary_file_that_cant_be_read_is_a_problem_and_the_rest_is_still_made(env):
+    conn, root, fs = env
+    m = debrief(env)
+    text, report = proposals(env, m)
+    path = root / vocabulary.VOCABULARY_FILE
+    fs.makedirs(path.parent)
+    path.write_bytes(b"\xff\xfe not text")
+    out = settle(env, m, text, report, choose(report))
+    assert out.message == "Made 9 follow-ups, 2 decisions and 1 agenda item."  # no spelling placed
+    assert out.problems == [f"{v}: {vocabulary.SHOWN} can't be read, so nothing was added to it." for v in ("V1", "V2")]
+    assert path.read_bytes() == b"\xff\xfe not text"
+
+
+def test_words_an_llm_wrote_are_made_inert_in_every_record_made(env):
+    conn, root, _ = env
+    m = debrief(env)
+    text, report = proposals(env, m, edited(
+        (0, {"text": "Ask @Tom about #T000012 **urgent, and **due, tomorrow"}),
+        (9, {"text": "Use **decision, twice @Mike #T000005"}),
+        (11, {"text": "Is #T000005 done (@Priya)?"}),
+        add=[{"kind": "spelling", "id": "V3", "text": "x", "source": "both", "cites": ["T012", "N"], "term": "**NPSH",
+              "term_kind": "acronym", "also_written": [], "heard_as": ["@en pea"]}]))
+    tasks_before, captures_before = len(Model(conn).tasks), len(Model(conn).captures)
+    out = settle(env, m, text, report, choose(report, A1={"more_info": "See @Mike\n#T000005 too", "people": ["P004"]}))
+    model = Model(conn)
+    done = out.undo
+    t1, c1 = done.follow_ups[0]
+    for words in (model.task(t1).title, model.captures[c1].title, content(env, c1),
+                  content(env, done.decisions[0]).split(", ", 1)[1], next(a.note for a in model.agenda if a.id == done.agenda[0]),
+                  *vocab(env)["\u2060**NPSH"].heard_as):
+        assert not LIVE.search(words), words
+        assert "\u2060" in words
+    assert model.task(t1).title == "Ask \u2060@Tom about \u2060#T000012 \u2060**urgent, and \u2060**due, tomorrow"
+    # nothing more was made of them: no task, person, agenda item, field or decision of their own
+    assert len(model.tasks) == tasks_before + 9 and len(model.captures) == captures_before + 9 + 2
+    assert model.task(t1).due == "2026-12-17" and not model.task(t1).urgent  # the file's Due, not "tomorrow"
+    assert [a.id for a in model.agenda if a.subject == m or a.added_by == meeting_file.VIA] == done.agenda
+    assert sum(1 for c in model.captures.values() if c.item == "decision") == 2
+
+
+def test_settle_refuses_and_makes_nothing(env):
+    conn, root, _ = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    data = db.db_path(root).read_bytes()
+
+    def refused(choices: dict[str, Choice], why: str) -> None:
+        with pytest.raises(edits.EditError) as e:
+            settle(env, m, text, report, choices)
+        assert str(e.value) == why
+        assert db.db_path(root).read_bytes() == data and settled_files(root) == []
+
+    starting = meeting_file.starting(report, meeting_pack.BOTH)
+    refused(starting, "3 rows have no choice yet: A9, D2, Q1.")
+    refused({k: c for k, c in choose(report).items() if k != "A4"}, "1 row has no choice yet: A4.")
+    refused(choose(report, A1={"task": "T000005"}), "A1 can't go under T000005: it isn't an open task.")  # Closed
+    refused(choose(report, Q1={"person": ""}), "Q1 needs someone in People to ask.")
+    refused(choose(report, A2={"text": "  "}, A3={"owner": "P999", "due": "soon"}, D1={"text": ""}, V2={"heard_as": []}),
+            "A2 needs its words. A3's owner P999 isn't in People. A3's Due soon isn't a date. D1 needs its words. "
+            "V2 has nothing written or heard to add.")
+    refused(choose(report, A4={"people": ["P404"]}, V1={"term": "", "term_kind": "gadget"}),
+            "A4 names P404, who isn't in People. V1 needs its term. V1's kind isn't person, tag, term or acronym.")
+    with pytest.raises(edits.EditError, match="aren't T000999's"):
+        meeting_file.settle(conn, root, env[2], SETTINGS, "T000999", report, text, choose(report), WHEN)
+    # a rejected row needs nothing of that, and makes nothing
+    out = settle(env, m, text, report, {k: replace(c, accepted=False, reason="No") for k, c in choose(report, Q1={"person": ""}).items()})
+    assert out.message == "Made nothing. Rejected 14." and out.undo.follow_ups == []
+
+
+def test_a_task_the_proposal_names_is_used_while_its_open_else_the_home_task(env):
+    conn, root, fs = env
+    m = debrief(env)
+    text, report = proposals(env, m, edited((0, {"task": "T000012"}), (1, {"task": "T000019"}), (2, {"task": "T000018"})))
+    assert [p.task for p in report.offered()[:3]] == ["T000012", "T000019", "T000018"]
+    tasks.update_task(conn, SETTINGS, "T000019", at=AT, via="Test", state="Closed")  # closed after the check: A2 goes home
+    out = settle(env, m, text, report, choose(report, A3={"task": ""}))  # A3: the home task picked
+    model = Model(conn)
+    assert [model.parents_of(t) for t, _ in out.undo.follow_ups[:4]] == [["T000012"], [m], [m], [m]]
+
+
+def test_undo_takes_back_what_was_made_and_the_file_is_offered_again_with_its_choices(env):
+    conn, root, fs = env
+    m, record = kept_debrief(env)
+    text, report = proposals(env, m)
+    key = meeting_file.digest(text)
+    page_before = notes_page.get(conn, m)
+    choices = choose(report, A4={"accepted": False, "reason": "Done at the meeting"}, A2={"task": "T000012"})
+    out = settle(env, m, text, report, choices)
+    done = out.undo
+    vocabulary_after = (root / vocabulary.VOCABULARY_FILE).read_bytes()
+    back = meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
+    assert back.message == ("Undid the settle: 8 follow-ups, 2 decisions and 1 agenda item taken back. The 2 spellings stay: "
+                            "change them in People, the tag list or Config\\vocabulary.md.")
+    assert back.problems == []
+    model = Model(conn)
+    for t, c in done.follow_ups:
+        assert model.tasks[t].discarded and model.captures[c].discarded
+        assert model.captures[c].discard_reason == "Settled from a meeting record, undone"
+    assert all(model.captures[c].discarded for c in done.decisions) and decisions.of_tasks(model, [m]) == []
+    assert notes_page.get(conn, m) == page_before
+    [item] = [a for a in model.agenda if a.id in done.agenda]
+    assert (item.how, item.closed_by) == ("Removed", meeting_file.VIA)
+    assert model.documents[record].description == meeting_record.RECORD_DESCRIPTION
+    [t2] = [t for t, _ in done.follow_ups if model.parents_of(t) == ["T000012"]]  # A2, listed only as made from the notes
+    assert t2 not in Pages(model, LATER.date(), lambda cid: content(env, cid)).follow_up_ids(model.task(m))
+    # the spellings stay; the file is offered again, with the choices it was settled with
+    assert (root / vocabulary.VOCABULARY_FILE).read_bytes() == vocabulary_after
+    assert not meeting_file.is_settled(conn, root, key)
+    assert meeting_file.load_choices(conn, key) == choices
+    again = settle(env, m, text, report, meeting_file.load_choices(conn, key), LATER)
+    # the spellings' rows are in the vocabulary already, so this settle adds none, and says none
+    assert again.message == "Made 8 follow-ups, 2 decisions and 1 agenda item. Rejected 1." and again.undo.spellings == 0
+    assert meeting_file.is_settled(conn, root, key)
+    assert Model(conn).documents[record].description == "Meeting record (AI, reviewed Tue 15 Dec)"
+    assert len(settled_files(root)) == 2
+
+
+def test_undo_says_what_it_cant_take_back_and_takes_back_the_rest(env):
+    conn, root, fs = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    done = settle(env, m, text, report, choose(report)).undo
+    notes_page.put(conn, m, notes_page.get(conn, m) + "\nAn edit of the owner's.", LATER, by_owner=True)
+    t, _ = done.follow_ups[0]
+    edits.discard_task(conn, root, fs, SETTINGS, t, "By hand", LATER)
+    agenda.close_item(conn, done.agenda[0], how="Discussed", closed="2026-12-15 09:04:00", closed_by="P001")
+    back = meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
+    assert back.message.startswith("Undid the settle: 8 follow-ups and 2 decisions taken back. The 2 spellings stay")
+    assert back.problems == [f"{m}'s notes page changed since, so its decision lines stay on it.",
+                             f"{Model(conn).task(t).title} is already discarded.", f"Agenda item {done.agenda[0]} is already closed."]
+    assert "An edit of the owner's." in notes_page.get(conn, m)
+    assert all(Model(conn).tasks[x].discarded for x, _ in done.follow_ups)
+
+
+def test_undo_takes_nothing_back_while_a_follow_up_has_a_subtask_so_nothing_is_made_twice(env):
+    conn, root, fs = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    key = meeting_file.digest(text)
+    done = settle(env, m, text, report, choose(report)).undo
+    t, _ = done.follow_ups[1]
+    title = Model(conn).task(t).title
+    tasks.create_task(conn, SETTINGS, title="A step of its own", at=LATER, created_by="P001", parents=[t])
+    with pytest.raises(edits.EditError) as e:
+        meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
+    assert str(e.value) == (f"Nothing was taken back: {title} ({t}) has subtasks or open agenda items now. "
+                            "Move or discard them first, then Undo again.")
+    model = Model(conn)
+    assert not any(model.tasks[x].discarded or model.captures[c].discarded for x, c in done.follow_ups)
+    assert not any(model.captures[c].discarded for c in done.decisions)
+    assert meeting_file.is_settled(conn, root, key) and meeting_file.load_choices(conn, key) == {}
+
+
+def test_a_due_not_written_as_yyyy_mm_dd_is_refused_before_anything_is_made(env):
+    _, root, _ = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    data = db.db_path(root).read_bytes()
+    with pytest.raises(edits.EditError) as e:  # date.fromisoformat would take it; the task's Due doesn't
+        settle(env, m, text, report, choose(report, A3={"due": "20261218"}))
+    assert str(e.value) == "A3's Due 20261218 isn't a date."
+    assert db.db_path(root).read_bytes() == data
+
+
+def test_a_failure_inside_docs_dbs_change_leaves_no_file_behind(env, monkeypatch):
+    conn, root, _ = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    data = db.db_path(root).read_bytes()
+    folders = sorted(root.rglob("capture.md"))
+    words = root / vocabulary.VOCABULARY_FILE
+    words_before = words.read_bytes() if words.exists() else None
+
+    def broken(*args: Any, **kwargs: Any) -> int:
+        raise RuntimeError("Made up.")
+
+    monkeypatch.setattr(agenda, "add_item", broken)  # Q1, after the follow-ups, in docs.db's change
+    with pytest.raises(RuntimeError):
+        settle(env, m, text, report, choose(report))
+    assert db.db_path(root).read_bytes() == data
+    assert sorted(root.rglob("capture.md")) == folders  # no capture.md for a follow-up rolled back
+    assert (words.read_bytes() if words.exists() else None) == words_before
+    assert settled_files(root) == [] and not meeting_file.is_settled(conn, root, meeting_file.digest(text))
+
+
+def test_a_settled_file_that_cant_be_kept_is_a_problem_and_the_settle_still_isnt_offered_again(env, monkeypatch):
+    conn, root, _ = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+
+    def refused(*args: Any, **kwargs: Any) -> Path:
+        raise PermissionError("Made up.")
+
+    monkeypatch.setattr(tree_files, "save_record", refused)
+    out = settle(env, m, text, report, choose(report))
+    assert out.message.startswith("Made 9 follow-ups, 2 decisions and 1 agenda item")
+    assert out.problems == ["The settled file couldn't be kept in Imports (PermissionError); the proposals are settled all "
+                            "the same, and aren't offered again."]
+    assert settled_files(root) == [] and meeting_file.is_settled(conn, root, meeting_file.digest(text))
+    monkeypatch.undo()
+    with pytest.raises(edits.EditError, match="settled already"):
+        settle(env, m, text, report, choose(report))
+
+
+def transcript_only(env) -> str:
+    """A meeting with no notes, its transcript added later (Add transcript…), so on a capture of its own."""
+    conn, root, fs = env
+    m = tasks.create_task(conn, SETTINGS, title="2026-12-10 Pump trip debrief", at=AT, created_by="P001", meeting=True)
+    transcripts.add_later(conn, root, fs, SETTINGS, m, VTT, AT)
+    return m
+
+
+def test_a_meeting_with_only_a_transcript_settles_and_lists_its_follow_ups(env):
+    conn, root, _ = env
+    m = transcript_only(env)
+    text, report = proposals(env, m, PROPOSALS.replace(', "N"]', "]"))
+    assert len(report.offered()) == 14
+    assert {c.accepted for c in meeting_file.starting(report, meeting_pack.TRANSCRIPT_ONLY).values()} == {None}
+    out = settle(env, m, text, report, choose(report, meeting_pack.TRANSCRIPT_ONLY, A1={"task": "T000012"}))
+    assert out.message == "Made 9 follow-ups, 2 decisions and 1 agenda item, and added 2 spellings."
+    model = Model(conn)
+    [holder] = transcripts.holders(model, m)
+    assert holder.item is None and any(transcripts.is_transcript(model, d) for d in holder.document_ids)
+    t1, c1 = out.undo.follow_ups[0]
+    assert model.captures[c1].from_notes == holder.id and model.parents_of(t1) == ["T000012"]
+    assert t1 in Pages(model, WHEN.date(), lambda cid: content(env, cid)).follow_up_ids(model.task(m))
+    data = json.loads(settled_files(root)[0].read_text(encoding="utf-8"))
+    assert data["record"] is None and out.undo.record is None  # no record kept: nothing is marked
+
+
+def test_the_follow_ups_section_counts_a_task_made_from_any_of_the_meetings_holders(env):
+    """``Pages.follow_up_ids`` (decision 1253): a task made from the capture holding a meeting's transcript is listed, as
+    one made from its notes always was."""
+    conn, _, _ = env
+    m = transcript_only(env)
+    holder = transcripts.holders(Model(conn), m)[0]
+    cid = db.next_id(conn, "C")
+    t = tasks.create_task(conn, SETTINGS, title="Made from the transcript", at=WHEN, created_by=cid, parents=["T000012"])
+    captures.add_capture(conn, capture_id=cid, saved="2026-12-15 09:00:00", source="typed", types=["new_task"], title="x", task=m,
+                         created_task=t, from_notes=holder.id, item="task")
+    model = Model(conn)
+    assert holder.item is None
+    assert Pages(model, date(2026, 12, 15), lambda cid: "").follow_up_ids(model.task(m)) == [t]

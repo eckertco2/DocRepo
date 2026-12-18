@@ -324,6 +324,27 @@ def test_it_opens_small_and_grows_with_the_text_keeping_its_top(window):
     assert window.height() > was and window.y() == top
 
 
+def test_past_the_windows_room_the_text_scrolls_itself_keeping_its_caret_in_view(window):
+    """Then the text scrolls (decision 1306): since release 5.282 the text is held to the room the window has, so it
+    scrolls itself and its caret stays in view, where the window's page used to scroll, leaving the caret below it."""
+    screen = window.screen().availableGeometry().height()
+    box = window.content
+    box.setFocus()
+    for n in range(40):
+        QTest.keyClicks(box, f"Line {n} of the walkdown, with the guards checked and the seals noted")
+        QTest.keyClick(box, Qt.Key.Key_Return)
+    for _ in range(6):
+        QApplication.processEvents()
+    assert window.height() <= int(screen * 0.88) and box.most is not None
+    assert box.verticalScrollBar().isVisible() and window.scroll.verticalScrollBar().value() == 0
+    caret = box.viewport().mapTo(window.scroll.viewport(), box.cursorRect().bottomLeft())
+    assert 0 <= caret.y() <= window.scroll.viewport().height()  # the caret in view
+    box.clear()  # fewer words than the room: held no more
+    for _ in range(6):
+        QApplication.processEvents()
+    assert box.most is None and not box.verticalScrollBar().isVisible()
+
+
 def test_a_chain_or_words_in_the_box_alone_are_kept_in_drafts(window, ctx):
     from docrepo import drafts
 
