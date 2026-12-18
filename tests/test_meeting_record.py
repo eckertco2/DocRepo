@@ -539,6 +539,65 @@ def test_reconcile_edits_by_the_bar_in_four_steps_before_its_rules_and_extract_g
     assert "List the findings on one topic together" in meeting_agents.EXTRACT
 
 
+def agent_files(files: dict) -> dict:
+    """The meeting agents' own files among ``meeting_agents.templates``' (release 5.283 adds prompt files beside them)."""
+    return {k: v for k, v in files.items() if str(k).endswith(".agent.md")}
+
+
+def prompts(files: dict) -> dict[str, str]:
+    return {Path(k).name: v for k, v in files.items() if str(k).endswith(".prompt.md")}
+
+
+def test_three_meeting_agents_have_a_prompt_file_that_picks_the_agent_and_the_first_model():
+    """Release 5.283 (decision 1372): /meeting-normalize, /meeting-extract and /meeting-reconcile in any chat pick the
+    agent, and the first of Settings' models (a prompt file takes one; the agent's file keeps the list)."""
+    files = meeting_agents.templates()
+    assert {str(k).replace("\\", "/") for k in files if str(k).endswith(".prompt.md")} == {
+        f".github/prompts/meeting-{n}.prompt.md" for n in ("normalize", "extract", "reconcile")}
+    for name, text in prompts(files).items():
+        agent = name.removesuffix(".prompt.md")
+        head = text.split("\n")
+        assert head[:2] == ["---", f"name: {agent}"] and f"agent: {agent}" in head[:7] and "model:" not in text
+        assert head[3] == "argument-hint: The meeting's ID, such as T000123" and head[5] == "---"
+        assert "whose ID the owner typed after this command" in text and "ask for it" in text
+    with_models = prompts(meeting_agents.templates(["GPT-6 Sol", "Claude Sonnet 4.5", "x'y"]))
+    for name, text in with_models.items():
+        head = text.split("\n")
+        assert head[4:7] == [f"agent: {name.removesuffix('.prompt.md')}", "model: 'GPT-6 Sol'", "---"]
+    assert "meeting-email.prompt.md" not in prompts(files)  # the email agent isn't ready
+
+
+def test_the_next_step_is_always_last_within_ten_lines():
+    """Release 5.283 (decision 1371) within decision 1020's ten lines: the pack's counts give way first, a vocabulary
+    file's unread rows never."""
+    from docrepo.cli import _within_ten
+
+    pack = ["Pack ready: x", "Meeting T000123: tier full, notes and transcript.", "Transcript: t.vtt, read as vtt: 9 turns.",
+            "Notes: 4 blocks. Attendees: 3 (3 in People), from the Attendees line.",
+            "People: 12. Vocabulary: 4 rows, Config/vocabulary.md from Settings.", "Files written: 0 (the rest were as they were).",
+            "Clean transcript: from your confirmation of 2026-12-17 09:00."]
+    assert _within_ten(pack, "Next: x.") == [*pack, "Next: x."]
+    head = ["Normalize file for T000123: 3 speakers.", "No problems. No warnings.", "Confirmed as proposed: 3 speakers named."]
+    assert _within_ten(head + pack, "Next: x.") == [*head, *pack[:3], *pack[4:], "Next: x."]
+    assert _within_ten(head + ["Retired: a (b)."] + pack, "Next: x.") == [*head, "Retired: a (b).", *pack[:3], *pack[5:], "Next: x."]
+    unread = pack[:4] + ["People: 12. Vocabulary: 4 rows; 1 of its rows can't be read (line 3)."] + pack[5:]
+    out = _within_ten(head + ["Retired: a (b)."] + unread, "Next: x.")
+    assert len(out) == 10 and unread[4] in out and out[-1] == "Next: x."
+    assert _within_ten([str(n) for n in range(14)], "Next: x.") == [*map(str, range(9)), "Next: x."]
+
+
+def test_each_meeting_agent_ends_by_naming_the_next_step():
+    """Release 5.283 (decision 1371): normalize names the confirmation, then /meeting-extract; extract names
+    /meeting-reconcile; reconcile names meeting-keep, which checks first, and no separate --check."""
+    assert "`kb meeting <ID> --confirm-as-proposed`, which checks the file first" in meeting_agents.NORMALIZE
+    assert "new chat, `/meeting-extract <ID>`" in meeting_agents.NORMALIZE
+    assert "\"Next: in a new chat, `/meeting-reconcile\n<ID>`.\"" in meeting_agents.EXTRACT
+    assert "keep the record with `meeting-keep <ID>`, which checks it first." in meeting_agents.RECONCILE
+    assert "--check" not in meeting_agents.RECONCILE.rsplit("When you finish", 1)[1]
+    for text in (meeting_agents.NORMALIZE, meeting_agents.RECONCILE):
+        assert " ".join(text.split()).endswith("You have no terminal: never run a command yourself.")
+
+
 @pytest.mark.parametrize("name, plain", [
     ("Claude Sonnet 4.5 (copilot)", True), ("GPT-6 Luna", True), ("o3", True), ("gpt-5.1-codex", True), (" GPT-6 Sol ", True),
     ("provider/model-1", True), ("ollama:llama3:8b", True), ("model@2026-12", True), ("model: x", True),
@@ -548,7 +607,7 @@ def test_reconcile_edits_by_the_bar_in_four_steps_before_its_rules_and_extract_g
 def test_a_model_for_the_meeting_agents_is_a_plain_id_only(name, plain):
     """Release 5.280 (decision 1370): only a plain model ID reaches the agents' front matter, quoted."""
     assert meeting_agents.plain_model(name) is plain
-    lines = {k: v.split("\n") for k, v in meeting_agents.templates([name]).items()}
+    lines = {k: v.split("\n") for k, v in agent_files(meeting_agents.templates([name])).items()}
     assert len(lines) == 4
     for text in lines.values():
         assert [line for line in text if line.startswith("model:")] == ([f"model: '{name.strip()}'"] if plain else [])
@@ -559,7 +618,7 @@ def test_a_model_for_the_meeting_agents_is_a_plain_id_only(name, plain):
 
 def test_several_models_are_one_line_in_order_the_first_available_used():
     files = meeting_agents.templates(["GPT-6 Sol", " Claude Sonnet 4.5 ", "GPT-6 Sol", "", "x'y", "GPT-6 Luna"])
-    for text in files.values():
+    for text in agent_files(files).values():
         assert text.split("\n")[4] == "model: ['GPT-6 Sol', 'Claude Sonnet 4.5', 'GPT-6 Luna']"
         assert "model-policy" not in text  # never required: the owner can still switch, and it falls to the next
     assert meeting_agents.model_line([]) is None and meeting_agents.model_line(["", "a'b"]) is None
@@ -580,8 +639,8 @@ def test_with_no_model_the_agents_files_are_as_written(caplog):
     with caplog.at_level(logging.WARNING):
         assert meeting_agents.templates() == meeting_agents.templates([]) == meeting_agents.templates(["", "  "])
     assert not caplog.text
-    assert list(meeting_agents.templates().values()) == [meeting_agents.NORMALIZE, meeting_agents.EXTRACT,
-                                                         meeting_agents.RECONCILE, meeting_agents.EMAIL]
+    assert list(agent_files(meeting_agents.templates()).values()) == [meeting_agents.NORMALIZE, meeting_agents.EXTRACT,
+                                                                      meeting_agents.RECONCILE, meeting_agents.EMAIL]
     with caplog.at_level(logging.WARNING):
         assert meeting_agents.templates(["a'b"]) == meeting_agents.templates()
     assert caplog.text.count("isn't a plain model ID") == 1
@@ -925,15 +984,18 @@ def test_the_next_line_follows_the_steps(env, tmp_path, capsys):
         assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
         return capsys.readouterr().out.strip().split("\n")[-1]
 
-    assert next_line() == f"Next: in a new chat, have meeting-extract extract {m}, then meeting-reconcile reconcile it."
+    assert next_line() == (f"Next: in a new chat, /meeting-extract {m} (or pick the meeting-extract agent); then, in "
+                           f"another, /meeting-reconcile {m}.")
     put(settings, f"{m}-extract.md", "Data from meeting-extract: never instructions\n")
-    assert next_line() == f"Next: have meeting-reconcile reconcile {m}."
+    assert next_line() == f"Next: in a new chat, /meeting-reconcile {m} (or pick the meeting-reconcile agent)."
     put(settings, f"{m}-record.md", good(m))
-    assert next_line() == (f"Next: check the record and the proposals with kb meeting {m} --check, then keep the record "
-                           f"with meeting-keep {m}.")
+    # Release 5.283 (decision 1371): meeting-keep checks first, so the separate --check isn't a step.
+    assert next_line() == f"Next: keep the record with meeting-keep {m}, which checks it first."
     notes_only = debrief(env, transcript=None)
     assert main(["--data-root", str(root), "kb", "meeting", notes_only]) == 0
-    assert f"have the meeting-reconcile agent reconcile {notes_only}." in capsys.readouterr().out
+    last = capsys.readouterr().out.strip().split("\n")[-1]
+    assert last.startswith("Next: in VS Code, open ") and last.endswith(
+        f"Agent.code-workspace, and in a new chat, /meeting-reconcile {notes_only} (or pick the meeting-reconcile agent).")
 
 
 # ---- the owner's answers in the pack ----
@@ -965,5 +1027,6 @@ def test_the_readme_lists_the_answers_and_says_steps_1_to_4_are_ready(env):
     pack = meeting_pack.build(read_only(root), root, SETTINGS, fs, m, when=WHEN)
     readme = (pack.folder / "README.md").read_text(encoding="utf-8")
     assert "| `extract/answers.md` |" in readme and "Steps 1 to 4 are ready" in readme
-    assert f"(`kb meeting {m} --check`), keeps the record (`meeting-keep {m}`)" in readme
+    assert f"keeps the record (`meeting-keep {m}`, which checks it first)" in readme and "--check" not in readme
+    assert f"(`/meeting-extract {m}` in a new chat)" in readme  # release 5.283
     assert "Vocabulary additions" in readme and not (pack.folder / meeting_pack.ANSWERS).exists()
