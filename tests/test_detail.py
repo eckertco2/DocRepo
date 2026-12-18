@@ -305,7 +305,9 @@ def test_status_actions(pages, sample_root):
 
 
 def test_section_commands_are_grey(pages):
-    """A section's command at its head's right is a grey command (class cmd), never the accent: every task's every section."""
+    """A section's command at its head's right is a grey command (class cmd), never the accent: every task's every section.
+    One exception, as board 1 of the meeting processing mock draws it: Prepare for Copilot… on a meeting's Summary head, in the
+    accent (class cmdgo; release 5.287, decision 1258), and only a meeting's: on another task's it fails here."""
     seen = set()
     for task_id in pages.m.tasks:
         parts = pages.task_parts(task_id, PageState())
@@ -313,6 +315,9 @@ def test_section_commands_are_grey(pages):
             if key.endswith("_summary"):
                 for m in re.finditer(r"<a [^>]*>", html):
                     seen.add(key)
+                    if m.group().startswith('<a href="prepare:') and key == "summary_summary" and pages.m.tasks[task_id].meeting:
+                        assert html[m.end():].startswith('<span class="cmdgo">Prepare for Copilot'), (task_id, key, html)
+                        continue
                     assert html[m.end():].startswith('<span class="cmd">'), (task_id, key, html)
     assert {"agenda_summary", "subtasks_summary", "files_summary", "summary_summary"} <= seen  # the sample has no meeting under a task
 

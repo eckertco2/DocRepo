@@ -132,10 +132,13 @@ class Pack:
     corrections_skipped: int = 0
     #: With "other transcript", the transcript the kept confirmation is of (release 5.276).
     confirmed_for: str = ""
+    #: The digest of the normalize file the confirmation used was made from ("" for one kept before release 5.286).
+    confirmed_source: str = ""
     #: The meeting's newest transcript, when a run with none named read the confirmed one and there's a newer one
     #: (release 5.276, decision 1359).
     newer: str | None = None
-    #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept.
+    #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept, or the
+    #: one kept is of an earlier file (its digest isn't this file's: release 5.286, as the meeting's bar has it).
     normalize_waiting: bool = False
     #: How many of the owner's answers ``extract/answers.md`` holds (release 5.267).
     answers: int = 0
@@ -505,6 +508,19 @@ def _old_fingerprint(path: Path) -> str | None:
     return m.group(1) if m else None
 
 
+def _normalize_since(settings: Settings, meeting_id: str, source: str) -> bool:
+    """meeting-normalize's file was written again since the confirmation kept was made from it (release 5.286): its digest
+    isn't the one kept. A confirmation with no digest (kept before 5.286) counts, as on the meeting's bar; a file that
+    can't be read waits, so the next step's check says why."""
+    if not source:
+        return False
+    try:
+        text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+    except PackError:
+        return True
+    return text is not None and meeting_clean.digest(text) != source
+
+
 def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None, when: datetime) -> None:
     """The clean transcript (decision 1032, release 5.247): written from the owner's confirmation when it's of this
     transcript, through ``write_pack_file``, so the same confirmation leaves the file, and its time, as they were.
@@ -519,6 +535,7 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         if pack.clean == "made":
             pack.written.append(CLEAN.as_posix())
         pack.confirmed_at, pack.corrections_made, pack.corrections_skipped = kept.confirmed_at, cleaned.made, cleaned.skipped
+        pack.confirmed_source = kept.source
         log.info("meeting pack %s: clean transcript %s, %d corrections made, %d skipped", meeting_id, pack.clean,
                  cleaned.made, cleaned.skipped)
         return
@@ -532,6 +549,17 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         pack.clean, pack.confirmed_for = "other transcript", kept.transcript
     elif path.exists() and not agent_pack.is_retired(path):
         pack.clean = "kept"
+
+
+def _normalize_for(settings: Settings, meeting_id: str, transcript: str) -> bool:
+    """Whether meeting-normalize's waiting file is for ``transcript`` (release 5.287): it names it, case aside, or names
+    none, or can't be read, so the confirmation's own check says what's wrong with it."""
+    try:
+        text = meeting_check.read_normalize(settings.copilot_folder, meeting_id)
+    except PackError:
+        return True
+    named = meeting_check.transcript_named(text) if text is not None else None
+    return named is None or named.casefold() == transcript.casefold()
 
 
 def _questions(settings: Settings, model: Model, meeting_id: str, said: Said) -> dict[str, meeting_check.Question]:
@@ -646,7 +674,11 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     _answers(pack, fs, data_root, settings, model, said, when)
     if said is not None and settings.copilot_folder:
         waiting = meeting_check.normalize_path(settings.copilot_folder, meeting_id).is_file()
-        pack.normalize_waiting = waiting and not pack.confirmed_at  # no confirmation of this transcript is kept
+        # The file waiting is for this transcript (release 5.287: one written for another isn't offered to confirm, as
+        # confirming it would move the pack back to that one), and no confirmation of this transcript is kept, or the
+        # one kept is of an earlier file (release 5.286).
+        pack.normalize_waiting = (waiting and _normalize_for(settings, meeting_id, said.name)
+                                  and (not pack.confirmed_at or _normalize_since(settings, meeting_id, pack.confirmed_source)))
     if settings.copilot_folder:
         from docrepo import meeting_record  # it reads this module's files
 

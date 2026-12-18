@@ -540,8 +540,10 @@ def _within_ten(lines: list[str], next_line: str) -> list[str]:
 def _meeting_next(pack: Pack, settings: Settings) -> str:
     """The one next step for a meeting's run (release 5.283, decision 1371), from what's waiting: always the step that's
     needed, a command that checks before it acts rather than a check of its own, and a chat's prompt file
-    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered. The workspace to open is
-    the data root's ``DocRepo.code-workspace`` since release 5.288 (decision 1406), where every agent is."""
+    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered. Prepare for Copilot shows
+    these same words (release 5.287, ``meeting_prepare.next_step``). The workspace to open is the data root's
+    ``DocRepo.code-workspace`` since release 5.288 (decision 1406), where every agent is, named by
+    ``agent_files.workspace_file``."""
     from docrepo import agent_files, agent_pack, meeting_pack
 
     m = pack.meeting
@@ -557,7 +559,7 @@ def _meeting_next(pack: Pack, settings: Settings) -> str:
         return (f"Next: in a new chat, /meeting-extract {m} (or pick the meeting-extract agent); then, in another, "
                 f"/meeting-reconcile {m}.")
     data_root = pack.folder.parents[len(agent_pack.PACK_ROOT.parts) + 1]  # the pack: System\Agent\meetings\<meeting ID>
-    workspace = data_root / agent_files.WORKSPACE_FILE
+    workspace = agent_files.workspace_file(data_root)
     agent = "meeting-reconcile" if pack.mode == meeting_pack.NOTES_ONLY else "meeting-normalize"
     return f"Next: in VS Code, open {workspace}, and in a new chat, /{agent} {m} (or pick the {agent} agent)."
 
@@ -764,7 +766,7 @@ def _kb_meeting_normalize(args: argparse.Namespace, root: Path, settings: Settin
         return 1 if report.stopped else 0
 
     c = meeting_clean.confirmed(n, meeting_clean.as_proposed(report), said.fingerprint, datetime.now(),
-                                meeting_clean.AS_PROPOSED)
+                                meeting_clean.AS_PROPOSED, meeting_clean.digest(text))  # the file confirmed (release 5.286)
     meeting_clean.write_confirmed(fs, root, c)
     log.info("normalize file %s confirmed as proposed", meeting_id)
     try:

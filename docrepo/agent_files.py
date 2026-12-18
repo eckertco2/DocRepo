@@ -343,6 +343,14 @@ def _posix(copilot_folder: str) -> str:
     return PureWindowsPath(copilot_folder.strip()).as_posix()
 
 
+def workspace_file(data_root: Path) -> Path:
+    """The VS Code workspace the owner opens for every agent, the meeting agents' among them: the data root's
+    ``DocRepo.code-workspace`` (decision 1164; since release 5.288, decision 1406, where the meeting agents are too). The
+    one place its path is named, for ``kb meeting``'s next step and Prepare for Copilot's Open in VS Code (release 5.287,
+    decision 1261), so both follow it if it moves."""
+    return data_root / WORKSPACE_FILE
+
+
 def workspace_text(copilot_folder: str | None = None) -> str:
     """``DocRepo.code-workspace`` (decisions 1164 and 1201). With no Copilot's folder, 5.261's ``WORKSPACE``: one folder,
     the data root. With one, that folder too, by its absolute path, and two settings more: ``files.readonlyExclude``
