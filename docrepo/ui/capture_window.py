@@ -71,7 +71,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import captures, conversations, current, diagnose, drafts, edits, items, key_dates, meeting_topics, msg, notes_page, outlook, timeline, topics
+from docrepo import captures, conversations, current, diagnose, drafts, edits, items, key_dates, meeting_topics, meetings, msg, notes_page, outlook, timeline, topics
 from docrepo.dates import short, workday_numbers
 from docrepo.duplicates import REPLACE, USE
 from docrepo.db import RECURRENCES, STATES
@@ -120,6 +120,7 @@ from docrepo.ui import capture_waiting
 from docrepo.ui import file_versions
 from docrepo.ui import meeting_start
 from docrepo.ui import meeting_pick
+from docrepo.ui import calendar_scope
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, set_fold
 from docrepo.ui.items_panel import AgendaPanel, ItemCards, OperatorHighlighter, RefPopup, _drop, task_colour, where_text
@@ -830,8 +831,9 @@ class CaptureWindow(QWidget):
         self.agenda = ChipPicker(self._agenda_options, "Agenda")
         # Narrow until an agenda's picked or it has the keyboard (release 5.268, the top line as board A draws it: the
         # task box takes the room; at 940 px it was about 190 px wide beside a 220 px Agenda).
-        self.agenda.fit_widths(AGENDA_NARROW, AGENDA_WIDE)
+        self.agenda.fit_widths(AGENDA_NARROW, AGENDA_WIDE, calendar_scope.SCOPED_WIDTH)
         self.agenda.changed.connect(self.refresh)
+        self.agenda_scope = calendar_scope.CalendarScope(self, self.agenda)  # Outlook's events, its calendar button (release 5.231)
         self.keytips.add(self.agenda, "A")
         row1.addWidget(self.agenda)
         line = self.agenda_divider = QFrame()
@@ -1541,7 +1543,7 @@ class CaptureWindow(QWidget):
     def show_capture(self, task: str | None = None, mode: str | None = None, content: str | None = None, mods: bool = False,
                      agenda: list[str] | None = None, agenda_focus: bool = False, from_capture: str | None = None, meeting: bool = False,
                      keep: bool = False, meeting_name: str | None = None, title: str | None = None, as_meeting: bool = False,
-                     pinned: bool = False, agenda_from: str | None = None) -> None:
+                     pinned: bool = False, agenda_from: str | None = None, start_agenda: bool = False) -> None:
         """Open the window. ``mode`` checks only that capture type ("note", "new_task" or "update"). ``agenda`` picks
         agenda targets under Add to agenda. ``from_capture`` starts Make it a task from an unfiled capture. ``meeting``
         turns on meeting notes (release 5.8), for the picked task's meeting. A pinned capture comes back in full, unless
@@ -1551,7 +1553,9 @@ class CaptureWindow(QWidget):
         From Today's meetings (release 5.127, the cold-eyes plan's decisions 491 and 492): ``meeting_name`` names the meeting
         notes' meeting, as if typed; ``title`` is New task's title, and ``as_meeting`` ticks its Meeting, as if clicked.
         ``agenda_from`` (release 5.223, decision 984) is the agenda a new meeting's notes work through: the person of a
-        one-to-one, or the task a meeting under it is about. A command without one starts with none.
+        one-to-one, or the task a meeting under it is about. A command without one starts with none. ``start_agenda``
+        (release 5.232, decision 983: Discussion or meeting from a meeting's row on Today, from Coming up, or from the
+        Agendas view) writes the agenda's open items into the notes while they're empty, as Start from the agenda does.
 
         Every open starts empty, as closing files what the window held in Drafts (release 5.77, decision 333). While it's
         open, with something in it, a command for a task, a meeting, some text or Make it a task (``is_command``) puts that
@@ -1596,9 +1600,8 @@ class CaptureWindow(QWidget):
                 cursor.movePosition(cursor.MoveOperation.End)
                 self.content.setTextCursor(cursor)
             if agenda is not None:
-                m = self.ctx.model()
                 self.today_on = TODAY in agenda  # Today is its own button, beside the capture types
-                self.agenda.set_chips([Chip(x, m.target_name(x)) for x in agenda if x != TODAY])
+                self.agenda.set_chips([calendar_scope.chip(self, x) for x in agenda if x != TODAY])
         self.error.hide()
         self.refresh()
         self.show_mods(mods)
@@ -1614,6 +1617,8 @@ class CaptureWindow(QWidget):
             target.setFocus()
             if target is self.meet_name:  # a discussion's name as it started, selected so typing replaces it (release 5.241)
                 self.meet_name.selectAll()
+            if start_agenda:
+                self._start_agenda()
         self.read_items()
         self._sync_drafts()
         if note:
@@ -1780,6 +1785,8 @@ class CaptureWindow(QWidget):
             self._fail("Make it a task can't take meeting notes.", self.content)
             return
         self.meeting_on = not self.meeting_on
+        self.agenda.set_scope(None)  # the agenda box's Outlook events off, its question put away (release 5.231)
+        self.agenda_scope.cancel_ask()
         if self.meeting_on:
             self.task_box.clear_chain()  # meeting notes go on a meeting under a task that's there (release 5.268)
             self.types, self.note_auto, self.today_on = {"note"}, True, False
@@ -1869,6 +1876,17 @@ class CaptureWindow(QWidget):
         if a.id in self.agenda_ticks:
             return self.agenda_ticks[a.id]
         return items.discussed(self.reading, a.subject) if self.reading else False
+
+    def _start_agenda(self) -> None:
+        """On the day, the notes start from the agenda (release 5.232, decision 983): with meeting notes on, the notes
+        empty and open items on the agenda they work through, the items are written in as Start from the agenda writes
+        them. A regular meeting's own start (``meeting_start.follow``) has put them in already, so its notes aren't empty."""
+        if not self.meeting_on or self.content.plain().strip():
+            return
+        m = self.ctx.model()
+        target = self.notes_agenda(m)
+        if target and m.open_items_for(target):
+            self.start_from_agenda()
 
     def start_from_agenda(self) -> None:
         """Each open agenda item goes into the notes: a note on its own as an "Agenda:" line, then each task as a # heading."""
@@ -2133,18 +2151,22 @@ class CaptureWindow(QWidget):
             if t and self._pick_end == (id(box), cursor.blockNumber(), cursor.positionInBlock(), t.start):
                 t = None  # right after a pick, whose name and space are what's "typed" (round 7's decision 326)
         options = items.options(t, self.names(), self.ctx.now().date()) if t else []  # the day: held meetings (release 5.238)
+        cal = meetings.calendar_typed(t.q) if t and t.of == "agendas" else None
+        if cal is not None:  # **agenda, cal …: Outlook's events (release 5.231, decision 981)
+            options = self.agenda_scope.text_rows(cal)
         if not options:
             popup.hide()
             self._typing = None
             return
+        popup.says_only = cal is not None and not any(isinstance(o, items.Option) for o in options)  # nothing to pick (5.231)
         tasks = t.sigil == "#" or t.of == "agendas"  # a list with tasks in it: their paths, marks and levels
-        if tasks:
+        if tasks and cal is None:
             m = self.ctx.model()
             options = [replace(o, sub=path_text(m, o.ref) or "Top-level task") if o.ref in m.tasks and (t.sigil == "#" or not o.sub) else o
                        for o in options]
             if t.sigil == "#" and not t.q.strip():  # "#" alone: under Projects and Other top-level tasks (release 5.221, decision 992)
                 options = projects_first(m, options)
-        popup.subtasks = self._subtask_options if tasks else None
+        popup.subtasks = self._subtask_options if tasks and cal is None else None
         popup.task_info = self._task_mark if tasks else None  # each row's dot or ring (release 5.75)
         self._typing = t
         # Under the cursor, or above it where it wouldn't fit: in the window, or, for the pinned window's list, which is
@@ -2589,6 +2611,7 @@ class CaptureWindow(QWidget):
         empty (decision 333). Not when it's pinned, which hides it for the pinned window, nor when it's minimized."""
         super().hideEvent(event)
         self.fact_popover.close_it(back=False)
+        self.agenda_scope.cancel_ask()  # a question about an Outlook event never comes back over the next (release 5.231)
         if not event.spontaneous() and not self.pinned and not self._saving:
             self._closed()
 
@@ -2771,6 +2794,8 @@ class CaptureWindow(QWidget):
         for d in (self.n_due, self.n_deadline, self.n_reminder, self.n_repeat, self.u_due, self.u_deadline, self.u_start, self.u_reminder, self.u_repeat):
             d.set_value(None)
         self.n_start.set_value(self.ctx.now().date().isoformat())
+        self.agenda.set_scope(None)  # the agenda box's Outlook events off, its question put away (release 5.231)
+        self.agenda_scope.cancel_ask()
         for c in (self.n_labels, self.n_leads, self.n_assignees, self.u_leads, self.u_assignees, self.agenda):
             c.set_chips([])
         for box in (self.n_urgent, self.n_meeting, self.n_plant, self.u_urgent, self.u_meeting, self.u_plant):
@@ -3170,7 +3195,7 @@ class CaptureWindow(QWidget):
             parts.append("keeps this as reference information on the new task")
         if targets:
             subject = "the new task" if new else name if upd and t else "this note"
-            others = [f"<b>{esc(m.target_name(x))}</b>" for x in targets if x != TODAY]
+            others = [f"<b>{esc(meetings.target_label(m, x))}</b>" for x in targets if x != TODAY]
             where = ["<b>Today</b>"] * (TODAY in targets) + [f"the agenda of {and_list(others)}"] * bool(others)
             parts.append(f"puts {subject} on {' and '.join(where)}")
         parts = [p for p in parts if p]
@@ -3195,7 +3220,7 @@ class CaptureWindow(QWidget):
         words = f"Save makes the new task under {lowest}, and {more}." if new else f"Save puts the note on {lowest}. It makes {more}."
         targets = self._targets()
         if targets:
-            others = [f"<b>{esc(m.target_name(x))}</b>" for x in targets if x != TODAY]
+            others = [f"<b>{esc(meetings.target_label(m, x))}</b>" for x in targets if x != TODAY]
             where = ["<b>Today</b>"] * (TODAY in targets) + [f"the agenda of {and_list(others)}"] * bool(others)
             words += f" It puts the new task on {' and '.join(where)}."
         return words + items_text
@@ -4455,7 +4480,8 @@ class CaptureWindow(QWidget):
                 result = save_capture(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, draft, self.ctx.now())
             except SaveError as e:
                 QGuiApplication.restoreOverrideCursor()
-                self._fail(str(e), {"task": self.task_box, "title": self.title, "content": self.content, "meeting": self.meet_name}.get(e.focus))
+                self._fail(str(e), {"task": self.task_box, "title": self.title, "content": self.content, "meeting": self.meet_name,
+                                     "agenda": self.agenda.edit}.get(e.focus))
                 return
             QGuiApplication.restoreOverrideCursor()
         finally:

@@ -15,6 +15,12 @@ offered (or, in the proposals' own fields, the whole file can't be used); a **wa
 finding names its code and where it is (``front matter``, ``tier``, ``Abstract``, ``F2``, ``line 31``, ``items[3]``,
 ``A4``), never the file's words, so the findings can be printed and logged.
 
+Since release 5.280 (the bar for what's an item, the design workspace's ``docs/mods/memos-2026-12-16-evening-plan.md``,
+section 1, decisions 1361 to 1370) a full record may have a **Background** after its abstract: what the meeting
+explained, as paragraphs B1 on, with no label (decision 1367). The check warns, without refusing, when a section has more
+items than the bar's scale for the meeting's length (decision 1366, ``many-findings`` and the like, ``SCALE``), and when an
+item cites more turns than the bar allows (decision 1368, ``many-citations``); these warnings are decision 1369's.
+
 ``keep`` (decision 1247) is the owner's Keep, run by the ``meeting-keep`` command: a record with no problem is kept on
 the meeting as a saved file of DocRepo's own, ``record.md`` (then ``record-2.md``; never over a file), its first line an
 AI banner, described "Meeting record (AI, unreviewed)", its text read for search; its abstract becomes the meeting's
@@ -60,6 +66,7 @@ class Section:
 #: The record's sections, in their order (decision 1242; the labels are decision 1026's).
 SECTIONS = (
     Section("Abstract", ""),
+    Section("Background", "B", light=False),  # release 5.280, decision 1367
     Section("Timeline", "E", light=False),
     Section("Findings", "F", ("stated", "data", "verified"), light=False),
     Section("Hypotheses", "H", ("believed", "unconfirmed", "disputed", "confounded", "speculative", "pending data"),
@@ -83,6 +90,13 @@ BLIND, NO_EXTRACTION = "blind (by instruction)", "none"
 NONE = "none"
 #: The most lines of words the abstract may have.
 MAX_ABSTRACT = 5
+#: The bar's scale (release 5.280, decision 1366): the most items a section has in half an hour of meeting before the
+#: check warns, by section, and that warning's code. Background's five is for the whole meeting (decision 1362).
+SCALE = {"Findings": (5, "many-findings"), "Hypotheses": (2, "many-hypotheses"),
+         "Decisions and leanings": (5, "many-decisions"), "Conflicts and unresolved details": (3, "many-conflicts")}
+MAX_BACKGROUND = 5
+#: The most turns an item cites, and a Background paragraph (decision 1368), before the check warns.
+MAX_CITED, MAX_CITED_BACKGROUND = 3, 5
 
 #: The proposals: each kind's letter and its own fields, beside the five every item has.
 COMMON_FIELDS = ("kind", "id", "text", "source", "cites")
@@ -105,8 +119,9 @@ NO_SUCH_TURN = meeting_check.NO_SUCH_TURN
 NOT_A_RECORD, UNKNOWN_SECTION, OUT_OF_ORDER, NOT_IN_TIER = "not-a-record", "unknown-section", "out-of-order", "not-in-tier"
 LONG_ABSTRACT, BAD_ITEM, BAD_ID, BAD_LABEL = "long-abstract", "bad-item", "bad-id", "bad-label"
 NO_CITATION, NO_NOTES, QUOTE_NOT_FOUND = "no-citation", "no-notes", "quote-not-found"
-# The record's warning:
+# The record's warnings:
 UNKNOWN_TAG = "unknown-tag"
+MANY_BACKGROUND, MANY_CITATIONS = "many-background", "many-citations"  # release 5.280, with SCALE's
 # The proposals' warnings:
 OWNER_NOT_IN_PEOPLE, PERSON_NOT_IN_PEOPLE, UNKNOWN_TASK = "owner-not-in-people", "person-not-in-people", "unknown-task"
 NOT_IN_RECORD, ALREADY_KNOWN = "not-in-record", "already-known"
@@ -131,6 +146,8 @@ _ID_PARTS = re.compile(r"([A-Za-z]+)(\d+)")
 _TIER_LINE = re.compile(r"^- \*\*Tier:\*\* (light|full)$", re.M)
 _RECORD_NAME = re.compile(r"record(?:-(\d+))?\.md", re.I)
 _SPACE_BEFORE = re.compile(r"\s+([.,;:!?])")
+#: A turn's time as transcripts write it: 1:02:03, 01:02:03.500 or 12:34.
+_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,]\d+)?")
 
 
 def _nothing(_word: str) -> bool:
@@ -506,6 +523,19 @@ class _RecordCheck:
             if not _CITE.sub("", item.text).strip():
                 self.problem(BAD_ITEM, where)
             item.cites = self.cited(item.text, where, need=True)
+            most = MAX_CITED_BACKGROUND if s.letter == "B" else MAX_CITED
+            if sum(1 for c in item.cites if c != "N") > most:
+                self.warning(MANY_CITATIONS, where)
+
+    def scale(self, record: Record) -> None:
+        """A section with more items than the bar's scale for the meeting's length, and a Background of more than five
+        paragraphs: a warning each, naming the section (decisions 1362 and 1366)."""
+        half_hours = half_hours_of(self.ctx.numbered)
+        for name, (most, code) in SCALE.items():
+            if len(record.items_in(name)) > most * half_hours:
+                self.warning(code, name)
+        if len(record.items_in("Background")) > MAX_BACKGROUND:
+            self.warning(MANY_BACKGROUND, "Background")
 
     def cited(self, text: str, where: str, need: bool) -> list[str]:
         """The turns and ``N`` some words cite, each checked once: a turn that isn't one, ``N`` with no notes, none when
@@ -539,6 +569,17 @@ class _RecordCheck:
                 self.warning(UNKNOWN_TAG, f"tags[{i}]")
 
 
+def half_hours_of(numbered: Sequence[turns.Turn]) -> int:
+    """How many half hours the meeting ran, from its last turn's time, at least one: the bar's scale is for half an hour
+    (decision 1366). A meeting with no transcript, or no times in it, is taken as half an hour."""
+    for turn in reversed(numbered):
+        m = _TIME.fullmatch((turn.time or "").strip())
+        if m is not None:
+            minutes = int(m.group(1) or 0) * 60 + int(m.group(2)) + int(m.group(3)) / 60
+            return max(1, -(-int(minutes) // 30))
+    return 1
+
+
 def _is_date(value: str) -> bool:
     if not _ISO.fullmatch(value.strip()):
         return False
@@ -569,6 +610,7 @@ def check_record(text: str, ctx: Context) -> RecordReport:
     check.body(lines[end + 1:], end + 2, record)
     check.abstract(record)
     check.items(record)
+    check.scale(record)
     check.tags(record)
     check.report.record = record
     return check.report
@@ -837,7 +879,8 @@ def _n(count: int, word: str, plural: str | None = None) -> str:
 
 
 #: How the record's items are counted, by section.
-_COUNTED = {"Timeline": ("timeline entry", "timeline entries"), "Findings": ("finding", "findings"),
+_COUNTED = {"Background": ("background paragraph", "background paragraphs"),
+            "Timeline": ("timeline entry", "timeline entries"), "Findings": ("finding", "findings"),
             "Hypotheses": ("hypothesis", "hypotheses"),
             "Decisions and leanings": ("decision or leaning", "decisions and leanings"),
             "Follow-ups": ("follow-up", "follow-ups"), "Conflicts and unresolved details": ("conflict", "conflicts"),

@@ -34,7 +34,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import __version__, backup, capacity, db, diagnose, hotkey, layer0, outlook, prompts, search, startup, stock_headings, tagged, wheels_config
+from docrepo import __version__, backup, capacity, db, diagnose, hotkey, layer0, meeting_agents, outlook, prompts, search, startup, stock_headings, tagged
+from docrepo import wheels_config
 from docrepo import tagged_masks as masks
 from docrepo.config import (INTAKE_MAX_DAYS, OPEN_TASKS_IN, REVIEW_DAYS, THEMES, Settings, data_root_problem, init_data_root, intake_paths,
                             make_safe_fs, resolve_data_root, save_location)
@@ -124,6 +125,13 @@ def check_values(ctx: AppContext, values: dict[str, Any]) -> dict[str, Any]:
         if _inside(path, ctx.data_root):
             raise SettingsProblem("Copilot's folder can't be inside the data root. DocRepo only reads it, and Copilot writes nothing there.")
     out["copilot_folder"] = copilot or None
+    if "meeting_agents_models" in out:  # release 5.280, decision 1370: only plain model IDs reach the agents' files
+        models = out["meeting_agents_models"]
+        models = [m.strip() for m in (models.split(",") if isinstance(models, str) else models or [])]
+        if not all(meeting_agents.plain_model(m) for m in models if m):
+            raise SettingsProblem("A model for the meeting agents can have letters, digits, spaces and . _ + - ( ) / : @ only, "
+                                  "as VS Code's completions insert its ID; put commas between models.")
+        out["meeting_agents_models"] = meeting_agents.model_ids(models)
     if not out.get("workdays"):
         raise SettingsProblem("Pick at least one workday, or the capacity calendar has no days to spread hours over.")
     out["event_words"] = [w.strip().lower() for w in out.get("event_words", []) if w.strip()]
@@ -779,11 +787,19 @@ class SettingsView(QWidget):
         cl.addWidget(self.copilot, 1)
         cl.addWidget(pick_copilot)
         copilot_row.setMinimumWidth(380)
+        # Release 5.280 (decision 1370): the meeting agents' model, as VS Code's model picker names it.
+        self.agents_models = QLineEdit()
+        self.agents_models.setPlaceholderText("Copilot's choice")
+        self.agents_models.setAccessibleName("Models for the meeting agents")
+        self.agents_models.setMinimumWidth(380)
         self._card(lay, "Files and prompts", [
             ("Extracted text", "The most text kept from each file.", self.cap),
             ("Copy prompt warns", "Copy prompt warns when a prompt is longer than this.", self.warn),
             ("Document checks", "How often tracked documents are checked for changes (a later version).", self.check),
             ("Copilot's folder", "Where Copilot leaves tree files and edit files for the Import window to offer. DocRepo only reads it. Outside the data root.", copilot_row),
+            ("Models for the meeting agents", "The models VS Code runs the meeting agents on, by the IDs its completions insert in an agent's file, in order, "
+             "commas between: the first available one is used, and you can still switch in the model picker. Written into their files at the next "
+             "kb meeting. Blank leaves it to Copilot's choice.", self.agents_models),
         ])
 
     def _build_outlook(self, lay) -> None:
@@ -1036,6 +1052,7 @@ class SettingsView(QWidget):
         self._load_wheel_hotkeys()
         self.backup.setText(s.backup_dir or "")
         self.copilot.setText(s.copilot_folder or "")
+        self.agents_models.setText(", ".join(s.meeting_agents_models))
         self.reminder.setTime(QTime.fromString(s.reminder_time, "HH:mm") if QTime.fromString(s.reminder_time, "HH:mm").isValid() else QTime(8, 0))
         for d, box in self.workdays.items():
             box.setChecked(d in s.workdays)
@@ -1081,7 +1098,7 @@ class SettingsView(QWidget):
             "me": self.me.currentData(), "hotkey": self.hotkey.text(), **{k: box.text() for k, box in self.more_hotkeys.items()},
             "wheel_hotkeys": {**self.ctx.settings.wheel_hotkeys, **{k: box.text() for k, box in self.wheel_hotkeys.items()}},
             "backup_dir": self.backup.text(),
-            "copilot_folder": self.copilot.text(),
+            "copilot_folder": self.copilot.text(), "meeting_agents_models": self.agents_models.text(),
             "reminder_time": self.reminder.time().toString("HH:mm"), "workdays": [d for d, box in self.workdays.items() if box.isChecked()],
             "capacity_horizon_years": self.horizon.value(), "event_words": [w for w in self.events.text().split(",")],
             "review_day": self.review_day.currentData(), "review_weeks": self.review_weeks.currentData(), "quiet_days": self.quiet_days.value(),

@@ -19,19 +19,23 @@ The cooling water pump P-204A tripped with its mechanical seal weeping at the gl
 The strainer's basket gasket was torn, and the V-110 packing is to be replaced at the next outage. [T020] [T028] [N]
 The pressure before the trip is said in psig and written in barg, and is left as a conflict. [T009] [N]
 
+## Background
+
+- **B1.** The seal was last changed in the spring, with the same kit from the same vendor, which is why its elastomer
+  grade is in question. [T012] [T013] [T014] [T015]
+
 ## Timeline
 
 - **E1.** The cooling water pump tripped on Tuesday. [T001]
 - **E2.** V-110 was isolated before anyone touched the pump. [T008] [N]
-- **E3.** The seal was last changed in the spring, with the same kit from the same vendor. [T012] [T014]
 
 ## Findings
 
-- **F1 (stated).** The mechanical seal was “weeping at the gland”, on the inboard side. [T005] [T007] [N]
-- **F2 (stated).** The seal flush line was “partly blocked”. [T007] [N]
-- **F3 (data).** The discharge pressure before the trip was “about 9 psig”. [T009]
-- **F4 (stated).** The strainer's screen was clean, but “the basket gasket was torn”. [T020] [N]
-- **F5 (stated).** The coupling guard was loose. [T036] [N]
+- **F1 (stated).** The mechanical seal was “weeping at the gland”, on the inboard side, and its flush line was “partly
+  blocked”. [T005] [T007] [N]
+- **F2 (data).** The discharge pressure before the trip was “about 9 psig”. [T009]
+- **F3 (stated).** The strainer's screen was clean, but “the basket gasket was torn”. [T020] [N]
+- **F4 (stated).** The coupling guard was loose. [T036] [N]
 
 ## Hypotheses
 
