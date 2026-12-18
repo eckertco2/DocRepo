@@ -280,7 +280,7 @@ def test_schema_35_comes_up_to_36_with_follows(tmp_path):
         z.extractall(root)
     conn = db.connect(SafeFS([root]), root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 36
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION  # 37 since release 5.281
         assert [r[1] for r in conn.execute("PRAGMA table_info(follows)")] == [
             "capture", "task", "via", "how", "closed", "moved", "at", "undone"]
         assert conn.execute("SELECT count(*) FROM follows").fetchone()[0] == 0

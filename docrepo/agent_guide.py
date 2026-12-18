@@ -16,6 +16,9 @@ data to cite; and it's written at each start of the app too, with them (``agent_
 
 Since release 5.263 (the design workspace's ``docs/mods/email-intake-plan.md``, decisions 1200 and 1210) its table names
 ``Views\\Unfiled emails.md`` (``docrepo.unfiled_page``), the sorter's list, and its agents' row the sorter agent too.
+
+Since release 5.281 (the sorter in batches; the design workspace's ``docs/mods/memos-2026-12-16-plan.md``, decision 1357)
+its table names the list's batches too, ``Views\\Unfiled emails\\Batch <NN>.md``.
 """
 from __future__ import annotations
 
@@ -56,7 +59,8 @@ DocRepo, a desktop app, wrote this folder from its own database. It holds one pe
 | `Tasks\<task ID>\Notes\<YYYY-MM>.md` | A long task's notes, a file a month, with that month's captures. Only a long task has them; its `Task.md` shows the newest and names each month |
 | `Tasks\<task ID>\Files\` | Files saved on the task, a meeting's `transcript.md` among them. Read their text from `Documents\` |
 | `Captures\<YYYY>\<MM>\<capture ID>\capture.md` | One capture: a note, an update, an email or a meeting's notes, its front matter saying what it is and where it came from; an email's attachments beside it |
-| `Views\Unfiled emails.md` | Emails captured but not filed to a task yet: the sorter's list |
+| `Views\Unfiled emails.md` | Emails captured but not filed to a task yet: the sorter's list, with where each stands |
+| `Views\Unfiled emails\Batch <NN>.md` | The unfiled emails still to sort, 40 a batch, newest first, each with its own words: what the sorter reads |
 | `Documents\<document ID>\card.md` | One file's card: what it is, its description, where it came from (an email's sender, subject and date), the tasks it's on, where it's kept, its size and whether its text could be read. Every file line in a page carries the document ID that names its card |
 | `Documents\<document ID>\extracted.txt` | A file's text as DocRepo read it: cut at 200,000 characters (a transcript at 2,000,000), and little or none for a picture or a scan |
 | `Views\Tagged labels.md`, `Views\Glossaries\`, `Views\Stock headings.md` | Tags and the other ways they're written, the owner's glossaries, and what belongs under each stock heading in the notes |

@@ -141,6 +141,8 @@ def test_day_one_marks_release_5_219s_projects_over_three_years(scale_root: Path
         conn.execute("DROP TABLE intake_folders")
         conn.execute("ALTER TABLE documents DROP COLUMN own_name")  # and schema 35's (release 5.270)
         conn.execute("DROP TABLE follows")  # and schema 36's (release 5.274)
+        conn.execute("DROP TABLE sort_files")  # and schema 37's (release 5.281)
+        conn.execute("DROP TABLE sort_batches")
         conn.execute("PRAGMA user_version = 31")
         db._ensure_schema(conn)
         m = Model(conn)
