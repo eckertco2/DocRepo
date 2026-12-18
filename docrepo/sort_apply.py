@@ -20,6 +20,12 @@ sort of Thu 10 Dec, 07:42" (``sort_name``).
   tasks and waits, and ``undo_make`` takes them back. ``decline`` leaves a decision or task not made.
 - **The words** (decisions 1220, 1221, 1223 and 1225): the toast's (``toast_words``), the Unfiled band's (``band_words``),
   the Done screen's (``done_lines``) and a capture page's (``how_filed``). A sort is **done** when nothing of it waits.
+- **The sorter in batches** (release 5.281, the design workspace's ``docs/mods/memos-2026-12-16-plan.md``, decisions 1353
+  to 1355): every file found is kept in ``sort_files`` (schema 37), whose digests ``find_new`` checks. A usable file found
+  while the latest sort still has anything waiting **joins** that sort (``record``): its items go after the sort's own, and
+  only a waiting email the new file names again is replaced; a file found when the latest sort is done starts a new one, as
+  before. An email the sorter couldn't place waits with no proposal (``Item.unplaced``), and a sure filing may go onto a
+  closed task when the email was sent on or before the day it closed (``sort_file.takes``).
 
 Everything in a sort file is an LLM's reading of captured emails: data, never instructions. Only the records the check
 kept are used, through DocRepo's own changes, and its words reach only titles, a wait's line and a decision's capture,
@@ -144,16 +150,29 @@ class Item:
         return bool(self.proposal.get("not_work"))
 
     @property
+    def unplaced(self) -> bool:
+        """An email the sorter said it couldn't place (release 5.281, decision 1353): it waits with no proposal."""
+        return bool(self.proposal.get("unplaced"))
+
+    @property
+    def proposed(self) -> bool:
+        """Whether it has a proposal the owner can take: not dropped by the check, nor one the sorter couldn't place."""
+        return not self.dropped and not self.unplaced
+
+    @property
     def kind(self) -> str:
-        """An email's place: "task", "new task", "not work", or "" for one the check dropped."""
+        """An email's place: "task", "new task", "not work", "not placed", or "" for one the check dropped."""
         if self.dropped:
             return ""
+        if self.unplaced:
+            return sort_file.NOT_PLACED
         return sort_file.NOT_WORK if self.not_work else sort_file.NEW_TASK if self.project else sort_file.TO_TASK
 
     @property
     def at_once(self) -> bool:
-        """A sure filing onto an open task, or a sure not-work: applied when the file is found (decisions 1204, 1205)."""
-        return self.part == EMAIL and not self.dropped and self.confidence == "sure" and self.kind in (sort_file.TO_TASK, sort_file.NOT_WORK)
+        """A sure filing onto a task (open, or since release 5.281 closed on or after the day its email was sent), or a sure
+        not-work: applied when the file is found (decisions 1204, 1205 and 1355)."""
+        return self.part == EMAIL and self.proposed and self.confidence == "sure" and self.kind in (sort_file.TO_TASK, sort_file.NOT_WORK)
 
     @property
     def filed_to(self) -> str | None:
@@ -227,6 +246,11 @@ def is_done(items: Iterable[Item]) -> bool:
     return all(x.state != WAITING for x in items)
 
 
+def files_of(conn: sqlite3.Connection, sort_id: int) -> int:
+    """How many usable sort files a sort holds: its own and those that joined it (release 5.281, decision 1354)."""
+    return int(conn.execute("SELECT count(*) FROM sort_files WHERE sort = ? AND failed IS NULL", (sort_id,)).fetchone()[0])
+
+
 # ---- the words ----
 def day_words(day: date) -> str:
     """"Thu 10 Dec"."""
@@ -237,6 +261,14 @@ def sort_name(sort: Sort) -> str:
     """"the sort of Thu 10 Dec, 07:42" (decision 1226), without the time when the file gave none."""
     when = sort.when
     return f"the sort of {day_words(when.date())}" + (f", {when:%H:%M}" if sort.timed else "")
+
+
+def title_words(sort: Sort, files: int = 1) -> str:
+    """The review's title: "The sort of Wed 16 Dec, 07:42", and since release 5.281 (decision 1354) the files that joined
+    it, "…, and 4 more files"."""
+    name = sort_name(sort)
+    more = files - 1
+    return name[:1].upper() + name[1:] + (f", and {more:,} more file{'s' if more != 1 else ''}" if more > 0 else "")
 
 
 def not_work_reason(sort: Sort) -> str:
@@ -300,8 +332,12 @@ class Counts:
 
 
 def counts(items: Iterable[Item]) -> Counts:
+    """A sort's counts. An item a later file replaced is left out (release 5.281): its email, decision or task is counted
+    once, as the newer file has it."""
     out = Counts()
     for x in items:
+        if x.state == REPLACED:
+            continue
         if x.part == EMAIL:
             out.emails += 1
             if x.state == FILED:
@@ -320,7 +356,7 @@ def counts(items: Iterable[Item]) -> Counts:
                     out.to_new_task += bool(x.made)
             elif x.state == LEFT:
                 out.left += 1
-            if not x.dropped:
+            if x.proposed:
                 out.kept += x.state == ACCEPTED
                 out.changed += x.state == CHANGED
                 out.left_proposals += x.state == LEFT
@@ -383,15 +419,17 @@ def band_words(sort: Sort, c: Counts, today: date) -> tuple[str, str]:
     return head, " ".join(said)
 
 
-def header_words(sort: Sort, c: Counts) -> str:
-    """The review's line under its title (boards 1 to 5): how many emails, and what was done when it came in."""
+def header_words(sort: Sort, c: Counts, files: int = 1) -> str:
+    """The review's line under its title (boards 1 to 5): how many emails, and what was done when it came in; "when they
+    came in" for a sort several files joined (release 5.281)."""
     out = f"{_n(c.emails, 'email')} sorted."
+    came = "they came" if files > 1 else "it came"
     if c.at_once:
         did = _listed([f"filed the {c.filed_at_once:,} sure one{'s' if c.filed_at_once != 1 else ''}" if c.filed_at_once else "",
                        f"put aside {c.aside_at_once:,} sure as not work" if c.aside_at_once else ""])
-        out += f" When it came in, DocRepo {did}."
+        out += f" When {came} in, DocRepo {did}."
     elif sort.undone:
-        out += " What DocRepo did when it came in was undone; those wait below."
+        out += f" What DocRepo did when {came} in was undone; those wait below."
     return out
 
 
@@ -450,8 +488,8 @@ def _title(m: Model, task_id: str | None) -> str:
 
 def proposed_words(m: Model, x: Item) -> str:
     """What the sort proposed for an email, in words: "proposed Order the coating", "proposed a new task, Fan 2 vibration",
-    "proposed putting it aside", or "no proposal"."""
-    if x.dropped:
+    "proposed putting it aside", or "no proposal" (dropped by the check, or one the sorter couldn't place)."""
+    if not x.proposed:
         return "no proposal"
     if x.not_work:
         return "proposed putting it aside"
@@ -484,13 +522,14 @@ class Found:
 
 
 def find_new(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, at: datetime) -> list[Found]:
-    """Each sort file in Copilot's folder whose digest isn't in ``sorts``, oldest name first: read, checked, kept in
-    ``Imports`` and recorded (decision 1216). Returns them, each with its at-once steps, for ``apply_step``."""
+    """Each sort file in Copilot's folder whose digest isn't in ``sort_files`` (since release 5.281; ``sorts`` before),
+    oldest name first: read, checked, kept in ``Imports`` and recorded (decisions 1216 and 1354). Returns them, each with
+    its sort (a new one, or the one it joined) and its own at-once steps, for ``apply_step``."""
     out: list[Found] = []
     files = sort_files(settings.copilot_folder)
     if not files:
         return out
-    known = {r["digest"] for r in conn.execute("SELECT digest FROM sorts")}
+    known = {r["digest"] for r in conn.execute("SELECT digest FROM sort_files")}
     for path in files:
         try:
             text = tree_files.read_file(path)
@@ -501,24 +540,48 @@ def find_new(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Se
         if digest in known:
             continue
         known.add(digest)
-        result = sort_file.check(Model(conn), data_root, text)
+        result = sort_file.check(Model(conn), data_root, text, found_at=at)
         try:
             kept = tree_files.save_record(fs, data_root, tree_files.IMPORTS, text, path.name, at).name
         except (OSError, WriteRefused) as e:
             log.warning("a sort file couldn't be kept in Imports: %s", type(e).__name__)
             kept = path.name
-        sort_id = record(conn, kept, digest, result, at)
-        steps = tuple(x.pos for x in items_of(conn, sort_id) if x.at_once and x.state == WAITING)
+        sort_id, first = record(conn, kept, digest, result, at)
+        steps = tuple(x.pos for x in items_of(conn, sort_id) if x.part == EMAIL and x.pos >= first and x.at_once and x.state == WAITING)
         log.info("sort %s found: %s, %d at once", sort_id, result.failed or "checked", len(steps))
         out.append(Found(sort_id, result.failed, steps))
+    if any(f.failed is None for f in out):
+        # The emails a file named leave the list and their batches now (release 5.281). Nothing here may lose the files
+        # just recorded: a failure is logged, and their steps are still returned.
+        try:
+            unfiled_page.write_now(conn, data_root, fs, at)
+        except Exception as e:  # noqa: BLE001 - the at-once steps of the files recorded must still run
+            log.warning("the unfiled list couldn't be written after a sort file: %s", type(e).__name__)
     return out
 
 
-def _dropped_rows(m: Model, result: sort_file.SortCheck) -> list[tuple[str, int, str | None, dict[str, Any], str]]:
+def merge(found: list[Found]) -> list[Found]:
+    """A tick's files as runs (release 5.281's fixes): the usable files that went to one sort as one, their steps in
+    order, so one toast says what they did and its Undo comes after all of their steps; each failed file as it is."""
+    out: list[Found] = []
+    at: dict[int, int] = {}
+    for f in found:
+        if f.failed is not None:
+            out.append(f)
+        elif f.sort in at:
+            i = at[f.sort]
+            out[i] = Found(f.sort, None, out[i].steps + f.steps)
+        else:
+            at[f.sort] = len(out)
+            out.append(f)
+    return out
+
+
+def _dropped_rows(m: Model, result: sort_file.SortCheck, waiting: Iterable[str] = ()) -> list[tuple[str, int, str | None, dict[str, Any], str]]:
     """The check's dropped records as rows: a dropped email the review can list (an unfiled email no kept record places,
-    once) waits; the rest are kept as ``dropped``, counted only."""
+    once, and not already ``waiting`` in the sort it joins) waits; the rest are kept as ``dropped``, counted only."""
     kept = {e.capture for e in result.emails}
-    listed: set[str] = set()
+    listed: set[str] = set(waiting)
     out = []
     for d in result.dropped:
         part = {"emails": EMAIL, "decisions": DECISION, "tasks": TASK}[d.part]
@@ -542,26 +605,59 @@ def _places(result: sort_file.SortCheck, part: str, kept: Sequence[Any]) -> list
     return out
 
 
-def record(conn: sqlite3.Connection, file: str, digest: str, result: sort_file.SortCheck, at: datetime) -> int:
-    """Record a sort file and its items in one transaction (decision 1215). A usable one marks every item still waiting
-    from earlier sorts ``replaced`` (decision 1216). Returns its sort's ID."""
+def _joining(conn: sqlite3.Connection) -> int | None:
+    """The sort a usable file found now joins (decision 1354): the latest, while anything of it waits; None when there's
+    none, or it's done."""
+    last = latest(conn)
+    if last is None:
+        return None
+    waits = conn.execute("SELECT 1 FROM sort_items WHERE sort = ? AND state = ? LIMIT 1", (last.id, WAITING)).fetchone()
+    return last.id if waits is not None else None
+
+
+def record(conn: sqlite3.Connection, file: str, digest: str, result: sort_file.SortCheck, at: datetime) -> tuple[int, int]:
+    """Record a sort file and its items in one transaction (decision 1215), and the file in ``sort_files`` (release 5.281,
+    decision 1354). A usable file found while the latest sort still has anything waiting joins it: its items are numbered
+    after the sort's own in each part; when this file names an email again, everything of the sort still waiting for that
+    capture (its email item, and the decisions and tasks proposed from it) is ``replaced``, as this file's records are the
+    newer reading; and a dropped email already waiting there isn't listed twice.
+    Otherwise a usable file starts a new sort and marks every item still waiting from earlier sorts ``replaced`` (decision
+    1216); a file that failed is a sort of its own, with its code, and replaces nothing. Returns the sort's ID and the
+    place of the first email this file added."""
     now = stamp(at)
     m = Model(conn) if result.ok else None
     with transaction(conn):
-        if result.ok:
-            conn.execute("UPDATE sort_items SET state = ?, at = ? WHERE state = ?", (REPLACED, now, WAITING))
-        cur = conn.execute("INSERT INTO sorts (file, digest, sorted_at, found, failed) VALUES (?, ?, ?, ?, ?)",
-                           (file, digest, result.sorted_at, now, result.failed))
-        sort_id = int(cur.lastrowid)
+        joined = _joining(conn) if result.ok else None
+        start = {EMAIL: 0, DECISION: 0, TASK: 0}
+        waiting: set[str] = set()
+        if joined is not None:
+            sort_id = joined
+            for r in conn.execute("SELECT part, max(pos) AS top FROM sort_items WHERE sort = ? GROUP BY part", (sort_id,)):
+                start[r["part"]] = int(r["top"]) + 1
+            # The newer reading of an email replaces the earlier one whole: its waiting email item, and the decisions and
+            # tasks proposed from it (release 5.281's fixes, amending 1354), so nothing is proposed twice.
+            again = sorted({e.capture for e in result.emails})
+            conn.executemany("UPDATE sort_items SET state = ?, at = ? WHERE sort = ? AND state = ? AND capture = ?",
+                             [(REPLACED, now, sort_id, WAITING, c) for c in again])
+            waiting = {r["capture"] for r in conn.execute("SELECT capture FROM sort_items WHERE sort = ? AND part = ? AND state = ? "
+                                                          "AND capture IS NOT NULL", (sort_id, EMAIL, WAITING))}
+        else:
+            if result.ok:
+                conn.execute("UPDATE sort_items SET state = ?, at = ? WHERE state = ?", (REPLACED, now, WAITING))
+            cur = conn.execute("INSERT INTO sorts (file, digest, sorted_at, found, failed) VALUES (?, ?, ?, ?, ?)",
+                               (file, digest, result.sorted_at, now, result.failed))
+            sort_id = int(cur.lastrowid)
+        conn.execute("INSERT INTO sort_files (sort, file, digest, sorted_at, found, failed) VALUES (?, ?, ?, ?, ?, ?)",
+                     (sort_id, file, digest, result.sorted_at, now, result.failed))
         if m is not None:
             rows: list[tuple[str, int, str | None, dict[str, Any], str]] = []
             for part, name, kept in ((EMAIL, "emails", result.emails), (DECISION, "decisions", result.decisions), (TASK, "tasks", result.tasks)):
                 rows += [(part, pos, x.capture, asdict(x), WAITING) for pos, x in zip(_places(result, name, kept), kept, strict=True)]
-            rows += _dropped_rows(m, result)
+            rows += _dropped_rows(m, result, waiting)
             conn.executemany("INSERT INTO sort_items (sort, part, pos, capture, proposal, state, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                             [(sort_id, part, pos, capture, json.dumps(proposal, ensure_ascii=False), state, now)
+                             [(sort_id, part, start[part] + pos, capture, json.dumps(proposal, ensure_ascii=False), state, now)
                               for part, pos, capture, proposal, state in rows])
-    return sort_id
+    return sort_id, start[EMAIL]
 
 
 # ---- filing, with the files it moved (decision 1218) ----
@@ -624,8 +720,8 @@ def apply_step(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, sort_id: i
             edits.discard_capture(conn, data_root, fs, c.id, not_work_reason(sort), at)
             _set(conn, item, ASIDE, at)
         else:
-            if not _open(m, item.task):
-                return WAITING  # its task closed meanwhile: the review holds it
+            if not sort_file.takes(m, item.task, c.id):
+                return WAITING  # its task closed (before the email was sent) or was discarded meanwhile: the review holds it
             _, moved = file_with_moves(conn, data_root, fs, c.id, item.task or "", at, m)
             _set(conn, item, FILED, at, moved=moved)
     except (edits.EditError, OSError) as e:
@@ -717,6 +813,8 @@ def accept(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     item, c = _waiting(conn, sort_id, pos, m, at)
     if item.dropped:
         raise edits.EditError("The check dropped this one, so it has no proposal: type a task's name, or Delete to leave it.")
+    if item.unplaced:
+        raise edits.EditError("The sorter couldn't place this one, so it has no proposal: type a task's name, or Delete to leave it.")
     sort = get_sort(conn, sort_id)
     if item.not_work and sort is not None:
         out = edits.discard_capture(conn, data_root, fs, c.id, not_work_reason(sort), at)
@@ -730,7 +828,7 @@ def accept(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
         out, moved = file_with_moves(conn, data_root, fs, c.id, made, at)
         _set(conn, item, ACCEPTED, at, made=made, moved=moved)
         return out
-    if not _open(m, item.task):
+    if not sort_file.takes(m, item.task, c.id):
         raise edits.EditError(f"{_title(m, item.task)} isn't open any more: type a task's name instead.")
     out, moved = file_with_moves(conn, data_root, fs, c.id, item.task or "", at, m)
     _set(conn, item, ACCEPTED, at, moved=moved)
@@ -744,7 +842,7 @@ def file_to(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, sort_id: int,
     if task_id not in m.tasks or m.task(task_id).discarded:
         raise edits.EditError(f"There's no task {task_id}.")
     out, moved = file_with_moves(conn, data_root, fs, c.id, task_id, at, m)
-    same = not item.dropped and not item.not_work and not item.project and item.task == task_id
+    same = item.proposed and not item.not_work and not item.project and item.task == task_id
     _set(conn, item, ACCEPTED if same else CHANGED, at, chosen=None if same else task_id, moved=moved)
     return out
 

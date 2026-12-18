@@ -201,5 +201,14 @@
    "task_pages": 17,
    "task_dates": 2
   }
+ },
+ "v36": {
+  "commit": "7ca7c58",
+  "counts": {
+   "tasks": 17,
+   "captures": 24,
+   "task_pages": 17,
+   "task_dates": 2
+  }
  }
 }

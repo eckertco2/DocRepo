@@ -92,10 +92,12 @@ def test_each_rows_notes_pass_the_agenda_it_brings(browse, monkeypatch):
     meetings.remove_link(browse.conn, meetings.subject_key(ONE_TO_ONE))
     browse.render_list()
     notes(browse, ONE_TO_ONE)  # not linked any more: no agenda
+    # since release 5.232 (decision 983) each with an agenda starts its notes from it (``start_agenda``)
     assert opened == [
-        {"meeting": True, "meeting_name": "2026-10-08 Tom / Me: weekly 1:1", "agenda_from": TOM},  # a one-to-one: the person
-        {"task": RIGGING, "meeting": True, "meeting_name": "2026-10-08 Rigging plan review", "agenda_from": RIGGING},  # a task, no meeting
-        {"task": BUSINESS, "meeting": True},  # a meeting task: its own agenda, as before
+        {"meeting": True, "meeting_name": "2026-10-08 Tom / Me: weekly 1:1", "agenda_from": TOM, "start_agenda": True},  # a one-to-one: the person
+        {"task": RIGGING, "meeting": True, "meeting_name": "2026-10-08 Rigging plan review", "agenda_from": RIGGING,
+         "start_agenda": True},  # a task, no meeting
+        {"task": BUSINESS, "meeting": True, "start_agenda": True},  # a meeting task: its own agenda, as before
         {"meeting": True, "meeting_name": "2026-10-08 Tom / Me: weekly 1:1"},
     ]
 

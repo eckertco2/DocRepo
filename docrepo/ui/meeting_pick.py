@@ -18,15 +18,18 @@ narrowing and what a pick gives; this draws them and takes the keys.
   task picked, what its link brings (``meetings.pick_target``): a meeting task, or an ordinary task with its agenda, or a
   person's agenda. Nothing is written: no link is made, nothing goes to Outlook.
 
-A part of the capture window, as ``docrepo.ui.meeting_start`` is: its hooks there are one line each.
+A part of the capture window, as ``docrepo.ui.meeting_start`` is: its hooks there are one line each. The list itself,
+``DayList``, is the agenda box's calendar scope's too (release 5.231, ``docrepo.ui.calendar_scope``).
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+from datetime import date
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
-from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QToolButton
+from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QToolButton, QWidget
 
 from docrepo import items, meetings
 from docrepo.dates import long_date
@@ -108,6 +111,107 @@ class MeetingRowDelegate(TaskRowDelegate):
         p.restore()
 
 
+class DayList:
+    """The list of a week's meetings by day (decision 1338): a ``RefPopup`` under a box in a window, the box keeping the
+    keyboard; the list's lines first (a failed read's words, "No meetings match"), then each day's head, which can't be
+    picked, and its meetings, each drawn by ``MeetingRowDelegate``. At least ``LIST_W`` wide, as wide as the box when that's
+    wider, up to ``LIST_ROWS`` rows, fitted under the box. ``picked`` gets the row picked (Enter or a click); the list has
+    closed by then. The meeting's name box has it (``MeetingPick``), and the agenda box's calendar scope (release 5.231)."""
+
+    def __init__(self, window: QWidget, box: QWidget, picked: Callable[[meetings.PickRow], None],
+                 linked_tip: Callable[[meetings.PickRow], str] | None = None) -> None:
+        self.window, self.box, self.on_pick = window, box, picked
+        #: A row's last tooltip line: what it's linked to.
+        self.linked_tip = linked_tip or (lambda r: f"Linked to {r.linked}" if r.linked else "")
+        self.popup = RefPopup(window)
+        self.popup.delegate = MeetingRowDelegate(self.popup, self.row_of)
+        self.popup.setItemDelegate(self.popup.delegate)
+        self.popup.picked.connect(self._picked)
+        #: The rows showing, by their option's value.
+        self.shown: dict[str, meetings.PickRow] = {}
+        #: Its most width: as wide as its rows, up to this (the agenda box's events, release 5.231); None keeps it at its
+        #: least, as the meeting's name list has it.
+        self.most: int | None = None
+
+    def row_of(self, o: Row | None) -> meetings.PickRow | None:
+        return self.shown.get(o.value) if isinstance(o, items.Option) else None
+
+    def isVisible(self) -> bool:  # noqa: N802 - as the popup's
+        return self.popup.isVisible()
+
+    def hide(self) -> None:
+        self.popup.hide()
+
+    def show(self, rows: Sequence[meetings.PickRow], lines: Sequence[str], chosen: int, today: date) -> None:
+        """Show ``rows`` (heads and meetings, as ``meetings.week_rows`` gives them) under the list's ``lines``, on the row
+        at ``chosen`` (an index in ``rows``; -1 for none)."""
+        w, p = self.window, self.popup
+        out: list[Row] = [Words(line, heading=False) for line in lines]
+        self.shown = {}
+        for i, r in enumerate(rows):
+            if r.appointment is None:
+                out.append(Words(r.head))
+                continue
+            key = str(i)
+            self.shown[key] = r
+            out.append(items.Option(key, r.appointment.title, r.linked))
+        lead = len(out) - len(rows)
+        width = max(LIST_W, self.box.width())
+        p.min_width, p.max_width = width, max(width, self.most or width)
+        at = self.box.mapTo(w, QPoint(0, self.box.height() + 4))
+        p.max_rows = max(3, min(LIST_ROWS, (w.rect().bottom() - 4 - at.y()) // p.delegate.row_height()))  # under the box
+        was = p.isVisible()
+        p.show_options(out, at)
+        for n in range(p.count()):  # what a screen reader says, and the tooltip, with the meeting's time and place
+            r = self.row_of(p.item(n).data(OPTION_ROLE))
+            if r is not None:
+                a = r.appointment
+                p.item(n).setText(", ".join(x for x in (r.time, a.title, r.linked) if x))
+                p.item(n).setToolTip("\n".join(x for x in (a.title, f"{long_date(r.day, today)}, {r.time}", a.location,
+                                                            self.linked_tip(r)) if x))
+        if chosen >= 0:
+            p.setCurrentRow(lead + chosen)
+        if p.currentItem() is not None:
+            p.scrollToItem(p.currentItem())
+        if not was:
+            x, y = p.x(), p.y()
+            motion.animate(p, "rise", float(motion.POPUP_RISE), 0.0, motion.POPUP_MS, lambda v: p.move(x, y + int(round(v))))
+
+    def key(self, key: int, mods) -> bool:
+        """A key in the box while the list is open: Up and Down, Enter, and Ctrl+Down and Ctrl+Up by day. True when the
+        list used it."""
+        if not self.popup.isVisible():
+            return False
+        up_down = key in (Qt.Key.Key_Down, Qt.Key.Key_Up)
+        if up_down and mods & Qt.KeyboardModifier.ControlModifier:
+            self.by_day(1 if key == Qt.Key.Key_Down else -1)
+            return True
+        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
+            return False  # the window's keys (Ctrl+Enter and the rest)
+        if up_down or key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            return self.popup.handle_key(key)
+        return False
+
+    def by_day(self, by: int) -> None:
+        """Ctrl+Down and Ctrl+Up: the first meeting of the next or the previous day; nothing at either end."""
+        p = self.popup
+        picks = [(n, r) for n in range(p.count()) if (r := self.row_of(p.item(n).data(OPTION_ROLE))) is not None]
+        here = self.row_of(p.item(p.currentRow()).data(OPTION_ROLE)) if p.currentItem() is not None else None
+        if here is None:
+            return
+        days = sorted({r.day for _, r in picks})
+        at = days.index(here.day) + by
+        if 0 <= at < len(days):
+            p.setCurrentRow(next(n for n, r in picks if r.day == days[at]))
+            p.scrollToItem(p.currentItem())
+
+    def _picked(self, o: Row) -> None:
+        r = self.row_of(o) if can_pick(o) else None
+        self.popup.hide()
+        if r is not None and r.appointment is not None:
+            self.on_pick(r)
+
+
 class MeetingPick(QObject):
     """The button, the list and its keys, for the capture window's meeting name box (``CaptureWindow.meet_name``)."""
 
@@ -123,13 +227,10 @@ class MeetingPick(QObject):
         self.button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the mouse's only (decision 1303); the box keeps the keyboard
         tip(self.button, TIP, KEY)
         self.button.clicked.connect(self.toggle)
-        self.popup = RefPopup(window)
-        self.popup.delegate = MeetingRowDelegate(self.popup, self.row_of)
-        self.popup.setItemDelegate(self.popup.delegate)
-        self.popup.picked.connect(self._picked)
-        #: The rows read for the list, before typing narrows them; and those showing, by their option's value.
+        self.list = DayList(window, self.box, lambda r: pick(self.window, r.appointment))
+        self.popup = self.list.popup
+        #: The rows read for the list, before typing narrows them.
         self.rows: list[meetings.PickRow] = []
-        self.shown: dict[str, meetings.PickRow] = {}
         self.base = ""  # what the box held when the list opened: words typed after it narrow the list
         self.now = window.ctx.now()
         self.box.installEventFilter(self)
@@ -150,7 +251,7 @@ class MeetingPick(QObject):
             self.popup.hide()
 
     def row_of(self, o: Row | None) -> meetings.PickRow | None:
-        return self.shown.get(o.value) if isinstance(o, items.Option) else None
+        return self.list.row_of(o)
 
     # ---- opening and filling ----
     def toggle(self) -> None:
@@ -182,45 +283,11 @@ class MeetingPick(QObject):
 
     def _fill(self) -> None:
         """The list for what's typed: the list's line when there's one, then the days and their meetings, on the chosen."""
-        w, p = self.window, self.popup
-        cal = w.ctx.upcoming
         shown = meetings.narrow(self.rows, self.typed(), self.now.date())
-        out: list[Row] = []
-        line = cal.line(sum(1 for r in self.rows if r.appointment is not None))
-        if line:
-            out.append(Words(line, heading=False))
+        lines = [x for x in (self.window.ctx.upcoming.line(sum(1 for r in self.rows if r.appointment is not None)),) if x]
         if self.rows and not any(r.appointment for r in shown):
-            out.append(Words(NO_MATCH, heading=False))
-        self.shown = {}
-        for i, r in enumerate(shown):
-            if r.appointment is None:
-                out.append(Words(r.head))
-                continue
-            key = str(i)
-            self.shown[key] = r
-            out.append(items.Option(key, r.appointment.title, r.linked))
-        lead = len(out) - len(shown)
-        width = max(LIST_W, self.box.width())
-        p.min_width = p.max_width = width
-        at = self.box.mapTo(w, QPoint(0, self.box.height() + 4))
-        p.max_rows = max(3, min(LIST_ROWS, (w.rect().bottom() - 4 - at.y()) // p.delegate.row_height()))  # under the box
-        was = p.isVisible()
-        p.show_options(out, at)
-        for n in range(p.count()):  # what a screen reader says, and the tooltip, with the meeting's time and place
-            r = self.row_of(p.item(n).data(OPTION_ROLE))
-            if r is not None:
-                a = r.appointment
-                p.item(n).setText(", ".join(x for x in (r.time, a.title, r.linked) if x))
-                p.item(n).setToolTip("\n".join(x for x in (a.title, f"{long_date(r.day, self.now.date())}, {r.time}", a.location,
-                                                            f"Linked to {r.linked}" if r.linked else "") if x))
-        chosen = meetings.chosen(shown, self.now)
-        if chosen >= 0:
-            p.setCurrentRow(lead + chosen)
-        if p.currentItem() is not None:
-            p.scrollToItem(p.currentItem())
-        if not was:
-            x, y = p.x(), p.y()
-            motion.animate(p, "rise", float(motion.POPUP_RISE), 0.0, motion.POPUP_MS, lambda v: p.move(x, y + int(round(v))))
+            lines.append(NO_MATCH)
+        self.list.show(shown, lines, meetings.chosen(shown, self.now), self.now.date())
 
     def _typed(self, _text: str) -> None:
         if self.popup.isVisible():
@@ -255,34 +322,11 @@ class MeetingPick(QObject):
         if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             self.popup.hide()
             return False  # and goes on as Tab does
-        if up_down and mods & Qt.KeyboardModifier.ControlModifier:
-            self.by_day(1 if down else -1)
-            return True
-        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
-            return False  # the window's keys (Ctrl+Enter and the rest)
-        if up_down or key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            return self.popup.handle_key(key)
-        return False
+        return self.list.key(key, mods)
 
     def by_day(self, by: int) -> None:
         """Ctrl+Down and Ctrl+Up: the first meeting of the next or the previous day; nothing at either end."""
-        p = self.popup
-        picks = [(n, r) for n in range(p.count()) if (r := self.row_of(p.item(n).data(OPTION_ROLE))) is not None]
-        here = self.row_of(p.item(p.currentRow()).data(OPTION_ROLE)) if p.currentItem() is not None else None
-        if here is None:
-            return
-        days = sorted({r.day for _, r in picks})
-        at = days.index(here.day) + by
-        if 0 <= at < len(days):
-            p.setCurrentRow(next(n for n, r in picks if r.day == days[at]))
-            p.scrollToItem(p.currentItem())
-
-    # ---- a pick ----
-    def _picked(self, o: Row) -> None:
-        r = self.row_of(o) if can_pick(o) else None
-        self.popup.hide()
-        if r is not None and r.appointment is not None:
-            pick(self.window, r.appointment)
+        self.list.by_day(by)
 
 
 def pick(c: CaptureWindow, a: meetings.Appointment) -> None:

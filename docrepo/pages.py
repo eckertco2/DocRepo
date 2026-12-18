@@ -820,7 +820,8 @@ def write_pages(
     (``docrepo.agent_files``: the workspace VS Code opens, the reader agent and its skills, decision 1171; since release
     5.263 the sorter agent and its skill too, and the workspace with Settings' Copilot's folder, decision 1201).
     ``Views\\Unfiled emails.md`` (release 5.263, ``docrepo.unfiled_page``, decision 1200) on every call, after
-    ``Views\\Projects.md``.
+    ``Views\\Projects.md``, and since release 5.281 its batches with it, ``Views\\Unfiled emails\\Batch <NN>.md``
+    (decision 1350), a batch no longer needed rewritten as one line.
 
     The cards on a whole write (amended at the build, under decision 1187's fallback): with ``all_cards`` (``rebuild`` and
     Settings' Rebuild everything) every card, those whose file has no place any more retired; without it (the daily work)
@@ -840,7 +841,7 @@ def write_pages(
         written += _write_task_files(pages, data_root, fs, model.task(task_id))[1]
     written += _write(fs, data_root / CONTENTS_FILE, pages.contents_page())
     written += _write(fs, data_root.joinpath(*project_page.PROJECTS_PAGE), project_page.projects_page(pages))
-    written += unfiled_page.write(pages, data_root, fs)  # the sorter's list (release 5.263)
+    written += unfiled_page.write(pages, data_root, fs)  # the sorter's list (release 5.263) and its batches (5.281)
     written += meeting_page.write_more(pages, data_root, fs, None if task_ids is None else ids)
     written += file_cards.write_cards(pages, data_root, fs, None if task_ids is None else ids, all_cards)
     written += write_tagged_page(model, data_root, fs, generated_at)

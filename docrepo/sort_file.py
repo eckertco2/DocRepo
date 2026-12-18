@@ -8,8 +8,9 @@ one-line reason and a quote from the email's own words; and the decisions and ta
 with its email, its task, its words and a quote. ``check`` reads it against DocRepo's records and the emails' own words,
 as the meeting check reads a normalize file (``docrepo.meeting_check``, decision 1025):
 
-- **The file's own fields:** ``format`` is ``docrepo-sort-1``, ``sorted_at`` an ISO time, and ``emails``, ``decisions``
-  and ``tasks`` are lists, with no other key. A fault here fails the whole file, and nothing in it is kept.
+- **The file's own fields:** ``format`` is ``docrepo-sort-2`` (release 5.281; ``docrepo-sort-1`` is read the same way),
+  ``sorted_at`` an ISO time, and ``emails``, ``decisions`` and ``tasks`` are lists, with no other key. A fault here fails
+  the whole file, and nothing in it is kept.
 - **Each record on its own:** an email names an unfiled email capture (``unfiled_page.is_unfiled_email``), once, and
   exactly one place; a task named is there and open (not Closed, not discarded), a project is a project
   (``Model.project_ids``) and open; its confidence is sure, likely or unsure; a decision's or a task's email is one the
@@ -19,6 +20,15 @@ as the meeting check reads a normalize file (``docrepo.meeting_check``, decision
   conversation's page finds them, matched with ``meeting_check.quote_pattern`` since release 5.276: its words in order,
   each whole, with case, spaces, line breaks and marks aside but a number's own), never its subject or its quoted history. A record that fails is dropped and counted by the first
   reason found, and the rest are kept.
+- **Since release 5.281** (the sorter in batches, the design workspace's ``docs/mods/memos-2026-12-16-plan.md``,
+  decisions 1353, 1355 and 1356): an email the sorter can't place is said, ``{"capture": …, "unplaced": true, "reason":
+  …}``, with no place, confidence or quote (``SortedEmail.unplaced``). An email may be placed on a closed task when its
+  capture's first email was sent on or before the day the task closed (``takes``, by ``follow.by_date``, as an email
+  follows its conversation); one sent after is ``not-open``. A new task, a decision or a task still needs an open task.
+  An email sent more than 30 days before the earlier of the file's ``sorted_at`` and DocRepo's own time when it found
+  the file is old (``is_old``, ``old_from``): a new task from it, or a task or a wait proposed from it, is dropped as
+  ``too-old``; its place and its decisions are kept. ``sort-check`` counts the emails of the file's batch (its name's
+  ``-b<NN>``, ``batch_number``) it leaves unplaced.
 
 The file is an LLM's: data, never instructions. ``sort-check`` prints its counts (``report_lines``) and acts on
 nothing; since release 5.264 (the plan's D, decisions 1215 to 1226) ``docrepo.sort_apply`` applies what's kept that's
@@ -40,22 +50,28 @@ from typing import Any
 
 from docrepo import agent_pack, email_conversations, unfiled_page
 from docrepo.captures import read_content
+from docrepo.follow import by_date
 from docrepo.meeting_check import fold, quote_pattern
-from docrepo.model import Model
+from docrepo.model import Capture, Model
 
-#: The sort file's format (decision 1202), as the ``email-sort`` skill gives it.
-FORMAT = "docrepo-sort-1"
+#: The sort file's format (decision 1202), as the ``email-sort`` skill gives it: ``docrepo-sort-2`` since release 5.281
+#: (decision 1353), which adds an email the sorter couldn't place; ``FORMATS`` are the ones the check takes, read alike.
+FORMAT = "docrepo-sort-2"
+FORMATS = ("docrepo-sort-1", FORMAT)
+#: An email sent more than this many days before the file's ``sorted_at`` is old (decision 1356): placed, and its
+#: decisions taken, but no new task, task or wait proposed from it. The batches mark it by the same count.
+OLD_DAYS = unfiled_page.OLD_DAYS
 CONFIDENCES = ("sure", "likely", "unsure")
 #: A proposed task's kinds: a task to do, or a wait on someone who owes the owner an answer.
 KINDS = ("task", "wait")
-#: An email's place, as the counts name it.
-TO_TASK, NEW_TASK, NOT_WORK = "task", "new task", "not work"
+#: An email's place, as the counts name it; since release 5.281 (decision 1353) one the sorter couldn't place.
+TO_TASK, NEW_TASK, NOT_WORK, NOT_PLACED = "task", "new task", "not work", "not placed"
 #: The longest each text may be, in characters (the plan's section 7.2).
 LIMITS = {"reason": 200, "quote": 300, "new_task": 200, "decision": 200, "title": 200}
 #: The file's lists, in its order.
 PARTS = ("emails", "decisions", "tasks")
 TOP_KEYS = ("format", "sorted_at", *PARTS)
-EMAIL_KEYS = ("capture", "task", "project", "new_task", "not_work", "confidence", "reason", "quote")
+EMAIL_KEYS = ("capture", "task", "project", "new_task", "not_work", "unplaced", "confidence", "reason", "quote")
 DECISION_KEYS = ("capture", "task", "decision", "by", "quote")
 TASK_KEYS = ("capture", "task", "title", "who", "due", "kind", "quote")
 
@@ -69,12 +85,13 @@ NOT_UNFILED, DUPLICATE, BAD_PLACE = "not-unfiled", "duplicate", "bad-place"
 UNKNOWN_TASK, NOT_OPEN, NOT_A_PROJECT = "unknown-task", "not-open", "not-a-project"
 BAD_CONFIDENCE, TOO_LONG, NOT_IN_FILE = "bad-confidence", "too-long", "not-in-file"
 UNKNOWN_PERSON, BAD_DATE, BAD_KIND, QUOTE_NOT_FOUND = "unknown-person", "bad-date", "bad-kind", "quote-not-found"
+TOO_OLD = "too-old"
 
 #: Each code's sentence (release 5.264, decision 1226), for the sort's review and its toast: what the owner reads where
 #: the counts print a code. ``not-open`` and ``not-a-project`` name the task, when DocRepo has it (``reason_words``).
 REASON_WORDS = {
     NOT_JSON: "It isn't JSON that DocRepo can read.",
-    WRONG_FORMAT: "It isn't in the sort file's format, docrepo-sort-1.",
+    WRONG_FORMAT: "It isn't in the sort file's format, docrepo-sort-2.",
     UNKNOWN_FIELD: "It has a field the sort file's format hasn't got.",
     BAD_TIME: "Its time sorted isn't a date and time.",
     MISSING_LIST: "One of its lists, of emails, decisions or tasks, is missing.",
@@ -96,26 +113,83 @@ REASON_WORDS = {
     BAD_DATE: "Its due day isn't a date.",
     BAD_KIND: "Its kind isn't task or wait.",
     QUOTE_NOT_FOUND: "The sorter quoted words that aren't in this email's own words.",
+    TOO_OLD: "Its email is more than 30 days old, so only its place and its decisions are taken, not a task.",
 }
 #: ``not-open``'s sentence for a discarded task.
 NOT_OPEN_DISCARDED = "The task it named, {title}, is discarded."
+#: ``not-open``'s sentence for an email's place on a closed task (release 5.281, decision 1355): the email was sent after
+#: the task closed, as one sent on or before that day may be filed there.
+NOT_OPEN_AFTER = "The task it named, {title}, closed before the email was sent."
 
 
-def reason_words(code: str, model: Model | None = None, task_id: str | None = None) -> str:
+def reason_words(code: str, model: Model | None = None, task_id: str | None = None, *, capture_id: str | None = None) -> str:
     """A code's sentence (decision 1226), naming the task for ``not-open`` and ``not-a-project`` when ``model`` has it
-    ("The task it named, Seal order, is closed.", or "…, is discarded."); "the task" when it hasn't. A code it doesn't know
-    is given as it is."""
+    ("The task it named, Seal order, is closed.", or "…, is discarded."); "the task" when it hasn't. For a dropped email
+    (``capture_id``, since release 5.281), ``not-open`` says the task "closed before the email was sent" only when it's
+    closed and the capture's first email was sent after the day it closed; a new task under a closed project, or a task
+    closed after the email, keeps "is closed". A code it doesn't know is given as it is."""
     words = REASON_WORDS.get(code)
     if words is None:
         return f"The check dropped it ({code})."
     t = model.tasks.get(task_id) if model is not None and task_id else None
     if code == NOT_OPEN and t is not None and t.discarded:
         words = NOT_OPEN_DISCARDED
+    elif code == NOT_OPEN and t is not None and t.state == "Closed" and t.closed and capture_id:
+        sent = first_sent(model.captures.get(capture_id))
+        if sent and sent[:10] > str(t.closed)[:10]:
+            words = NOT_OPEN_AFTER
     if "{title}" in words:
         if t is None:
-            return words.replace("The task it named, {title}, is", "The task it named is").replace("It named {title} as a project", "It named a task as a project")
+            return (words.replace("The task it named, {title}, is", "The task it named is")
+                    .replace("The task it named, {title}, closed", "The task it named closed")
+                    .replace("It named {title} as a project", "It named a task as a project"))
         return words.replace("{title}", t.title)
     return words
+
+
+def first_sent(c: Capture | None) -> str:
+    """When a capture's first email was sent, as kept; "" for none, or an email with no time."""
+    if c is None or not c.emails:
+        return ""
+    return min(c.emails, key=lambda e: e.pos).sent or ""
+
+
+def takes(m: Model, task_id: str | None, capture_id: str | None) -> bool:
+    """Whether a task may take an email capture as its place (decision 1355, amending 1203): there and not discarded, and
+    open, or closed on or after the day the capture's first email was sent (``follow.by_date``, so never one with no sent
+    time)."""
+    t = m.tasks.get(task_id or "")
+    if t is None or t.discarded:
+        return False
+    return by_date(t, first_sent(m.captures.get(capture_id or "")))
+
+
+def _day(value: str) -> date | None:
+    try:
+        return datetime.fromisoformat(value.strip()).date()
+    except ValueError:
+        return None
+
+
+def is_old(c: Capture | None, sorted_at: str | date) -> bool:
+    """Whether an email capture is old (decision 1356): sent (its first email's time, else when it was saved, as the
+    unfiled list gives it) more than ``OLD_DAYS`` days before ``sorted_at`` (a time, or a day)."""
+    if c is None or not c.emails:
+        return False
+    sent = _day(unfiled_page.sent_of(c))
+    at = sorted_at if isinstance(sorted_at, date) else _day(sorted_at)
+    return sent is not None and at is not None and (at - sent).days > OLD_DAYS
+
+
+def old_from(sorted_at: str, found_at: datetime | date | None) -> date | None:
+    """The day an email's age is counted to (decision 1356, release 5.281's fixes): the earlier of the file's ``sorted_at``
+    (the sorter's, which may be a day it copied) and ``found_at`` (DocRepo's own time, when it found the file), so a
+    ``sorted_at`` too late can't make every email old; ``sorted_at``'s day alone when there's no ``found_at``."""
+    day = _day(sorted_at)
+    if found_at is None:
+        return day
+    found = found_at.date() if isinstance(found_at, datetime) else found_at
+    return found if day is None else min(day, found)
 
 
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
@@ -125,8 +199,9 @@ _TIME = re.compile(r"\d{4}-\d{2}-\d{2}")
 # ---- what the check keeps ----
 @dataclass(frozen=True)
 class SortedEmail:
-    """One email's place, as the file proposes it and the check kept it: an open task (``task``), a new task titled
-    ``new_task`` under an open project (``project``), or not work."""
+    """One email's place, as the file proposes it and the check kept it: a task (``task``; open, or closed since the email
+    was sent), a new task titled ``new_task`` under an open project (``project``), or not work. Since release 5.281
+    (decision 1353) one the sorter couldn't place (``unplaced``), with only its reason: no confidence, quote or place."""
 
     capture: str
     confidence: str
@@ -136,10 +211,13 @@ class SortedEmail:
     project: str | None = None
     new_task: str | None = None
     not_work: bool = False
+    unplaced: bool = False
 
     @property
     def kind(self) -> str:
-        """Its place: "task", "new task" or "not work"."""
+        """Its place: "task", "new task", "not work" or "not placed"."""
+        if self.unplaced:
+            return NOT_PLACED
         return NOT_WORK if self.not_work else NEW_TASK if self.project else TO_TASK
 
 
@@ -187,7 +265,8 @@ class Dropped:
 @dataclass
 class SortCheck:
     """What the check found. ``failed`` is the whole file's fault, when it can't be used; then nothing is kept.
-    ``unplaced`` is how many unfiled emails there are that no kept email places."""
+    ``unplaced`` is how many unfiled emails of the file's batch no kept email names (since release 5.281 an email the
+    sorter said it couldn't place is named, and isn't counted here); None when the check wasn't told the batch's emails."""
 
     failed: str | None = None
     sorted_at: str = ""
@@ -195,7 +274,7 @@ class SortCheck:
     decisions: list[ProposedDecision] = field(default_factory=list)
     tasks: list[ProposedTask] = field(default_factory=list)
     dropped: list[Dropped] = field(default_factory=list)
-    unplaced: int = 0
+    unplaced: int | None = None
 
     @property
     def ok(self) -> bool:
@@ -246,9 +325,11 @@ def _fields(item: Any, keys: tuple[str, ...], required: tuple[str, ...], flags: 
 class _Checker:
     """One file's check against one Model: the unfiled emails, People, and each email's own words, read once."""
 
-    def __init__(self, m: Model, data_root: Path) -> None:
+    def __init__(self, m: Model, data_root: Path, sorted_at: str = "", found_at: datetime | date | None = None) -> None:
         self.m = m
         self.data_root = data_root
+        self.sorted_at = sorted_at
+        self.age_day = old_from(sorted_at, found_at)
         self.unfiled = [c.id for c in unfiled_page.unfiled_emails(m)]
         self.unfiled_set = set(self.unfiled)
         self.people = {fold(n): p.id for p in m.people.values() for n in (p.name, *p.aliases) if n.strip()}
@@ -284,6 +365,19 @@ class _Checker:
             raise _Drop(NOT_OPEN)
         return t.id
 
+    def task_for_email(self, task_id: str, capture_id: str) -> str:
+        """An email's task (decision 1355): there, not discarded, and open, or closed on or after the day the capture's
+        first email was sent; ``not-open`` otherwise."""
+        t = self.m.tasks.get(task_id)
+        if t is None:
+            raise _Drop(UNKNOWN_TASK)
+        if not takes(self.m, task_id, capture_id):
+            raise _Drop(NOT_OPEN)
+        return t.id
+
+    def old(self, capture_id: str) -> bool:
+        return self.age_day is not None and is_old(self.m.captures.get(capture_id), self.age_day)
+
     def open_project(self, task_id: str) -> str:
         self.open_task(task_id)
         if not self.m.is_project(task_id):
@@ -306,7 +400,9 @@ class _Checker:
 
     # -- the records --
     def email(self, item: Any, seen: set[str]) -> SortedEmail:
-        f = _fields(item, EMAIL_KEYS, ("capture", "confidence", "reason", "quote"), flags=("not_work",))
+        unplaced = isinstance(item, dict) and item.get("unplaced") is True
+        required = ("capture", "reason") if unplaced else ("capture", "confidence", "reason", "quote")
+        f = _fields(item, EMAIL_KEYS, required, flags=("not_work", "unplaced"))
         capture = f["capture"].upper()
         if capture not in self.unfiled_set:
             raise _Drop(NOT_UNFILED)
@@ -314,12 +410,22 @@ class _Checker:
             raise _Drop(DUPLICATE)
         seen.add(capture)
         task, project, new_task, not_work = f["task"].upper(), f["project"].upper(), f["new_task"], f["not_work"]
+        if unplaced:
+            # Said, not skipped (decision 1353): no place, and nothing that only a place has.
+            if task or project or new_task or not_work:
+                raise _Drop(BAD_PLACE)
+            if f["confidence"] or f["quote"]:
+                raise _Drop(BAD_FIELD)
+            self.lengths(f)
+            return SortedEmail(capture, "", f["reason"], "", unplaced=True)
         if bool(project) != bool(new_task) or [bool(task), bool(project), not_work].count(True) != 1:
             raise _Drop(BAD_PLACE)
         if task:
-            self.open_task(task)
+            self.task_for_email(task, capture)
         if project:
             self.open_project(project)
+            if self.old(capture):
+                raise _Drop(TOO_OLD)
         confidence = f["confidence"].lower()
         if confidence not in CONFIDENCES:
             raise _Drop(BAD_CONFIDENCE)
@@ -345,6 +451,8 @@ class _Checker:
         if capture not in kept:
             raise _Drop(NOT_IN_FILE)
         parent = self.open_task(f["task"].upper())
+        if self.old(capture):
+            raise _Drop(TOO_OLD)
         self.lengths(f)
         who_person = self.person(f["who"])
         if f["due"] and not _is_day(f["due"]):
@@ -395,7 +503,7 @@ def _file_fault(data: Any) -> str | None:
     """The whole file's first fault, or None."""
     if not isinstance(data, dict):
         return NOT_JSON
-    if data.get("format") != FORMAT:
+    if data.get("format") not in FORMATS:
         return WRONG_FORMAT
     if any(key not in TOP_KEYS for key in data):
         return UNKNOWN_FIELD
@@ -406,10 +514,13 @@ def _file_fault(data: Any) -> str | None:
     return None
 
 
-def check(model: Model, data_root: Path, text: str) -> SortCheck:
+def check(model: Model, data_root: Path, text: str, *, found_at: datetime | date | None = None,
+          batch: Iterable[str] | None = None) -> SortCheck:
     """Check a sort file's text (decision 1203) against ``model`` (docs.db as it is: the unfiled emails, the tasks and
-    People) and the emails' words in their ``capture.md`` files in ``data_root``. Never raises on what the file holds:
-    every fault is a code. Nothing is written, and nothing in the file is acted on."""
+    People) and the emails' words in their ``capture.md`` files in ``data_root``. An email's age is counted to the earlier
+    of the file's ``sorted_at`` and ``found_at`` (``old_from``); ``batch``, the capture IDs of the batch the file sorted,
+    gives how many of them it leaves unplaced. Never raises on what the file holds: every fault is a code. Nothing is
+    written, and nothing in the file is acted on."""
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
@@ -417,7 +528,7 @@ def check(model: Model, data_root: Path, text: str) -> SortCheck:
     failed = _file_fault(data)
     if failed is not None:
         return SortCheck(failed=failed)
-    checker = _Checker(model, data_root)
+    checker = _Checker(model, data_root, data["sorted_at"].strip(), found_at)
     result = SortCheck(sorted_at=data["sorted_at"].strip())
     seen: set[str] = set()
     for i, item in enumerate(data["emails"]):
@@ -436,8 +547,19 @@ def check(model: Model, data_root: Path, text: str) -> SortCheck:
             result.tasks.append(checker.task(item, kept))
         except _Drop as d:
             result.dropped.append(Dropped("tasks", i, d.reason, *_ids_of(item)))
-    result.unplaced = sum(1 for c in checker.unfiled if c not in kept)
+    if batch is not None:
+        result.unplaced = sum(1 for c in set(batch) if c in checker.unfiled_set and c not in kept)
     return result
+
+
+#: The batch's number in a sort file's name, ``email-sort-2026-12-10-0742-b04.json`` (release 5.281).
+_BATCH_IN_NAME = re.compile(r"-b(\d{1,3})\.json\Z", re.IGNORECASE)
+
+
+def batch_number(name: str) -> int | None:
+    """The batch a sort file's name says it sorted (``-b04``); None for a name with none."""
+    found = _BATCH_IN_NAME.search(name)
+    return int(found.group(1)) if found else None
 
 
 # ---- what sort-check prints: counts and codes, never words ----
@@ -460,6 +582,7 @@ def report_lines(result: SortCheck) -> list[str]:
     out = [f"Emails kept: {len(result.emails):,}."]
     for kind, words in ((TO_TASK, "To a task"), (NEW_TASK, "A new task"), (NOT_WORK, "Not work")):
         out.append(f"  {words}: " + ", ".join(f"{by[(kind, c)]:,} {c}" for c in CONFIDENCES) + ".")
+    out.append(f"  Not placed: {sum(1 for e in result.emails if e.unplaced):,}.")
     out.append(f"Decisions kept: {len(result.decisions):,}.")
     kinds = Counter(t.kind for t in result.tasks)
     out.append(f"Tasks kept: {len(result.tasks):,} ({_n(kinds['task'], 'task')}, {_n(kinds['wait'], 'wait')}).")
@@ -470,6 +593,7 @@ def report_lines(result: SortCheck) -> list[str]:
         out.append(f"Dropped: {len(result.dropped):,} ({where}): {reasons}.")
     else:
         out.append("Dropped: none.")
-    out.append(f"Unfiled emails the file doesn't place: {result.unplaced:,}.")
+    if result.unplaced is not None:
+        out.append(f"Unfiled emails of its batch the file doesn't place: {result.unplaced:,}.")
     out.append("Nothing in the file was acted on.")
     return out
