@@ -273,7 +273,9 @@ follow-up to stay under one. DocRepo's check warns when a section passes this sc
   owner's word: use it, and cite it as the turn its question names.
 - **People** by their IDs in `people.md` (P002); anyone else by their name as said.
 - **Follow-ups:** a follow-up's proposal has its record item's ID. One the notes put under a task names that task as
-  `task` (the notes give "(task T000021)"); otherwise `task` is null. A day said becomes `due` as a date.
+  `task` (the notes give "(task T000021)"); otherwise `task` is null. A day said becomes `due` as a date. Give each
+  follow-up a `background`: one to three sentences on why it was asked, each claim citing its turn as the record does
+  (`[T021]`); leave it out when the meeting gave no reason.
 - **Decisions:** only `decided` and `agreed` ones are proposed; a leaning or a position stays in the record.
 - **Questions** for a named person, which only they can answer, are proposals with IDs Q1, Q2…; the record may list them
   under Conflicts and unresolved details.
@@ -434,7 +436,8 @@ or `spelling`); `id`, its letter by kind (A, D, Q, V) and a number, its record i
 `source` (`both`, `transcript only`, `notes only` or `conflict`); and `cites`, turn IDs and `N`, at least one. Then:
 
 - a follow-up: `owner` (a People ID, a name as said, or null), `due` (YYYY-MM-DD or null), `explicit` (`stated` or
-  `implied`), `notes_backed` (true or false) and `task` (a task ID the notes put it under, or null);
+  `implied`), `notes_backed` (true or false) and `task` (a task ID the notes put it under, or null); and, optionally,
+  `background` (one to three sentences on why it was asked, citing turns as `[T021]`);
 - a decision: `label`, `decided` or `agreed`;
 - a question: `person`, who it's for, a People ID or a name;
 - a spelling: `term`, `term_kind` (`person`, `tag`, `term` or `acronym`), and `also_written` and `heard_as`, lists, not
@@ -446,7 +449,8 @@ or `spelling`); `id`, its letter by kind (A, D, Q, V) and a number, its record i
   "meeting": "T000123",
   "items": [
     {"kind": "follow-up", "id": "A1", "text": "Pull the pump's work order history", "source": "both", "cites": ["T010", "T011", "N"],
-     "owner": "P003", "due": "2026-12-17", "explicit": "stated", "notes_backed": true, "task": null},
+     "owner": "P003", "due": "2026-12-17", "explicit": "stated", "notes_backed": true, "task": null,
+     "background": "The pump has tripped twice since its seal was changed [T010], and its history may show why [T011]."},
     {"kind": "follow-up", "id": "A2", "text": "Run the pipe rating calculation at the new temperature and share it", "source": "transcript only",
      "cites": ["T031", "T032"], "owner": "P002", "due": null, "explicit": "stated", "notes_backed": false, "task": null},
     {"kind": "decision", "id": "D1", "text": "Replace the packing at the next outage", "source": "both", "cites": ["T028", "N"], "label": "agreed"},

@@ -81,13 +81,22 @@ def meeting_transcripts(model: Model, task_id: str) -> list[Document]:
     return sorted(found, key=lambda d: (number_of(d.name) or 0, d.id))
 
 
+def holds(model: Model, c: Capture) -> bool:
+    """Whether a capture holds what was said, as ``holders`` counts one: live and not made on a page, and either notes or a
+    capture with no item holding a summary or a transcript. One function since release 5.289, so ``meeting_rows.meeting_of``
+    credits a meeting with only a transcript as ``holders`` does (stage G's item left for H, the design workspace's
+    ``docs/mods/meeting-settle-plan.md``, call H14)."""
+    if c.discarded or c.page_made:
+        return False
+    return c.item == "notes" or (c.item is None and bool(c.summary or any(is_transcript(model, d) for d in c.document_ids)))
+
+
 def holders(model: Model, task_id: str) -> list[Capture]:
     """The captures on a meeting that hold what was said: its notes captures first, newest first, then any other capture on
     it with a summary or a transcript (one Add summary… or Add transcript… made when there were no notes)."""
-    on = [c for c in model.live_captures() if c.task == task_id and not c.page_made and c.item in (None, "notes")]
+    on = [c for c in model.live_captures() if c.task == task_id and holds(model, c)]
     notes = sorted((c for c in on if c.item == "notes"), key=lambda c: (c.saved, c.id), reverse=True)
-    rest = sorted((c for c in on if c.item is None and (c.summary or any(is_transcript(model, d) for d in c.document_ids))),
-                  key=lambda c: (c.saved, c.id), reverse=True)
+    rest = sorted((c for c in on if c.item is None), key=lambda c: (c.saved, c.id), reverse=True)
     return [*notes, *rest]
 
 
