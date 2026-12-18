@@ -761,7 +761,7 @@ def _kb_meeting_normalize(args: argparse.Namespace, root: Path, settings: Settin
         return 1 if report.stopped else 0
 
     c = meeting_clean.confirmed(n, meeting_clean.as_proposed(report), said.fingerprint, datetime.now(),
-                                meeting_clean.AS_PROPOSED)
+                                meeting_clean.AS_PROPOSED, meeting_clean.digest(text))  # the file confirmed (release 5.286)
     meeting_clean.write_confirmed(fs, root, c)
     log.info("normalize file %s confirmed as proposed", meeting_id)
     try:

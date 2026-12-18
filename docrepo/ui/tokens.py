@@ -750,6 +750,52 @@ QFrame#selectionBarRule { background: $stroke; border: none; }
 QFrame#editor[bare="true"] { background: transparent; border: none; border-radius: 0; }
 QFrame#editor[bare="true"] QTextEdit, QFrame#editor[bare="true"] QTextEdit:focus { border: none; background: transparent; padding: 0; }
 QLineEdit#newTitle, QLineEdit#newTitle:focus { border: none; background: transparent; padding: 0 0 0 2px; min-height: 30px; }  /* 2 px: its words start under the text's */
+/* release 5.286 (stage E of meeting processing, the design workspace's meeting-confirm-plan.md, decisions 1262 and 1266 to
+   1282), lane D: a meeting's bar under its page's facts, on the info ground (the caution ground for a file that can't be
+   used); and the Confirm window: its title, the strip of counts, the parts' small-caps heads, a row a card, a held correction
+   on the caution ground, the confidence pill, the turn chips, a question's options, and the footer. */
+QFrame#meetingBar { background: $info_bg; border: 1px solid $info_line; border-radius: ${radius}px; }
+QFrame#meetingBar[tone="caution"] { background: $caution_bg; border-color: $caution_line; }
+QFrame#meetingBar QLabel { background: transparent; }
+QLabel#meetingBarHead { color: $text; font-weight: 600; }
+QLabel#meetingBarLine { color: $text2; }
+QLabel#meetingBarCode, QLabel#mcCode { color: $text3; font-family: Consolas; font-size: ${caption}pt; }
+QPushButton#meetingBarLink { background: transparent; border: none; color: $accent; font-weight: 600; padding: 0 6px; min-height: 0; }
+QPushButton#meetingBarLink:hover { text-decoration: underline; }
+QWidget#mcHead { background: $content; border-bottom: 1px solid $stroke; }
+QLabel#mcTitle { color: $text; font-size: ${view_title}pt; font-weight: 600; }
+QLabel#mcLine { color: $text2; }
+QPushButton#mcJump { background: $sunken; color: $text2; border: none; border-radius: ${radius_s}px; padding: 2px 10px; min-height: 20px; }
+QPushButton#mcJump:hover { background: $hover; color: $text; }
+QScrollArea#mcScroll, QWidget#mcBody { background: $base; border: none; }
+QLabel#mcPartHead { color: $text3; font-size: ${label}pt; font-weight: 600; }
+QLabel#mcPartNote, QLabel#mcGrey, QLabel#mcTurns { color: $text3; font-size: ${caption}pt; }
+QFrame#mcRow { background: $content; border: 1px solid $stroke; border-radius: ${radius_l}px; }
+QFrame#mcRow[held="true"] { background: $caution_bg; border-color: $caution_line; }
+QFrame#mcBand { background: $sunken; border: none; border-radius: ${radius}px; }
+QFrame#mcBand[tone="caution"] { background: $caution_bg; border: 1px solid $caution_line; }
+QLabel#mcBandWords { color: $text; background: transparent; }
+QLabel#mcLabel { color: $text; font-weight: 600; }
+QPushButton#mcPick { background: $content; border: 1px solid $stroke_strong; text-align: left; padding: 3px 10px; min-width: 170px; min-height: 22px; }
+QPushButton#mcPick:hover { border-color: $control; background: $hover; }
+QLabel#mcPill { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
+QLabel#mcPill[level="high"] { background: $success_bg; color: $success; }
+QLabel#mcPill[level="low"], QLabel#mcPill[level="held"] { background: $caution_bg; color: $caution; border: 1px solid $caution_line; }
+QLabel#mcNote { color: $accent; font-size: ${caption}pt; }
+QLabel#mcBasis, QLabel#mcWords { color: $text2; }
+QLabel#mcWarn { color: $caution; font-size: ${caption}pt; }
+QLabel#mcQuote { color: $text2; background: $sunken; border-radius: ${radius_s}px; padding: 4px 8px; }
+QFrame#mcRow[held="true"] QLabel#mcQuote { background: $content; }
+QLabel#mcChip { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 1px 6px; font-family: Consolas; font-size: ${caption}pt; }
+QLabel#mcQuestion { color: $text; font-weight: 600; }
+QLabel#mcStop { color: $text3; font-size: ${body}pt; }
+QPushButton#mcLink { background: transparent; border: none; color: $accent; padding: 0 2px; min-height: 0; text-align: left; }
+QPushButton#mcLink:hover { text-decoration: underline; }
+QPushButton#mcOption { background: $content; border: 1px solid $stroke_strong; padding: 2px 12px; min-height: 22px; }
+QPushButton#mcOption:hover { background: $hover; }
+QPushButton#mcOption:checked { background: $selected; border-color: $accent; color: $accent; }
+QFrame#mcFoot { background: $content; border: none; border-top: 1px solid $stroke; }
+QWidget#mcEmpty { background: $content; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */
