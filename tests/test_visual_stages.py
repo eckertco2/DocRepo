@@ -134,7 +134,10 @@ def test_priorities_scrolls_across_rather_than_holding_the_windows_width(browse)
 
 
 def test_the_task_pages_format_bar_drops_to_its_own_line_when_the_pane_is_narrow(qapp):
+    from docrepo.ui import selection_bar
+
     pane = TaskPane("", 16)
+    selection_bar.set_fixed_bars(True)  # the format bar is there with Show the format bar (release 5.282, decision 1314)
     pane.show()
     pane._card_focus(True)  # the bar shows while the caret is in the notes (release 5.83); its line is fitted then
 
@@ -142,13 +145,21 @@ def test_the_task_pages_format_bar_drops_to_its_own_line_when_the_pane_is_narrow
         pane.resize(width, 600)
         QApplication.processEvents()
 
-    at(3000)  # the offscreen platform's letters are wide
-    assert pane.bar_row is None
-    at(browse_window.DETAIL_MIN)
-    assert pane.bar_row is not None
-    at(3000)
-    assert pane.bar_row is None and pane.head_row.indexOf(pane.format_bar) >= 0
-    pane.hide()
+    try:
+        at(3000)  # the offscreen platform's letters are wide
+        assert pane.bar_row is None
+        at(browse_window.DETAIL_MIN)
+        assert pane.bar_row is not None and pane.format_bar in pane.bar_lines()
+        at(3000)
+        assert pane.bar_row is None and pane.head_row.indexOf(pane.format_bar) == pane.head_row.indexOf(pane.table_button) - 1
+        # Turned off (as it starts), the bar goes from the row and from the lines under the heading.
+        at(browse_window.DETAIL_MIN)
+        selection_bar.set_fixed_bars(False)
+        QApplication.processEvents()
+        assert pane.format_bar.isHidden() and pane.format_bar not in pane.bar_lines()
+    finally:
+        selection_bar.set_fixed_bars(False)
+        pane.hide()
 
 
 def test_the_agenda_panel_keeps_its_count_whatever_the_meetings_name(ctx):

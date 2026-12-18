@@ -189,6 +189,16 @@ def no_keys_held():
     target.deleteLater()
 
 
+@pytest.fixture(autouse=True)
+def format_bar_off():
+    """After each test, Show the format bar off again (release 5.282): it's one switch for every window, so a test that
+    turns it on and stops partway would leave the fixed bars on for the files after it. Only where Qt's been imported."""
+    yield
+    bar = sys.modules.get("docrepo.ui.selection_bar")
+    if bar is not None and bar.fixed_bars():
+        bar.set_fixed_bars(False)
+
+
 @pytest.fixture
 def data_root(tmp_path: Path) -> Path:
     root = tmp_path / "DocRepoData"

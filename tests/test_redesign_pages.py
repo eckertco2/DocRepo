@@ -178,22 +178,49 @@ def test_the_format_bar_keeps_its_room(setup, narrow):
 
     from docrepo.ui.task_pane import BAR_LINGER_MS
 
+    from docrepo.ui import selection_bar
+
     w, _ = setup
     pane = task_page(w, "T000008")
     if narrow:
         w.resize(960, 700)
         w.split.setSizes([248, 2000, 0])  # the detail pane as narrow as it goes (test_real_look's)
+    selection_bar.set_fixed_bars(True)  # Show the format bar (release 5.282, decision 1314): the bar as it was
+    try:
+        settle()
+        assert pane.format_bar.sizePolicy().retainSizeWhenHidden() and pane.table_button.sizePolicy().retainSizeWhenHidden()
+        assert pane.format_bar.isHidden()
+        at_rest = notes_y(pane)
+        pane.notes.focus_changed.emit(True)
+        settle()
+        assert not pane.format_bar.isHidden() and notes_y(pane) == at_rest
+        pane.notes.focus_changed.emit(False)
+        QTest.qWait(BAR_LINGER_MS + 100)
+        settle()
+        assert pane.format_bar.isHidden() and notes_y(pane) == at_rest
+    finally:
+        selection_bar.set_fixed_bars(False)
+
+
+@pytest.mark.parametrize("narrow", [False, True])
+def test_without_the_format_bar_only_the_table_button_keeps_its_room(setup, narrow):
+    """Release 5.282 (decision 1314): Show the format bar off, as it starts, the format bar never shows and keeps no room;
+    the table button still comes with the caret, its room kept, so the notes don't move."""
+    from docrepo.ui import selection_bar
+
+    w, _ = setup
+    pane = task_page(w, "T000008")
+    if narrow:
+        w.resize(960, 700)
+        w.split.setSizes([248, 2000, 0])
     settle()
-    assert pane.format_bar.sizePolicy().retainSizeWhenHidden() and pane.table_button.sizePolicy().retainSizeWhenHidden()
-    assert pane.format_bar.isHidden()
+    assert not selection_bar.fixed_bars() and not pane.fixed_bar and not pane.format_bar_action.isChecked()
+    assert not pane.format_bar.sizePolicy().retainSizeWhenHidden() and pane.table_button.sizePolicy().retainSizeWhenHidden()
     at_rest = notes_y(pane)
     pane.notes.focus_changed.emit(True)
     settle()
-    assert not pane.format_bar.isHidden() and notes_y(pane) == at_rest
-    pane.notes.focus_changed.emit(False)
-    QTest.qWait(BAR_LINGER_MS + 100)
-    settle()
-    assert pane.format_bar.isHidden() and notes_y(pane) == at_rest
+    assert pane.format_bar.isHidden() and not pane.table_button.isHidden() and notes_y(pane) == at_rest
+    assert pane.format_bar not in pane.bar_lines()
 
 
 def test_clicking_the_bar_keeps_the_caret_in_the_notes(setup):
@@ -201,8 +228,11 @@ def test_clicking_the_bar_keeps_the_caret_in_the_notes(setup):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QToolButton
 
+    from docrepo.ui import selection_bar
+
     w, _ = setup
     pane = task_page(w, "T000008")
+    selection_bar.set_fixed_bars(True)  # the fixed bar, with Show the format bar (release 5.282)
     pane.notes.focus_changed.emit(True)
     settle()
     for b in pane.format_bar.findChildren(QToolButton):
@@ -215,6 +245,7 @@ def test_clicking_the_bar_keeps_the_caret_in_the_notes(setup):
         bold = next(b for b in pane.format_bar.findChildren(QToolButton) if b.toolTip().startswith("Bold"))
         QTest.mouseClick(bold, Qt.MouseButton.LeftButton)
         assert pane.notes.hasFocus(), QApplication.focusWidget()
+    selection_bar.set_fixed_bars(False)
 
 
 def test_the_notes_words_start_on_the_pages_left_edge(setup):

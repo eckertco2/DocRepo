@@ -127,6 +127,27 @@ def test_a_pasted_picture_stays_in_the_text_where_it_was_put(window):
     assert [r.name for r in window.draft().files] == [PICTURE]
 
 
+def test_a_pictures_line_has_the_notes_gap_under_it(window):
+    """Release 5.282 (decision 1312): the picture's own line is spaced as a line of text is, 6 px under it, and keeps the
+    picture's height, as do the lines round it."""
+    from docrepo.ui import notes_look
+
+    window.content.setPlainText("Rigging plan for P-204A\nThe sling angle, as Mike set it")
+    for line, end in ((0, True), (1, False)):  # after the words, and in the middle of them
+        caret(window.content, line, end=end)
+        paste_picture(window.content, image(w=300, h=120))
+    want = notes_look.text_format(window.content.font())
+    doc = window.content.document()
+    pictures = [b for b in (doc.findBlockByNumber(n) for n in range(doc.blockCount())) if text_pictures.placed_in(b)]
+    assert len(pictures) == 2
+    for b in pictures:
+        assert notes_look.same_spacing(b.blockFormat(), want) and b.blockFormat().bottomMargin() == notes_look.gap()
+        assert b.layout().boundingRect().height() >= 120 / 2  # the picture's own height, drawn at half its pixels or more
+    unspaced = [b.text() for b in (doc.findBlockByNumber(n) for n in range(doc.blockCount()))
+                if not notes_look.same_spacing(b.blockFormat(), want)]
+    assert unspaced == []
+
+
 def test_words_typed_beside_a_picture_stay_on_their_own_line(window):
     paste_picture(window.content, image(w=300))
     window.content.textCursor().insertText("The nameplate")
