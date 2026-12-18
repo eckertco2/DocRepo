@@ -50,15 +50,26 @@ the ``email-sort`` skill. The agent menu and ``/email-sort`` stay as the way whe
 prompt files on (``chat.promptFiles``). The skill's words: a closed task and Old judged by an email's newest (1373), and
 a decision that may name a closed task by the same date as the email's place (1374). The models are what Settings holds
 at run time (``settings_of``), never anything in the code.
+
+Since release 5.288 (MW4, one VS Code window for every agent; the design workspace's ``docs/mods/one-window-plan.md``,
+decisions 1401 to 1409) there are sixteen: the four meeting agents' files and their three prompt files
+(``meeting_agents.templates``) are here too, beside the reader's and the sorter's, so one workspace opens every agent
+(1401), and the agent's folder's own workspace, rules and agents' files are retired (``agent_pack.retire_old_files``, at
+each start and by ``kb meeting``). The workspace's ``files.readonlyExclude`` and ``chat.tools.edits.autoApprove`` take
+the meeting agents' five kinds of file at the top of Copilot's folder too (``MEETING_WRITES``: a meeting's ID, ``T``
+and its six or seven digits, then the kind), with the sorter's two, as ``AGENT_WRITES`` (1405, a rule change in the
+owner's own yes): those kinds alone writable there and written without asking; every other file stays read-only, and
+every other edit asks first. They're the window's, not one agent's: any agent in it may write any of those kinds.
 """
 from __future__ import annotations
 
 import json
 import logging
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path, PureWindowsPath
 
-from docrepo import agent_guide, agent_pack, meeting_agents
+from docrepo import agent_guide, agent_pack, db, meeting_agents
 from docrepo.safe_fs import SafeFS
 
 log = logging.getLogger(__name__)
@@ -72,6 +83,20 @@ SORTER_FILE = Path(".github") / "agents" / "docrepo-sorter.agent.md"
 #: The files the sorter may write, at the top of Copilot's folder only (decision 1201): its sort files, and the shift
 #: logs a later release's skill will write (the plan's section 8).
 SORTER_WRITES = ("email-sort-*.json", "shift-log-*.json")
+#: A meeting's ID as VS Code's glob has it: ``T`` and exactly its digits, six as ``db.format_id`` pads them (T000123),
+#: and seven once the counter passes T999999, as six is only the least width; so ``Tasks-record.md`` or
+#: ``T-record.md`` isn't one.
+MEETING_IDS = tuple("T" + "[0-9]" * width for width in (db.ID_FORMATS["T"], db.ID_FORMATS["T"] + 1))
+#: The kinds of file the meeting agents write, after a meeting's ID (release 5.288, decision 1405).
+MEETING_KINDS = ("-normalize.json", "-extract.md", "-record.md", "-proposals.json", "-email.json")
+#: The files the meeting agents write, at the top of Copilot's folder only (release 5.288, decision 1405): a meeting's
+#: ID and the file's kind, each kind for each width of ID.
+MEETING_WRITES = tuple(meeting + kind for kind in MEETING_KINDS for meeting in MEETING_IDS)
+#: Every file an agent may write without asking (decision 1405): the sorter's and the meeting agents'. The two sets
+#: don't overlap, but they're the window's, not one agent's: VS Code applies a workspace's settings to every agent in
+#: it, so any agent there may write any of these. DocRepo checks each file it reads back, and nothing in one is used
+#: until the owner confirms, keeps or settles it.
+AGENT_WRITES = SORTER_WRITES + MEETING_WRITES
 #: The second folder's name in the workspace, when Settings names Copilot's folder (decision 1201).
 COPILOT_FOLDER_NAME = "Copilot's folder"
 #: Where the skills are, a folder each (decision 1168).
@@ -321,12 +346,13 @@ def _posix(copilot_folder: str) -> str:
 def workspace_text(copilot_folder: str | None = None) -> str:
     """``DocRepo.code-workspace`` (decisions 1164 and 1201). With no Copilot's folder, 5.261's ``WORKSPACE``: one folder,
     the data root. With one, that folder too, by its absolute path, and two settings more: ``files.readonlyExclude``
-    lets the sorter's two kinds of file at its top (``SORTER_WRITES``) be written, and ``chat.tools.edits.autoApprove``
-    lets those be written without asking; every other file stays read-only, and every other edit asks first."""
+    lets the agents' kinds of file at its top (``AGENT_WRITES``: the sorter's two, and since release 5.288 the meeting
+    agents' five, decision 1405) be written, and ``chat.tools.edits.autoApprove`` lets those be written without asking;
+    every other file stays read-only, and every other edit asks first."""
     if not copilot_folder or not copilot_folder.strip():
         return WORKSPACE
     folder = _posix(copilot_folder)
-    writes = {f"{folder.rstrip('/')}/{name}": True for name in SORTER_WRITES}
+    writes = {f"{folder.rstrip('/')}/{name}": True for name in AGENT_WRITES}
     settings: dict[str, object] = {}
     for key, value in WORKSPACE_SETTINGS.items():  # 5.261's, in its order, readonlyExclude after readonlyInclude
         settings[key] = value
@@ -371,30 +397,34 @@ def copilot_folder_of(data_root: Path) -> str | None:
 
 
 def templates(copilot_folder: str | None = None, models: Iterable[str] | None = None) -> dict[Path | str, str]:
-    """The nine files, each a path in the data root and its fixed text: the workspace (with Copilot's folder when
-    Settings names one), the reader agent, the sorter agent, the five skills and, since release 5.285, the sorter's
-    prompt file (with the first of Settings' ``models`` for the meeting agents)."""
+    """The sixteen files, each a path in the data root and its fixed text: the workspace (with Copilot's folder when
+    Settings names one), the reader agent, the sorter agent, the five skills, since release 5.285 the sorter's prompt
+    file (with the first of Settings' ``models`` for the meeting agents) and since release 5.288 the four meeting agents'
+    files and their three prompt files (``meeting_agents.templates``, with the same ``models``; decision 1401)."""
     files: dict[Path | str, str] = {WORKSPACE_FILE: workspace_text(copilot_folder), AGENT_FILE: AGENT, SORTER_FILE: SORTER}
     for name, text in SKILLS.items():
         files[SKILLS_DIR / name / SKILL_FILE] = text
     files[SORT_PROMPT_FILE] = sort_prompt(models)
+    files.update(meeting_agents.templates(models))
     return files
 
 
 def write(fs: SafeFS, data_root: Path, copilot_folder: str | None = None, *, models: Iterable[str] | None = None) -> list[str]:
-    """Write each of the nine files at the data root when it's missing or its text differs (an edit by hand is put back),
-    through ``agent_pack.ensure_templates``. ``copilot_folder`` is Settings' (decision 1201), and ``models`` its models
-    for the meeting agents (decision 1378). Returns the files written, as paths in the data root."""
+    """Write each of the sixteen files at the data root when it's missing or its text differs (an edit by hand is put
+    back), through ``agent_pack.ensure_templates``. ``copilot_folder`` is Settings' (decision 1201), and ``models`` its
+    models for the meeting agents (decisions 1370 and 1378). Returns the files written, as paths in the data root."""
     return agent_pack.ensure_templates(fs, data_root, templates(copilot_folder, models))
 
 
 def write_at_start(fs: SafeFS, data_root: Path, copilot_folder: str | None = None, *,
-                   models: Iterable[str] | None = None) -> int:
-    """At each start of the app (decision 1171): the guide, ``AGENTS.md``, and the nine files, each written when it's
-    missing or differs, the workspace with Settings' ``copilot_folder`` and the prompt file with its ``models``. Each is
-    guarded on its own: an ``OSError`` (a data root on a LAN drive that's gone, a file held open) logs a warning and the
-    start goes on, never stopped by it. The log has counts and the error's kind, no paths. Returns how many files were
-    written."""
+                   models: Iterable[str] | None = None, when: datetime | None = None) -> int:
+    """At each start of the app (decision 1171): the guide, ``AGENTS.md``, and the sixteen files, each written when it's
+    missing or differs, the workspace with Settings' ``copilot_folder`` and the prompt files and meeting agents' files
+    with its ``models``; then, since release 5.288 (decision 1401), the agent's folder's own fixed files of before it
+    retired, each as one line saying why (``agent_pack.retire_old_files``, at ``when``, now by default), so the first
+    start after the update leaves one window to open. Each is guarded on its own: an ``OSError`` (a data root on a LAN
+    drive that's gone, a file held open) logs a warning and the start goes on, never stopped by it. The log has counts
+    and the error's kind, no paths. Returns how many files were written or retired."""
     written = 0
     try:
         written += agent_guide.write(fs, data_root)
@@ -405,4 +435,12 @@ def write_at_start(fs: SafeFS, data_root: Path, copilot_folder: str | None = Non
     except OSError as e:
         log.warning("start: the agent's files weren't written (%s)", type(e).__name__)
     log.info("start: %d of the agents' files written", written)
-    return written
+    try:  # each file is guarded on its own in retire_old_files, which logs one that fails; this guards the rest
+        retired = len(agent_pack.retire_old_files(fs, data_root, when or datetime.now().replace(second=0, microsecond=0))
+                      .retired)
+    except OSError as e:
+        log.warning("start: the agent's folder's old files weren't retired (%s)", type(e).__name__)
+        return written
+    if retired:
+        log.info("start: %d of the agent's folder's old files retired", retired)
+    return written + retired
