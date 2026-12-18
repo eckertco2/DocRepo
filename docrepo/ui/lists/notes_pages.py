@@ -894,6 +894,11 @@ class NotesPages:
     def _notes_menu(self, which: str, pane: TaskPane | None = None) -> None:
         pane = pane or self.task_pane
         task_id, notes = pane.task_id, pane.notes
+        if which == "format_bar":  # Show the format bar (release 5.282, decision 1314): every window's, kept in Settings
+            from docrepo.ui import selection_bar
+
+            selection_bar.set_format_bar(self.ctx, pane.format_bar_action.isChecked())
+            return
         if not task_id:
             return
         if which in ("fold", "unfold"):

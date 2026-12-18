@@ -64,4 +64,5 @@ def _replace(c: CaptureWindow, text: str) -> None:
             cursor.setBlockFormat(bf)
         cursor.insertText(markup.to_plain(h[1] if h else line), QTextCharFormat())
     edit.style_headings()  # inside the edit block, so Ctrl+Z takes the look back with the words
+    edit.style_spacing()  # and each line's spacing, as a line typed has it (release 5.282)
     cursor.endEditBlock()

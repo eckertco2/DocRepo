@@ -18,6 +18,8 @@ from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.sample import load_sample  # noqa: E402
 from docrepo.save import CaptureDraft, save_capture  # noqa: E402
+from docrepo import nesting  # noqa: E402
+from docrepo.ui import notes_look  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
 
@@ -77,6 +79,42 @@ def test_meeting_notes_on_a_regular_meeting_start_from_its_topics_and_agenda(win
     assert w.content.value()[0] == ""
     w.content.redo()
     assert w.content.value()[0] == s.markup
+
+
+def unspaced(w) -> list[tuple[int, str]]:
+    """The lines without the notes' spacing (release 5.282, decision 1312): a heading's, or a line of text's."""
+    out, b = [], w.content.document().begin()
+    while b.isValid():
+        level = nesting.counted(b.blockFormat().headingLevel())
+        want = notes_look.heading_format(level, not b.previous().isValid()) if level else notes_look.text_format(w.content.font())
+        if not notes_look.same_spacing(b.blockFormat(), want):
+            out.append((b.blockNumber(), b.text()))
+        b = b.next()
+    return out
+
+
+def test_a_start_from_the_topics_has_the_notes_spacing_and_so_has_a_line_typed_in_it(window):
+    w = window
+    w.set_task(MEETING)
+    w.toggle_meeting()
+    assert w.content.document().blockCount() > 5 and unspaced(w) == []
+    w.content.insertPlainText("Quote C came in.")  # on the empty line under the first heading
+    w.content.textCursor().insertBlock()
+    w.content.insertPlainText("Due Friday.")
+    assert unspaced(w) == []
+
+
+def test_start_from_the_agenda_spaces_its_lines_as_one_step_of_ctrl_z(window):
+    w = window
+    w.set_task(MEETING)
+    w.content.set_value("Walkdown done.", True)
+    w.start_from_agenda()
+    assert w.content.plain().startswith("Walkdown done.\n\nAgenda: ") and unspaced(w) == []
+    w.content.undo()
+    assert w.content.plain() == "Walkdown done."
+    w.content.clear()
+    w.start_from_agenda()
+    assert unspaced(w) == []
 
 
 def test_the_untouched_start_follows_the_pick_and_meeting_notes_turned_off(window):

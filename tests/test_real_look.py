@@ -314,6 +314,45 @@ print(json.dumps([pane.viewport().width(), pane.widget().width(), browse.detail.
 
 
 @windows_only
+def test_the_notes_are_georgia_with_lines_one_and_a_half_times_the_type():
+    """Release 5.282 (decisions 1311 and 1312): on Windows' own platform, whose fonts are real, the notes page, the capture
+    window's text, its new task's title and All notes come out in Georgia at 11 pt (the title 14.5), the window's words in
+    Segoe UI; a wrapped line comes 1.45 times the type's pixel size under the one before, give or take a pixel."""
+    got = run_look(SAMPLE + """
+from PySide6.QtGui import QFontInfo
+from docrepo.ui.notes_edit import NotesEdit
+from docrepo.ui.task_pane import AllNotesView
+from docrepo.ui import tokens
+from docrepo.ui.style import page_css
+LONG = " ".join(["The seal on the second pump has been weeping since the walkdown on Monday."] * 4)
+notes = NotesEdit()
+notes.set_page(LONG)
+capture.show_capture(mode="new_task", content=LONG)
+view = AllNotesView()
+view.setFont(tokens.notes_font())
+view.document().setDefaultStyleSheet(page_css())
+view.setHtml(f'<p class="nl" style="margin-top: 0px">{LONG}</p>')
+out = {}
+for name, box in (("notes", notes), ("capture", capture.content), ("all", view)):
+    box.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    box.resize(360, 400)
+    box.show()
+    settle()
+    info = QFontInfo(box.font())
+    layout = box.document().begin().layout()
+    out[name] = [info.family(), box.font().pointSizeF(), info.pixelSize(), layout.lineAt(1).y() - layout.lineAt(0).y()]
+out["title"] = [QFontInfo(capture.title.font()).family(), capture.title.font().pointSizeF()]
+out["window"] = QFontInfo(browse.task_pane.title.font()).family()
+print(json.dumps(out))
+""", "windows")
+    for name in ("notes", "capture", "all"):
+        family, points, px, advance = got[name]
+        assert family == "Georgia" and points == 11, got
+        assert abs(advance - 1.45 * px) <= 1, got
+    assert got["title"] == ["Georgia", 14.5] and got["window"].startswith("Segoe UI"), got
+
+
+@windows_only
 def test_the_forms_fit_without_scrolling():
     """Edit task scrolled at 608 by 724, and New task by 401 px at the capture window's largest."""
     got = run_look(SAMPLE + """

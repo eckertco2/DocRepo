@@ -1630,13 +1630,16 @@ class Pages:
         it's on, whose own task a change line doesn't link to."""
         cls = "hitline" if hit else "nl"
         tight = "margin-top: 0px; margin-bottom: 0px"  # Qt takes a paragraph's margins from its style, not a class's
+        # A notes line's room under it is its class's since release 5.282 (decision 1312): the pages' CSS gives .nl the
+        # notes' 6 px and their line; a marked line keeps .hitline's none.
+        line = "margin-top: 0px" if cls == "nl" else tight
         if x.kind == "heading":
-            return f'<p class="anday">{esc(x.text)}</p>' if notes_page.day_of(x.text) else f'<p class="{cls}" style="{tight}"><b>{esc(x.text)}</b></p>'
+            return f'<p class="anday">{esc(x.text)}</p>' if notes_page.day_of(x.text) else f'<p class="{cls}" style="{line}"><b>{esc(x.text)}</b></p>'
         if x.kind == "task" and x.ref in self.m.tasks and not self.m.task(x.ref).discarded:  # its tile (decision 652)
             t = task_tile.tile(self.m, x.ref, self.today)
             inner = (f"{task_tile.circle_html(t)} {task_tile.title_html(t, lambda href, text: link(href, text, quiet='tl'))}"
                      f"{task_tile.extras_html(t)} &nbsp;{task_tile.marks_html(t)} {task_tile.days_html(t.days, block=False)}")
-            return f'<p class="{cls}" style="{tight}">{inner}</p>'
+            return f'<p class="{cls}" style="{line}">{inner}</p>'
         if x.kind in ("change", "set"):  # its words, then what it did, quietly (decisions 653 and 654)
             if self.quiet and x.kind == "set":  # release 5.201 (decision 894): no set line, and a change line's words alone
                 return ""
@@ -1645,10 +1648,10 @@ class Pages:
             if x.kind == "set":
                 return f'<p class="rel" style="{tight}">{words}{did}</p>'
             margin = f"; margin-left: {12 * (x.level - 1)}px" if x.level > 1 else ""
-            return f'<p class="{cls}" style="{tight}{margin}">{"• " if x.level else ""}{words}{did}</p>'
+            return f'<p class="{cls}" style="{line}{margin}">{"• " if x.level else ""}{words}{did}</p>'
         if x.kind in ("file", "task"):
             href = f"task:{x.ref}" if x.kind == "task" else f"doc:{x.ref}"
-            return f'<p class="{cls}" style="{tight}">{link(href, x.text)}</p>'
+            return f'<p class="{cls}" style="{line}">{link(href, x.text)}</p>'
         if x.kind in ("pointer", "lead"):  # release 5.143: where lines went, or came from, a link to that page
             pair = notes_page.pair_of(x.ref)
             words = ("↪ " if x.kind == "pointer" else "") + x.text
@@ -1656,19 +1659,19 @@ class Pages:
             return f'<p class="{"src" if x.kind == "lead" else cls}" style="{tight}">{inner}</p>'
         if x.kind in ("picture", "attachment"):
             words = f"Picture: {x.text}" if x.kind == "picture" else x.text
-            return f'<p class="{cls}" style="{tight}; margin-left: {12 * (x.level - 1)}px">• {link(f"doc:{x.ref}", words)}</p>'
+            return f'<p class="{cls}" style="{line}; margin-left: {12 * (x.level - 1)}px">• {link(f"doc:{x.ref}", words)}</p>'
         if x.kind == "row":
             if notes_page.is_separator(x.text):
                 return ""
             cells = " &nbsp;│&nbsp; ".join(markup.inline_html(c) for c in notes_page.cells_of(x.text))
-            return f'<p class="{cls}" style="{tight}">{cells}</p>'
+            return f'<p class="{cls}" style="{line}">{cells}</p>'
         text = x.text
         indent = len(text) - len(text.lstrip(" "))
         words = markup.to_line_html(text.lstrip(" ")) if text.strip() else "&nbsp;"
         also = (f' <span class="also">· also on {link(f"task:{also_on}", self.m.task(also_on).title, "", "also")}\'s page</span>'
                 if also_on and also_on in self.m.tasks else "")
         margin = f"; margin-left: {6 * indent}px" if indent else ""
-        return f'<p class="{cls}" style="{tight}{margin}">{words}{also}</p>'
+        return f'<p class="{cls}" style="{line}{margin}">{words}{also}</p>'
 
     def page_chip(self, page: str, here: str) -> str:
         """The page a block of All notes lives on, as a chip that opens it: "This task" for the page's own; a meeting's

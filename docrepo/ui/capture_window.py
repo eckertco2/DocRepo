@@ -45,7 +45,6 @@ from PySide6.QtGui import (
     QKeyEvent,
     QKeySequence,
     QShortcut,
-    QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
 )
@@ -111,7 +110,7 @@ from docrepo.save import (
 )
 from docrepo.schedule import is_open, length_of, start_of, week_of
 from docrepo.tasks import KeyDateRow, hours_values, stated
-from docrepo.ui import capture_facts, confirm, text_pictures, tile_edit, tokens
+from docrepo.ui import capture_facts, confirm, notes_look, selection_bar, text_pictures, tile_edit, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
@@ -204,8 +203,13 @@ DRAFT_NOTE = "The draft saves itself every 30 seconds."
 #: 300 ms, so that it isn't read in the middle of a word (release 5.52).
 ITEMS_WAIT_MS = 500
 #: The content text's placeholder: what to type, while the box is empty (decision 7).
-CONTENT_PLACEHOLDER = "Type a note. @name makes a task, #task files it on a task, ** says what a line is or fills a field: type ** for the list."
-MEETING_PLACEHOLDER = "Discussion or meeting notes. @name makes a task, #task files a line on a task, ** says what a line is: type ** for the list."
+#: The text's placeholder, in a note and in meeting notes alike (release 5.282, decision 1315, board A): the operators' help is
+#: the content text's ⓘ, F1 and the ** list.
+CONTENT_PLACEHOLDER = "Write here"
+MEETING_PLACEHOLDER = CONTENT_PLACEHOLDER
+#: The new task's title (release 5.282, decision 1315): a line of the notes' type with no box, the notes' size plus 3.5.
+TITLE_PLACEHOLDER = "Name the new task"
+TITLE_POINTS = 3.5
 #: The items' and the agenda's column, beside the content text.
 SIDE_WIDTH = 300
 #: The top line's Agenda: narrow while it's empty and hasn't the keyboard, as wide as before (220) once it has either
@@ -354,22 +358,34 @@ class ContentEdit(RichEdit):
     #: order has it; the pinned window's box keeps Qt's own.
     backtab_leaves = False
 
+    #: The most room the window has for it (release 5.282), set by the capture window's ``_fit`` once its words are more
+    #: than the window can show, so the text scrolls itself and keeps its caret in view; None while they fit.
+    most: int | None = None
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         # Its size follows its words (release 5.268, decision 1306): the layout asks again whenever the text's height changes.
         self.document().documentLayout().documentSizeChanged.connect(lambda _size: self.updateGeometry())
 
     def least_height(self) -> int:
-        """Room for ``TEXT_LINES`` lines of its font, with its margins: its height when the window opens."""
+        """Room for ``TEXT_LINES`` lines of its font, with its margins: its height when the window opens. A line is the notes'
+        line since release 5.282 (decision 1312), 1.45 times the type."""
         frame = 2 * self.frameWidth() + self.contentsMargins().top() + self.contentsMargins().bottom()
-        return int(self.fontMetrics().lineSpacing() * TEXT_LINES + 2 * self.document().documentMargin()) + frame
+        line = max(self.fontMetrics().lineSpacing(), notes_look.line_height(self.font()))
+        return int(line * TEXT_LINES + 2 * self.document().documentMargin()) + frame
+
+    def words_height(self) -> int:
+        """As tall as its words (release 5.268, decision 1306), and at least ``TEXT_LINES`` lines."""
+        frame = 2 * self.frameWidth() + self.contentsMargins().top() + self.contentsMargins().bottom()
+        return max(self.least_height(), int(self.document().size().height()) + frame)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt's name
-        """As tall as its words (release 5.268, decision 1306), and at least ``TEXT_LINES`` lines: the window's ``_fit``
-        follows it, so the window grows and shrinks with the text, keeping its top, until the text scrolls."""
-        base = super().sizeHint()
-        frame = 2 * self.frameWidth() + self.contentsMargins().top() + self.contentsMargins().bottom()
-        return QSize(base.width(), max(self.least_height(), int(self.document().size().height()) + frame))
+        """As tall as its words (``words_height``), the window's ``_fit`` following it, so the window grows and shrinks with
+        the text, keeping its top; then the text scrolls, held to ``most``."""
+        h = self.words_height()
+        if self.most is not None:
+            h = min(h, max(self.least_height(), self.most))
+        return QSize(super().sizeHint().width(), h)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt's name
         if kind := note_drag("enter", event.mimeData(), self.take_links):
@@ -927,11 +943,26 @@ class CaptureWindow(QWidget):
         lc.setSpacing(8)
         self.main_layout.addWidget(left, 8)
         b.addWidget(self.main)
-        self.title = QLineEdit()
-        self.title.setPlaceholderText("Taken from the content text if you leave it empty")
+        # The new task's title (release 5.282, the design workspace's docs/mods/notes-tasks-plan.md, decision 1315; board
+        # A): a line over the text with no box and no label, in the notes' type, semibold; Show hints keeps its ⓘ.
+        self.title = QLineEdit(objectName="newTitle")
+        self.title.setFont(tokens.notes_font(tokens.NOTES + TITLE_POINTS, semibold=True))
+        self.title.setPlaceholderText(TITLE_PLACEHOLDER)
+        self.title.setAccessibleName("Title")
+        self.title.setToolTip("The new task's title. Left empty, Save takes it from the content text's first sentence.")
         self.title.textEdited.connect(lambda: self._touch("new.title", self.title))
         self.title.textChanged.connect(lambda _: self._apply_same_all())  # empty descriptions name the new task
-        self.title_field = field("Title", self.title, "title")
+        self.title_field = QWidget(objectName="newTitleField")
+        tf = QVBoxLayout(self.title_field)
+        tf.setContentsMargins(0, 0, 0, 0)
+        tf.setSpacing(4)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(6)
+        title_row.addWidget(self.title, 1)
+        title_note = QLabel()
+        title_row.addWidget(InfoButton("title", title_note))
+        tf.addLayout(title_row)
+        tf.addWidget(title_note)
         lc.addWidget(self.title_field)
         self.content = ContentEdit()
         self.content.takes_pictures = True  # a picture pasted becomes the capture's file (release 5.27, decision 129)
@@ -956,17 +987,23 @@ class CaptureWindow(QWidget):
         self.content.other_list_open = lambda: self.ref_popup.isVisible()
         self.content.link_pasted = self._paste_link
         self.highlighter = OperatorHighlighter(self.content.document())
+        self.content.use_selection_bar()  # the bar over the words selected (release 5.282, decision 1314)
         self.format_bar = FormatBar(self.content)
         for key, keys in FORMAT_KEYS.items():
             self.keytips.add(self.format_bar.buttons[key], keys, ctrl=True)
-        editor = QFrame(objectName="editor")  # one outlined box: the formatting toolbar along its top, then the text
+        # The text on the window's ground (release 5.282, decision 1315, board A): the editor's edge and ground went, so its
+        # words start at the top line's left edge; the format bar along its top only with Show the format bar.
+        editor = QFrame(objectName="editor")
+        editor.setProperty("bare", True)
         el = QVBoxLayout(editor)
-        el.setContentsMargins(1, 1, 1, 1)
+        el.setContentsMargins(0, 0, 0, 0)
         el.setSpacing(0)
-        self.format_bar.layout().setContentsMargins(4, 2, 4, 2)
+        self.format_bar.layout().setContentsMargins(0, 0, 0, 4)
         el.addWidget(self.format_bar)
         el.addWidget(self.content, 1)
         self.format_bar.show_on_use(editor)
+        self.editor = editor
+        selection_bar.follow(self, self.format_bar.set_fixed)
         # In Discussions and meetings, Notes, Summary and Transcript tabs over it (release 5.170, decision 795).
         self.tabs = MeetingTabs(editor)
         # The tabs' other pages don't size the text's place (release 5.268, decision 1306): it's as tall as the notes' words.
@@ -1192,6 +1229,9 @@ class CaptureWindow(QWidget):
         hints = menu.addAction("Show hints", lambda: self._set_hints(not LOOK.hints))
         hints.setCheckable(True)
         hints.setChecked(LOOK.hints)
+        bar = menu.addAction("Show the format bar", lambda: self._set_format_bar(not selection_bar.fixed_bars()))  # 5.282
+        bar.setCheckable(True)
+        bar.setChecked(selection_bar.fixed_bars())
         menu.addAction(icon("search"), "Command palette\tCtrl+K", self.open_palette)
         menu.addAction(icon("keyboard"), "Keys\tF1", self.show_keys)
         menu.addAction(icon("feedback"), "Mods log", lambda: self.show_mods(True))
@@ -1222,6 +1262,8 @@ class CaptureWindow(QWidget):
                 Command("", RECENT_CAPTURES, lambda: self.ctx.open_recent()),  # release 5.158, decision 723
                 Command("", GLOSSARY_LOOKUP, lambda: self.ctx.open_lookup()),  # release 5.172, decision 808
                 Command("", "Hide hints" if LOOK.hints else "Show hints", lambda: self._set_hints(not LOOK.hints)),
+                Command("", "Hide the format bar" if selection_bar.fixed_bars() else "Show the format bar",
+                        lambda: self._set_format_bar(not selection_bar.fixed_bars())),  # release 5.282
                 Command("", "Keys", self.show_keys, "F1"),
                 Command("", "Mods log", lambda: self.show_mods(True)),
                 Command("", "Close the window (anything unsaved goes to Drafts)", self.hide, "Esc"),
@@ -1235,6 +1277,10 @@ class CaptureWindow(QWidget):
             return
         self._palette = CommandPalette(self, self.palette_commands())
         self._palette.open_over(self)
+
+    def _set_format_bar(self, on: bool) -> None:
+        """Show the format bar, from More (release 5.282, decision 1314): at once in every window, and kept in Settings."""
+        selection_bar.set_format_bar(self.ctx, on)
 
     def _set_hints(self, on: bool) -> None:
         """Show hints, from More: at once, and kept in Settings."""
@@ -1718,9 +1764,40 @@ class CaptureWindow(QWidget):
 
     def _fitting_height(self, area) -> int:
         """The window fits its content, up to most of the screen: since release 5.268 (decision 1306) the text's words too,
-        as the content text's height follows them."""
-        inner = self.scroll.widget().sizeHint().height() + self._footer.sizeHint().height() + 4
-        return min(int(area.height() * 0.88), max(self.least_height(), inner))
+        as the content text's height follows them. Then the text scrolls: since release 5.282 the content text is held to
+        the room the window has left (``ContentEdit.most``), so it scrolls itself and keeps its caret in view, where the
+        window's page used to scroll instead, leaving the caret below it."""
+        top = int(area.height() * 0.88)
+        inner = self._inner_height()
+        text = self.content
+        room = top - inner
+        if text.most is not None or room < 0:
+            most = text.sizeHint().height() + room
+            most = None if most >= text.words_height() else most
+            if most != text.most:
+                text.most = most
+                text.updateGeometry()
+                inner = self._inner_height()
+        return min(top, max(self.least_height(), inner))
+
+    def _inner_height(self) -> int:
+        """The height the window's page and foot ask for, its layouts up to date."""
+        self._settle_layouts()
+        return self.scroll.widget().sizeHint().height() + self._footer.sizeHint().height() + 4
+
+    def _settle_layouts(self) -> None:
+        """The layouts from the text's frame up to the scroll area's page brought up to date, the innermost first, so the
+        window measures the text's height as it is. Since release 5.282 the text takes the notes' spacing line by line as
+        it's set (a draft, a capture's words), and its new height was found reaching the page (through the frame, the
+        meeting's tabs and the columns) only on later turns of the event loop, after the window had measured."""
+        page = self.scroll.widget()
+        w = self.content.parentWidget()
+        while w is not None:
+            if w.layout() is not None:
+                w.layout().activate()
+            if w is page:
+                break
+            w = w.parentWidget()
 
     def least_height(self) -> int:
         """The window's least height (release 5.268, decision 1306, in place of 380 px): the top line, ``TEXT_LINES`` lines
@@ -1766,6 +1843,9 @@ class CaptureWindow(QWidget):
 
     def _set_expanded(self, on: bool) -> None:
         self.expanded = on
+        if on and self.content.most is not None:  # expanded, the text isn't held to the usual window's room
+            self.content.most = None
+            self.content.updateGeometry()
         self.lower.setVisible(not self.expanded)
         self.content.setMinimumHeight(360 if self.expanded else 140)
         self.expand_button.setIcon(icon("collapse" if self.expanded else "expand"))
@@ -1903,12 +1983,16 @@ class CaptureWindow(QWidget):
             return
         cursor = self.content.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.beginEditBlock()  # one step of Ctrl+Z, the lines' spacing with them
+        first = cursor.blockNumber()
         if self.content.toPlainText().strip():
-            cursor.insertBlock(QTextBlockFormat(), QTextCharFormat())
-            cursor.insertBlock(QTextBlockFormat(), QTextCharFormat())
+            cursor.insertBlock(self.content.fresh_block(), QTextCharFormat())
+            cursor.insertBlock(self.content.fresh_block(), QTextCharFormat())
         elif cursor.block().textList() is not None:
             self.content.leave_list(cursor.block())
         cursor.insertText("\n\n".join(add) + "\n")
+        self.content.style_spacing(first)  # each line spaced as a line typed is (release 5.282)
+        cursor.endEditBlock()
         self.content.setTextCursor(cursor)
         self.content.setFocus()
         self.read_items()
