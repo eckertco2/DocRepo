@@ -4,7 +4,7 @@ batches, ``Views\\Unfiled emails\\Batch <NN>.md`` (the sorter in batches; ``docs
 decisions 1350 and 1351). No Qt.
 
 The sorter agent, DocRepo sorter (``docrepo.agent_files``, decision 1199), reads this page's count line first when the owner
-types ``/email-sort`` in VS Code, then its batches one at a time, writing a sort file for each that ``docrepo.sort_file``
+types ``/email-sort`` (since release 5.285 ``/sort-email``) in VS Code, then its batches one at a time, writing a sort file for each that ``docrepo.sort_file``
 checks. An **unfiled email** is a capture ``Model.is_unfiled`` says is unfiled (no task, no agenda item, not discarded)
 with an email in ``capture_emails``: one captured by Add selected Outlook email, a drag from Outlook or a ``.msg``
 dropped, and saved with no task. A capture from before release 5.74, with no email rows, isn't one.
@@ -24,7 +24,8 @@ emails leave the list, and new email fills the last batch, then the batches afte
 file was found in the hour before (``STEADY``) are they numbered again from Batch 01, newest first. The list's count
 line names the batches there are. Each email in a batch has its capture's ID and its ``capture.md``'s path, when
 it was sent, who sent it and its subject, its conversation's tasks (a closed one with the day it closed), its
-attachments' names, "Old" when it was sent more than 30 days before the page was written (``OLD_DAYS``), and its
+attachments' names, "Old" when it was sent more than 30 days before the page was written (``OLD_DAYS``; since release
+5.285, decision 1373, by its newest email, ``age_of``), and its
 own words (``email_conversations.own_words``, the quoted history cut) up to ``WORDS_CHARS`` characters, so a batch is one
 read. A batch no longer needed is rewritten as one line saying so (``agent_pack.retire``), never deleted.
 
@@ -409,9 +410,19 @@ def _day(value: str) -> date | None:
         return None
 
 
+def age_of(c: Capture) -> str:
+    """When an email capture's age is counted from (release 5.285, decision 1373), "YYYY-MM-DD HH:MM": its newest email's
+    sent time (``follow.newest_sent``); when one of its emails has no sent time, when the capture was saved. The list's
+    order and the sent time each row and batch shows stay its first email's (``sent_of``)."""
+    from docrepo.follow import newest_sent  # follow imports this module
+
+    return (newest_sent(c) or c.saved)[:16]
+
+
 def is_old(c: Capture, today: date) -> bool:
-    """Whether an email was sent (``sent_of``) more than ``OLD_DAYS`` days before ``today`` (decision 1356)."""
-    sent = _day(sent_of(c))
+    """Whether an email capture is old (decision 1356): its newest email sent (``age_of``, since release 5.285's decision
+    1373) more than ``OLD_DAYS`` days before ``today``."""
+    sent = _day(age_of(c))
     return sent is not None and (today - sent).days > OLD_DAYS
 
 

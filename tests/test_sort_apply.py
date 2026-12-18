@@ -471,6 +471,49 @@ def test_a_sure_filing_onto_a_task_closed_after_the_email_is_made_at_once(world)
     assert Model(conn).captures[other].filed_to == SEAL_ORDER
 
 
+def test_a_sure_filing_onto_a_closed_task_goes_by_the_newest_email(world):
+    """Release 5.285 (decision 1373): a capture whose first email came before the spare seal order closed (28 Sep) and
+    its newest after isn't filed there, sure or not: it waits, dropped as not-open; with both before, it's filed at once."""
+    conn, root, fs, settings, folder, made = world
+    after = capture(world[:3], email("Seal PO", "Tyler Nguyen", "The seal PO number is in the system.", sent=datetime(2026, 9, 26, 9, 0)),
+                    email("RE: Seal PO", "Tyler Nguyen", "The seal invoice is paid.", sent=datetime(2026, 10, 2, 9, 0)))
+    both = capture(world[:3], email("Seal PO", "Tyler Nguyen", "The seal PO number is in the system.", sent=datetime(2026, 9, 25, 9, 0)),
+                   email("RE: Seal PO", "Tyler Nguyen", "The seal came in this morning.", sent=datetime(2026, 9, 28, 8, 0)))
+    text = sort_text(made, emails=[
+        {"capture": after, "task": SEAL_ORDER, "confidence": "sure", "reason": "The seal order", "quote": "seal PO number"},
+        {"capture": both, "task": SEAL_ORDER, "confidence": "sure", "reason": "The seal order", "quote": "seal PO number"}],
+        decisions=[], tasks=[])
+    [f] = found(world, text)
+    items = {x.key: x for x in sort_apply.items_of(conn, f.sort)}
+    assert (items[("email", 0)].dropped, items[("email", 0)].state) == ("not-open", "waiting")
+    m = Model(conn)
+    assert m.captures[after].filed_to is None and m.captures[both].filed_to == SEAL_ORDER and m.task(SEAL_ORDER).state == "Closed"
+
+
+def test_a_decision_on_a_closed_task_is_made_there_and_the_task_stays_closed(world):
+    """Release 5.285 (decision 1374): a decision the check kept on a closed task, its email sent before the task closed,
+    waits for the owner's yes; Make makes it on that task, which stays Closed, and the decision register lists it."""
+    conn, root, fs, settings, folder, made = world
+    early = capture(world[:3], email("Seal PO", "Tyler Nguyen", "We agreed to order the spare seal from the usual supplier.",
+                                     sent=datetime(2026, 9, 25, 9, 0)))
+    text = sort_text(made, emails=[
+        {"capture": early, "task": SEAL_ORDER, "confidence": "sure", "reason": "The seal order", "quote": "order the spare seal"}],
+        decisions=[{"capture": early, "task": SEAL_ORDER, "decision": "Order the spare seal from the usual supplier", "by": "",
+                    "quote": "We agreed to order the spare seal from the usual supplier."}], tasks=[])
+    [f] = found(world, text)
+    items = {x.key: x for x in sort_apply.items_of(conn, f.sort)}
+    assert items[("decision", 0)].state == "waiting" and items[("decision", 0)].dropped is None
+    closed = Model(conn).task(SEAL_ORDER).closed
+    out = sort_apply.make(conn, root, fs, settings, f.sort, choices(conn, f.sort), LATER)
+    assert out.message == "Made 1 decision."
+    m = Model(conn)
+    assert (m.task(SEAL_ORDER).state, m.task(SEAL_ORDER).closed) == ("Closed", closed)
+    dec = m.captures[sort_apply.get_item(conn, f.sort, "decision", 0).made]
+    assert dec.item == "decision" and SEAL_ORDER in m.capture_tasks(dec)
+    [listed] = [d for d in decisions.of_tasks(m, [SEAL_ORDER], lambda cid: captures.read_content(root, m.captures[cid])) if d.capture == dec.id]
+    assert listed.words == "Order the spare seal from the usual supplier"
+
+
 # ---- the batch Undo (decisions 1218 and 1219) ----
 def attachment_email(sample_root) -> str:
     """An unfiled email with an attachment, saved as a capture: its attachment kept in the capture's folder."""

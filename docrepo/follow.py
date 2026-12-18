@@ -12,7 +12,10 @@ the sorter, as a closed thread taken up again may be new work; and one with no s
 - **An email as it's pulled** (``intake.sure_task``): the email's own sent time decides a closed task.
 - **An unfiled email capture** (``follow_task``): every one of its emails must be known by a filing, all of them on the
   same one task; an email known by none keeps the capture where it is (the builder's call). For a closed task the
-  capture's **newest** email decides: its sent day on or before the closing day, and every email with a sent time.
+  capture's **newest** email decides: its sent day on or before the closing day, and every email with a sent time
+  (``newest_sent``). Since release 5.285 (the design workspace's ``docs/mods/memos-2026-12-16-plan.md``, decision 1373)
+  the sort file's check judges a closed task and Old by the same newest email (``sort_file.takes``,
+  ``unfiled_page.age_of``).
 
 **The sweep** (decision 1348): ``followers`` lists every unfiled email capture (``unfiled_page.unfiled_emails``) the rule
 places, leaving out any capture with a ``follows`` row, undone or not, so none is followed twice. The app runs it from the
@@ -134,10 +137,18 @@ def sure_task(model: Model, email: EmailItem) -> str | None:
     return k.task if by_date(model.tasks[k.task], email.sent) else None
 
 
+def newest_sent(c: Capture | None) -> str:
+    """When a capture's newest email was sent, as kept ("YYYY-MM-DD HH:MM"); "" when it has no email, or any of its emails
+    has no sent time, so it never goes onto a closed task by date (decisions 1347 and 1373)."""
+    if c is None or not c.emails or any(not e.sent for e in c.emails):
+        return ""
+    return max(e.sent for e in c.emails)
+
+
 def follow_task(m: Model, c: Capture) -> Follow | None:
     """Where an unfiled email capture follows its conversation (decision 1347), or None. Every one of its emails must be
     known by filings on one and the same task, which isn't discarded; onto a closed task only when its newest email was
-    sent on or before the day it closed."""
+    sent on or before the day it closed (``newest_sent``)."""
     found: list[tuple[str, int, Known]] = []
     for e in c.emails:
         k = known(m, e)
@@ -147,7 +158,7 @@ def follow_task(m: Model, c: Capture) -> Follow | None:
     if not found or len({k.task for *_, k in found}) != 1:
         return None
     task = m.tasks[found[0][2].task]
-    sent = "" if any(not s for s, *_ in found) else max(s for s, *_ in found)
+    sent = newest_sent(c)
     if not by_date(task, sent):
         return None
     lead = max(found, key=lambda x: (x[0], x[1]))[2]  # how its newest email was known

@@ -225,6 +225,30 @@ def test_a_closed_task_says_the_day_it_closed_and_old_email_is_marked(sample_roo
     assert f"{SEAL_ORDER} Order spare mechanical seal (closed)" in page(conn)  # the list keeps its word
 
 
+def test_the_newest_email_decides_old_and_the_first_still_orders_and_shows(sample_root):
+    """Release 5.285 (decision 1373): a capture whose first email was sent 40 days back and its newest 5 days back isn't
+    old, so its batch has no Old mark; the list's order and the sent time it shows stay the first email's. With an email
+    that has no sent time, its age is counted from when it was saved."""
+    conn, root, fs = sample_root
+    thread = capture(sample_root, email("Pump survey", "Rob Lee", "The pump survey is attached.", sent=datetime(2026, 8, 29, 9, 0)),
+                     email("RE: Pump survey", "Rob Lee", "Notes from the survey.", sent=datetime(2026, 10, 3, 9, 0)))
+    old = capture(sample_root, email("Pump survey photos", "Rob Lee", "Photos from the survey.", sent=datetime(2026, 8, 30, 9, 0)))
+    m = Model(conn)
+    c = m.captures[thread]
+    assert (unfiled_page.sent_of(c), unfiled_page.age_of(c)) == ("2026-08-29 09:00", "2026-10-03 09:00")
+    assert not unfiled_page.is_old(c, TODAY) and unfiled_page.is_old(m.captures[old], TODAY)
+    assert [x.id for x in unfiled_page.unfiled_emails(m)] == [thread, old]  # by the first email: 29 Aug before 30 Aug
+    assert [r[1] for r in rows(page(conn))] == ["2026-08-29 09:00", "2026-08-30 09:00"]  # the first's time shown
+    unfiled_page.write(Pages(m, TODAY, NOW), root, fs)
+    text = batch(root, 1)
+    assert "Old:" not in text.split(f". {thread}\n", 1)[1].split("\n## ", 1)[0]
+    assert "- Old: place it and take its decisions only" in text.split(f". {old}\n", 1)[1].split("\n## ", 1)[0]
+    conn.execute("UPDATE capture_emails SET sent = '' WHERE capture = ?", (thread,))
+    c = Model(conn).captures[thread]
+    assert unfiled_page.age_of(c) == c.saved[:16] == "2026-10-03 09:05"  # no sent time: when it was saved
+    assert not unfiled_page.is_old(c, TODAY)
+
+
 def test_long_words_are_cut_at_a_word_and_several_emails_each_said(sample_root):
     conn, root, fs = sample_root
     long_body = " ".join(f"word{i}" for i in range(400))

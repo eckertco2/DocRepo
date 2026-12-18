@@ -19,6 +19,9 @@ Since release 5.263 (the design workspace's ``docs/mods/email-intake-plan.md``, 
 
 Since release 5.281 (the sorter in batches; the design workspace's ``docs/mods/memos-2026-12-16-plan.md``, decision 1357)
 its table names the list's batches too, ``Views\\Unfiled emails\\Batch <NN>.md``.
+
+Since release 5.285 (the same plan's section 3.9, decision 1378) its row for DocRepo's fixed files names
+``.github\\prompts\\`` too, where the sorter's prompt file is (``agent_files.SORT_PROMPT_FILE``).
 """
 from __future__ import annotations
 
@@ -66,7 +69,7 @@ DocRepo, a desktop app, wrote this folder from its own database. It holds one pe
 | `Views\Tagged labels.md`, `Views\Glossaries\`, `Views\Stock headings.md` | Tags and the other ways they're written, the owner's glossaries, and what belongs under each stock heading in the notes |
 | `Config\vocabulary.md` | The owner's table of terms and names, and how they're heard |
 | `System\Agent\`, `Consultants\` | Packs and agents DocRepo makes for its own jobs, each with its own rules |
-| `DocRepo.code-workspace`, `.github\agents\`, `.github\skills\` | The workspace VS Code opens on this folder, the reader and sorter agents and their skills: DocRepo's fixed files, not data to cite |
+| `DocRepo.code-workspace`, `.github\agents\`, `.github\skills\`, `.github\prompts\` | The workspace VS Code opens on this folder, the reader and sorter agents, their skills and the sorter's prompt: DocRepo's fixed files, not data to cite |
 
 Don't read `System\docs.db`, `System\logs\` or `Config\settings.json`: they're DocRepo's own.
 

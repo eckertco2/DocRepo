@@ -490,3 +490,36 @@ def test_a_proposal_onto_a_closed_task_says_so_and_enter_files_it(world):
     assert sort_apply.get_item(world.conn, f.sort, "email", 0).state == "accepted"
     m = world.ctx.model()
     assert m.captures[world.made.seals].filed_to == INSTALLATION and m.task(INSTALLATION).state == "Closed"
+
+
+def test_a_decision_on_a_closed_task_says_so_and_one_dropped_says_why(world):
+    """Release 5.285 (decision 1374): a decision kept on a closed task, its email sent before the task closed, has
+    "(closed)" after the task's title in its grey line, as an email's proposal has; one dropped because the task closed
+    before its email was sent says that under THE CHECK DROPPED."""
+    world.conn.execute("UPDATE tasks SET state = 'Closed', closed = '2026-10-07' WHERE id = ?", (INSTALLATION,))
+    world.conn.commit()
+    text = sort_text(world.made, emails=[
+        {"capture": world.made.seals, "task": INSTALLATION, "confidence": "likely", "reason": "The install",
+         "quote": "the replacement seals ship Thursday"},
+        {"capture": world.made.crane, "task": RIGGING, "confidence": "likely", "reason": "The crane", "quote": "the crane is booked for Tuesday"}],
+        decisions=[{"capture": world.made.seals, "task": INSTALLATION, "decision": "Run on the old seals until Thursday", "by": "Priya",
+                    "quote": "Let's keep running on the old seals until Thursday."},
+                   {"capture": world.made.crane, "task": SEAL_ORDER, "decision": "Crane booked for Tuesday", "by": "",
+                    "quote": "the crane is booked for Tuesday"}], tasks=[])
+    f = found(world, text)
+    m = world.ctx.model()
+    kept = sort_apply.get_item(world.conn, f.sort, "decision", 0)
+    title = m.task(INSTALLATION).title
+    assert (kept.state, kept.dropped) == ("waiting", None)
+    line = sort_review.decision_line(m, kept, INSTALLATION, True)
+    assert line.startswith(f"by Priya Shah · on {title} (closed) · from ")
+    assert f"on {m.task(RIGGING).title} ·" in sort_review.decision_line(m, kept, RIGGING, False)  # an open task: no mark
+    review = review_open(world)
+    review.tabs.setCurrentIndex(1)
+    assert any(f"on {title} (closed)" in t for t in texts(review.body))
+    gone = sort_apply.get_item(world.conn, f.sort, "decision", 1)
+    assert (gone.state, gone.dropped) == ("dropped", "not-open")
+    found_items = sort_apply.items_of(world.conn, f.sort)
+    assert sort_review.dropped_line(m, found_items) == (
+        f"The check dropped 1 decision on the other tab too: the task it named, {m.task(SEAL_ORDER).title}, closed before the "
+        "email was sent.")

@@ -88,6 +88,18 @@ def test_onto_a_closed_task_the_newest_email_decides_and_no_sent_time_never_foll
     assert first not in found(conn)  # filed, so not on the list at all
 
 
+def test_newest_sent_is_the_newest_emails_time_and_none_when_any_has_none(sample_root):
+    """Release 5.285 (decision 1373): ``newest_sent``, which the sort's check judges a closed task by too."""
+    conn = sample_root[0]
+    both = capture(sample_root, mail("RE: Seal order", G4, "<n1@example.com>", datetime(2026, 9, 30, 8, 0), replies=2),
+                   mail("RE: Seal order", G4, "<n2@example.com>", datetime(2026, 9, 27, 10, 0), replies=1))
+    m = Model(conn)
+    assert follow.newest_sent(m.captures[both]) == "2026-09-30 08:00"  # the newest, whatever its place in the capture
+    assert follow.newest_sent(None) == ""
+    conn.execute("UPDATE capture_emails SET sent = '' WHERE capture = ? AND pos = 1", (both,))
+    assert follow.newest_sent(Model(conn).captures[both]) == ""  # one with no sent time: none
+
+
 def test_a_conversation_on_two_tasks_or_a_discarded_one_isnt_followed(sample_root):
     conn = sample_root[0]
     made = make(sample_root)

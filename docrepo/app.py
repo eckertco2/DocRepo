@@ -668,7 +668,8 @@ def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -
         return 1
     prompts.write_defaults(fs, data_root)
     # AGENTS.md and the agent's files at each start, never stopping it (5.261), the workspace with Copilot's folder (5.263)
-    agent_files.write_at_start(fs, data_root, settings.copilot_folder)
+    # and the sorter's prompt file with the first of the meeting agents' models (5.285)
+    agent_files.write_at_start(fs, data_root, settings.copilot_folder, models=settings.meeting_agents_models)
     ctx = AppContext(conn, data_root, fs, settings)
     if not QSystemTrayIcon.isSystemTrayAvailable():
         log.warning("no system tray; the capture window opens with the hotkey only")
