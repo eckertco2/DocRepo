@@ -40,6 +40,9 @@ def test_the_windows():
     assert window("last", TODAY) == (date(2026, 9, 28), date(2026, 10, 4))
     assert window("7d", TODAY) == (date(2026, 10, 2), TODAY)
     assert window("range", TODAY, date(2026, 10, 7), date(2026, 10, 1)) == (date(2026, 10, 1), date(2026, 10, 7))
+    # Since the last report (release 5.294, decision 1445): the day after the last progress report kept, to today
+    assert window("since", TODAY, last_report=date(2026, 10, 1)) == (date(2026, 10, 2), TODAY)
+    assert window("since", TODAY) == window("week", TODAY)  # none kept: This week
 
 
 def test_what_this_week_shows(conn):

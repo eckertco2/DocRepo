@@ -201,7 +201,7 @@ def test_done_says_what_the_review_did_and_plans_next_week(browse, ctx, clock):
     assert step(browse) == "done"
     texts = [i.data(0, HTML_ROLE) for i in browse.tree.items()]
     assert any("Reviewed 1." in t for t in texts) and any("since you started it at 09:00" in t for t in texts)
-    assert bar(browse) == ["Back", "Plan next week"]
+    assert bar(browse) == ["Back", "Plan next week", "Make this week's report"]  # the report since release 5.294 (decision 1443)
     s = review_list.session(browse)
     assert s.finished == "2026-10-09 09:20:00"
     browse.set_view("today")

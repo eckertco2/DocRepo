@@ -591,6 +591,36 @@ def plain_email() -> None:
     log.info("Outlook: opened a new email, for no task")
 
 
+def filled_email(subject: str, words: str) -> str:
+    """A new email with its Subject and words filled, for no task (release 5.294, the design workspace's
+    ``docs/mods/reports-handover-plan.md``, decision 1446: a progress report that isn't one task's): made, its Subject
+    written, shown, and the words put before what Outlook wrote, its signature, as Ask for an update's are
+    (``put_words_first``). Nothing else is written on it; it's never saved, given no conversation index and kept nowhere,
+    so it isn't a T-mail. Returns how the words went in, or "" when Outlook took none, for the owner to paste. A
+    ``Display`` Outlook refuses closes it unsaved. It never starts Outlook, and DocRepo never sends it."""
+    app, _how = connect()
+    try:
+        item = app.CreateItem(OL_MAIL_ITEM)  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("making a new email (CreateItem)", e)
+        raise OutlookError(f"Outlook didn't make a new email ({detail}).", "making a new email", detail) from e
+    try:
+        item.Subject = subject
+    except Exception as e:  # noqa: BLE001 - the owner fills it in
+        record_problem("filling the new email's Subject", e)
+    allow_outlook("New email")
+    try:
+        item.Display()
+    except Exception as e:  # noqa: BLE001
+        detail = record_problem("opening the new email (Display)", e)
+        _close_unsaved(item)
+        raise OutlookError(f"Outlook didn't open the new email ({detail}).", "opening the new email", detail) from e
+    placed = put_words_first(item, words)
+    to_front(lambda: item.GetInspector, "New email")
+    log.info("Outlook: opened a new email with its words, for no task, the words %s", f"in by the {placed}" if placed else "not in")
+    return placed
+
+
 def new_invite(subject: str) -> None:
     """A new Outlook meeting request for the owner to fill in and send (decisions 1149 and 1151): an appointment made a
     meeting (``MeetingStatus``, Microsoft's own way), its subject the task's title, or none for no task. DocRepo writes
@@ -670,12 +700,15 @@ def put_words_first(item: object, words: str) -> str:
     return ""
 
 
-def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str) -> AskOpened:
+def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what: str = "Ask for an update") -> AskOpened:
     """Ask for an update: a new email with To, Subject and the words filled in, opened for the owner to change and send
     (decisions 482 to 486). Outlook writes the owner's signature when it shows a new email, so DocRepo shows it first and
     then puts the words before what Outlook wrote. Then it's tagged by its conversation as New T-mail's is: the index
     Outlook gives, else the one it has once saved to Drafts, else one DocRepo writes (KB decision 39). Filling To,
-    Subject and the body only writes fields; DocRepo reads no address and never sends one."""
+    Subject and the body only writes fields; DocRepo reads no address and never sends one.
+
+    Since release 5.294 (decision 1446) a progress report on one task comes this way too, with no To and ``what`` its
+    name for the log and the foreground: Subject and words only."""
     from docrepo import conversations
 
     app, _how = connect()
@@ -692,7 +725,7 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str) -> As
             to_filled = True
     except Exception as e:  # noqa: BLE001 - the owner fills what's missing
         record_problem("filling the new email's To and Subject", e)
-    allow_outlook("Ask for an update")
+    allow_outlook(what)
     try:
         item.Display()
     except Exception as e:  # noqa: BLE001
@@ -713,8 +746,8 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str) -> As
         except Exception as e:  # noqa: BLE001 - it's still open, untagged, and the owner is told
             record_problem("giving the new email a conversation index", e)
             index, how = "", "none"
-    to_front(lambda: item.GetInspector, "Ask for an update")  # after the words and the save: the owner lands in the finished email
-    log.info("Outlook: opened an Ask for an update, To %s, the words %s, its conversation index %s",
+    to_front(lambda: item.GetInspector, what)  # after the words and the save: the owner lands in the finished email
+    log.info("Outlook: opened %s, To %s, the words %s, its conversation index %s", what,
              "filled" if to_filled else "empty", f"in by the {placed}" if placed else "not in", how)
     entry_id, store_id = where_kept(item) if how != "made" else ("", "")  # its place in Drafts (release 5.141)
     return AskOpened(Opened(index if conversations.key(index) else "", how, entry_id, store_id), to_filled, placed)

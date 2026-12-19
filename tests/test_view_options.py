@@ -109,7 +109,7 @@ TABLE = {
     "today": {"Task": "tool", "Note": "tool", "Quick task or note": "tool", "Add": "tool", "Mine only": "filter", **FOLDS},
     "agenda": {"Agenda for": "tool", "Copy as Markdown": "command", "Quick summary": "command", "Discussion or meeting": "command", **FOLDS},
     "activity": {"Show": "filter", "People": "filter", "Labels": "filter", "What": "filter", "Group by": "display", "Select": "display",
-                 "Copy as Markdown": "command", **FOLDS},
+                 "Copy as Markdown": "command", "Make report": "command", **FOLDS},  # Make report since release 5.294 (decision 1443)
     "docs": {"Task": "filter", **FOLDS},
     "people": {"Show retired": "filter", "Add person": "command", "Import people…": "command"},
     "labels": {"Show retired": "filter", "Add label": "command", **FOLDS},

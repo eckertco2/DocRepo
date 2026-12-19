@@ -8,6 +8,9 @@ A T-mail is an email DocRepo opens in Outlook from a task, for the owner to writ
 - **Ask for an update** (release 5.125, the cold-eyes plan's decisions 481 to 487): on New T-mail's arrow and on a task
   row's right-click menu in Waiting on others, a new email to the task's assignees and leads with its Subject and words
   filled in above the owner's signature (``docrepo.ask_update``).
+- **A progress report's Email** (release 5.294, the design workspace's ``docs/mods/reports-handover-plan.md``, decision
+  1446): a report on one task, from its report window, a new email with its Subject and the report's words filled in above
+  the owner's signature and To left for the owner, kept as Ask for an update's is, as kind ``report``.
 
 Each is kept in ``t_mails`` with its conversation (``conversations.record_t_mail``), so the replies it gets fill the
 capture window's task picker with its task. Where Outlook's security guard won't let DocRepo give a new email its
@@ -193,3 +196,22 @@ def ask_for_update(browse: BrowseWindow, task_id: str, say: Say | None = None) -
         trouble = True
     out(" ".join(lines), trouble)
     return kept
+
+
+# ---- A progress report's T-mail (release 5.294, decision 1446) ----
+def report_t_mail(browse: BrowseWindow, task_id: str, subject: str, words: str) -> tuple[outlook.AskOpened, int | None]:
+    """A progress report on one task as a T-mail (decision 1446): a new email with its Subject and words filled above the
+    owner's signature, To left for the owner, through Ask for an update's way (``outlook.ask_t_mail`` with no To), then
+    kept as an ask is, as kind ``report``: by its conversation, else by its draft's place, known when it's sent. Returns
+    what Outlook opened and the T-mail's id; raises ``outlook.OutlookError`` when nothing opened. Never sent."""
+    from docrepo import progress_report
+
+    asked = outlook.ask_t_mail(browse.ctx.now(), (), subject, words, what=progress_report.NAME)
+    kept = conversations.record_t_mail(browse.conn, task_id, progress_report.T_MAIL_KIND, _stamp(browse), asked.opened.index,
+                                       untagged=True)
+    by_draft = kept is not None and not conversations.key(asked.opened.index) and bool(asked.opened.entry_id)
+    if by_draft:  # Outlook's guard refused the index (release 5.141): known by its draft when it's sent
+        sent_watch.keep_draft(browse.conn, kept, asked.opened.entry_id, asked.opened.store_id)
+    if kept is not None and (by_draft or conversations.key(asked.opened.index)):
+        browse.ctx.t_mail_opened()  # Sent Items is watched for it (release 5.123)
+    return asked, kept
