@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Eighth train of 2026-12-18
 
-Release 5.292, built 2026-12-18, to be committed, merged and pushed at the owner's word (decision 1041), after the seventh train of 2026-12-18 (5.296): the small fixes to meeting processing's bar, the first release of the meeting guide plan. No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.296, the higher number, on GitHub first.
+Release 5.292 alone, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Yes, ship 5.292", relayed by Remote sessions setup), after the seventh train of 2026-12-18 (5.296): the small fixes to meeting processing's bar, the first release of the meeting guide plan. No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.296, the higher number, on GitHub first.
 
 | Release | Date | What |
 |---|---|---|
