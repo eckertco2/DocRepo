@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.296, built 2026-12-18 and waiting for the owner's word to commit, merge and push (decision 1041): one email, one capture, a fault found in tracing the meeting emails plan (the design workspace's `docs/mods/meeting-emails-plan.md`, RQ7, built alone as its section 6 allows). No schema change (docs.db stays at 37), no new setting, no new package, no new term.
+
+| Release | Date | What |
+|---|---|---|
+| 5.296 | 2026-12-18 | One email, one capture (the design workspace's `docs/mods/meeting-emails-plan.md`, RQ7): an email DocRepo opened for you (New T-mail, Reply all or Ask for an update) and then sent with **Log progress** is kept as one T-mail, not two, so its sent copy is captured on the task **once**. Before, a tagged email could be captured twice, and one Outlook wouldn't let DocRepo tag could be left uncaptured, as two T-mails claimed its copy. Log progress takes the T-mail over (found by the draft's whole conversation index, or by its draft's place in Outlook, and nothing looser), so its copy gets the task's category and its replies are categorised as they arrive, as for any email Log progress sent; an Ask for an update's too, which the weekly review still counts as asked. Logged on another task, the T-mail moves there with the email, and is captured there: the task you pick wins (an Ask for an update's wait stays open on its own task). From the hotkey, an email Outlook wouldn't let DocRepo tag now starts on the task it was opened from, before your current task. |
+
 ## Sixth train of 2026-12-18
 
 Release 5.293 alone, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Yes, ship it", relayed by Remote sessions setup), after the fifth train of 2026-12-18 (5.286 to 5.290): task lines on the notes page, the owner's two asks of 2026-12-18 (the design workspace's `docs/mods/task-lines-plan.md`, decisions 1411 to 1419), a follow-up made in a meeting one line in All notes, its words its task's link in a faint blue. A release goes out as soon as it's tested, committed and merged (decision 1041). No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.293.
