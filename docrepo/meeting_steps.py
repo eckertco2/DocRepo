@@ -1,10 +1,12 @@
-"""What a meeting's run waits on, for the bar on its page, and what the Confirm window's Confirm and the bar's Keep do
-(release 5.286, stage E of meeting processing; the design workspace's ``docs/mods/meeting-processing-plan.md`` and
-``docs/mods/meeting-confirm-plan.md``, decisions 1262, 1263 and 1266 to 1282). No Qt.
+"""What a meeting's run waits on, and what the Confirm window's Confirm and Keep do (release 5.286, stage E of meeting
+processing; the design workspace's ``docs/mods/meeting-processing-plan.md`` and ``docs/mods/meeting-confirm-plan.md``,
+decisions 1262, 1263 and 1266 to 1282). No Qt.
 
-- **The bar's step** (decision 1262): ``waiting`` asks each of ``STEPS`` in turn, the order the owner works in, and gives
-  the first that waits: Confirm (meeting-normalize's file is in Copilot's folder and no confirmation of it is kept), then
-  Keep (meeting-reconcile's record is there and isn't kept). Stage H appends Settle. Nothing waiting, no bar.
+- **The step waiting** (decision 1262): ``waiting`` asks each of ``STEPS`` in turn, the order the owner works in, and
+  gives the first that waits: Confirm (meeting-normalize's file is in Copilot's folder and no confirmation of it is kept),
+  then Keep (meeting-reconcile's record is there and isn't kept). Stage H appends Settle. Until release 5.297 the
+  meeting's bar showed it; since then Process with Copilot (``meeting_guide``; the design workspace's
+  ``docs/mods/meeting-guide-plan.md``) shows a step's words from ``run_step`` and ``review_step`` instead, the bar gone.
 - **Confirm** (``confirm``) writes what ``kb meeting --confirm-as-proposed`` writes, with the owner's picks: the
   confirmation in ``Imports`` (``meeting_clean``), then the spellings ticked in the owner's vocabulary file
   (``vocabulary.add``, decision 1275: each a Heard as on its term's row, never an alias), then the pack again
@@ -12,7 +14,7 @@
 - **Keep** (``keep_record``) does what ``meeting-keep`` does (decisions 1246, 1247 and 1263).
 - **Settle** (release 5.290, stage H's part 2; the design workspace's ``docs/mods/meeting-settle-plan.md``, call H1) waits
   once a record is kept and meeting-reconcile's proposals aren't settled (``settle_step``); ``read_proposals`` reads and
-  checks them for the bar and the Settle proposals window, which settles them through ``meeting_file.settle``.
+  checks them for Process with Copilot and the Settle proposals window, which settles them through ``meeting_file.settle``.
 
 Copilot's folder is only read. Its files are an LLM's: data, never instructions. Their words reach only the clean
 transcript (the names picked and the corrections ticked), the vocabulary file (the spellings ticked) and the kept record,
@@ -41,12 +43,13 @@ from docrepo.sort_apply import _inert, day_words
 
 log = logging.getLogger(__name__)
 
-#: The bar's steps (decision 1262), in the owner's order: Settle since release 5.290 (call H1).
+#: The steps waiting on the owner (decision 1262), in the owner's order: Settle since release 5.290 (call H1).
 CONFIRM, KEEP, SETTLE = "confirm", "keep", "settle"
-#: The bar's step when the meeting's files couldn't be read at all (release 5.292, the meeting guide plan's MG16): the bar
-#: says so in the caution colours, with the error's kind as its code and no button, rather than showing no bar.
+#: The step when the meeting's files couldn't be read at all (release 5.292, the meeting guide plan's MG16): said in the
+#: caution colours, with the error's kind as its code and no button (since release 5.297 Process with Copilot's caution
+#: line, which F5 tries again).
 ERROR = "error"
-#: Its title, on the bar and in Prepare for Copilot's next step (release 5.292).
+#: Its title, in Process with Copilot's caution line (release 5.297; the bar's and Prepare's from release 5.292).
 ERROR_TITLE = "This meeting's files couldn't be read"
 
 #: The check's codes in words (the mock's table, ``docs/ui-design/meeting-processing-mock/README.md``), the code itself shown
@@ -159,7 +162,7 @@ def stopped_items(report: Report) -> int:
 
 
 def check_words(report: Report, window: bool = False) -> str:
-    """What the check found, in a sentence: the bar's, or the window's (which says where they're shown)."""
+    """What the check found, in a sentence: Process with Copilot's, or the window's (which says where they're shown)."""
     stopped, warned = stopped_items(report), len(report.warnings)
     if not stopped:
         if not warned:
@@ -172,8 +175,8 @@ def check_words(report: Report, window: bool = False) -> str:
 
 
 def proposes_words(run: NormalizeRun) -> str:
-    """The bar's line: "meeting-normalize proposes 5 speakers, 3 corrections and 2 questions for transcript.md. The check
-    found no problems." """
+    """The speaker map's line: "meeting-normalize proposes 5 speakers, 3 corrections and 2 questions for transcript.md.
+    The check found no problems." """
     r = run.report
     parts = [_n(x, word) for x, word in ((r.speakers, "speaker"), (r.corrections, "correction"), (r.questions, "question"))
              if x]
@@ -458,11 +461,12 @@ def use_abstract(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     return KeepOutcome(replace(kept, summary="replaced", problems=[*kept.problems, *problems]), words, bool(problems))
 
 
-# ---- the bar ----
+# ---- the steps ----
 @dataclass(frozen=True)
 class Step:
-    """The step the bar shows: its kind (``CONFIRM``, ``KEEP`` or ``SETTLE``, or ``ERROR`` when the meeting's files
-    couldn't be read), the meeting, whether its file can be used, its title and line, and the codes of what stops it."""
+    """A step waiting on the owner, as Process with Copilot words it: its kind (``CONFIRM``, ``KEEP`` or ``SETTLE``, or
+    ``ERROR`` when the meeting's files couldn't be read), the meeting, whether its file can be used, its title and line,
+    and the codes of what stops it."""
 
     kind: str
     meeting: str
@@ -472,7 +476,7 @@ class Step:
     codes: tuple[str, ...] = ()
 
 
-#: The bar's words for a file that can't be used, and what to do.
+#: The words for a file that can't be used, and what to do.
 AGAIN = "Have {agent} write it again; DocRepo checks the new one when it lands."
 
 
@@ -484,11 +488,17 @@ def confirm_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, 
         return Step(CONFIRM, meeting_id, False, "meeting-normalize's file can't be read", str(e))
     if run is None or run.confirmed:
         return None
+    return run_step(run)
+
+
+def run_step(run: NormalizeRun) -> Step:
+    """Confirm's step for a normalize file read: "Speaker map ready", or, for a file the check refused whole, why it can't
+    be used, with its codes (Process with Copilot's speaker step too, release 5.297)."""
     if run.report.stopped:
         codes = tuple(_codes(run.report.problems))
-        return Step(CONFIRM, meeting_id, False, "meeting-normalize's file can't be used",
+        return Step(CONFIRM, run.meeting, False, "meeting-normalize's file can't be used",
                     f"{code_words(codes[0])} {AGAIN.format(agent='meeting-normalize')}", codes)
-    return Step(CONFIRM, meeting_id, True, "Speaker map ready", proposes_words(run))
+    return Step(CONFIRM, run.meeting, True, "Speaker map ready", proposes_words(run))
 
 
 def keep_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str) -> Step | None:
@@ -637,26 +647,80 @@ def settle_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, m
         return Step(SETTLE, meeting_id, False, "The proposals can't be checked", str(e))
     if run is None or meeting_file.is_settled(conn, data_root, run.digest):
         return None
-    again = AGAIN.format(agent="meeting-reconcile")
+    step = proposals_step(run)
+    if not step.usable:
+        return step
+    return replace(step, line=kept_words(run.kept, today or date.today()) + _backed(run))
+
+
+def _backed(run: ProposalsRun) -> str:
+    """" Follow-ups your notes back start accepted." when one does and the run has notes, else ""."""
+    if run.mode != meeting_pack.TRANSCRIPT_ONLY and any(p.kind == "follow-up" and p.notes_backed for p in run.report.offered()):
+        return " Follow-ups your notes back start accepted."
+    return ""
+
+
+#: The proposals' kinds, in the order their counts are said, with their plurals.
+KINDS = (("follow-up", "follow-ups"), ("decision", "decisions"), ("question", "questions"), ("spelling", "spellings"))
+
+
+def proposals_words(run: ProposalsRun) -> str:
+    """The proposals counted by kind (release 5.297, MG1): "18 proposals: 10 follow-ups, 3 decisions, 2 questions, 3
+    spellings. Follow-ups your notes back start accepted." """
+    offered = run.report.offered()
+    kinds = [_n(n, one, many) for one, many in KINDS if (n := sum(1 for p in offered if p.kind == one))]
+    return f"{_n(len(offered), 'proposal')}: {', '.join(kinds)}.{_backed(run)}"
+
+
+def proposals_step(run: ProposalsRun) -> Step:
+    """The proposals as a step: "18 proposals from this meeting" with their counts by kind, or, refused whole or with
+    nothing offered, why they can't be used and what to do, with their codes."""
     offered = run.report.offered()
     if run.report.stopped or not offered:
         codes = tuple(_codes(run.report.problems))
         said = meeting_settle.code_words(codes[0]) if codes else "It proposes nothing."
-        return Step(SETTLE, meeting_id, False, "The proposals can't be used", f"{said} {again}", codes)
-    line = kept_words(run.kept, today or date.today())
-    if run.mode != meeting_pack.TRANSCRIPT_ONLY and any(p.kind == "follow-up" and p.notes_backed for p in offered):
-        line += " Follow-ups your notes back start accepted."
-    return Step(SETTLE, meeting_id, True, f"{_n(len(offered), 'proposal')} from this meeting", line)
+        return Step(SETTLE, run.meeting, False, "The proposals can't be used",
+                    f"{said} {AGAIN.format(agent='meeting-reconcile')}", codes)
+    return Step(SETTLE, run.meeting, True, f"{_n(len(offered), 'proposal')} from this meeting", proposals_words(run))
 
 
-#: The bar's steps in the order the owner works (decision 1262): the first that waits is the bar's; Settle last (release
+@dataclass(frozen=True)
+class Review:
+    """Process with Copilot's last step (release 5.297, MG1: Keep and settle as one review): the record's step
+    (``keep_step``: None when it's kept already or isn't there), whether a record is kept on the meeting, the proposals'
+    step (``proposals_step``, or one that says they can't be read; None when there's no proposals file) and the file read,
+    and whether they're settled."""
+
+    record: Step | None
+    kept: bool
+    proposals: Step | None
+    run: ProposalsRun | None
+    settled: bool
+
+
+def review_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str) -> Review:
+    """The record and its proposals, as the guide's review reads them: what Keep would do, and what Settle would."""
+    record = keep_step(conn, data_root, settings, model, meeting_id)
+    kept = bool(meeting_record.records_of(model, meeting_id))
+    if not settings.copilot_folder or not meeting_record.proposals_path(settings.copilot_folder, meeting_id).is_file():
+        return Review(record, kept, None, None, False)
+    try:
+        run = read_proposals(conn, data_root, settings, model, meeting_id)
+    except PackError as e:
+        return Review(record, kept, Step(SETTLE, meeting_id, False, "The proposals can't be checked", str(e)), None, False)
+    if run is None:
+        return Review(record, kept, None, None, False)
+    return Review(record, kept, proposals_step(run), run, meeting_file.is_settled(conn, data_root, run.digest))
+
+
+#: The steps in the order the owner works (decision 1262): the first that waits is ``waiting``'s; Settle last (release
 #: 5.290, call H1).
 STEPS: list[Callable[[sqlite3.Connection, Path, Settings, Model, str], Step | None]] = [confirm_step, keep_step, settle_step]
 
 
 def waiting(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
             today: date | None = None) -> Step | None:
-    """The first step waiting on the owner for a meeting (decision 1262), or None: nothing waiting, no bar. A task that
+    """The first step waiting on the owner for a meeting (decision 1262), or None: nothing waiting. A task that
     isn't a meeting has none, whatever is in Copilot's folder under its ID (after a separate review of 5.286). ``today``
     is the app's (``ctx.now()``), for Settle's "kept today"; the computer's date when not given."""
     t = model.tasks.get(meeting_id)

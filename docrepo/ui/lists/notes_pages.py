@@ -27,7 +27,7 @@ from docrepo.turns import Turn
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import SaveError
 from docrepo.tasks import TaskError
-from docrepo.ui import file_menu, meeting_bar, rename_topic, transcript_view
+from docrepo.ui import file_menu, rename_topic, transcript_view
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.notes_edit import OLD_DAYS
 from docrepo.ui.state_menu import UNDO_MS
@@ -226,7 +226,6 @@ class NotesPages:
         # A project's History reads In its work when its fold opens (release 5.222, the project plan's decision 987).
         pane.header.work_log = lambda: pages.work_history(task_id, self.state)
         pane.show_parts(pages.task_parts(task_id, self.state, width), self._page_folds(task_id), width >= WIDE_PAGE)
-        meeting_bar.show(self, pane.header, task_id)  # a meeting's step waiting, under the facts (release 5.286)
         self.load_notes(task_id)
         self._show_notes_mode(task_id, pages)
         self.detail_stack.setCurrentIndex(2)

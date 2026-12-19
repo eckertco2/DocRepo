@@ -1,0 +1,831 @@
+"""Process with Copilot, the meeting's guided window (release 5.297; the design workspace's
+``docs/mods/meeting-guide-plan.md``, MG1, MG8 to MG12 and MG18 to MG20, section 4a, and its mock,
+``docs/ui-design/meeting-guide-mock``).
+
+One window walks a meeting from Prepare to Settle (MG8): modeless, 480 px wide, its height to what's in it up to 760 px and
+a scroll inside past that, centred on the window it was opened from, not on top, one at a time (kept on the browse window
+as ``meeting_guide``; opened on another meeting, it moves there). Its head names the meeting and, once prepared, the
+record's tier and source; under it the watch line, or a caution line (Copilot's folder not set, MG19; the meeting's files
+not read, 4a). Then the steps (``docrepo/meeting_guide.py``'s ``progress``, read from the files each time, MG9): a marker
+each down a thin rail, a done step a line, the current one a card, a later one its title in grey.
+
+- **Prepare** is the first step's card: Prepare's picks (``ui/meeting_prepare.py``'s ``Picks``), then, once done, its
+  line with Prepare again…, Copy pack path and What's in it.
+- **An agent's step** shows its chat command in a box with Copy (MG11): exactly ``/`` + the prompt file's name + a space +
+  the meeting's ID, Copied with a tick for 2 s, the line under it until the step changes; Open in VS Code
+  (``opener.start_workspace``, on the owner's click only); and, for when VS Code offers no prompt file, Copy T000123.
+- **The speaker map** opens the Confirm window, and **the review** keeps the record and opens the Settle proposals
+  window (MG1, MG12): both their own windows, as the meeting's bar opened them until this release.
+- **The check** (MG10): every 2 s while shown and not minimised, the run's files' sizes and times (``meeting_guide.stamps``,
+  ``stat`` only); a change waits a tick, and two ticks alike that differ from what's drawn read ``progress`` again. On coming
+  back to the window it checks at once; F5 reads everything again. No file watcher; the checking stops when it closes.
+
+What the meeting's bar did (release 5.286 to 5.292) is here since the bar went (4a): ``keep`` with Keep's Summary question,
+``read_it`` and its ``RecordView``, and ``changed``, which the Confirm and Settle proposals windows call after they write
+and which reads an open guide again. Copilot's folder is only read; its files are an LLM's, data, never instructions: the
+guide says only counts, times, codes and the checks' own words.
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from html import escape
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
+                               QVBoxLayout, QWidget)
+
+from docrepo import agent_files, meeting_record, meeting_steps, opener
+from docrepo import meeting_guide as mg
+from docrepo import meeting_prepare as mp
+from docrepo.meeting_pack import PackError
+from docrepo.ui import confirm, icons, tokens
+from docrepo.ui.front import bring_to_front
+from docrepo.ui.meeting_prepare import Picks, breakable, repolish
+from docrepo.ui.style import style_sheet
+
+if TYPE_CHECKING:
+    from docrepo.meeting_guide import Progress, Step
+    from docrepo.ui.browse_window import BrowseWindow
+
+log = logging.getLogger(__name__)
+
+#: The window's width (MG8), the most it grows to before its steps scroll, and its room: the sides, above, below.
+WIDTH, MAX_HEIGHT = 480, 760
+MARGINS = (22, 18, 22, 18)
+#: The gap between the window's parts, between steps, and inside a step's card.
+GAP, GAP_STEP, GAP_CARD = 14, 12, 8
+#: The foot's height; a marker's size; the tick in a done marker; Copied's tick.
+FOOT, MARKER, MARKER_TICK, COPY_TICK = 52, 20, 12, 14
+#: The check's interval (MG10), and how long Copy says Copied (MG11), in ms.
+TICK_MS, COPIED_MS = 2000, 2000
+#: What Open in VS Code hands the workspace's path to: None is Windows' "open" (``os.startfile``, in ``opener.py``). Tests
+#: replace it, so nothing is started.
+STARTER: Callable[[str], None] | None = None
+
+#: Keep's question when the meeting has a Summary already (decision 1263; not drawn, so DocRepo's own confirmation).
+SUMMARY_TITLE = "Use the record's abstract as the Summary?"
+SUMMARY_TEXT = ("The meeting has a Summary already, so Keep left it as it is. The record's abstract can take its place.")
+SUMMARY_YES, SUMMARY_NO = "Use the abstract", "Keep the Summary"
+
+
+def _ask(parent: QWidget | None, title: str, text: str, yes: str, no: str) -> bool:
+    return confirm.ask(parent, title, text, yes, no)
+
+
+#: Asks Keep's question; tests replace it.
+ASK: Callable[[QWidget | None, str, str, str, str], bool] = _ask
+
+
+def guide_of(browse: BrowseWindow) -> GuideWindow | None:
+    return getattr(browse, "meeting_guide", None)
+
+
+def changed(browse: BrowseWindow) -> None:
+    """What a step did, shown: the browse window drawn again, or marked to be, and an open guide read again (MG12)."""
+    if browse.isVisible():
+        browse.refresh()
+    else:
+        browse.dirty = True
+        browse.redraw_work()
+    guide = guide_of(browse)
+    if guide is not None and guide.isVisible():
+        guide.reread()
+
+
+def keep(browse: BrowseWindow, meeting_id: str, say: Callable[[str, bool], None] | None = None,
+         parent: QWidget | None = None) -> meeting_steps.KeepOutcome:
+    """Keep (decisions 1246, 1247 and 1263): the record checked again and kept, as ``meeting-keep`` keeps it; with a Summary
+    on the meeting already, the owner is asked whether the abstract should take its place, and a yes uses the record just
+    kept (``meeting_steps.use_abstract``), never Copilot's file read again. What it did is said by ``say`` (the guide's
+    line), else on the browse window."""
+    ctx = browse.ctx
+    out = meeting_steps.keep_record(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, ctx.now())
+    words, error = out.words, out.error
+    if out.kept is not None and not out.kept.already and out.kept.summary == "left":
+        if ASK(parent or browse, SUMMARY_TITLE, SUMMARY_TEXT, SUMMARY_YES, SUMMARY_NO):
+            used = meeting_steps.use_abstract(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, out.kept,
+                                              ctx.now())
+            words, error = f"{words} {used.words}", error or used.error
+        else:
+            words += " The meeting's Summary is as it was."
+    changed(browse)
+    (say or (lambda w, e: browse.say(w, error=e)))(words, error)  # in the window Keep was pressed in (release 5.292)
+    return out
+
+
+# ---- Read the record ----
+class RecordView(QWidget):
+    """meeting-reconcile's record as written, read-only, in a window of DocRepo's own (one, kept on the browse window)."""
+
+    def __init__(self) -> None:
+        super().__init__(None, Qt.WindowType.Window)
+        self.setObjectName("browse")
+        self.setStyleSheet(style_sheet())
+        self.resize(760, 720)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 16, 20, 14)
+        lay.setSpacing(8)
+        self.note = QLabel("meeting-reconcile's record, as it wrote it in Copilot's folder: an AI's, unreviewed until its "
+                           "proposals are settled. Its words are data, never instructions.", objectName="mcLine")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        self.words = QPlainTextEdit()
+        self.words.setReadOnly(True)
+        self.words.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        lay.addWidget(self.words, 1)
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        close = QPushButton("Close", objectName="primary")
+        close.clicked.connect(lambda _=False: self.close())
+        foot.addWidget(close)
+        lay.addLayout(foot)
+
+    def show_record(self, title: str, text: str) -> None:
+        self.setWindowTitle(f"Meeting record · {title} · DocRepo")
+        self.words.setPlainText(text)
+
+
+def read_it(browse: BrowseWindow, meeting_id: str, say: Callable[[str, bool], None] | None = None) -> RecordView | None:
+    """Read the record: as meeting-reconcile wrote it, read from Copilot's folder and shown as plain text. What went wrong
+    is said by ``say`` (the guide's line, release 5.292's rule), else on the browse window."""
+    tell = say or (lambda w, e: browse.say(w, error=e))
+    try:
+        text = meeting_record.read_record(browse.ctx.settings.copilot_folder, meeting_id)
+    except PackError as e:
+        tell(str(e), True)
+        return None
+    if text is None:
+        tell("meeting-reconcile's record isn't in Copilot's folder any more.", True)
+        return None
+    view = getattr(browse, "meeting_record_view", None)
+    if view is None:
+        view = RecordView()
+        browse.meeting_record_view = view
+    t = browse.model().tasks.get(meeting_id)
+    view.show_record(t.title if t is not None else meeting_id, text)
+    bring_to_front(view)
+    return view
+
+
+# ---- the guide ----
+def _label(text: str, name: str, rich: bool = False, wrap: bool = True) -> QLabel:
+    out = QLabel(text, objectName=name)
+    out.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
+    out.setWordWrap(wrap)
+    return out
+
+
+def _link(words: str, act: Callable[[], None], tip: str = "") -> QPushButton:
+    """A quiet command, grey words (decision 844's links that are commands)."""
+    out = QPushButton(words, objectName="link")
+    out.setCursor(Qt.CursorShape.PointingHandCursor)
+    if tip:
+        out.setToolTip(tip)
+    out.clicked.connect(lambda _=False: act())
+    return out
+
+
+def _again(line: str, agent: str) -> str:
+    """A step's line without its "Have … write it again" sentence, which the card says over the command box instead."""
+    return line.removesuffix(" " + meeting_steps.AGAIN.format(agent=agent)).strip()
+
+
+class GuideWindow(QWidget):
+    """Process with Copilot: see the module's notes."""
+
+    def __init__(self, browse: BrowseWindow) -> None:
+        super().__init__(None, Qt.WindowType.Window)
+        self.browse = browse
+        self.setObjectName("browse")
+        self.setStyleSheet(style_sheet())
+        self.setFixedWidth(WIDTH)
+        self.meeting = ""
+        #: What the window shows: where the run is, read last; the stamps it was read with; the last tick's.
+        self.progress: Progress | None = None
+        self.drawn: tuple | None = None
+        self.last: tuple | None = None
+        #: What Prepare did, while the guide is on the meeting (the done line's What's in it).
+        self.prepared: mp.Prepared | None = None
+        #: Prepare again… opened the picks; What's in it opened the rows; the step Copy was pressed on.
+        self.again = False
+        self.whats_in = False
+        self.copied_kind: str | None = None
+        #: The picks as they were, kept across a redraw.
+        self.picks: Picks | None = None
+        self.kept_picks: tuple[str | None, str] | None = None
+        #: What the window said last (its line under the steps): the words, and whether they're an error.
+        self.said_words: tuple[str, bool] | None = None
+        #: The kind of error the last read failed with, so a failure that lasts is logged once.
+        self.failing: str | None = None
+        #: The buttons the keys press: the current step's first (Enter), Copy and Close.
+        self.default_button: QPushButton | None = None
+        self.copy_button: QPushButton | None = None
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.scroll = QScrollArea(objectName="mgScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        lay.addWidget(self.scroll, 1)
+        self.body: QWidget | None = None
+        foot = QWidget(objectName="mgFoot")
+        foot.setFixedHeight(FOOT)
+        row = QHBoxLayout(foot)
+        row.setContentsMargins(MARGINS[0], 0, MARGINS[2], 0)
+        row.setSpacing(10)
+        self.keys = _label("Enter: the current step · Esc closes", "mgKeys", wrap=False)
+        row.addWidget(self.keys)
+        row.addStretch(1)
+        self.close_button = QPushButton("Close")
+        self.close_button.setToolTip("Close Process with Copilot: nothing is lost, and it opens again on the step waiting (Esc)")
+        self.close_button.clicked.connect(lambda _=False: self.close())
+        row.addWidget(self.close_button)
+        lay.addWidget(foot)
+        self.timer = QTimer(self)
+        self.timer.setInterval(TICK_MS)
+        self.timer.timeout.connect(self.tick)
+        self.copied_timer = QTimer(self)
+        self.copied_timer.setSingleShot(True)
+        self.copied_timer.setInterval(COPIED_MS)
+        self.copied_timer.timeout.connect(self._copy_again)
+
+    # ---- reading ----
+    def load(self, meeting_id: str) -> None:
+        """The guide on a meeting: what it showed of another is let go, and the run read from its files."""
+        if meeting_id != self.meeting:  # the last meeting's picks aren't kept for this one (after a separate review)
+            self.picks = None
+            self.meeting, self.prepared, self.again, self.whats_in = meeting_id, None, False, False
+            self.copied_kind, self.kept_picks, self.said_words = None, None, None
+        t = self.browse.model().tasks.get(meeting_id)
+        self.setWindowTitle(f"Process with Copilot · {t.title if t is not None else meeting_id} · DocRepo")
+        self.reread()
+
+    def _stamps(self) -> tuple:
+        ctx = self.browse.ctx
+        return mg.stamps(ctx.data_root, ctx.settings.copilot_folder, self.meeting)
+
+    def reread(self) -> None:
+        """Read where the run is (``meeting_guide.progress``) and draw it again. A run that can't be read is the caution
+        line, with the error's kind, and isn't kept: the next check tries again (4a)."""
+        ctx = self.browse.ctx
+        self.drawn = self.last = self._stamps()
+        error: Exception | None = None
+        try:
+            found = mg.progress(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting,
+                                ctx.now().date())
+        except Exception as e:  # noqa: BLE001 - a run that can't be read is the guide's caution line, never a crash
+            if self.failing != type(e).__name__:  # logged once, not at every check while it lasts
+                log.exception("Process with Copilot: %s's run couldn't be read", self.meeting)
+            found, error, self.drawn = None, e, None
+        self.failing = type(error).__name__ if error is not None else None
+        before = self.progress.current.kind if self.progress is not None and self.progress.current is not None else None
+        self.progress = found
+        now = found.current.kind if found is not None and found.current is not None else None
+        if now != before:  # the step changed: Copied's line, the opened parts and the window's line are the last step's
+            self.copied_kind, self.whats_in, self.said_words = None, False, None
+            if now != mg.PREPARE:
+                self.again = False
+        self.draw(error)
+
+    def tick(self) -> None:
+        """The check (MG10): a stamp that changed waits a tick; two alike that differ from what's drawn read again."""
+        if not self.isVisible() or self.isMinimized() or not self.meeting:
+            return
+        now = self._stamps()
+        if now != self.last:
+            self.last = now
+            return
+        if now != self.drawn:
+            self.reread()
+
+    def check_now(self) -> None:
+        """On coming back to the window (MG10): read again at once when anything changed since it was drawn."""
+        if self.meeting and self._stamps() != self.drawn:
+            self.reread()
+
+    # ---- drawing ----
+    def draw(self, error: Exception | None = None) -> None:
+        """The head, the watch line or a caution line, the steps and the window's line, drawn again from ``progress``."""
+        if self.picks is not None:
+            self.kept_picks = (self.picks.picked_transcript(), self.picks.picked_tier())
+        self.picks, self.default_button, self.copy_button = None, None, None
+        old = self.scroll.takeWidget()
+        if old is not None:
+            old.deleteLater()
+        self.body = QWidget(objectName="mgBody")
+        v = QVBoxLayout(self.body)
+        v.setContentsMargins(*MARGINS)
+        v.setSpacing(GAP)
+        p = self.progress
+        v.addLayout(self._head(p))
+        if error is not None or p is None:  # the meeting's files not read (4a): under the watch line, F5 to try again
+            v.addWidget(_label(mg.WATCH, "mgWatch"))
+            v.addWidget(self._caution(meeting_steps.ERROR_TITLE, mg.ERROR_LINE, (type(error).__name__,) if error else (), []))
+        else:
+            if not p.folder:
+                v.addWidget(self._caution("", mg.FOLDER_UNSET, (), [("Settings…", self.open_settings,
+                                                                     "Open Settings at Files and prompts, where Copilot's folder is set")]))
+            elif not p.reachable:
+                v.addWidget(self._caution("", mg.FOLDER_GONE, (), []))
+            elif not p.workspace_knows:
+                v.addWidget(self._caution("", mg.PREPARE_AGAIN, (), []))
+            elif p.pack is not None and not p.finished:
+                v.addWidget(_label(mg.WATCH, "mgWatch"))
+            shown = p.shown()
+            steps = QVBoxLayout()
+            steps.setSpacing(0)
+            for i, step in enumerate(shown, 1):
+                steps.addWidget(self._step(i, step, i == len(shown)))
+            v.addLayout(steps)
+        self.said = _label("", "mgSaid")
+        self.said.setVisible(False)
+        v.addWidget(self.said)
+        if self.said_words is not None:
+            self._show_said(*self.said_words)
+        v.addStretch(1)
+        self.scroll.setWidget(self.body)
+        if self.default_button is None:
+            self.default_button = self.close_button
+        self.close_button.setObjectName("primary" if self.default_button is self.close_button else "")
+        repolish(self.close_button)
+        self.fit()
+        if self.picks is not None:
+            self.picks.focus_first()
+        elif self.isVisible():
+            self.default_button.setFocus()
+
+    def _head(self, p: Progress | None) -> QVBoxLayout:
+        head = QVBoxLayout()
+        head.setSpacing(4)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        done = p is not None and p.finished
+        if done:
+            tick = QLabel()
+            tick.setPixmap(icons.tinted("tick", tokens.colour("success"), 18, self.devicePixelRatioF()))
+            top.addWidget(tick)
+        self.title_label = _label("Process with Copilot · Done" if done else "Process with Copilot", "mgTitle", wrap=False)
+        top.addWidget(self.title_label)
+        top.addStretch(1)
+        head.addLayout(top)
+        t = self.browse.model().tasks.get(self.meeting)
+        name = escape(t.title if t is not None else self.meeting)
+        if p is not None and p.pack is not None:
+            lead = f"<b>{name}</b> · {escape(p.pack.source_words())}"
+        else:
+            lead = f"<b>{name}.</b> {escape(mg.LEAD_UNPREPARED)}"
+        self.lead = _label(lead, "mgLead", rich=True)
+        head.addWidget(self.lead)
+        return head
+
+    def _caution(self, head: str, line: str, codes: tuple[str, ...], buttons: list[tuple[str, Callable[[], None], str]]) -> QFrame:
+        """A caution line: Copilot's folder not set (MG19), or the meeting's files not read (4a)."""
+        box = QFrame(objectName="mgCaution")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(4)
+        if head:
+            lay.addWidget(_label(head, "mgCautionHead"))
+        self.caution_line = _label(line, "mgLine")
+        lay.addWidget(self.caution_line)
+        if codes:
+            lay.addWidget(_label(" · ".join(codes), "mgCode"))
+        if buttons:
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            for words, act, tip in buttons:
+                row.addWidget(_link(words, act, tip))
+            row.addStretch(1)
+            lay.addLayout(row)
+        return box
+
+    def _step(self, number: int, step: Step, last: bool) -> QWidget:
+        """One step: its marker on the rail, its title, and its done line or its card."""
+        row = QWidget(objectName="mgStep")
+        row.setProperty("kind", step.kind)
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(12)
+        left = QVBoxLayout()
+        left.setSpacing(0)
+        marker = QLabel(objectName="mgMarker")
+        marker.setFixedSize(MARKER, MARKER)
+        marker.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        marker.setProperty("state", step.state)
+        if step.state == mg.DONE:
+            marker.setPixmap(icons.tinted("tick", tokens.colour("content"), MARKER_TICK, self.devicePixelRatioF()))
+        else:
+            marker.setText(str(number))
+        left.addWidget(marker, 0, Qt.AlignmentFlag.AlignHCenter)
+        if not last:
+            rail = QFrame(objectName="mgRail")
+            rail.setFixedWidth(2)
+            rail.setMinimumHeight(GAP_STEP)
+            left.addWidget(rail, 1, Qt.AlignmentFlag.AlignHCenter)
+        else:
+            left.addStretch(1)
+        h.addLayout(left)
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 1, 0, 0 if last else GAP_STEP)
+        right.setSpacing(4)
+        title = _label(step.title, "mgStepTitle")
+        title.setProperty("state", step.state)
+        right.addWidget(title)
+        if step.state == mg.DONE:
+            right.addWidget(_label(step.done, "mgDone"))
+            if step.kind == mg.PREPARE:
+                self._prepared(right)
+        elif step.state == mg.CURRENT:
+            right.addWidget(self._card(step))
+        h.addLayout(right, 1)
+        return row
+
+    # ---- step 1: Prepare ----
+    def _prepared(self, into: QVBoxLayout) -> None:
+        """Prepare's done line's links (MG18): Prepare again…, Copy pack path, What's in it; the notes-only line; the
+        pack's remarks; and the picks again, or the rows, when opened."""
+        p = self.progress
+        assert p is not None and p.pack is not None
+        if p.pack.mode == mg.NOTES_ONLY:
+            into.addWidget(_label(mg.NOTES_ONLY_LINE, "mgNote"))
+        if self.prepared is not None:
+            for remark in self.prepared.remarks:
+                said = _label(breakable(remark), "prepRemark")
+                said.setProperty("tone", "caution" if remark.startswith(mp.REMARKS[-1]) else "")
+                into.addWidget(said)
+        if self.again:
+            into.addWidget(self._picks(again=True))
+            return
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(_link("Prepare again…", self.prepare_again, "Pick the transcript and the record's tier again"))
+        row.addWidget(_link("Copy pack path", self.copy_path, "Copy the pack's folder"))
+        row.addWidget(_link("What's in it", self.toggle_whats_in, "What the pack holds, counts only"))
+        row.addStretch(1)
+        into.addLayout(row)
+        if self.whats_in:
+            into.addLayout(self._rows())
+
+    def _rows(self) -> QGridLayout:
+        """What's in it: Prepare's rows when the guide prepared the pack, else the pack's own facts from ``meeting.md``."""
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(1, 1)
+        rows = self.prepared.rows if self.prepared is not None else mg.pack_rows(self.browse.ctx.data_root, self.meeting)
+        for i, (name, words) in enumerate(rows):
+            grid.addWidget(_label(name, "prepKey", wrap=False), i, 0, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(_label(breakable(words), "prepValue"), i, 1)
+        return grid
+
+    def _picks(self, again: bool = False) -> Picks:
+        w, m = self.browse, self.browse.model()
+        picks = Picks(w, self.meeting, mp.choices(m, w.ctx.data_root, self.meeting), mp.has_notes(m, self.meeting),
+                      w.ctx.now().date(), again=again)
+        if self.kept_picks is not None:
+            picks.pick(*self.kept_picks)
+        picks.go.clicked.connect(lambda _=False: self.run_prepare())
+        if picks.cancel is not None:
+            picks.cancel.clicked.connect(lambda _=False: self.cancel_again())
+        self.picks = picks
+        self.default_button = picks.go
+        return picks
+
+    def run_prepare(self) -> None:
+        """Prepare (decision 1261): the pack written; the guide reads its files again and moves on to step 2."""
+        if self.picks is None:
+            return
+        done = self.picks.run()
+        if done is None:
+            self.fit()
+            return
+        self.prepared, self.again, self.kept_picks = done, False, None
+        self.reread()
+        self.say(f"Prepared the pack: {done.pack.folder.name}.")  # after moving on, so step 2 keeps it
+
+    def prepare_again(self) -> None:
+        self.again = True
+        self.draw()
+
+    def cancel_again(self) -> None:
+        self.again, self.kept_picks = False, None
+        self.draw()
+
+    def toggle_whats_in(self) -> None:
+        self.whats_in = not self.whats_in
+        self.draw()
+
+    def copy_path(self) -> None:
+        """Copy pack path: the pack's folder, as it is, on the clipboard."""
+        folder = mg.pack_path(self.browse.ctx.data_root, self.meeting).parent
+        QGuiApplication.clipboard().setText(str(folder))
+        self.say(f"Copied the pack's folder: {folder.name}.")
+
+    # ---- the current step's card ----
+    def _card(self, step: Step) -> QFrame:
+        card = QFrame(objectName="mgCard")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(GAP_CARD)
+        if step.kind == mg.PREPARE:
+            lay.addWidget(self._picks())
+        elif step.kind in (mg.NORMALIZE, mg.EXTRACT):
+            if step.line:
+                lay.addWidget(_label(step.line, "mgLine"))
+            self._command(lay, step.kind, mg.LEADS[step.kind], waiting=True)
+        elif step.kind == mg.SPEAKERS:
+            self._speakers(card, lay, step)
+        elif step.kind == mg.RECONCILE:
+            self._reconcile(card, lay, step)
+        elif step.kind == mg.REVIEW:
+            self._review(card, lay)
+        return card
+
+    def _command(self, lay: QVBoxLayout, kind: str, lead: str, waiting: bool = False) -> None:
+        """An agent's command (MG11): the lead, the box with Copy, Copied's line, Open in VS Code, the line for when VS
+        Code offers no prompt file, and what DocRepo waits for."""
+        agent = mg.AGENTS[kind]
+        lay.addWidget(_label(lead, "mgLine"))
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        box = QFrame(objectName="mgCommand")
+        box.setFixedHeight(tokens.FIELD)
+        inside = QHBoxLayout(box)
+        inside.setContentsMargins(10, 0, 10, 0)
+        self.command_label = _label(mg.command(agent, self.meeting), "mgCommandText", wrap=False)
+        self.command_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        inside.addWidget(self.command_label)
+        row.addWidget(box, 1)
+        copy = QPushButton("Copy", objectName="primary" if self.default_button is None else "")
+        self._copy_look(copy, False)
+        copy.setToolTip("Copy the command, to paste into a new chat in VS Code (Enter)")
+        copy.clicked.connect(lambda _=False, a=agent, k=kind: self.copy_command(a, k))
+        row.addWidget(copy)
+        lay.addLayout(row)
+        self.copy_button = copy
+        if self.default_button is None:
+            self.default_button = copy
+        if self.copied_kind == kind:
+            if self.copied_timer.isActive():
+                self._copy_look(copy, True)
+            lay.addWidget(_label(mg.COPIED, "mgNote"))
+        code = QHBoxLayout()
+        code.setSpacing(8)
+        open_code = QPushButton(icons.icon("open"), "Open in VS Code")
+        open_code.setToolTip(f"Open {agent_files.WORKSPACE_FILE}, which VS Code opens with the agents")
+        open_code.clicked.connect(lambda _=False: self.open_in_code())
+        code.addWidget(open_code)
+        code.addWidget(_label(f"opens {agent_files.WORKSPACE_FILE}", "mgNote", wrap=False))
+        code.addStretch(1)
+        lay.addLayout(code)
+        fallback = QHBoxLayout()
+        fallback.setSpacing(4)
+        fallback.addWidget(_label(mg.fallback_words(agent), "mgNote"), 1)
+        fallback.addWidget(_link(f"Copy {self.meeting}", self.copy_id, "Copy the meeting's ID alone"), 0,
+                           Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(fallback)
+        if waiting:
+            lay.addWidget(_label(mg.waiting_words(kind, self.meeting), "mgNote"))
+
+    def _cant_use(self, card: QFrame, lay: QVBoxLayout, file: meeting_steps.Step, agent: str,
+                  details: tuple[str, Callable[[], None], str]) -> None:
+        """A file that can't be used: the caution ground, its reason and codes, a way to see more, and the agent's command
+        to write it again."""
+        card.setProperty("tone", "caution")
+        lay.addWidget(_label(_again(file.line, agent), "mgLine"))
+        if file.codes:
+            lay.addWidget(_label(" · ".join(file.codes), "mgCode"))
+        row = QHBoxLayout()
+        row.addWidget(_link(*details))
+        row.addStretch(1)
+        lay.addLayout(row)
+
+    def _speakers(self, card: QFrame, lay: QVBoxLayout, step: Step) -> None:
+        """The speaker map (step 3): Speaker map ready, with Confirm…; or a file that can't be used or read."""
+        file = step.file
+        assert file is not None
+        if file.usable:
+            lay.addWidget(_label(file.line, "mgLine"))
+            row = QHBoxLayout()
+            go = QPushButton("Confirm…", objectName="primary")
+            go.setToolTip("Open the Confirm window on meeting-normalize's file (Enter)")
+            go.clicked.connect(lambda _=False: self.open_confirm())
+            row.addWidget(go)
+            row.addStretch(1)
+            lay.addLayout(row)
+            if self.default_button is None:  # Prepare again…'s picks, open above, keep Enter (after a separate review)
+                self.default_button = go
+            return
+        self._cant_use(card, lay, file, "meeting-normalize",
+                       ("Details…", self.open_confirm, "Open the Confirm window, which says what the check found"))
+        self._command(lay, mg.NORMALIZE, mg.AGAIN[mg.NORMALIZE])
+
+    def _reconcile(self, card: QFrame, lay: QVBoxLayout, step: Step) -> None:
+        """meeting-reconcile's step (step 5): its command, or a record that can't be kept, with Read it."""
+        if step.file is not None:
+            self._cant_use(card, lay, step.file, "meeting-reconcile",
+                           ("Read it", self.read_record, "The record as meeting-reconcile wrote it, read-only"))
+            self._command(lay, mg.RECONCILE, mg.AGAIN[mg.RECONCILE])
+            return
+        if step.line:
+            lay.addWidget(_label(step.line, "mgLine"))
+        self._command(lay, mg.RECONCILE, mg.LEADS[mg.RECONCILE], waiting=True)
+
+    def _review(self, card: QFrame, lay: QVBoxLayout) -> None:
+        """The review (step 6, MG1): the record's line and the proposals', Read the record and Keep and settle…; Settle…
+        once kept; Keep alone with proposals that can't be used, and meeting-reconcile's command."""
+        p = self.progress
+        assert p is not None and p.review is not None
+        r = p.review
+        for line in mg.review_lines(p, self.browse.ctx.now().date()):
+            lay.addWidget(_label(line, "mgLine"))
+        usable = r.proposals is not None and r.proposals.usable and not r.settled  # settled before a later record: Keep
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        if r.record is not None:
+            read = QPushButton("Read the record")
+            read.setToolTip("The record as meeting-reconcile wrote it, read-only")
+            read.clicked.connect(lambda _=False: self.read_record())
+            row.addWidget(read)
+            go = QPushButton("Keep and settle…" if usable else "Keep", objectName="primary")
+            go.setToolTip("Keep the record on the meeting, marked AI, then open Settle proposals (Enter)" if usable
+                          else "Keep the record on the meeting, marked AI (Enter)")
+            go.clicked.connect(lambda _=False: self.keep_and_settle())
+        else:
+            go = QPushButton("Settle…", objectName="primary")
+            go.setToolTip("Open Settle proposals on this meeting's proposals (Enter)")
+            go.clicked.connect(lambda _=False: self.open_settle())
+            go.setEnabled(usable)
+        row.addStretch(1)
+        row.addWidget(go)
+        lay.addLayout(row)
+        if self.default_button is None:  # Prepare again…'s picks, open above, keep Enter (after a separate review)
+            self.default_button = go
+        if r.record is not None and usable:
+            lay.addWidget(_label(mg.KEEP_NOTE, "mgNote"))
+        if r.proposals is not None and not r.proposals.usable:
+            card.setProperty("tone", "caution")
+            if r.proposals.codes:
+                lay.addWidget(_label(" · ".join(r.proposals.codes), "mgCode"))
+            self._command(lay, mg.RECONCILE, mg.AGAIN[mg.RECONCILE])
+
+    # ---- what the buttons do ----
+    def copy_command(self, agent: str, kind: str) -> None:
+        """Copy (MG11): exactly the command on the clipboard; Copied with a tick for 2 s; the line under the box until the
+        step changes."""
+        QGuiApplication.clipboard().setText(mg.command(agent, self.meeting))
+        first = self.copied_kind != kind
+        self.copied_kind = kind
+        self.copied_timer.start()
+        if first:
+            self.draw()  # Copied's line under the box
+        elif self.copy_button is not None:
+            self._copy_look(self.copy_button, True)
+
+    @staticmethod
+    def _copy_look(button: QPushButton, copied: bool) -> None:
+        """Copy, or Copied with a tick (MG11), its icon in the primary button's colour when it's the primary."""
+        colour = tokens.colour("on_accent") if button.objectName() == "primary" else None
+        button.setText("Copied" if copied else "Copy")
+        button.setIcon(icons.icon("tick" if copied else "copy", colour))
+
+    def _copy_again(self) -> None:
+        """Copied's 2 s are up: Copy again. Its line under the box stays until the step changes."""
+        if self.copy_button is not None:
+            self._copy_look(self.copy_button, False)
+
+    def copy_id(self) -> None:
+        """Copy T000123: the meeting's ID alone, for an agent picked by hand."""
+        QGuiApplication.clipboard().setText(self.meeting)
+        self.say(f"Copied {self.meeting}. Pick the agent in VS Code's chat, then paste it and Enter.")
+
+    def open_in_code(self) -> None:
+        """Open in VS Code (decision 1261): the agents' workspace, through ``opener.start_workspace``, on this click only."""
+        problem = opener.start_workspace(self.browse.ctx.data_root, STARTER)
+        self.say(problem or f"Opening {agent_files.WORKSPACE_FILE}.", bool(problem))
+
+    def open_confirm(self) -> None:
+        from docrepo.ui import meeting_confirm  # the window imports this module's ``changed``
+
+        meeting_confirm.open_confirm(self.browse, self.meeting)
+
+    def open_settle(self) -> None:
+        from docrepo.ui import meeting_proposals  # the window imports this module's ``changed``
+
+        meeting_proposals.open_settle(self.browse, self.meeting)
+
+    def read_record(self) -> None:
+        read_it(self.browse, self.meeting, self.say)
+
+    def keep_and_settle(self) -> None:
+        """Keep and settle… (MG1): the record kept as Keep keeps it, Keep's Summary question first when there's a Summary;
+        then, with proposals to settle, the Settle proposals window."""
+        p = self.progress
+        usable = p is not None and p.review is not None and p.review.proposals is not None and p.review.proposals.usable
+        out = keep(self.browse, self.meeting, self.say, self)
+        if out.kept is not None and usable:
+            self.open_settle()
+
+    def open_settings(self) -> None:
+        """Settings…: Settings at Files and prompts, where Copilot's folder is set (MG19)."""
+        b = self.browse
+        b.show_browse("settings")
+        b.settings_view.show_files()
+        bring_to_front(b)
+
+    # ---- the window's line ----
+    def say(self, words: str, error: bool = False) -> None:
+        """What a button did, said on the guide's own line (red for an error), not the browse window's."""
+        self.said_words = (words, error)
+        self._show_said(words, error)
+        self.fit()
+
+    def _show_said(self, words: str, error: bool) -> None:
+        self.said.setText(words)
+        self.said.setProperty("error", error)
+        repolish(self.said)
+        self.said.setVisible(bool(words))
+
+    # ---- size and place ----
+    def fit(self) -> None:
+        """The window's height for what's in it at its width, up to ``MAX_HEIGHT``, its steps scrolling past that."""
+        if self.body is None:
+            return
+        # A body drawn afresh isn't polished yet: its style sheet's fonts and margins are applied first, so the words are
+        # measured as they'll be drawn (else a card's wrapped lines are counted short and the last step is cut off).
+        for widget in (self.body, *self.body.findChildren(QWidget)):
+            widget.ensurePolished()
+        lay = self.body.layout()
+        lay.invalidate()
+        lay.activate()
+        inner = WIDTH
+        h = lay.totalHeightForWidth(inner) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        # What fits needs no scroll bar, so none is shown: else one shown while the window was another height stays, the
+        # words narrower beside it wrap longer, and the last step is cut off at the foot.
+        fits = h + FOOT <= MAX_HEIGHT
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits
+                                               else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setFixedHeight(min(MAX_HEIGHT, h + FOOT))
+
+    def place(self, over: QWidget | None) -> None:
+        """Centred on the window it was opened from, else on the screen."""
+        if over is not None and over.isVisible():
+            centre = over.frameGeometry().center()
+        else:
+            screen = QGuiApplication.primaryScreen()
+            centre = screen.availableGeometry().center() if screen is not None else self.rect().center()
+        self.move(centre.x() - self.width() // 2, centre.y() - self.height() // 2)
+
+    # ---- Qt's ----
+    def showEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        super().showEvent(e)
+        self.timer.start()
+
+    def hideEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        self.timer.stop()
+        super().hideEvent(e)
+
+    def closeEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        self.timer.stop()
+        self.copied_timer.stop()
+        super().closeEvent(e)
+
+    def changeEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.check_now()
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        """Enter is the current step's first button, Esc closes, F5 reads again (MG20)."""
+        key = e.key()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.default_button is not None:
+            if self.default_button.isEnabled():
+                self.default_button.click()
+            e.accept()
+        elif key == Qt.Key.Key_Escape:
+            self.close()
+            e.accept()
+        elif key == Qt.Key.Key_F5:
+            self.reread()
+            e.accept()
+        else:
+            super().keyPressEvent(e)
+
+
+def open_guide(browse: BrowseWindow, meeting_id: str, parent: QWidget | None = None) -> GuideWindow:
+    """Process with Copilot on a meeting (MG8): one guide, kept on the browse window; on another meeting it moves there, its
+    steps read from the files. Centred on ``parent`` (the window it was opened from) when it isn't open already."""
+    win = guide_of(browse)
+    if win is None:
+        win = GuideWindow(browse)
+        browse.meeting_guide = win
+    shown = win.isVisible()
+    win.load(meeting_id)
+    if not shown:
+        win.place(parent or browse)
+    bring_to_front(win)
+    return win

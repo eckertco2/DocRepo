@@ -4,8 +4,8 @@
 
 The owner settles what meeting-reconcile proposed for a meeting: Accept or Reject each row, edit it, make several
 follow-ups one task, then Settle, which makes everything accepted at once (``meeting_file.settle``). One window of its own
-(decision 1266), opened by the meeting bar's Settle, one scroll in parts with a strip that jumps to each (1267), the parts
-as ``meeting_settle.parts`` gives them: the follow-ups to judge first, with no choice yet (1283), those the notes back too,
+(decision 1266), opened by Process with Copilot's Keep and settle… and Settle… (the meeting bar's Settle until release
+5.297), one scroll in parts with a strip that jumps to each (1267), the parts as ``meeting_settle.parts`` gives them: the follow-ups to judge first, with no choice yet (1283), those the notes back too,
 accepted to start with; the decisions, questions and spellings; and what the check stopped, last, by its ID and code only
 (1281).
 
@@ -59,7 +59,7 @@ from docrepo.ui import tokens
 from docrepo.ui.due_edit import DueEdit
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
-from docrepo.ui.meeting_bar import changed
+from docrepo.ui.meeting_guide import changed
 from docrepo.ui.page_tasks import WhoEdit
 from docrepo.ui.style import style_sheet
 from docrepo.ui.task_list import TaskList, Words

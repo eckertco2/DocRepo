@@ -1,8 +1,9 @@
-"""The meeting's bar and the Confirm window, offscreen (release 5.286, stage E of meeting processing; the design workspace's
-``docs/mods/meeting-confirm-plan.md``, decisions 1262, 1263 and 1266 to 1282 and 1296): the bar on a meeting's page and
-not on another task's; the window's parts, a pick by keys, a question's answer and its link, unticking, a held correction,
-the degraded band's Change…, stopped items, Close keeping the picks, Confirm writing; the empty state for a refused file;
-and Keep with Read it and the Summary's question. The made-up debrief only."""
+"""The Confirm window, offscreen (release 5.286, stage E of meeting processing; the design workspace's
+``docs/mods/meeting-confirm-plan.md``, decisions 1262, 1263 and 1266 to 1282 and 1296): no meeting's bar on any page since
+release 5.297 (Process with Copilot opens the window); the window's parts, a pick by keys, a question's answer and its
+link, unticking, a held correction, the degraded band's Change…, stopped items, Close keeping the picks, Confirm writing;
+the empty state for a refused file; and Keep with Read the record and the Summary's question (``ui/meeting_guide.py``'s
+since 5.297). The made-up debrief only."""
 from __future__ import annotations
 
 import os
@@ -14,12 +15,12 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QLabel  # noqa: E402
 
 from docrepo import meeting_clean, meeting_pack, meeting_record, meeting_steps, tagged, transcripts, vocabulary  # noqa: E402
 from docrepo.meeting_clean import Named  # noqa: E402
 from docrepo.model import Model  # noqa: E402
-from docrepo.ui import confirm, meeting_bar, meeting_confirm  # noqa: E402
+from docrepo.ui import confirm, meeting_confirm, meeting_guide  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -45,7 +46,6 @@ def w(qapp, sample_root, tmp_path):
     world.capture = CaptureWindow(world.ctx)
     world.browse = BrowseWindow(world.ctx, world.capture)
     world.browse.show_browse()
-    meeting_bar._FOUND.clear()
     yield world
     win = meeting_confirm.confirm_of(world.browse)
     if win is not None:
@@ -64,10 +64,9 @@ def w(qapp, sample_root, tmp_path):
     world.browse.deleteLater()
 
 
-def page(w, task_id: str | None = None):
+def page(w, task_id: str | None = None) -> None:
     w.browse.select("task", task_id or w.meeting)
     QApplication.processEvents()
-    return w.browse.task_pane.header.bar
 
 
 def texts(widget) -> str:
@@ -76,36 +75,34 @@ def texts(widget) -> str:
 
 
 def opened(w) -> meeting_confirm.ConfirmWindow:
-    bar = page(w)
-    bar.buttons["Confirm"].click()
-    win = meeting_confirm.confirm_of(w.browse)
+    win = meeting_confirm.open_confirm(w.browse, w.meeting)  # Process with Copilot's Confirm… since release 5.297
     assert win is not None and win.isVisible()
     return win
 
 
-# ---- the bar ----
-def test_the_bar_is_on_a_meetings_page_with_a_file_waiting_and_on_no_other(w):
-    assert page(w) is None  # nothing waiting yet
+# ---- no bar (release 5.297, the guide plan's 4a) ----
+def test_no_page_draws_a_bar_or_reads_copilots_folder_whatever_waits(w, monkeypatch):
+    """The meeting's bar went with release 5.297: a meeting's page, and any other task's, draws none and reads nothing in
+    Copilot's folder, whatever waits there."""
     w.drop("normalize.json", NORMALIZE)
-    meeting_bar._FOUND.clear()
-    bar = page(w)
-    assert bar is not None and bar.property("tone") == ""
-    assert bar.text() == ("Speaker map ready meeting-normalize proposes 5 speakers, 3 corrections and 2 questions for "
-                          "transcript.md. The check found no problems. Confirm")
-    assert "Speaker map ready" in w.browse.task_pane.header.text()
-    other = next(t for t in Model(w.conn).tasks.values() if t.id != w.meeting and not t.discarded)
-    assert page(w, other.id) is None
-    assert not w.browse.task_pane.header.bar_slot.isVisibleTo(w.browse.task_pane.header)
+    w.drop("record.md", RECORD)
+    read: list[str] = []
+    for module, name in ((meeting_steps, "read_run"), (meeting_steps, "waiting"), (meeting_record, "read_record")):
+        monkeypatch.setattr(module, name, lambda *a, _n=name, **k: read.append(_n))
+    page(w)
+    header = w.browse.task_pane.header
+    assert not hasattr(header, "bar_slot") and not hasattr(header, "bar")
+    assert not [f for f in w.browse.findChildren(QFrame) if f.objectName() == "meetingBar"]
+    assert "Speaker map ready" not in header.text()
+    other = next(t for t in Model(w.conn).tasks.values() if not t.meeting and not t.discarded)
+    (w.folder / f"{other.id}-record.md").write_text(RECORD.replace("T000123", other.id), encoding="utf-8")
+    page(w, other.id)
+    assert read == []
 
 
-def test_a_refused_file_says_why_and_details_opens_the_empty_state(w, monkeypatch):
+def test_a_refused_file_says_why_and_the_window_shows_its_empty_state(w, monkeypatch):
     w.drop("normalize.json", "not json at all")
-    bar = page(w)
-    assert bar.property("tone") == "caution" and list(bar.buttons) == ["Details"]
-    assert bar.text().startswith("meeting-normalize's file can't be used It isn't a file DocRepo can read. Have "
-                                 "meeting-normalize write it again") and bar.text().endswith("not-json Details")
-    bar.buttons["Details"].click()
-    win = meeting_confirm.confirm_of(w.browse)
+    win = meeting_confirm.open_confirm(w.browse, w.meeting)  # Process with Copilot's Details… since release 5.297
     assert win.empty is not None
     shown = texts(win)
     assert "This file can't be used" in shown and "not-json" in shown and f"/meeting-normalize {w.meeting}" in shown
@@ -174,7 +171,6 @@ def test_a_pick_by_keys_an_answer_naming_someone_and_unticking_then_confirm_writ
     assert rows["V-110"].heard_as == ["vee one ten"] and "packing" not in rows
     assert w.browse.status.text().startswith("Confirmed: 3 speakers named, 2 corrections ticked, 1 spelling added to the "
                                              "vocabulary file and 1 answer kept.")
-    assert w.browse.task_pane.header.bar is None  # nothing waiting now
 
 
 def test_close_keeps_the_picks_while_the_file_is_the_same(w):
@@ -189,7 +185,6 @@ def test_close_keeps_the_picks_while_the_file_is_the_same(w):
     assert win.speaker_rows["Speaker 2"].pick.text() == "Dana"
     win.close()
     w.drop("normalize.json", NORMALIZE.replace("Chairs the meeting", "Chairs it"))  # written again
-    meeting_bar._FOUND.clear()
     win = opened(w)
     assert win.choices.speakers["Speaker 2"] is None and win.ticks[0].isChecked()
 
@@ -243,19 +238,16 @@ def test_keep_reads_and_keeps_the_record_and_asks_before_replacing_a_summary(w, 
     meeting_steps.confirm(w.conn, w.root, w.fs, w.settings, run, meeting_clean.starting(run.report), [], NOW)
     w.drop("record.md", RECORD)
     w.browse.refresh()
-    bar = page(w)
-    assert bar.step.kind == "keep" and list(bar.buttons) == ["Read it", "Keep"]
-    bar.buttons["Read it"].click()
+    meeting_guide.read_it(w.browse, w.meeting)
     view = w.browse.meeting_record_view
     assert view.isVisible() and view.words.isReadOnly() and view.words.toPlainText().startswith("---")
     asked = []
-    monkeypatch.setattr(meeting_bar, "ASK", lambda *a: asked.append(a[1:]) or True)
-    bar.buttons["Keep"].click()
-    assert asked == [(meeting_bar.SUMMARY_TITLE, meeting_bar.SUMMARY_TEXT, "Use the abstract", "Keep the Summary")]
+    monkeypatch.setattr(meeting_guide, "ASK", lambda *a: asked.append(a[1:]) or True)
+    meeting_guide.keep(w.browse, w.meeting)
+    assert asked == [(meeting_guide.SUMMARY_TITLE, meeting_guide.SUMMARY_TEXT, "Use the abstract", "Keep the Summary")]
     assert w.browse.status.text() == ("Kept record.md on the meeting, described Meeting record (AI, unreviewed). Its "
                                       "abstract is the meeting's Summary now, in place of the one it had.")
     assert [d.name for d in meeting_record.records_of(Model(w.conn), w.meeting)] == ["record.md"]
-    assert w.browse.task_pane.header.bar is None
 
 
 def test_keep_left_the_summary_when_the_owner_keeps_it(w, monkeypatch):
@@ -264,32 +256,23 @@ def test_keep_left_the_summary_when_the_owner_keeps_it(w, monkeypatch):
     run = w.run()
     meeting_steps.confirm(w.conn, w.root, w.fs, w.settings, run, meeting_clean.starting(run.report), [], NOW)
     w.drop("record.md", RECORD)
-    monkeypatch.setattr(meeting_bar, "ASK", lambda *a: False)
-    out = meeting_bar.keep(w.browse, w.meeting)
+    monkeypatch.setattr(meeting_guide, "ASK", lambda *a: False)
+    out = meeting_guide.keep(w.browse, w.meeting)
     assert out.kept.summary == "left"
     assert w.browse.status.text().endswith("The meeting's Summary is as it was.")
-    assert page(w) is None
-
-
-def test_a_record_that_cant_be_kept_offers_read_it_only(w):
-    w.drop("record.md", RECORD.replace("tier: full", "tier: huge"))
-    bar = page(w)
-    assert bar.property("tone") == "caution" and list(bar.buttons) == ["Read it"]
-    assert "bad-field" in bar.text()
-    assert isinstance(bar.buttons["Read it"], QPushButton)
 
 
 # ---- after a separate review of 5.286 ----
-def test_the_bars_confirm_with_the_window_open_raises_it_as_it_is_and_reads_again_only_a_file_written_again(w):
+def test_confirm_again_with_the_window_open_raises_it_as_it_is_and_reads_again_only_a_file_written_again(w):
     w.drop("normalize.json", NORMALIZE)
     win = opened(w)
     win.set_pick("Speaker 2", Named(None, "Dana"))
     win.ticks[0].setChecked(False)
-    page(w).buttons["Confirm"].click()  # the owner clicks the bar's Confirm again, the window open behind the page
+    meeting_confirm.open_confirm(w.browse, w.meeting)  # Confirm… again, the window open behind
     assert meeting_confirm.confirm_of(w.browse) is win and win.isVisible()
     assert win.choices.speakers["Speaker 2"] == Named(None, "Dana") and not win.ticks[0].isChecked()
     w.drop("normalize.json", NORMALIZE.replace("Chairs the meeting", "Chairs it"))  # written again
-    page(w).buttons["Confirm"].click()
+    meeting_confirm.open_confirm(w.browse, w.meeting)
     assert win.choices.speakers["Speaker 2"] is None and win.ticks[0].isChecked()
 
 
@@ -308,12 +291,6 @@ def test_a_pack_locked_after_confirming_says_it_was_confirmed(w, monkeypatch):
     assert meeting_clean.read_confirmed(w.root, w.meeting) is not None
 
 
-def test_no_bar_on_a_task_that_isnt_a_meeting_whatever_is_in_copilots_folder(w):
-    other = next(t for t in Model(w.conn).tasks.values() if not t.meeting and not t.discarded)
-    (w.folder / f"{other.id}-record.md").write_text(RECORD.replace("T000123", other.id), encoding="utf-8")
-    assert page(w, other.id) is None
-
-
 def test_the_summary_question_acts_on_the_record_just_kept(w, monkeypatch):
     w.meeting = debrief(w, summary="A pasted summary of the debrief.")
     w.drop("normalize.json", NORMALIZE)
@@ -325,29 +302,11 @@ def test_the_summary_question_acts_on_the_record_just_kept(w, monkeypatch):
         w.drop("record.md", RECORD.replace("is left as a conflict", "is settled as psig"))
         return True
 
-    monkeypatch.setattr(meeting_bar, "ASK", ask)
-    meeting_bar.keep(w.browse, w.meeting)
+    monkeypatch.setattr(meeting_guide, "ASK", ask)
+    meeting_guide.keep(w.browse, w.meeting)
     assert w.browse.status.text() == ("Kept record.md on the meeting, described Meeting record (AI, unreviewed). Its "
                                       "abstract is the meeting's Summary now, in place of the one it had.")
     model = Model(w.conn)
     assert [d.name for d in meeting_record.records_of(model, w.meeting)] == ["record.md"]
     said = [s for _, s in transcripts.summaries(model, w.meeting)]
     assert any("is left as a conflict" in s for s in said) and not any("settled as psig" in s for s in said)
-
-
-def test_the_bars_reading_is_kept_until_a_file_or_setting_it_reads_changes(w):
-    assert page(w) is None
-    w.drop("normalize.json", NORMALIZE)
-    assert page(w) is not None  # a file landing is seen with what was kept left alone
-    meeting_pack.build(w.conn, w.root, w.settings, w.fs, w.meeting)
-    before = meeting_bar._stamp(w.browse, w.meeting)
-    meeting_pack.build(w.conn, w.root, w.settings, w.fs, w.meeting, "light")  # the pack's tier, in its meeting.md
-    tier = meeting_bar._stamp(w.browse, w.meeting)
-    assert tier != before
-    doc = transcripts.meeting_transcripts(Model(w.conn), w.meeting)[-1]
-    path = transcripts.path_of(w.root, w.meeting, doc.name)
-    path.write_bytes(path.read_bytes() + b"\n")  # the transcript's bytes
-    said = meeting_bar._stamp(w.browse, w.meeting)
-    assert said != tier
-    w.settings.tagged_patterns = [{"name": "Valve", "mask": "A-000", "space": False}]  # Settings' tag patterns
-    assert meeting_bar._stamp(w.browse, w.meeting) != said

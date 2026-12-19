@@ -1,4 +1,4 @@
-"""The meeting page's bar and what its Confirm and Keep do, without Qt (release 5.286, stage E of meeting processing; the
+"""What a meeting's run waits on and what Confirm and Keep do, without Qt (release 5.286, stage E of meeting processing; the
 design workspace's ``docs/mods/meeting-confirm-plan.md``, decisions 1262, 1263 and 1266 to 1282). The made-up debrief in
 ``tests/fixtures/meetings/debrief`` as a meeting on the sample root, its agents' files dropped in a made-up Copilot's
 folder. Made-up people and words only."""
@@ -139,19 +139,19 @@ def test_confirm_then_keep_then_nothing(w):
     assert w.step() is None
 
 
-def test_the_agents_last_words_name_what_the_bar_shows(w):
-    """Release 5.292 (the small fixes, MG15): meeting-normalize's last words name the title the bar shows for its file,
-    and meeting-reconcile's the title it shows for the record, as the steps word them; neither names a terminal."""
+def test_the_agents_last_words_name_process_with_copilot(w):
+    """Release 5.297 (the guide plan's 4a): meeting-normalize's and meeting-reconcile's last words send the owner back to
+    Process with Copilot, which moves on by itself, and name what's done there; neither names a terminal or a bar."""
     from docrepo import meeting_agents
 
     def last(text: str) -> str:
         return " ".join(text.rsplit("When you finish", 1)[1].split())
-    w.drop("normalize.json", NORMALIZE)
-    assert f"says {w.step().title}. Confirm it there" in last(meeting_agents.NORMALIZE)
-    w.drop("record.md", RECORD)
-    w.confirm()
-    assert f"it says {w.step().title}. Keep it there" in last(meeting_agents.RECONCILE)
+    for text in (meeting_agents.NORMALIZE, meeting_agents.RECONCILE):
+        assert "back in DocRepo, Process with Copilot sees" in last(text) and "or press F5 there" in last(text)
+    assert "Confirm the speaker map there" in last(meeting_agents.NORMALIZE)
+    assert "Keep and settle them there" in last(meeting_agents.RECONCILE)
     assert "in a terminal" not in last(meeting_agents.NORMALIZE) + last(meeting_agents.RECONCILE)
+    assert "bar" not in (last(meeting_agents.NORMALIZE) + " " + last(meeting_agents.RECONCILE)).split()
 
 
 def test_a_file_written_again_waits_again_and_a_confirmation_before_5_286_counts_while_its_transcript_is_the_same(w):
