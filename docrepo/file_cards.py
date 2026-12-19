@@ -19,7 +19,7 @@ Task.md's own file lines are as they were: each carries the document ID, and the
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
@@ -320,10 +320,12 @@ def _file_link(m: Model, here: list[str], d: Document, entry: FileEntry | None) 
     return f"[{name}]({rel_link(here, own)})" if own else name
 
 
-def line(pages: Pages, here: list[str], d: Document, task: str) -> str:
+def line(pages: Pages, here: list[str], d: Document, task: str,
+         place: Callable[[Document, str], str] | None = None) -> str:
     """One file as a project lists it, from the folder ``here``: the day it came in, its kind, its name, its description
     cut at 120 characters, the email it came with (or "pasted on the notes"), the task it's on with "and 2 more" when it's
-    on others, and its card."""
+    on others, and its card. With ``place`` (release 5.295, a handover folder's Files.md, decision 1448), where the file is,
+    in its words from its kind, in the card's place."""
     m, ix = pages.m, index(pages)
     entry = next((f for f in pages.files_of(task) if f.document == d.id), None)
     kind = entry.kind if entry is not None else kind_of(pages, d, None)
@@ -343,7 +345,7 @@ def line(pages: Pages, here: list[str], d: Document, task: str) -> str:
         parts.append("pasted on the notes")
     others = [t for t in live_tasks(m, ix.places.get(d.id)) if t != task]
     parts.append(f"on {_task_link(m, here, task)}" + (f" and {len(others)} more" if others else ""))
-    parts.append(f"[card]({rel_link(here, card_parts(d.id))})")
+    parts.append(place(d, kind) if place is not None else f"[card]({rel_link(here, card_parts(d.id))})")
     return "- " + " · ".join(parts)
 
 
@@ -374,18 +376,21 @@ def kind_counts(pages: Pages, found: list[tuple[Document, str]]) -> str:
     return ", ".join(f"{counts[k]:,} {KIND_WORDS.get(k, (k.lower(), k.lower() + 's'))[counts[k] != 1]}" for k in order if counts.get(k))
 
 
-def files_page(pages: Pages, t) -> str:
+def files_page(pages: Pages, t, ids: list[str] | None = None, place: Callable[[Document, str], str] | None = None) -> str:
     """``Tasks\\<ID>\\Project files.md``: every file of a project and its work once, by month of the day it came in,
-    newest first, each as a line; then the projects inside, which have their own."""
+    newest first, each as a line; then the projects inside, which have their own. With ``ids`` (release 5.295, a handover
+    folder's Files.md, decision 1448) the files of those tasks, the projects inside among them, so none is named apart;
+    with ``place``, each line ends with where the file is (``line``) rather than its card."""
     m = pages.m
     here = task_dir(t.id)
     from docrepo.project_page import PROJECT_FILE
 
-    found = newest_first(pages, files_in(pages, m.work_of(t.id)))
+    found = newest_first(pages, files_in(pages, m.work_of(t.id) if ids is None else ids))
     n = len(found)
+    ends = "where the file is" if place is not None else "the file's card"
     out = [f"# {t.title}: files", "", *head_lines(pages.generated, "Change the project in the browse tool."),
            f"From [Project.md]({rel_link(here, [*here, PROJECT_FILE])}). {n:,} file{'s' if n != 1 else ''} across the work, "
-           "newest first. Each line ends with the file's card.", ""]
+           f"newest first. Each line ends with {ends}.", ""]
     if not found:
         out += ["_No files yet._", ""]
     ix = index(pages)
@@ -397,10 +402,10 @@ def files_page(pages: Pages, t) -> str:
                 out.append("")
             out += [f"## {mo}", ""]
             month = mo
-        out.append(line(pages, here, d, task))
+        out.append(line(pages, here, d, task, place))
     if found:
         out.append("")
-    inner = m.inner_projects(t.id)
+    inner = m.inner_projects(t.id) if ids is None else []
     if inner:
         named = " · ".join(f"[{_text(m.task(x).title)}]({rel_link(here, [*task_dir(x), PROJECT_FILES])})" for x in inner)
         out += [f"Projects inside have their own: {named}", ""]

@@ -258,7 +258,7 @@ class Workspace(QWidget):
         more = QToolButton(objectName="iconOnly")
         more.setIcon(icon("more"))
         more.setAccessibleName("More")
-        more.setToolTip(f"More: the task page, Edit task, {progress_report.NAME}, Add to and its folder")
+        more.setToolTip(f"More: the task page, Edit task, {progress_report.NAME}, a handover folder, Add to and its folder")
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._more = QMenu(more)
         self._more.aboutToShow.connect(self._fill_more)
@@ -1392,6 +1392,7 @@ class Workspace(QWidget):
 
     def _fill_more(self) -> None:
         from docrepo.ui import progress_report as report_ui
+        from docrepo.ui import handover as handover_ui
         from docrepo.ui import task_menus
 
         b = self.browse
@@ -1401,6 +1402,8 @@ class Workspace(QWidget):
         menu.addAction(icon("edit"), "Edit task…\tE", lambda: b.edit_task(self.acting, parent=self.host.top()))
         # Progress report… (release 5.294, decision 1443): the task and everything under it, over this window.
         menu.addAction(icon("activity"), progress_report.MENU, lambda: report_ui.for_task(b, self.acting, parent=self.host.top()))
+        # A handover folder (release 5.295, decision 1447), said on this window's line.
+        menu.addAction(icon("file"), handover_ui.MENU, lambda: handover_ui.for_task(b, self.acting, parent=self.host.top()))
         menu.addMenu(task_menus.add_to_menu(b, self.acting, menu))
         menu.addAction(icon("folder"), "Open folder", lambda: b.reveal(b.ctx.data_root / "Tasks" / self.acting))
 
