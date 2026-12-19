@@ -139,6 +139,21 @@ def test_confirm_then_keep_then_nothing(w):
     assert w.step() is None
 
 
+def test_the_agents_last_words_name_what_the_bar_shows(w):
+    """Release 5.292 (the small fixes, MG15): meeting-normalize's last words name the title the bar shows for its file,
+    and meeting-reconcile's the title it shows for the record, as the steps word them; neither names a terminal."""
+    from docrepo import meeting_agents
+
+    def last(text: str) -> str:
+        return " ".join(text.rsplit("When you finish", 1)[1].split())
+    w.drop("normalize.json", NORMALIZE)
+    assert f"says {w.step().title}. Confirm it there" in last(meeting_agents.NORMALIZE)
+    w.drop("record.md", RECORD)
+    w.confirm()
+    assert f"it says {w.step().title}. Keep it there" in last(meeting_agents.RECONCILE)
+    assert "in a terminal" not in last(meeting_agents.NORMALIZE) + last(meeting_agents.RECONCILE)
+
+
 def test_a_file_written_again_waits_again_and_a_confirmation_before_5_286_counts_while_its_transcript_is_the_same(w):
     w.drop("normalize.json", NORMALIZE)
     w.confirm()

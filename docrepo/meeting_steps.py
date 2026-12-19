@@ -43,6 +43,11 @@ log = logging.getLogger(__name__)
 
 #: The bar's steps (decision 1262), in the owner's order: Settle since release 5.290 (call H1).
 CONFIRM, KEEP, SETTLE = "confirm", "keep", "settle"
+#: The bar's step when the meeting's files couldn't be read at all (release 5.292, the meeting guide plan's MG16): the bar
+#: says so in the caution colours, with the error's kind as its code and no button, rather than showing no bar.
+ERROR = "error"
+#: Its title, on the bar and in Prepare for Copilot's next step (release 5.292).
+ERROR_TITLE = "This meeting's files couldn't be read"
 
 #: The check's codes in words (the mock's table, ``docs/ui-design/meeting-processing-mock/README.md``), the code itself shown
 #: beside them in small type. ``unit-changed`` is release 5.286's.
@@ -456,8 +461,8 @@ def use_abstract(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
 # ---- the bar ----
 @dataclass(frozen=True)
 class Step:
-    """The step the bar shows: its kind (``CONFIRM``, ``KEEP`` or ``SETTLE``), the meeting, whether its file can be
-    used, its title and line, and the codes of what stops it."""
+    """The step the bar shows: its kind (``CONFIRM``, ``KEEP`` or ``SETTLE``, or ``ERROR`` when the meeting's files
+    couldn't be read), the meeting, whether its file can be used, its title and line, and the codes of what stops it."""
 
     kind: str
     meeting: str

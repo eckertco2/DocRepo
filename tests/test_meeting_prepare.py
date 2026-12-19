@@ -12,8 +12,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
+import test_meeting_steps as steps
 
-from docrepo import agent_files, cli, db, meeting_check, meeting_clean, meeting_pack, opener, tasks, transcripts
+from docrepo import agent_files, cli, db, meeting_check, meeting_clean, meeting_pack, meeting_record, meeting_steps, opener, tagged, tasks, transcripts
 from docrepo.captures import read_content
 from docrepo.detail import PageState, Pages
 from docrepo import meeting_prepare as mp
@@ -233,16 +234,18 @@ def test_after_a_confirmation_the_next_step_never_undoes_the_pick(env, tmp_path)
 
 
 def test_a_normalize_file_for_the_transcript_picked_still_waits(env, tmp_path):
-    """The waiting file names the transcript read, with no confirmation kept: the next step is to confirm it, as before."""
+    """The waiting file names the transcript read, with no confirmation kept: the next step is to confirm it, as before,
+    on the meeting's bar since release 5.292 (MG15). One for another transcript still isn't offered."""
     _, root, fs = env
     settings = Settings(me="P001", copilot_folder=str(tmp_path / "Copilot"))
     meeting = debrief(env)
     normalize_waits(settings, meeting)
     add_short(env, meeting)
     done = mp.prepare(root, settings, fs, meeting, None, "transcript.md", WHEN)
-    assert done.pack.normalize_waiting and "--confirm-as-proposed" in done.next_step
+    assert done.pack.normalize_waiting and done.next_step == mp.ON_THE_BAR["confirm"]
     other = mp.prepare(root, settings, fs, meeting, None, "transcript-2.md", WHEN)
     assert not other.pack.normalize_waiting and f"/meeting-normalize {meeting}" in other.next_step
+    assert "Confirm" not in other.next_step and other.next_step == cli._meeting_next(other.pack, settings)
 
 
 def test_notes_only_and_transcript_only(env):
@@ -302,6 +305,119 @@ def test_the_workspace_is_named_in_one_place(env, monkeypatch):
     done = mp.prepare(root, SETTINGS, fs, debrief(env), None, None, WHEN)
     monkeypatch.setattr(agent_files, "workspace_file", lambda data_root: data_root / "Elsewhere.code-workspace")
     assert f"open {root / 'Elsewhere.code-workspace'}," in mp.next_step(done.pack, SETTINGS)
+
+
+# ---- the next step on the meeting's bar (release 5.292, the small fixes, MG15) ----
+@pytest.fixture
+def world(data_root, fs, tmp_path):
+    """The made-up debrief as ``test_meeting_steps`` makes it (V-110 on the tag list), its agents' files dropped in a
+    made-up Copilot's folder."""
+    conn = db.connect(fs, data_root)
+    load_sample(conn)
+    folder = tmp_path / "Copilot"
+    folder.mkdir()
+    w = steps.World(conn, data_root, fs, folder)
+    tagged.add_label(conn, "V-110", steps.AT, "Isolation valve", aliases=["V110"])
+    w.meeting = steps.debrief(w)
+    yield w
+    conn.close()
+
+
+def test_a_step_waiting_is_named_by_the_bars_button_and_kb_meetings_own_line_is_unchanged(world):
+    """With a normalize file waiting, the next step is Confirm on the meeting's bar, not ``kb meeting``; with a record
+    waiting, Keep; once it's kept, Settle. Each is the step the bar shows (``meeting_steps.waiting``). The line
+    ``kb meeting`` prints in a terminal (``cli._meeting_next``) is as it was."""
+    w = world
+    w.drop("normalize.json", steps.NORMALIZE)
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert (w.step().kind, w.step().title) == ("confirm", "Speaker map ready")
+    assert done.next_step == ("Next: press Confirm on the meeting's bar, on its page or in its work window. It checks the "
+                              "file first.")
+    assert "kb meeting" not in done.next_step and "--confirm-as-proposed" not in done.next_step
+    assert cli._meeting_next(done.pack, w.settings) == (
+        f"Next: confirm meeting-normalize's file with kb meeting {w.meeting} --confirm-as-proposed, which checks it first.")
+
+    w.drop("record.md", steps.RECORD)
+    w.confirm()
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert (w.step().kind, w.step().usable, w.step().title) == ("keep", True, "Meeting record ready")
+    assert done.next_step == "Next: press Keep on the meeting's bar, then Settle."
+    assert "meeting-keep" not in done.next_step
+    assert cli._meeting_next(done.pack, w.settings) == f"Next: keep the record with meeting-keep {w.meeting}, which checks it first."
+
+    w.drop("proposals.json", steps.PROPOSALS)
+    assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, steps.WHEN).error
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert (w.step().kind, w.step().usable) == ("settle", True)
+    assert done.next_step == "Next: press Settle on the meeting's bar."
+    assert cli._meeting_next(done.pack, w.settings) == f"Next: keep the record with meeting-keep {w.meeting}, which checks it first."
+
+
+def test_a_file_the_bar_cant_use_is_said_in_the_bars_words(world):
+    """A normalize file the check refuses whole: the bar's title and line, which say to have the agent write it again,
+    never a command that would refuse it too."""
+    w = world
+    w.drop("normalize.json", "not json at all")
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    step = w.step()
+    assert not step.usable and done.next_step == f"{step.title}. {step.line}"
+    assert done.next_step.startswith("meeting-normalize's file can't be used. It isn't a file DocRepo can read. Have "
+                                     "meeting-normalize write it again")
+    assert "kb meeting" not in done.next_step
+
+
+def test_nothing_waiting_keeps_the_commands_words_and_a_step_that_cant_be_found_is_the_bars_caution(world, monkeypatch,
+                                                                                                    caplog):
+    """No agent's file in Copilot's folder: docs.db isn't read for a step, and the next step is ``kb meeting``'s. A step
+    that can't be found is logged, and Prepare says what the bar says, never a command that may fail as it did."""
+    w = world
+    looked: list[str] = []
+    real = meeting_steps.waiting
+    monkeypatch.setattr(meeting_steps, "waiting", lambda *a, **k: looked.append(a[4]) or real(*a, **k))
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert looked == [] and done.next_step == cli._meeting_next(done.pack, w.settings)
+    assert done.next_step.startswith("Next: in VS Code, open ")
+
+    def broken(*_a, **_k):
+        raise KeyError("made up")
+    monkeypatch.setattr(meeting_steps, "waiting", broken)
+    w.drop("normalize.json", steps.NORMALIZE)
+    with caplog.at_level("ERROR", logger="docrepo.meeting_prepare"):
+        done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert done.next_step == "This meeting's files couldn't be read. DocRepo's log says why."
+    assert "kb meeting" not in done.next_step
+    assert f"the step waiting for {w.meeting} couldn't be found" in caplog.text
+
+
+def test_a_record_kept_with_no_proposals_waiting_names_no_command(world):
+    """meeting-reconcile's record still in Copilot's folder but kept, and no proposals to settle: nothing waits on the
+    owner, so the next step names no command (``kb meeting`` would say meeting-keep, which has nothing left to do)."""
+    w = world
+    w.drop("normalize.json", steps.NORMALIZE)
+    w.drop("record.md", steps.RECORD)
+    w.confirm()
+    assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, steps.WHEN).error
+    assert w.step() is None
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert done.pack.record_waiting and done.next_step == mp.NOTHING_WAITS
+    assert done.next_step == "Nothing waits on you: this meeting's record is kept, and it has no proposals left to settle."
+    assert "meeting-keep" in cli._meeting_next(done.pack, w.settings)  # the command's own line, as it was
+
+
+def test_a_speaker_map_for_another_transcript_gives_the_transcript_reads_step_whatever_else_waits(env, tmp_path):
+    """A normalize file for the meeting's first transcript and a record waiting, the second transcript prepared: the step
+    is to normalize the one read, not Confirm (which would move the pack back) and not meeting-keep."""
+    _, root, fs = env
+    settings = Settings(me="P001", copilot_folder=str(tmp_path / "Copilot"))
+    meeting = debrief(env)
+    normalize_waits(settings, meeting)
+    meeting_record.record_path(settings.copilot_folder, meeting).write_text(
+        steps.RECORD.replace(steps.MEETING, meeting), encoding="utf-8")
+    add_short(env, meeting)
+    done = mp.prepare(root, settings, fs, meeting, None, "transcript-2.md", WHEN)
+    assert not done.pack.normalize_waiting and done.pack.record_waiting
+    assert f"/meeting-normalize {meeting}" in done.next_step
+    assert "Confirm" not in done.next_step and "meeting-keep" not in done.next_step
 
 
 # ---- Open in VS Code ----
