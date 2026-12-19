@@ -18,6 +18,20 @@ One bar under the facts, for the first step of the meeting's run that waits on t
 
 Nothing waiting, no bar. A step this module doesn't know gets the bar's words and no button. The bar reads Copilot's folder, which DocRepo never writes; what it found is kept until a file it reads, or
 docs.db, changes, so a page drawn again doesn't read them again.
+
+Since release 5.292 (the small fixes; the design workspace's ``docs/mods/meeting-guide-plan.md``, section 7, MG14 and
+MG16):
+
+- **Three places** (MG14): a ``BarSlot`` holds the bar wherever a meeting is shown: under the facts on the task page and
+  in the Today side panel's detail (``TaskHeader``'s slot, filled by ``show``), and in the work window above its status
+  card, for the meeting read in its middle, else the task picked when it's a meeting (``ui/workspace.py``). The bar's
+  buttons do the same from each.
+- **Found again on coming back** (MG16): when the browse window or a work window becomes the active window, ``recheck``
+  reads again what each shown bar depends on (``_stamp``) and fills again only a slot whose stamp changed since it was
+  drawn. The page around it isn't drawn again, so the notes being typed are left as they are.
+- **A failure shown** (MG16): a step that can't be found is a caution bar of its own kind (``meeting_steps.ERROR``),
+  "This meeting's files couldn't be read", the error's kind as its code and no button, and the log line as before, where
+  until then it was no bar at all.
 """
 from __future__ import annotations
 
@@ -32,7 +46,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPus
 
 from docrepo import agent_pack, meeting_check, meeting_clean, meeting_pack, meeting_record, meeting_steps, transcripts, vocabulary
 from docrepo.meeting_pack import PackError
-from docrepo.meeting_steps import CONFIRM, KEEP, SETTLE, Step
+from docrepo.meeting_steps import CONFIRM, ERROR, KEEP, SETTLE, Step
 from docrepo.ui import confirm, icons, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.style import style_sheet
@@ -58,6 +72,9 @@ ASK: Callable[[QWidget | None, str, str, str, str], bool] = _ask
 
 #: What the bar found for a task, with what it read then (``_stamp``): drawn again with nothing changed, it isn't read again.
 _FOUND: dict[str, tuple[tuple, Step | None]] = {}
+#: The bar's words when its step can't be found (release 5.292, MG16): the log says why.
+ERROR_TITLE = meeting_steps.ERROR_TITLE
+ERROR_LINE = "DocRepo's log says why. The rest of the page is as it was."
 
 
 def _stat(path: Path) -> tuple[int, int] | None:
@@ -100,22 +117,133 @@ def step_for(browse: BrowseWindow, task_id: str) -> Step | None:
     if stamp is not None and found is not None and found[0] == stamp:
         return found[1]
     try:
-        step = meeting_steps.waiting(browse.conn, ctx.data_root, ctx.settings, browse.model(), task_id,
-                                     ctx.now().date())
-    except Exception:  # noqa: BLE001 - the bar never stops a page being drawn
+        step: Step | None = meeting_steps.waiting(browse.conn, ctx.data_root, ctx.settings, browse.model(), task_id,
+                                                  ctx.now().date())
+    except Exception as e:  # noqa: BLE001 - the bar never stops a page being drawn
         log.exception("the meeting bar's step for %s couldn't be found", task_id)
-        step = None
-    if stamp is not None:
+        # Shown, not hidden (release 5.292, MG16): a caution bar with the error's kind as its code, and no button.
+        step = Step(ERROR, task_id, False, ERROR_TITLE, ERROR_LINE, (type(e).__name__,))
+    if stamp is not None and (step is None or step.kind != ERROR):  # a failure is tried again next time, never kept
         if len(_FOUND) > 20:
             _FOUND.clear()
         _FOUND[task_id] = (stamp, step)
     return step
 
 
-def show(browse: BrowseWindow, header: TaskHeader, task_id: str) -> None:
-    """Put the step waiting for a task under its page's facts, or take the bar away when nothing waits."""
+def bar_for(browse: BrowseWindow, task_id: str) -> MeetingBar | None:
+    """The bar for a task's step waiting on the owner (release 5.292), or None when nothing waits or it isn't a meeting."""
     step = step_for(browse, task_id)
-    header.set_bar(MeetingBar(browse, step) if step is not None else None)
+    return MeetingBar(browse, step) if step is not None else None
+
+
+def show(browse: BrowseWindow, header: TaskHeader, task_id: str) -> None:
+    """Put the step waiting for a task under its page's facts, or take the bar away when nothing waits: the task page's
+    and, since release 5.292, the Today side panel's detail (``header.bar_slot``, a ``BarSlot``)."""
+    header.bar_slot.fill(browse, task_id)
+
+
+class BarSlot(QWidget):
+    """Where a meeting's bar goes (release 5.292, MG14): on the task page and the side panel's detail under the facts
+    (``TaskHeader.bar_slot``), and in the work window above the status card. It holds one bar or none, hidden when it
+    holds none, and remembers the task it was filled for and what that bar was found from (``stamp``), so ``recheck``
+    fills it again only when that changed."""
+
+    def __init__(self, margins: tuple[int, int, int, int] = (0, 0, 0, 0)) -> None:
+        super().__init__(objectName="meetingBarSlot")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(*margins)
+        self.bar: QWidget | None = None
+        #: The task it was last filled for ("" for none), and ``_stamp`` as it was then (None when it couldn't be said).
+        self.task_id = ""
+        self.stamp: tuple | None = None
+        #: Whether its bar's buttons take the keyboard: not in the Today side panel, whose keys stay its own (decision 1040).
+        self.takes_keys = True
+        #: Whether the task it was filled for is a meeting: only those are looked at again by ``recheck``.
+        self.meeting = False
+        #: Where what Keep and Read it did is said: the window the slot is in (its message line or toast); None, the
+        #: browse window's.
+        self.say: Callable[[str, bool], None] | None = None
+        self.hide()
+
+    def set_bar(self, bar: QWidget | None) -> None:
+        """Put ``bar`` here in place of the one there; None takes it away and hides the slot."""
+        if self.bar is not None:
+            self.bar.hide()
+            self.bar.deleteLater()
+        self.bar = bar
+        if bar is not None:
+            if not self.takes_keys:
+                for w in bar.findChildren(QWidget):
+                    w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self.layout().addWidget(bar)
+        self.setVisible(bar is not None)
+
+    def fill(self, browse: BrowseWindow, task_id: str) -> None:
+        """The bar for ``task_id``'s step waiting, or none, remembering what it was found from."""
+        self.task_id = task_id
+        t = browse.model().tasks.get(task_id) if task_id else None
+        self.meeting = t is not None and bool(t.meeting)
+        self.set_bar(bar_for(browse, task_id) if self.meeting else None)
+        found = _FOUND.get(task_id) if self.meeting else None
+        self.stamp = found[0] if found is not None else None
+
+    def clear(self) -> None:
+        """No meeting shown here: no bar, and nothing for ``recheck`` to look at."""
+        self.task_id, self.stamp, self.meeting = "", None, False
+        self.set_bar(None)
+
+    def step(self) -> Step | None:
+        """The step its bar shows, or None."""
+        return self.bar.step if isinstance(self.bar, MeetingBar) else None
+
+
+def slots(browse: BrowseWindow) -> list[BarSlot]:
+    """The slots showing a meeting's page now: the task page's, the side panel's detail's and each open work window's,
+    each filled for the task it shows."""
+    out: list[BarSlot] = []
+    for pane in (getattr(browse, "task_pane", None), getattr(browse, "side_pane", None)):
+        slot = getattr(getattr(pane, "header", None), "bar_slot", None)
+        if isinstance(slot, BarSlot) and slot.meeting and slot.task_id and pane.task_id == slot.task_id:
+            out.append(slot)
+    for ws in browse.workspaces() if hasattr(browse, "work_windows") else ():  # none while the window is being made
+        slot = getattr(ws, "bar_slot", None)
+        if isinstance(slot, BarSlot) and slot.meeting and slot.task_id:
+            out.append(slot)
+    return out
+
+
+def recheck(browse: BrowseWindow) -> list[BarSlot]:
+    """Coming back to a window (release 5.292, MG16): each shown meeting's bar checked against what it depends on
+    (``_stamp``), and only a slot whose stamp changed since it was drawn filled again; nothing else is drawn, so the page
+    and the notes being typed stay as they are. A step found the same as the bar's keeps its bar. Returns the slots filled
+    again. A slot drawn while docs.db was being read (no stamp now) waits for the next time."""
+    again: list[BarSlot] = []
+    try:
+        shown = slots(browse)
+        if not shown:
+            return again
+        model = browse.model()
+    except Exception:  # noqa: BLE001 - coming back to a window never stops it: docs.db may be shut as DocRepo closes
+        log.debug("the meeting bars couldn't be checked again", exc_info=True)
+        return again
+    for slot in shown:
+        try:
+            t = model.tasks.get(slot.task_id)
+            if t is None or not t.meeting:
+                continue
+            stamp = _stamp(browse, slot.task_id)
+            if stamp is None or stamp == slot.stamp:
+                continue
+            if step_for(browse, slot.task_id) == slot.step():
+                slot.stamp = stamp
+                continue
+            slot.fill(browse, slot.task_id)
+            again.append(slot)
+        except Exception:  # noqa: BLE001 - coming back to a window never stops it
+            log.exception("the meeting bar for %s couldn't be checked again", slot.task_id)
+    if again:
+        log.info("meeting bar: %d found again on coming back", len(again))
+    return again
 
 
 def changed(browse: BrowseWindow) -> None:
@@ -197,8 +325,12 @@ class MeetingBar(QFrame):
 
         meeting_confirm.open_confirm(self.browse, self.step.meeting)
 
+    def _say(self) -> Callable[[str, bool], None] | None:
+        """Where the bar's window says what Keep and Read it did (release 5.292): its slot's, else the browse window's."""
+        return getattr(self.parentWidget(), "say", None)
+
     def read_it(self) -> None:
-        read_it(self.browse, self.step.meeting)
+        read_it(self.browse, self.step.meeting, self._say())
 
     def open_settle(self) -> None:
         from docrepo.ui import meeting_proposals  # the window imports this module's ``changed``
@@ -206,10 +338,11 @@ class MeetingBar(QFrame):
         meeting_proposals.open_settle(self.browse, self.step.meeting)
 
     def keep(self) -> None:
-        keep(self.browse, self.step.meeting)
+        keep(self.browse, self.step.meeting, self._say(), self.window())
 
 
-def keep(browse: BrowseWindow, meeting_id: str) -> meeting_steps.KeepOutcome:
+def keep(browse: BrowseWindow, meeting_id: str, say: Callable[[str, bool], None] | None = None,
+         parent: QWidget | None = None) -> meeting_steps.KeepOutcome:
     """Keep (decisions 1246, 1247 and 1263): the record checked again and kept, as ``meeting-keep`` keeps it; with a Summary
     on the meeting already, the owner is asked whether the abstract should take its place, and a yes uses the record just
     kept (``meeting_steps.use_abstract``), never Copilot's file read again."""
@@ -217,14 +350,14 @@ def keep(browse: BrowseWindow, meeting_id: str) -> meeting_steps.KeepOutcome:
     out = meeting_steps.keep_record(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, ctx.now())
     words, error = out.words, out.error
     if out.kept is not None and not out.kept.already and out.kept.summary == "left":
-        if ASK(browse, SUMMARY_TITLE, SUMMARY_TEXT, SUMMARY_YES, SUMMARY_NO):
+        if ASK(parent or browse, SUMMARY_TITLE, SUMMARY_TEXT, SUMMARY_YES, SUMMARY_NO):
             used = meeting_steps.use_abstract(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, out.kept,
                                               ctx.now())
             words, error = f"{words} {used.words}", error or used.error
         else:
             words += " The meeting's Summary is as it was."
     changed(browse)
-    browse.say(words, error=error)
+    (say or (lambda w, e: browse.say(w, error=e)))(words, error)  # in the window Keep was pressed in (release 5.292)
     return out
 
 
@@ -260,15 +393,17 @@ class RecordView(QWidget):
         self.words.setPlainText(text)
 
 
-def read_it(browse: BrowseWindow, meeting_id: str) -> RecordView | None:
-    """Read it: the record as meeting-reconcile wrote it, read from Copilot's folder and shown as plain text."""
+def read_it(browse: BrowseWindow, meeting_id: str, say: Callable[[str, bool], None] | None = None) -> RecordView | None:
+    """Read it: the record as meeting-reconcile wrote it, read from Copilot's folder and shown as plain text. What went
+    wrong is said in the window Read it was pressed in (``say``, release 5.292), else the browse window's."""
+    tell = say or (lambda w, e: browse.say(w, error=e))
     try:
         text = meeting_record.read_record(browse.ctx.settings.copilot_folder, meeting_id)
     except PackError as e:
-        browse.say(str(e), error=True)
+        tell(str(e), True)
         return None
     if text is None:
-        browse.say("meeting-reconcile's record isn't in Copilot's folder any more.", error=True)
+        tell("meeting-reconcile's record isn't in Copilot's folder any more.", True)
         return None
     view = getattr(browse, "meeting_record_view", None)
     if view is None:

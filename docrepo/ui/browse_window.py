@@ -18,7 +18,7 @@ from collections.abc import Callable, Collection
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
@@ -64,7 +64,7 @@ from docrepo.ui.view_options import ViewHeader
 from docrepo.ui.toast import Toast
 from docrepo.ui.settings_view import SettingsView
 from docrepo.ui.search_scope import ScopeList, open_search
-from docrepo.ui import confirm, tokens
+from docrepo.ui import confirm, meeting_bar, tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.look import LOOK, Help, KeyTips, set_hints, tip
 from docrepo.ui.nav_pane import WIDTH as NAV_WIDTH, NavPane
@@ -593,6 +593,12 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         super().showEvent(event)
         if self.dirty:
             self.refresh()
+
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Coming back to it (release 5.292, MG16): each shown meeting's bar found again, nothing else drawn."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            meeting_bar.recheck(self)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - closing only hides it; the app keeps running in the tray
         event.ignore()

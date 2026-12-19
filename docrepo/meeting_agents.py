@@ -26,6 +26,12 @@ decisions 1401 to 1409) they're with the reader and the sorter in the data root'
 ``System/Agent/meetings/<meeting ID>/`` (1402), and starts with the rules the agent's folder's rules file held
 (``RULES``, 1403), so no agent depends on which instruction file VS Code loads. ``AGENTS.md`` stays the one guide every
 chat loads (decision 1170).
+
+Since release 5.292 (the small fixes; the design workspace's ``docs/mods/meeting-guide-plan.md``, section 7, MG15)
+meeting-normalize's and meeting-reconcile's last words send the owner to the meeting's bar in DocRepo, by the words it
+shows (Speaker map ready, Meeting record ready), and no longer to a terminal; meeting-extract's are as they were. The
+files are written again with their new words at DocRepo's next start and at the next Prepare (``agent_files.write``, when
+a file's text differs).
 """
 from __future__ import annotations
 
@@ -135,8 +141,8 @@ JSON, exactly these fields, with nothing before or after it:
 - No addresses, no paths, and no words from outside the pack.
 
 When you finish, say how many speakers you mapped and how many are unknown, and how many corrections and questions the
-file holds, then: "Next: in a terminal, `kb meeting <ID> --confirm-as-proposed`, which checks the file first; then, in a
-new chat, `/meeting-extract <ID>`." You have no terminal: never run a command yourself.
+file holds, then: "Next: in DocRepo, open the meeting: its page or its work window says Speaker map ready. Confirm it
+there; then, in a new chat, `/meeting-extract <ID>`." You have no terminal: never run a command yourself.
 """
 
 
@@ -502,8 +508,8 @@ or `spelling`); `id`, its letter by kind (A, D, Q, V) and a number, its record i
 ```
 
 When you finish, say how many record items of each section and how many proposals of each kind you wrote, then: "Next:
-in a terminal, keep the record with `meeting-keep <ID>`, which checks it first." You have no terminal: never run a
-command yourself.
+in DocRepo, open the meeting: it says Meeting record ready. Keep it there, then settle its proposals." You have no
+terminal: never run a command yourself.
 """
 
 EMAIL = _draft(

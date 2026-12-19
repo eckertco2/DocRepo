@@ -351,19 +351,21 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"pack is `{agent_pack.PACK_ROOT.as_posix()}/{FOLDER}/{meeting_id}/` from the data root.", "",
             f"1. **meeting-normalize** (`/meeting-normalize {meeting_id}` in a new chat) reads this pack and writes "
             f"`{meeting_id}-normalize.json` in Copilot's folder: the speaker map, corrections and questions.",
-            f"2. The owner confirms them in DocRepo (until the Confirm window comes, `kb meeting {meeting_id} "
-            f"--confirm-as-proposed`, which checks them first), which writes `{CLEAN.as_posix()}` here.",
+            # Release 5.292 (MG15): the step in DocRepo first, the command after it as the other way.
+            f"2. The owner confirms them in DocRepo: Confirm, on the meeting's bar (or, in a terminal, `kb meeting "
+            f"{meeting_id} --confirm-as-proposed`, which checks them first). Either writes `{CLEAN.as_posix()}` here.",
             f"3. **meeting-extract** (`/meeting-extract {meeting_id}` in a new chat) reads only `{CLEAN.as_posix()}`, blind "
             f"to the notes, and writes `{meeting_id}-extract.md` in Copilot's folder.",
             f"4. **meeting-reconcile** (`/meeting-reconcile {meeting_id}` in a new chat) reads the notes, the clean "
             f"transcript, the owner's answers and the extraction, and writes `{meeting_id}-record.md` and "
             f"`{meeting_id}-proposals.json` in Copilot's folder.",
-            f"5. The owner keeps the record (`meeting-keep {meeting_id}`, which checks it first), and settles the proposals "
-            "in DocRepo (from a later release).",
+            f"5. The owner keeps the record and settles its proposals in DocRepo: Keep, then Settle, on the meeting's bar "
+            f"(or, in a terminal, `meeting-keep {meeting_id}`, which checks the record first and keeps it; the proposals "
+            "are settled only in DocRepo).",
             f"6. **meeting-email**, when asked, drafts from the kept record and the settled proposals into "
             f"`{meeting_id}-email.json`.", "",
-            "Steps 1 to 3 are skipped when the meeting has no transcript. Steps 1 to 4 are ready; settling the proposals "
-            "and the email agent come with later releases."]
+            "Steps 1 to 3 are skipped when the meeting has no transcript. Steps 1 to 5 are ready; the email agent comes "
+            "with a later release."]
     return "\n".join(out) + "\n"
 
 

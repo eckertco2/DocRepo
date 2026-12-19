@@ -23,6 +23,10 @@ the work. The owner's word is **work window**; ``Workspace`` stays its name in t
   above it (700). **At hand** at the right: the drop box, then the
   task picked's pinned files, the files opened lately, the newest emails and the latest meetings, a file's card on hover
   (``file_card``).
+- **A meeting's bar** (since release 5.292, the design workspace's ``docs/mods/meeting-guide-plan.md``, MG14 and MG16):
+  above the status card, for the meeting read in the middle, else the task picked when it's a meeting, as on the
+  meeting's page (``meeting_bar.BarSlot``); found again when the work window becomes the active window
+  (``meeting_bar.recheck``).
 
 What's shown is ``docrepo.workspace``'s; the widgets are ``docrepo.ui.workspace_parts``. Notes are the task page's own:
 the middle column is a ``TaskPane``, wired as the task page's is (``NotesPages.wire_notes``).
@@ -54,7 +58,7 @@ from docrepo.detail import PageState, esc, link, write_line_html
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
-from docrepo.ui import decision_register, file_menu, rename_topic, tokens
+from docrepo.ui import decision_register, file_menu, meeting_bar, rename_topic, tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
 from docrepo.ui.progress_form import ProgressForm, guarded, said_after
@@ -167,6 +171,9 @@ class Workspace(QWidget):
         for i, key in enumerate(KEYS, 1):  # the pages (decision 1317): Ctrl+1 is the notes' checklist key
             QShortcut(QKeySequence(f"Alt+{i}"), self, context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
                       activated=lambda k=key: self.show_page(k))
+        # Its window coming to the front finds each shown meeting's bar again (release 5.292, MG16).
+        self._top = host.top()
+        self._top.installEventFilter(self)
 
     # ---- building ----
     def _build_head(self) -> QWidget:
@@ -303,6 +310,13 @@ class Workspace(QWidget):
         self.card_form.changed.connect(lambda: self.card_form.render(self.browse.model()))
         self.card.more_toggled.connect(self._card_more)
         self.pane.card_slot.layout().addWidget(self.card)
+        # A meeting's bar above the status card (release 5.292, the design workspace's docs/mods/meeting-guide-plan.md,
+        # MG14), on the card's edges: for the meeting in view (``_draw_meeting_bar``), hidden while there's none.
+        edge = self.pane.card_slot.layout().contentsMargins()
+        self.bar_slot = meeting_bar.BarSlot((edge.left(), 14, edge.right(), 0))
+        self.bar_slot.say = lambda words, error: self.host.say(words, error=error)  # Keep's words on its own line
+        inner = self.pane.widget().layout()
+        inner.insertWidget(inner.indexOf(self.pane.card_slot), self.bar_slot)
         self.dates = DatesView()
         self.dates.day_clicked.connect(self._edit_day)
         self.dates.day_typed.connect(self._day_typed)
@@ -429,6 +443,7 @@ class Workspace(QWidget):
         self._draw_bar(m, today)
         self._draw_chain(m, pages, today)
         self._draw_middle(m, pages, today)
+        self._draw_meeting_bar(m)
         self._gathered = None
         self.draw_pages()
 
@@ -606,6 +621,17 @@ class Workspace(QWidget):
         self.dates.add_button.setVisible(not reading and m.task(acting).state != "Closed")
         if self.dates.box is not None:
             QTimer.singleShot(0, lambda: self.dates.box.setFocus() if self.dates.box is not None else None)
+
+    def _draw_meeting_bar(self, m) -> None:
+        """A meeting's bar above the status card (release 5.292, MG14): the step waiting on the owner for the meeting in
+        view, the one read in the middle when there is one, else the task picked when it's a meeting; none for any other
+        task. Its buttons are the bar's own, as on the meeting's page."""
+        shown = self.meeting or self.picked
+        t = m.tasks.get(shown)
+        if t is not None and t.meeting and not t.discarded:
+            self.bar_slot.fill(self.browse, shown)
+        else:
+            self.bar_slot.clear()
 
     def rename_topic(self, anchor: str) -> bool:
         """Rename topic… on a topic's row in the All notes in the middle (release 5.260, decision 718): the project's or this
@@ -1517,7 +1543,13 @@ class Workspace(QWidget):
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         """On the page being written in, the rest of a double-click whose click wrote is that click's (release 5.269,
-        ``_eats_click``). (Esc in a page's filter box clears it, and only then closes the window: the page's own.)"""
+        ``_eats_click``). (Esc in a page's filter box clears it, and only then closes the window: the page's own.) Its
+        window becoming the active one finds each shown meeting's bar again (release 5.292, MG16: ``meeting_bar.recheck``),
+        drawing nothing else."""
+        if event.type() == QEvent.Type.ActivationChange and watched is getattr(self, "_top", None):
+            if watched.isActiveWindow():
+                meeting_bar.recheck(self.browse)
+            return False
         if watched is self.pane.notes.viewport() and self._eats_click(event):
             return True
         return super().eventFilter(watched, event)

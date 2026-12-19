@@ -2100,6 +2100,15 @@ class TodayPanel(QWidget):
         at = QCursor.pos()
         self.hover.pointer_in(self.clock(), (at.x(), at.y()))
         self._hover_timer.start()
+        self._recheck_bars()
+
+    def _recheck_bars(self) -> None:
+        """Coming back to the panel (release 5.292, MG16): a meeting's bar in its detail found again, as the browse and work
+        windows find theirs when they become active. The panel doesn't take the keyboard from a click, so the pointer
+        coming onto it, or its becoming active, is the coming back."""
+        from docrepo.ui import meeting_bar  # the bar's module imports the windows' only when it's used
+
+        meeting_bar.recheck(self.browse)
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         super().leaveEvent(event)
@@ -2638,6 +2647,8 @@ class TodayPanel(QWidget):
 
     def changeEvent(self, event) -> None:  # noqa: N802 - losing the keyboard lets it contract again
         super().changeEvent(event)
+        if event.type() == event.Type.ActivationChange and self.isActiveWindow():
+            self._recheck_bars()
         if event.type() == event.Type.ActivationChange and not self.isActiveWindow():
             self._set_no_activate(True)
             if not self.underMouse():

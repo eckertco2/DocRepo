@@ -659,10 +659,21 @@ def test_a_normalize_file_waits_until_this_transcript_is_confirmed(env, tmp_path
 
 
 def test_the_readme_says_how_the_owner_checks_and_confirms(env):
-    readme = text(build(env, meeting(env)), "README.md")
+    m = meeting(env)
+    readme = text(build(env, m), "README.md")
     # Release 5.283 (decision 1371): the confirmation checks first, so --check isn't a step of its own.
-    assert "(until the Confirm window comes, `kb meeting T" in readme and "--confirm-as-proposed`, which checks them first)" in readme
     assert "--check" not in readme
+    # Release 5.292 (MG15): the step in DocRepo first, on the meeting's bar; the command after it, as the other way.
+    flat = " ".join(readme.split())
+    assert (f"2. The owner confirms them in DocRepo: Confirm, on the meeting's bar (or, in a terminal, `kb meeting {m} "
+            "--confirm-as-proposed`, which checks them first).") in flat
+    assert (f"5. The owner keeps the record and settles its proposals in DocRepo: Keep, then Settle, on the meeting's bar "
+            f"(or, in a terminal, `meeting-keep {m}`, which checks the record first and keeps it; the proposals are "
+            "settled only in DocRepo).") in flat
+    assert flat.index("Confirm, on the meeting's bar") < flat.index("kb meeting")
+    assert flat.index("Keep, then Settle, on the meeting's bar") < flat.index("meeting-keep")
+    assert "until the Confirm window comes" not in flat and "from a later release" not in flat
+    assert "Steps 1 to 5 are ready; the email agent comes with a later release." in flat
 
 
 def test_kb_meeting_writes_the_meeting_agents_prompt_files(env):
