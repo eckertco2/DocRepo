@@ -75,10 +75,12 @@ def fake_outlook(monkeypatch):
 
 
 def asked_in_guide(w) -> meeting_guide.GuideWindow:
-    """The guide on step 7, Ask clicked with the form as it starts."""
+    """The guide on step 7, Ask clicked with the form as it starts, but for the requests (release 5.300), unticked: the
+    summary email alone, as 5.299 asked."""
     kept_and_settled(w)
     guide = opened(w)
     assert kind(guide) == mg.PACK_OUT and guide.ask_form is not None
+    guide.ask_form.tick_only([])
     guide.default_button.click()
     settle()
     return guide
@@ -88,7 +90,7 @@ def asked_in_guide(w) -> meeting_guide.GuideWindow:
 def test_step_7_asks_in_the_card_then_shows_the_command_then_the_draft(w):
     kept_and_settled(w)
     guide = opened(w)
-    assert kind(guide) == mg.PACK_OUT and mg.ASK_LEAD in texts(guide)
+    assert kind(guide) == mg.PACK_OUT and mg.ASK_LEAD_REQUESTS in texts(guide)  # release 5.300: its follow-ups too
     form = guide.ask_form
     assert form is not None and guide.default_button.text() == "Ask"
     assert form.part().to == ["P002", "P003", "P005"] and form.part().parameters == meeting_email.DEFAULTS
@@ -103,7 +105,9 @@ def test_step_7_asks_in_the_card_then_shows_the_command_then_the_draft(w):
     pack = meeting_email.pack_folder(w.root, w.meeting)
     assert all((pack / name).is_file() for name in meeting_email.ASK_FILES)
     assert guide.progress.current.title == mg.ASKED_TITLE and guide.command_label.text() == f"/meeting-email {w.meeting}"
-    assert guide.said.text().startswith("Asked for the summary email: email.md, record.md and settled.md are in the pack.")
+    # Release 5.300: the follow-ups with an owner, not yours, ticked beside it (PO1).
+    assert guide.said.text().startswith("Asked for the summary email and 2 requests: email.md, record.md and settled.md are "
+                                        "in the pack.")
     draft(w, a.digest)
     guide.tick()
     guide.tick()
@@ -304,7 +308,8 @@ def test_the_current_steps_card_is_scrolled_into_view_but_not_while_the_owner_ty
     # Enter asks as the form stands; To's People list isn't unfolded over the ask (after the pictures of 5.299).
     assert guide.default_button is go and guide.focusWidget() is not guide.ask_form.to.edit and not guide.ask_form.to.list.isVisible()
     assert card is not None and card.mapTo(vp, QPoint(0, 0)).y() >= 0  # the card's top in view, its title over it
-    assert go.mapTo(vp, QPoint(0, go.height())).y() <= vp.height()  # and its Ask button
+    if card.height() + 2 * meeting_guide.SCROLL_MARGIN <= vp.height():  # and its Ask button, when it all fits: since 5.300
+        assert go.mapTo(vp, QPoint(0, go.height())).y() <= vp.height()  # the follow-ups' ticks can make it taller
     assert bar.maximum() > 0 and bar.value() > 0  # seven steps and the ask run past the foot: scrolled to it
     mid = bar.maximum() // 2
     bar.setValue(mid)

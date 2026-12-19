@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from docrepo.config import Settings
 from docrepo.meetings import TodayCalendar, UpcomingCalendar
@@ -54,6 +55,9 @@ class AppContext:
     #: Log progress on a task (release 5.139); since 5.166 with the state it opens on (a Today tick's Closed, decision 755;
     #: the state menu's Waiting on a reply, decision 762).
     log_progress: Callable[..., None] = lambda task=None, state=None: None
+    #: Opens Log progress on a request DocRepo just opened (release 5.300, RQ6): a ``request_pass.LogRequest``, its draft,
+    #: task, line and state; Enter there may send it (RQ8 (a), decision 1468).
+    log_request: Callable[[Any], None] = lambda request: None
     #: Opens Recent captures (release 5.158, decision 723) from a window's command palette.
     open_recent: Callable[[], None] = lambda: None
     #: Opens the glossary lookup (release 5.172, decision 808) from a window's command palette.

@@ -437,6 +437,20 @@ def copy_whole(app: object, item: object, scratch: Path) -> EmailItem:
     return email
 
 
+def read_draft(item: object, scratch: Path | None) -> EmailItem | None:
+    """A new email DocRepo opened, read back as Outlook holds it now (release 5.300, RQ8 (a), after a separate review):
+    copied whole as Log progress copies any draft (``copy_whole``), for its recipients as Outlook resolved them. None
+    when there's no item or scratch file, or Outlook won't copy it (kept for the troubleshooting report, never raised)."""
+    if item is None or scratch is None:
+        return None
+    try:
+        app, _how = connect()
+        return copy_whole(app, item, scratch)
+    except Exception as e:  # noqa: BLE001 - COM or the .msg reader: then it isn't sent, only brought to the front
+        record_problem("reading a request back from Outlook (copied whole)", e)
+        return None
+
+
 # ---- Outlook's windows to the front (release 5.198, the design workspace's docs/mods/fixes-2026-11-20-plan.md, decisions 875 and 876) ----
 def allow_outlook(step: str) -> None:
     """Just before Outlook shows a window (decision 875): DocRepo holds the foreground after the owner's click and Outlook
@@ -664,12 +678,16 @@ _BODY_TAG = re.compile(r"<body\b[^>]*>", re.IGNORECASE)
 class AskOpened:
     """An ask Outlook opened: the T-mail (its conversation index and how it was had), whether To was filled, and how the
     words went in before the signature: "editor" (through Word, the email's editor), "html", "text", or "" when they
-    couldn't be, for the owner to paste; since release 5.299 whether Cc was filled."""
+    couldn't be, for the owner to paste; since release 5.299 whether Cc was filled; since release 5.300 (RQ5) the names of
+    the files attached and of those Outlook refused, and the new email itself (``item``), for Log progress to name."""
 
     opened: Opened
     to_filled: bool
     words: str
     cc_filled: bool = False
+    attached: tuple[str, ...] = ()
+    not_attached: tuple[str, ...] = ()
+    item: object = field(default=None, compare=False, repr=False)
 
 
 def words_first_html(html: str, words: str) -> str:
@@ -705,7 +723,7 @@ def put_words_first(item: object, words: str) -> str:
 
 
 def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what: str = "Ask for an update",
-               cc: Sequence[str] = ()) -> AskOpened:
+               cc: Sequence[str] = (), attach: Sequence[Path] = ()) -> AskOpened:
     """Ask for an update: a new email with To, Subject and the words filled in, opened for the owner to change and send
     (decisions 482 to 486). Outlook writes the owner's signature when it shows a new email, so DocRepo shows it first and
     then puts the words before what Outlook wrote. Then it's tagged by its conversation as New T-mail's is: the index
@@ -715,7 +733,13 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
     Since release 5.294 (decision 1446) a progress report on one task comes this way too, with no To and ``what`` its
     name for the log and the foreground: Subject and words only. Since release 5.299 (decision 1456) a meeting's summary
     email comes this way from the email window, ``cc`` filled with ``To`` (in the same try), both People's addresses;
-    with no ``cc``, Cc is never written."""
+    with no ``cc``, Cc is never written.
+
+    Since release 5.300 (a request from a meeting's follow-up, RQ5 and RQ9, decision 1469, a rule change in the owner's
+    words: "DocRepo may attach the files I tick") each path in ``attach`` is attached, by value, after Subject, To and Cc and
+    before ``Display()``, so the signature still lands below the words: each in its own try, one Outlook refuses kept for the
+    troubleshooting report and named in ``not_attached``. The paths are the files the owner ticked in the request window,
+    each absolute and there; Outlook reads them, DocRepo reads nothing of them. With none, ``Attachments`` isn't touched."""
     from docrepo import conversations
 
     app, _how = connect()
@@ -735,6 +759,15 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
             cc_filled = True
     except Exception as e:  # noqa: BLE001 - the owner fills what's missing
         record_problem("filling the new email's To, Cc and Subject", e)
+    attached: list[str] = []
+    refused: list[str] = []
+    for path in attach:  # before Display, so the signature lands below the words (RQ5)
+        try:
+            item.Attachments.Add(str(path), OL_BY_VALUE)  # type: ignore[attr-defined]
+            attached.append(Path(path).name)
+        except Exception as e:  # noqa: BLE001 - COM: the window says which didn't attach, for the owner to add in Outlook
+            record_problem("attaching a file to the new email", e)
+            refused.append(Path(path).name)
     allow_outlook(what)
     try:
         item.Display()
@@ -757,11 +790,12 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
             record_problem("giving the new email a conversation index", e)
             index, how = "", "none"
     to_front(lambda: item.GetInspector, what)  # after the words and the save: the owner lands in the finished email
-    log.info("Outlook: opened %s, To %s, Cc %s, the words %s, its conversation index %s", what,
+    log.info("Outlook: opened %s, To %s, Cc %s, the words %s, its conversation index %s%s", what,
              "filled" if to_filled else "empty", "filled" if cc_filled else "empty", f"in by the {placed}" if placed else "not in",
-             how)
+             how, f", {len(attached)} files attached, {len(refused)} refused" if attach else "")
     entry_id, store_id = where_kept(item) if how != "made" else ("", "")  # its place in Drafts (release 5.141)
-    return AskOpened(Opened(index if conversations.key(index) else "", how, entry_id, store_id), to_filled, placed, cc_filled)
+    return AskOpened(Opened(index if conversations.key(index) else "", how, entry_id, store_id), to_filled, placed, cc_filled,
+                     tuple(attached), tuple(refused), item)
 
 
 def reply_all(entry_id: str, store_id: str, saved: Path | None) -> Opened:

@@ -284,18 +284,20 @@ def _recipient(props: _Props) -> Recipient:
     return Recipient(_string(props, DISPLAY_NAME), kind, other, address_kind(other, _string(props, ADDRTYPE)))
 
 
-def _recipients(storage) -> list[Recipient]:
+def _recipients(storage) -> tuple[list[Recipient], int]:
     """The email's recipient table: a storage a recipient (``__recip_version1.0_#00000000`` and on), read as an
-    attachment's is. A recipient whose storage can't be read is left out, and the rest kept."""
+    attachment's is. A recipient whose storage can't be read is left out, and the rest kept; how many were left out is
+    said too (release 5.300), so a request's send can tell its recipients aren't known whole."""
     read, _, is_storage = _modes()
-    out = []
+    out, unread = [], 0
     names = sorted(e[0] for e in storage.EnumElements(0, None, 0) if e[1] == is_storage and e[0].startswith(RECIPIENT))
     for name in names:
         try:
             out.append(_recipient(_props(storage.OpenStorage(name, None, read, None, 0), RECIPIENT_HEADER)))
         except Exception as e:  # noqa: BLE001 - one unreadable recipient leaves the others
+            unread += 1
             log.warning("a .msg recipient couldn't be read: %s", type(e).__name__)
-    return out
+    return out, unread
 
 
 def read(data: bytes) -> EmailItem:
@@ -309,10 +311,10 @@ def read(data: bytes) -> EmailItem:
     except Exception as e:  # noqa: BLE001 - pywin32 raises its own errors for a damaged file
         raise MsgError(f"The .msg file couldn't be read ({type(e).__name__}).") from e
     try:
-        recipients = _recipients(storage)
+        recipients, unread = _recipients(storage)
     except Exception as e:  # noqa: BLE001 - a table that can't be listed leaves the email as it was before release 5.207
         log.warning("a .msg's recipients couldn't be listed: %s", type(e).__name__)
-        recipients = []
+        recipients, unread = [], 1
     address, kind, route = sender(props)
     body = _string(props, BODY)
     entry, store = props.streams.get(ENTRY_ID), props.streams.get(STORE_ENTRY_ID)  # rarely in a dragged .msg (release 5.93)
@@ -331,6 +333,7 @@ def read(data: bytes) -> EmailItem:
         sender_kind=kind,
         sender_route=route,
         recipients=recipients,
+        recipients_unread=unread,
         from_me=from_me(props),
         **identifiers(props),
     )

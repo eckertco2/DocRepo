@@ -778,6 +778,8 @@ QLabel#mgSaid[error="true"] { color: $critical; }
 QFrame#mgCard { background: $info_bg; border: 1px solid $info_line; border-radius: ${radius}px; }
 QFrame#mgCard[tone="caution"] { background: $caution_bg; border-color: $caution_line; }
 QFrame#mgCard QLabel, QFrame#mgCard QPushButton#link, QFrame#mgCard QWidget#mgPicks { background: transparent; }
+QFrame#mgCard QCheckBox { background: transparent; }
+QLabel#mgCardHead { color: $text2; font-size: ${caption}pt; font-weight: 600; }
 QLabel#mgLine { color: $text; }
 QLabel#mgCode { color: $text3; font-family: 'Cascadia Mono', 'Consolas'; font-size: ${caption}pt; }
 QFrame#mgCommand { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; }

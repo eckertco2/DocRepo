@@ -618,7 +618,7 @@ def test_each_meeting_agent_ends_by_naming_the_next_step():
     plan's section 4a) naming Process with Copilot, which sees the agent's file and moves on by itself: no bar, no
     command, no separate --check."""
     for text, file in ((meeting_agents.NORMALIZE, "this file"), (meeting_agents.EXTRACT, "this file"),
-                       (meeting_agents.RECONCILE, "these files"), (meeting_agents.EMAIL, "this file")):
+                       (meeting_agents.RECONCILE, "these files"), (meeting_agents.EMAIL, "these files")):  # 5.300: requests
         words = last_words(text)
         assert (f"\"Next: back in DocRepo, Process with Copilot sees {file} and moves on by itself (or press F5 "
                 "there).") in words
@@ -628,8 +628,8 @@ def test_each_meeting_agent_ends_by_naming_the_next_step():
                                                          "run a command yourself.")
     assert last_words(meeting_agents.RECONCILE).endswith("Keep and settle them there.\" You have no terminal: never run a "
                                                          "command yourself.")
-    assert last_words(meeting_agents.EMAIL).endswith("Read the draft there.\" You have no terminal: never run a command "
-                                                     "yourself.")  # release 5.299 (JE3)
+    assert last_words(meeting_agents.EMAIL).endswith("Read each draft there, in its order.\" You have no terminal: never run "
+                                                     "a command yourself.")  # release 5.299 (JE3), a request's too (5.300)
 
 
 def test_no_meeting_agent_sends_the_owner_to_a_terminal():

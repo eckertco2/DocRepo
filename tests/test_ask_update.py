@@ -384,6 +384,38 @@ def test_an_email_outlook_wont_show_is_closed_unsaved_and_said(made):
     assert item.closed == [outlook.OL_DISCARD] and "save" not in item.events
 
 
+class Attachments:
+    """A fake email's attachments: each path added, and how; one whose name ``refuse`` holds is refused."""
+
+    def __init__(self, item: Item, refuse: str = "") -> None:
+        self.item, self.refuse, self.added = item, refuse, []
+
+    def Add(self, source, kind):  # noqa: N802 - Outlook's name
+        if self.refuse and self.refuse in str(source):
+            raise RuntimeError("blocked")
+        self.item.events.append("attach")
+        self.added.append((source, kind))
+
+
+def test_files_ticked_are_attached_before_the_email_is_shown_and_one_refused_is_named(made, tmp_path):
+    """Release 5.300 (decision 1469, RQ9 (a), the owner's "DocRepo may attach the files I tick"): each path is attached by
+    value, before Display; one Outlook refuses is named in ``not_attached`` and the email still opens; the item comes back
+    for Log progress."""
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    item.Attachments = Attachments(item, refuse="blocked")  # noqa: N815
+    calc, blocked = tmp_path / "Pipe rating.xlsx", tmp_path / "blocked.pdf"
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pipe rating", WORDS, what="Request", attach=[calc, blocked])
+    assert item.events == ["to", "attach", "display", "words", "save"]
+    assert item.Attachments.added == [(str(calc), outlook.OL_BY_VALUE)]
+    assert asked.attached == ("Pipe rating.xlsx",) and asked.not_attached == ("blocked.pdf",) and asked.item is item
+
+
+def test_no_files_leaves_attachments_untouched(made):
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pipe rating", WORDS)  # Item has no Attachments at all
+    assert "attach" not in item.events and asked.attached == () and asked.not_attached == ()
+
+
 def test_words_first_html_without_words_section_or_body():
     assert outlook.words_first_html("<html><body><p>Sig</p></body></html>", "Hi <all>") == \
         "<html><body><p class=MsoNormal>Hi &lt;all&gt;</p><p>Sig</p></body></html>"

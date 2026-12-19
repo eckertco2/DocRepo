@@ -178,6 +178,7 @@ class CaptureApp(QObject):
         ctx.open_summary = self.wheels.quick_summary  # the quick summary, from a page or Ctrl+K (release 5.131)
         # the status card's (release 5.139); a Today tick's and the state menu's, with the state it opens on (release 5.166)
         ctx.log_progress = lambda task=None, state=None: self.wheels.log_progress(task, with_email=False, state=state)
+        ctx.log_request = self.wheels.log_request  # a request the pass just opened (release 5.300, RQ6)
         ctx.open_recent = self.wheels.recent_captures_from_palette  # Recent captures, from Ctrl+K (release 5.158)
         ctx.open_lookup = self.wheels.glossary_lookup_from_palette  # the glossary lookup, from Ctrl+K (release 5.172)
         self.panel: TodayPanel | None = None  # the Today side panel, made the first time it opens (release 5.43)
@@ -374,6 +375,14 @@ class CaptureApp(QObject):
         else:
             self.browse.dirty = True
             self.browse.redraw_work()  # its work windows show it now, the browse window hidden or not (release 5.227)
+        from docrepo.ui.meeting_guide import guide_of
+
+        last = getattr(self.browse, "last_request", None)
+        if last is not None and last.used:
+            self.browse.last_request = None  # logged: never offered again (after a separate review of 5.300)
+        guide = guide_of(self.browse)  # Pack out's pass moves on to the next request (release 5.300, PO3)
+        if guide is not None and guide.isVisible():
+            guide.reread()
 
     def notify(self, title: str, text: str) -> None:
         self.tray.showMessage(title, text, make_icon(), 6000)

@@ -502,6 +502,7 @@ def test_the_email_agent_is_whole_and_its_prompt_file_packs_out(w):
     assert "transcript_clean" not in text and "transcript_numbered" not in text
     assert "docrepo-meeting-email-1" in text and "<meeting ID>-email.json" in text
     assert text.rstrip().endswith("never run a command yourself.")
-    assert ('"Next: back in DocRepo, Process with Copilot sees this file and moves on by itself (or press F5 there). Read the '
-            'draft there."') in " ".join(text.split())
+    # Release 5.300: its files, a request's too, each read in its order.
+    assert ('"Next: back in DocRepo, Process with Copilot sees these files and moves on by itself (or press F5 there). Read '
+            'each draft there, in its order."') in " ".join(text.split())
     assert ("meeting-email", meeting_agents.PROMPTS[-1][1], "Pack out") == meeting_agents.PROMPTS[-1]

@@ -30,6 +30,11 @@ after the review, once the proposals are settled (a run whose record came with n
 Where it is comes from ``meeting_email.pack_out``: not asked; asked, waiting for meeting-email's draft (its file is
 watched with the rest); the draft in, checked; or done, each email opened in Outlook or the draft set aside. "Process
 with Copilot · Done" comes only after it.
+
+Since release 5.300 (the same plan's RQ1 to RQ13 and PO1 to PO6) step 7 is Pack out's pass (``request_pass.read``): the
+summary first, then each request ticked, one at a time, its step's title naming where it is ("Request 2 of 5 is ready"),
+so the card is scrolled into view again as it moves on; each request's file is watched too. It's done when every email
+asked is opened (a request logged too) or set aside, and none ticked waits to be asked.
 """
 from __future__ import annotations
 
@@ -41,7 +46,7 @@ from datetime import date, datetime
 from pathlib import Path, PureWindowsPath
 
 from docrepo import agent_files, agent_pack, meeting_agents, meeting_check, meeting_clean, meeting_email, meeting_file, meeting_pack
-from docrepo import meeting_record, meeting_steps, tagged, transcripts, turns, vocabulary
+from docrepo import meeting_record, meeting_steps, request_pass, tagged, transcripts, turns, vocabulary
 from docrepo.config import Settings
 from docrepo.meeting_clean import Confirmed
 from docrepo.meeting_pack import BOTH, NOTES_ONLY, TRANSCRIPT_ONLY, PackError
@@ -61,7 +66,7 @@ DONE, CURRENT, WAITING, SKIPPED, NOT_NEEDED = "done", "current", "waiting", "ski
 TITLES = {PREPARE: "Prepare the pack", NORMALIZE: "meeting-normalize maps the speakers", SPEAKERS: "The speaker map",
           EXTRACT: "meeting-extract reads the transcript, blind to your notes",
           RECONCILE: "meeting-reconcile writes the record and its proposals", REVIEW: "Review the record and its proposals",
-          PACK_OUT: "Pack out: the summary email"}
+          PACK_OUT: "Pack out: the meeting's emails"}
 #: The agent a step sends the owner to, from ``meeting_agents.PROMPTS`` (its verb is the step's kind: "Pack out" is
 #: ``pack-out``), never typed again.
 AGENTS = {verb.lower().replace(" ", "-"): agent for agent, _description, verb in meeting_agents.PROMPTS}
@@ -108,6 +113,17 @@ ASK_LEAD = "Ask meeting-email for the summary email: DocRepo writes what to draf
 ASKED_LEAD = "Asked. In VS Code, in a new chat, send this:"
 PACK_OUT_AGAIN = "Have meeting-email write it again:"
 READ_NOTE = "Read the draft opens it to read and edit; Open in Outlook there fills a new email. Nothing is sent."
+#: The pass's words (release 5.300, RQ10, PO2 and PO3): a request's title in each state, and the pass's when every one
+#: asked is done and more are ticked.
+REQUEST_TITLES = {request_pass.WAITING: "meeting-email drafts request {n} of {of}",
+                  request_pass.READY: "Request {n} of {of} is ready",
+                  request_pass.STOPPED: "Request {n} of {of} can't be used",
+                  request_pass.OPENED_STATE: "Request {n} of {of}: log it"}
+MORE_TITLE = "{n} more to draft"
+ASK_LEAD_REQUESTS = ("Ask meeting-email for the summary email and a request for each follow-up ticked: DocRepo writes what "
+                     "to draft, the record and what you settled into the pack.")
+READ_REQUEST_NOTE = ("Read the request opens it to read and edit; Open in Outlook there fills a new email with the files "
+                     "you tick, then Log progress opens on it.")
 
 _TRANSCRIPT_LINE = re.compile(r"^- \*\*Transcript:\*\* (.+), read as (\S+): (\d+) turns?, (\d+) speaker labels?$", re.M)
 
@@ -134,6 +150,7 @@ def waiting_words(kind: str, meeting_id: str) -> str:
         return f"Waiting for {meeting_id}-extract.md in Copilot's folder…"
     if kind == PACK_OUT:
         return f"Waiting for {meeting_id}-email.json in Copilot's folder…"
+
     return f"Waiting for {meeting_id}-record.md and {meeting_id}-proposals.json…"
 
 
@@ -233,14 +250,15 @@ def workspace_knows(data_root: Path, copilot_folder: str) -> bool:
 
 
 # ---- the check (MG10) ----
-def watched(data_root: Path, copilot_folder: str | None, meeting_id: str) -> list[Path]:
+def watched(data_root: Path, copilot_folder: str | None, meeting_id: str, requests: tuple[str, ...] = ()) -> list[Path]:
     """The files the window's check looks at: the agents' four in Copilot's folder (when it's set), and since release
-    5.299 meeting-email's draft, the owner's confirmation in ``Imports`` and the pack's ``meeting.md``."""
+    5.299 meeting-email's draft, the owner's confirmation in ``Imports`` and the pack's ``meeting.md``; since release
+    5.300 each request's file asked for (``requests``, their tasks)."""
     out: list[Path] = []
     if copilot_folder:
         out += [meeting_check.normalize_path(copilot_folder, meeting_id), meeting_record.extract_path(copilot_folder, meeting_id),
                 meeting_record.record_path(copilot_folder, meeting_id), meeting_record.proposals_path(copilot_folder, meeting_id),
-                meeting_email.email_path(copilot_folder, meeting_id)]
+                meeting_email.email_path(copilot_folder, meeting_id), *request_pass.watched(copilot_folder, requests)]
     return out + [meeting_clean.confirmed_path(data_root, meeting_id), pack_path(data_root, meeting_id)]
 
 
@@ -252,10 +270,10 @@ def _stat(path: Path) -> tuple[int, int] | None:
     return s.st_mtime_ns, s.st_size
 
 
-def stamps(data_root: Path, copilot_folder: str | None, meeting_id: str) -> tuple:
+def stamps(data_root: Path, copilot_folder: str | None, meeting_id: str, requests: tuple[str, ...] = ()) -> tuple:
     """What the check compares (MG10): Copilot's folder as Settings names it, then each watched file's time and size (None
     when it isn't there). ``stat`` only: nothing is read, and a OneDrive placeholder isn't downloaded."""
-    return (copilot_folder or "", *(_stat(p) for p in watched(data_root, copilot_folder, meeting_id)))
+    return (copilot_folder or "", *(_stat(p) for p in watched(data_root, copilot_folder, meeting_id, requests)))
 
 
 def _mtime(path: Path) -> int | None:
@@ -438,6 +456,8 @@ class Progress:
     kept_at: datetime | None = None
     needs: list[str] = field(default_factory=list)
     pack_out: meeting_email.PackOut | None = None
+    #: Pack out's pass (release 5.300): the summary's part and each request.
+    requests: request_pass.Pass | None = None
 
     def step(self, kind: str) -> Step:
         return next(s for s in self.steps if s.kind == kind)
@@ -630,15 +650,24 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
 def _pack_out(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str, today: date,
               p: Progress, done: list[Step]) -> Step | None:
     """Step 7, Pack out (PO9, release 5.299): done when each email of the draft is opened in Outlook or the draft is set
-    aside; else the ask, the wait for meeting-email's draft, or the draft in, checked."""
-    po = meeting_email.pack_out(conn, data_root, settings, model, meeting_id)
-    p.pack_out = po
-    if po.finished:
-        done.append(Step(PACK_OUT, DONE, TITLES[PACK_OUT], meeting_email.done_words(po, lambda at: day_at_words(at, today))))
+    aside; else the ask, the wait for meeting-email's draft, or the draft in, checked. Since release 5.300 (PO3) its pass:
+    the summary first, then each request ticked, the step's title naming the one it's on and where that is."""
+    ps = request_pass.read(conn, data_root, settings, model, meeting_id)
+    po = ps.summary
+    p.pack_out, p.requests = po, ps
+    if ps.finished:
+        words = (request_pass.done_words(ps) if ps.ask is not None and ps.requests  # the summary alone: 5.299's words
+                 else meeting_email.done_words(po, lambda at: day_at_words(at, today)))
+        done.append(Step(PACK_OUT, DONE, TITLES[PACK_OUT], words))
         return None
     if po.ask is None:
         return Step(PACK_OUT, CURRENT, TITLES[PACK_OUT])
-    if po.report is None:
-        return Step(PACK_OUT, CURRENT, ASKED_TITLE, line=po.problem)
-    usable = po.report.usable()
-    return Step(PACK_OUT, CURRENT, READY_TITLE if usable else STOPPED_TITLE)
+    cur = ps.current()
+    if cur == request_pass.SUMMARY_TURN:
+        if po.report is None:
+            return Step(PACK_OUT, CURRENT, ASKED_TITLE, line=po.problem)
+        return Step(PACK_OUT, CURRENT, READY_TITLE if po.report.usable() else STOPPED_TITLE)
+    if isinstance(cur, request_pass.Request):
+        n, of = ps.place(cur)
+        return Step(PACK_OUT, CURRENT, REQUEST_TITLES[cur.state].format(n=n, of=of), line=cur.problem)
+    return Step(PACK_OUT, CURRENT, MORE_TITLE.format(n=len(ps.waiting())))
