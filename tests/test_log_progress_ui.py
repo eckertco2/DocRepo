@@ -216,6 +216,40 @@ def test_the_watch_listens_before_the_send_and_looks_after_it(window, monkeypatc
     assert order == ["watch"]
 
 
+# ---- release 5.296 (the design workspace's docs/mods/meeting-emails-plan.md, RQ7: one email, one T-mail) ----
+@pytest.mark.parametrize("by_draft", [False, True])
+def test_a_t_mail_docrepo_opened_is_taken_over_not_kept_twice(window, by_draft):
+    """A New T-mail, tagged by its index or (5.141) kept by its draft, then Log progress from the hotkey on its own draft:
+    still one T-mail, the one DocRepo opened, now of kind progress, its draft kept and marked as sent by DocRepo."""
+    conn = window.ctx.conn
+    index = "" if by_draft else conversations.new_index(NOW, GUID)
+    opened = conversations.record_t_mail(conn, RIGGING, "new", "2026-10-08 14:00:00", index, untagged=by_draft)
+    if by_draft:
+        sent_watch.keep_draft(conn, opened, "D1", "S1")
+    window.open_for(draft(subject="Crane quote", index=index), task=RIGGING)
+    window.line.setText("Sent Mike the crane quote")
+    window.submit()
+    assert [(t.id, t.kind) for t in Model(conn).t_mails] == [(opened, "progress")]
+    assert sent_watch.drafts(conn)[opened].how == sent_watch.BY_DOCREPO and window.outlook_calls == [("send", "Crane quote")]
+
+
+def test_a_draft_known_only_by_its_t_mail_starts_on_that_t_mails_task(window):
+    """The review of 5.296: a New T-mail Outlook wouldn't let DocRepo tag has no conversation to go by, so the hotkey
+    started on the current task, another, and both T-mails claimed the draft. Now its T-mail's task comes first, then
+    the current task; Enter takes that T-mail over, still one."""
+    from docrepo import current
+
+    conn = window.ctx.conn
+    current.start(conn, "T000016")
+    opened = conversations.record_t_mail(conn, RIGGING, "new", "2026-10-08 14:00:00", "", untagged=True)
+    sent_watch.keep_draft(conn, opened, "D1", "S1")
+    window.open_for(draft(subject="Crane quote"))
+    assert window.task == RIGGING and window.task_how == "from its T-mail"
+    window.line.setText("Sent Mike the crane quote")
+    window.submit()
+    assert [(t.id, t.task, t.kind) for t in Model(conn).t_mails] == [(opened, RIGGING, "progress")]
+
+
 def test_a_com_error_popping_out_brings_the_draft_back(window, monkeypatch):
     """Decision 1047: a plain COM error in the pop-out comes back as OutlookError, so the draft is shown for the owner to
     send, its mark taken off, and Enter says so."""

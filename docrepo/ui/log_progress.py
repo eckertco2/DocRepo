@@ -87,6 +87,8 @@ from docrepo.ui.task_picker import TaskPicker
 
 #: How the task picker says its task came from the current task (release 5.177, decision 830), as "from conversation" does.
 CURRENT_HOW = "current task"
+#: How it says its task came from the T-mail DocRepo opened the draft as (release 5.296, RQ7), before the current task.
+T_MAIL_HOW = "from its T-mail"
 
 if TYPE_CHECKING:
     from docrepo.app import CaptureApp
@@ -305,7 +307,9 @@ class LogProgress(QWidget):
 
     # ---- opening ----
     def open_for(self, draft: outlook.FrontDraft | None, task: str | None = None, screen=None, state: str | None = None) -> None:
-        """Open for the draft (or none, a call or a talk) on ``task``, or the task its email's conversation names. ``state``
+        """Open for the draft (or none, a call or a talk) on ``task``, or the task its email's conversation names, or since
+        release 5.296 (RQ7) the task of the waiting T-mail that is this draft (``progress.draft_t_mail``), before the
+        current task: a new T-mail Outlook wouldn't let DocRepo tag has only its draft to go by. ``state``
         (release 5.166) is where State starts: Closed from a Today tick (decision 755), Waiting on a reply from the state
         menu (decision 762)."""
         m = self.model()
@@ -315,6 +319,10 @@ class LogProgress(QWidget):
             found = task
         elif self.email is not None:
             found, self.task_how = progress.task_for(m, self.email)
+            if found is None:  # no conversation to go by: the T-mail DocRepo opened this draft as (release 5.296, RQ7)
+                mine = progress.draft_t_mail(self.ctx.conn, m, self.email, self.ctx.now())
+                if mine is not None and m.tasks[mine.task].state != "Closed":
+                    found, self.task_how = mine.task, T_MAIL_HOW
         if found is None:  # no conversation to go by: the task you're working on (release 5.177, decision 830)
             now = current.get(self.ctx.conn, m)
             if now is not None:

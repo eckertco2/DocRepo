@@ -297,6 +297,29 @@ def test_done_counts_what_happened_since_the_review_started(conn, data_root, fs)
     assert review.did(Model(conn), "2026-10-09 09:21:00") == [("dates moved", 1)]
 
 
+def test_an_ask_sent_with_log_progress_still_counts_as_asked(conn, data_root, fs):
+    """Release 5.296 (RQ7): Log progress on Ask for an update's own draft takes its T-mail over as kind ``progress``, one
+    email one T-mail; the review still counts it as asked, by the wait the ask started."""
+    from docrepo import ask_update, progress, sent_watch
+
+    started = "2026-10-09 09:00:00"
+    at = datetime(2026, 10, 9, 9, 15)
+    asked = conversations.record_t_mail(conn, RIGGING, ask_update.KIND, "2026-10-09 09:15:00", "", untagged=True)
+    assert ask_update.start_wait(conn, SETTINGS, RIGGING, asked, at) is not None
+    sent_watch.keep_draft(conn, asked, "D1", "S1")
+    done = progress.log_progress(conn, data_root, fs, SETTINGS, task_id=RIGGING, line="Asked Mike where the rigging plan stands",
+                                 on=[], follow_up=None, at=datetime(2026, 10, 9, 9, 20), state=progress.IN_PROGRESS,
+                                 email=progress.Email("Rigging plan: where does it stand?", "", "D1", "S1"))
+    m = Model(conn)
+    assert done.t_mail == asked and [t.kind for t in m.t_mails] == ["progress"]
+    assert ("asked", 1) in review.did(m, started)
+    log_only = conversations.record_t_mail(conn, RIGGING, "new", "2026-10-09 09:30:00", "", untagged=True)
+    sent_watch.keep_draft(conn, log_only, "D2", "S1")
+    progress.log_progress(conn, data_root, fs, SETTINGS, task_id=RIGGING, line="Sent Mike the lift drawings", on=[], follow_up=None,
+                          at=datetime(2026, 10, 9, 9, 35), state=progress.IN_PROGRESS, email=progress.Email("Lift drawings", "", "D2", "S1"))
+    assert ("asked", 1) in review.did(Model(conn), started)  # a New T-mail logged isn't an ask
+
+
 def test_since_group_holds_whats_happened_since_the_last_review(conn):
     from docrepo.activity import Activity
 
