@@ -140,6 +140,22 @@ def test_the_footer_names_the_first_part_with_a_row_unchosen_then_what_settle_ma
     assert meeting_settle.footer_words(report, every(report)).endswith("and 2 spellings.")
 
 
+def test_the_owners_own_follow_ups_are_a_part_after_the_files_and_counted_by_their_choice():
+    """Release 5.299 (PO7): "Added by you" after the follow-ups the notes back, typed here with no citations; counted and
+    said in the footer as any follow-up is."""
+    report = report_of()
+    added = [Choice("O1", accepted=True, text="Order a spare seal kit"), Choice("O2", text="Walk the line")]
+    parts = meeting_settle.parts(report, [], added)
+    assert [p.key for p in parts][:3] == [TO_JUDGE, IN_NOTES, meeting_settle.ADDED]
+    [mine] = [p for p in parts if p.key == meeting_settle.ADDED]
+    assert (mine.head, mine.rows, mine.note) == ("Added by you", ["O1", "O2"], "typed here: no citations")
+    counts = meeting_settle.counts(report, every(report), [], added)
+    assert (counts["follow-up"].accepted, counts["follow-up"].undecided) == (10, 1)
+    assert meeting_settle.footer_words(report, every(report), added=added) == (
+        "Follow-ups: 10 accepted, 1 with no choice yet. Settle needs a choice on every row.")
+    assert meeting_settle.ADDED not in [p.key for p in meeting_settle.parts(report)]  # none added: no part
+
+
 def test_the_footer_says_whose_the_picked_follow_ups_are():
     """Decision 1385 (board 9): the pick's own footer."""
     report = report_of()

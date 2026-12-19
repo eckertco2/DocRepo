@@ -338,13 +338,13 @@ def test_copilots_folder_unset_is_a_caution_with_settings(w):
     assert w.browse.middle.currentWidget() is w.browse.settings_view
 
 
-def test_notes_only_draws_three_steps(w):
+def test_notes_only_draws_four_steps(w):
     w.meeting = debrief_notes_only(w)
     w.browse.refresh()
     prepared(w)
     guide = opened(w)
     steps = [x for x in guide.findChildren(QWidget) if x.objectName() == "mgStep"]
-    assert [x.property("kind") for x in steps] == [mg.PREPARE, mg.RECONCILE, mg.REVIEW]
+    assert [x.property("kind") for x in steps] == [mg.PREPARE, mg.RECONCILE, mg.REVIEW, mg.PACK_OUT]  # 5.299's step 7
     assert mg.NOTES_ONLY_LINE in texts(guide) and kind(guide) == mg.RECONCILE
 
 

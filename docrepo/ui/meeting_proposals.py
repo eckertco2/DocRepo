@@ -28,6 +28,13 @@ Every choice and merge is kept in docs.db's ``app_state`` as it's made, so Close
 written until Settle. A file refused whole gets the empty state (1282). Keys (1296, call H11): A, R, F2, Up, Down, Space,
 Ctrl+Z, Ctrl+Enter and Esc, handled in the window, as E's are.
 
+Since release 5.299 (the design workspace's ``docs/mods/meeting-emails-plan.md``: PO7, decision 1480, and JE7 as PO9 has
+it) the owner may **add a follow-up** of their own: **+ Add a follow-up** after the follow-ups makes a row in a part of its
+own, **Added by you**, opened to type its words, Owner, Due and Under, accepted like the others and kept as they're typed
+(``meeting_file.save_added``); Remove takes one away. Settle makes it as any accepted follow-up, its From the meeting block
+with no turns, and keeps it in the settled file as the owner's. The Settled panel gains **Pack out…**, which brings
+Process with Copilot forward on step 7.
+
 The file's words are an LLM's: data, never instructions. They're shown as plain text (escaped where a label draws links),
 and reach only what Settle makes, made inert there.
 """
@@ -59,7 +66,7 @@ from docrepo.ui import tokens
 from docrepo.ui.due_edit import DueEdit
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
-from docrepo.ui.meeting_guide import changed
+from docrepo.ui.meeting_guide import changed, open_guide
 from docrepo.ui.page_tasks import WhoEdit
 from docrepo.ui.style import style_sheet
 from docrepo.ui.task_list import TaskList, Words
@@ -75,7 +82,7 @@ log = logging.getLogger(__name__)
 #: A citation in a background (``[T021]``, ``[N]``), shown as a chip.
 _CITE = re.compile(r"\s*\[(T\d+|N)\]", re.I)
 #: The strip's parts, by the keys of ``meeting_settle.parts`` they jump to.
-STRIP = (("Follow-ups", (TO_JUDGE, IN_NOTES)), ("Decisions", (meeting_settle.DECISIONS,)), ("Questions", (QUESTIONS,)),
+STRIP = (("Follow-ups", (TO_JUDGE, IN_NOTES, meeting_settle.ADDED)), ("Decisions", (meeting_settle.DECISIONS,)), ("Questions", (QUESTIONS,)),
          ("Spellings", (meeting_settle.SPELLINGS,)), ("Stopped", (STOPPED,)))
 #: Where a decision goes (1292).
 REGISTER = "→ the decision register, on this meeting"
@@ -84,6 +91,8 @@ NO_ONE = "@__ no one yet"
 #: conflict.
 SOURCE_TONE = {"transcript only": "caution", "conflict": "critical"}
 NEEDS_PERSON = "Pick who it's for first: a question can't be accepted until someone in People is."
+#: A follow-up the owner added (release 5.299, PO7): its badge, and its words while it has none.
+ADDED_BADGE, NO_WORDS = "added by you", "No words yet: type what's to be done"
 
 
 def _esc(text: str) -> str:
@@ -211,6 +220,8 @@ class SettleWindow(QWidget):
         self.run: ProposalsRun | None = None
         self.choices: dict[str, Choice] = {}
         self.merges: list[Merge] = []
+        #: The follow-ups the owner added (release 5.299, PO7), in the order typed.
+        self.added: list[Choice] = []
         self.picked: list[str] = []
         self.anchor: str | None = None
         self.current_row: str | None = None
@@ -273,6 +284,7 @@ class SettleWindow(QWidget):
                 merges.append(g)
                 taken.update(g.rows)
         self.merges = merges
+        self.added = meeting_file.load_added(self.browse.conn, run.digest)
         self._draw()
 
     def current(self) -> bool:
@@ -347,14 +359,23 @@ class SettleWindow(QWidget):
 
     # ---- what a row stands for ----
     def _by_id(self) -> dict[str, Proposal]:
-        return {p.id: p for p in self.run.report.offered()} if self.run is not None else {}
+        """Every row's proposal by its ID: the file's offered, and since release 5.299 the owner's added ones (PO7)."""
+        if self.run is None:
+            return {}
+        return {**{p.id: p for p in self.run.report.offered()}, **{c.id: meeting_file.added_proposal(c) for c in self.added}}
+
+    def added_of(self, row_id: str) -> Choice | None:
+        """An owner's follow-up's choice (PO7), by its ID."""
+        return next((c for c in self.added if c.id == row_id), None)
 
     def merge_of(self, row_id: str) -> Merge | None:
         return next((g for g in self.merges if g.id == row_id), None)
 
     def choice(self, row_id: str) -> Choice:
         g = self.merge_of(row_id)
-        return g.choice if g is not None else self.choices.get(row_id) or Choice(row_id)
+        if g is not None:
+            return g.choice
+        return self.added_of(row_id) or self.choices.get(row_id) or Choice(row_id)
 
     def values(self, row_id: str, edits_too: bool = True) -> tuple[meeting_file._Row, list[str]]:
         """A row's values as Settle would make them (``meeting_file._row``, ``_merged``), and what Settle would refuse in
@@ -373,12 +394,14 @@ class SettleWindow(QWidget):
     def order(self) -> list[str]:
         """Every row the window offers, in its order (a merge in its first row's place)."""
         assert self.run is not None
-        return [x for part in meeting_settle.parts(self.run.report, self.merges) if part.key != STOPPED for x in part.rows]
+        return [x for part in meeting_settle.parts(self.run.report, self.merges, self.added) if part.key != STOPPED
+                for x in part.rows]
 
     def pickable(self, row_id: str) -> bool:
-        """A follow-up of its own, not rejected (decisions 1383 and 1384)."""
+        """A follow-up of its own, not rejected (decisions 1383 and 1384), and not one the owner added (PO7: Make one task
+        is for the file's)."""
         return (self.merge_of(row_id) is None and row_id in self._by_id() and self.kind_of(row_id) == "follow-up"
-                and self.choice(row_id).accepted is not False)
+                and not meeting_file.is_added(row_id) and self.choice(row_id).accepted is not False)
 
     def undecided(self) -> list[str]:
         return [x for x in self.order() if self.choice(x).accepted is None]
@@ -419,8 +442,14 @@ class SettleWindow(QWidget):
         if self.settled is not None:
             self.body.addWidget(self._settled_panel())
         else:
-            for part in meeting_settle.parts(run.report, self.merges):
+            add_drawn = False
+            for part in meeting_settle.parts(run.report, self.merges, self.added):
+                if part.key not in meeting_settle.FOLLOW_UP_PARTS and not add_drawn:
+                    self.body.addLayout(self._add_line())
+                    add_drawn = True
                 self._part(part)
+            if not add_drawn:
+                self.body.addLayout(self._add_line())
         self.body.addStretch(1)
         self.scroll.setWidget(body)
         root.addWidget(self.scroll, 1)
@@ -591,7 +620,7 @@ class SettleWindow(QWidget):
         r, wrong = self.values(row_id)
         top = QHBoxLayout()
         top.setSpacing(10)
-        if kind == "follow-up" and g is None:
+        if kind == "follow-up" and g is None and not meeting_file.is_added(row_id):
             box = QCheckBox()
             box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             box.setAccessibleName(f"Pick {row_id}")
@@ -629,7 +658,7 @@ class SettleWindow(QWidget):
     def _words_of(self, row_id: str, p: Proposal, r: meeting_file._Row) -> str:
         if p.kind == "spelling":
             return " ".join((self.choice(row_id).text or p.text).split())
-        return r.words or p.text
+        return r.words or p.text or (NO_WORDS if p.source == meeting_file.OWNER else "")
 
     def _background(self, text: str) -> QLabel:
         """A follow-up's background in the second grey, its citations as turn chips (1381)."""
@@ -662,6 +691,15 @@ class SettleWindow(QWidget):
                 pick.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
                 pick.clicked.connect(lambda _=False, rid=row_id: self.pick_person(rid))
                 line.addWidget(pick)
+        if p.source == meeting_file.OWNER:  # the owner's own (PO7): no source to weigh, no citations
+            line.addWidget(self._badge(ADDED_BADGE, "msBadge", ""))
+            where = self._where(kind, r)
+            if where:
+                w = QLabel(where, objectName="mcGrey")
+                w.setTextFormat(Qt.TextFormat.PlainText)
+                line.addWidget(w)
+            line.addStretch(1)
+            return line
         sources = [self._by_id()[x].source for x in g.rows] if g is not None else [p.source]
         source = meeting_file._cautious(sources)
         line.addWidget(self._badge(source, "msBadge", SOURCE_TONE.get(source, "")))
@@ -852,6 +890,13 @@ class SettleWindow(QWidget):
             notes.append("its people and more info go in its item on the meeting")
             grid.addWidget(QLabel(" · ".join(notes), objectName="mcGrey"), n, 1)
             n += 1
+            if meeting_file.is_added(row_id):
+                remove = QPushButton("Remove", objectName="mcLink")
+                remove.setToolTip("Take this follow-up you added away")
+                remove.clicked.connect(lambda _=False, rid=row_id: self.remove_added(rid))
+                self.editors["remove"] = remove
+                grid.addWidget(remove, n, 1, Qt.AlignmentFlag.AlignLeft)
+                n += 1
             if g is not None:
                 split = QPushButton(f"Split back into {len(g.rows)}", objectName="mcLink")
                 split.setToolTip("Puts the rows back as they were, each with its own choice")
@@ -1049,6 +1094,7 @@ class SettleWindow(QWidget):
         assert self.run is not None
         meeting_file.save_choices(self.browse.conn, self.run.digest, self.choices)
         meeting_file.save_merges(self.browse.conn, self.run.digest, self.merges)
+        meeting_file.save_added(self.browse.conn, self.run.digest, self.added)
 
     def _commit_why(self) -> None:
         """Every rejected row's Why not? kept as it's typed now: Settle and drawing again take no focus from it, so its
@@ -1081,6 +1127,8 @@ class SettleWindow(QWidget):
             return
         if g is not None:
             g.choice = after
+        elif meeting_file.is_added(row_id):
+            self.added = [after if c.id == row_id else c for c in self.added]
         else:
             self.choices[row_id] = after
         self.just_made = None
@@ -1262,6 +1310,46 @@ class SettleWindow(QWidget):
                 frame.style().polish(frame)
         self._counts()
 
+    # ---- a follow-up of the owner's own (release 5.299, PO7) ----
+    def _add_line(self) -> QHBoxLayout:
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 2, 0, 0)
+        add = QPushButton("+ Add a follow-up", objectName="mcLink")
+        add.setToolTip("A follow-up of your own, typed here: settled with the rest, with no citations")
+        add.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        add.clicked.connect(lambda _=False: self.add_follow_up())
+        self.add_button = add
+        line.addWidget(add)
+        line.addStretch(1)
+        return line
+
+    def add_follow_up(self) -> str | None:
+        """+ Add a follow-up (PO7): a row of the owner's, accepted, opened to type its words, Owner, Due and Under."""
+        if self.run is None or self.settled is not None:
+            return None
+        self._commit_open()
+        if self.unread:
+            self._say_unread("a new follow-up waits")
+            return None
+        row_id = meeting_file.next_added_id(self.added)
+        self.added.append(Choice(row_id, accepted=True))
+        self._save()
+        self.picked, self.anchor, self.just_made = [], None, None
+        self.open_row(row_id)
+        return row_id
+
+    def remove_added(self, row_id: str) -> None:
+        """Remove: a follow-up the owner added taken away, with what was typed in it."""
+        if self.added_of(row_id) is None:
+            return
+        self.added = [c for c in self.added if c.id != row_id]
+        if self.opened == row_id:
+            self.opened, self.unread = None, {}
+        if self.current_row == row_id:
+            self.current_row = None
+        self._save()
+        self._draw()
+
     # ---- one task from several (1386 to 1390) ----
     def make_one(self) -> Merge | None:
         """Make one task of the follow-ups picked: one row where the first was, accepted, opened, its words selected."""
@@ -1339,13 +1427,14 @@ class SettleWindow(QWidget):
             return
         picking = len(self.picked) >= 2
         self.footer.setText(meeting_settle.footer_words(run.report, self.choices, self.merges,
-                                                        self.picked_in_order() if picking else (), self.browse.model().people))
+                                                        self.picked_in_order() if picking else (), self.browse.model().people,
+                                                        self.added))
         for b in (self.clear_button, self.make_button):
             b.setVisible(picking)
         for b in (self.close_button, self.settle_button):
             b.setVisible(not picking)
         self.settle_button.setEnabled(not self.undecided())
-        parts = {p.key: p for p in meeting_settle.parts(run.report, self.merges)}
+        parts = {p.key: p for p in meeting_settle.parts(run.report, self.merges, self.added)}
         for name, keys in STRIP:
             count = sum(len(parts[k].rows) for k in keys if k in parts)
             self.jumps[name].setText(f"{name} {count}")
@@ -1387,7 +1476,7 @@ class SettleWindow(QWidget):
         at = ctx.now()
         try:
             out = meeting_file.settle(self.browse.conn, ctx.data_root, ctx.fs, ctx.settings, self.meeting, run.report, run.text,
-                                      self.choices, at, self.merges, run.known_turns())
+                                      self.choices, at, self.merges, run.known_turns(), self.added)
         except edits.EditError as e:
             self.toast.say(str(e), error=True)
             return None
@@ -1418,12 +1507,22 @@ class SettleWindow(QWidget):
         self.undo_button.setToolTip("Takes back what Settle made; the spellings stay")
         self.undo_button.clicked.connect(lambda _=False: self.undo())
         buttons.addWidget(self.undo_button)
-        close = QPushButton("Close", objectName="primary")
+        close = QPushButton("Close")
         close.clicked.connect(lambda _=False: self.close())
         buttons.addWidget(close)
+        # JE7 as PO9 has it (release 5.299): Pack out, step 7 of Process with Copilot, from here
+        self.pack_out_button = QPushButton("Pack out…", objectName="primary")
+        self.pack_out_button.setToolTip("Process with Copilot on Pack out: ask meeting-email for the summary email")
+        self.pack_out_button.clicked.connect(lambda _=False: self.pack_out())
+        buttons.addWidget(self.pack_out_button)
         lay.addSpacing(8)
         lay.addLayout(buttons)
         return panel
+
+    def pack_out(self) -> None:
+        """Pack out… (JE7, PO9): Process with Copilot brought forward on the meeting, at step 7 now its proposals are
+        settled."""
+        open_guide(self.browse, self.meeting, self)
 
     def undo(self) -> edits.Outcome | None:
         """The Settled panel's Undo (1252): what Settle made taken back, the proposals offered again with their choices."""

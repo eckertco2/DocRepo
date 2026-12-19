@@ -145,7 +145,7 @@ def test_the_summary_heads_link_opens_the_guide_on_its_first_step(setup):
     guide = open_guide(browse, meeting)
     assert guide.windowTitle() == f"Process with Copilot · {NAME} · DocRepo" and guide.width() == meeting_guide.WIDTH
     assert guide.picks.go.text() == "Prepare" and guide.default_button is guide.picks.go
-    assert [s.state for s in guide.progress.steps] == [mg.CURRENT] + [mg.WAITING] * 5
+    assert [s.state for s in guide.progress.steps] == [mg.CURRENT] + [mg.WAITING] * 6  # Pack out since release 5.299
     assert guide.lead.text() == f"<b>{NAME}.</b> {escape(mg.LEAD_UNPREPARED)}"
 
 
@@ -277,7 +277,8 @@ def test_enter_prepares_and_the_guide_moves_on_to_meeting_normalize(setup):
     assert guide.progress.step(mg.PREPARE).state == mg.DONE and guide.progress.current.kind == mg.NORMALIZE
     assert guide.lead.text() == f"<b>{NAME}</b> · Full record, from notes and transcript.md"
     shown = texts(guide)
-    assert any(x.startswith("Prepared today, ") and x.endswith(" · Full · transcript.md, 40 turns, 5 speakers") for x in shown)
+    # The pack's time is its file's (the real clock) and "today" the test's fixed clock, so the day's words aren't asserted.
+    assert any(x.startswith("Prepared ") and x.endswith(" · Full · transcript.md, 40 turns, 5 speakers") for x in shown)
     assert f"Prepared the pack: {meeting}." in shown and mg.WATCH in shown
     assert guide.command_label.text() == f"/meeting-normalize {meeting}" and guide.default_button is guide.copy_button
     guide.copy_path()

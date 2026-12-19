@@ -161,6 +161,9 @@ class PageCommands:
         more.addAction(icon("activity"), progress_report.MENU, lambda: self.open_progress_report(task_id))
         # A handover folder (release 5.295, decision 1447): the task and everything under it, as Markdown to hand over.
         more.addAction(icon("file"), handover_ui.MENU, lambda: handover_ui.for_task(self, task_id))
+        from docrepo.ui import request_pass  # Draft the request…, for a meeting's follow-up (release 5.300, RQ11)
+
+        request_pass.add_menu(self, task_id, more)
         more.addAction(icon("templates"), "Save as template…", lambda: self.templates.save_as(task_id))
         more.addAction(icon("templates"), "Apply template…", lambda: self.templates.apply([task_id]))
         more.addAction("Export tree…", lambda: self.tree_files.export_task(task_id))

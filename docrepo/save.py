@@ -121,6 +121,9 @@ class EmailItem:
     sender_kind: str = ""
     sender_route: str = ""
     recipients: list[Recipient] = field(default_factory=list)
+    #: Rows of the recipient table that couldn't be read, or 1 when the table couldn't be listed (release 5.300, after a
+    #: separate review): a request's recipients aren't known whole then, so Log progress never sends it (RQ8 (a)).
+    recipients_unread: int = 0
     from_me: bool | None = None
 
     def text(self) -> str:

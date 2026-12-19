@@ -27,6 +27,13 @@ each down a thin rail, a done step a line, the current one a card, a later one i
   (``meeting_steps.skip_normalize``) and meeting-normalize's command, Use it as written first for a text that reads like
   a summary, the command first for a recording; its speaker map is drawn not needed, a dash on a dashed edge.
 
+- **Pack out** (release 5.299; the design workspace's ``docs/mods/meeting-emails-plan.md``, PO9 and JE2) is step 7, once
+  the proposals are settled: its card holds the ask inline, as step 1 holds Prepare (``ui/meeting_email.py``'s
+  ``AskForm``: To and Cc as People chips, the five parameters), **Ask** writing ``email.md``, ``record.md`` and
+  ``settled.md`` into the pack; then ``/meeting-email T…`` with Copy and Open in VS Code, as the other agents' steps; then,
+  the draft in and settled (the same two-tick wait), the check's line and **Read the draft**, which opens the email window.
+  It's done when each email is opened in Outlook or the draft is set aside; only then is it "Process with Copilot · Done".
+
 What the meeting's bar did (release 5.286 to 5.292) is here since the bar went (4a): ``keep`` with Keep's Summary question,
 ``read_it`` and its ``RecordView``, and ``changed``, which the Confirm and Settle proposals windows call after they write
 and which reads an open guide again. Copilot's folder is only read; its files are an LLM's, data, never instructions: the
@@ -39,16 +46,17 @@ from collections.abc import Callable
 from html import escape
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from docrepo import agent_files, meeting_clean, meeting_record, meeting_steps, opener
+from docrepo import agent_files, meeting_clean, meeting_record, meeting_steps, opener, request_pass
 from docrepo import meeting_guide as mg
 from docrepo import meeting_prepare as mp
 from docrepo.meeting_pack import PackError
 from docrepo.ui import confirm, icons, tokens
+from docrepo.ui import request_pass as request_ui
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_prepare import Picks, breakable, repolish
 from docrepo.ui.style import style_sheet
@@ -66,6 +74,8 @@ MARGINS = (22, 18, 22, 18)
 GAP, GAP_STEP, GAP_CARD = 14, 12, 8
 #: The foot's height; a marker's size; the tick in a done marker; Copied's tick.
 FOOT, MARKER, MARKER_TICK, COPY_TICK = 52, 20, 12, 14
+#: The room kept above and below the current step's card when it's scrolled into view: its title shows over it.
+SCROLL_MARGIN = 32
 #: The check's interval (MG10), and how long Copy says Copied (MG11), in ms.
 TICK_MS, COPIED_MS = 2000, 2000
 #: What Open in VS Code hands the workspace's path to: None is Windows' "open" (``os.startfile``, in ``opener.py``). Tests
@@ -233,6 +243,14 @@ class GuideWindow(QWidget):
         #: The buttons the keys press: the current step's first (Enter), Copy and Close.
         self.default_button: QPushButton | None = None
         self.copy_button: QPushButton | None = None
+        #: Pack out's ask (release 5.299): its form while shown, what it held kept across a redraw, and Change what's asked.
+        self.ask_form = None
+        self.ask_kept: tuple[list, ...] | None = None
+        self.asking = False
+        #: The current step's card as drawn, and whether it's to be scrolled into view at the next draw: on opening, and when
+        #: the current step's kind changes, never while the owner types (after the pictures of 5.299).
+        self.current_card: QFrame | None = None
+        self.scroll_due = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -270,14 +288,20 @@ class GuideWindow(QWidget):
             self.picks = None
             self.meeting, self.prepared, self.again, self.whats_in = meeting_id, None, False, False
             self.copied_kind, self.kept_picks, self.said_words = None, None, None
+            self.ask_kept, self.asking = None, False
             self.not_confirmed.clear()  # another meeting's files (after a separate review of 5.298)
+            self.scroll_due = True
         t = self.browse.model().tasks.get(meeting_id)
         self.setWindowTitle(f"Process with Copilot · {t.title if t is not None else meeting_id} · DocRepo")
         self.reread()
 
     def _stamps(self) -> tuple:
         ctx = self.browse.ctx
-        return mg.stamps(ctx.data_root, ctx.settings.copilot_folder, self.meeting)
+        try:  # each request asked is watched too (release 5.300)
+            requests = tuple(request_pass.asked_tasks(self.browse.conn, self.meeting)) if self.meeting else ()
+        except Exception:  # noqa: BLE001 - a stamp, never an exception in a Qt slot: the next read says what's wrong
+            requests = ()
+        return mg.stamps(ctx.data_root, ctx.settings.copilot_folder, self.meeting, requests)
 
     def _may_confirm(self, found: Progress | None) -> bool:
         """Whether DocRepo may confirm the speaker map now (MG3): it clears the gate, DocRepo hasn't failed to confirm
@@ -307,11 +331,16 @@ class GuideWindow(QWidget):
                 log.exception("Process with Copilot: %s's run couldn't be read", self.meeting)
             found, error, self.drawn = None, e, None
         self.failing = type(error).__name__ if error is not None else None
-        before = self.progress.current.kind if self.progress is not None and self.progress.current is not None else None
+        was = self.progress.current if self.progress is not None else None
+        before = was.kind if was is not None else None
         self.progress = found
-        now = found.current.kind if found is not None and found.current is not None else None
+        current = found.current if found is not None else None
+        now = current.kind if current is not None else None
+        if now == before and was is not None and current is not None and current.title != was.title:
+            self.scroll_due = True  # the same step in its next state (step 7: asked, the draft in): its card in view
         if now != before:  # the step changed: Copied's line, the opened parts and the window's line are the last step's
             self.copied_kind, self.whats_in, self.said_words = None, False, None
+            self.asking, self.scroll_due = False, True
             if now != mg.PREPARE:
                 self.again = False
         if said is not None:
@@ -358,7 +387,11 @@ class GuideWindow(QWidget):
         """The head, the watch line or a caution line, the steps and the window's line, drawn again from ``progress``."""
         if self.picks is not None:
             self.kept_picks = (self.picks.picked_transcript(), self.picks.picked_tier(), self.picks.tier_touched)
-        self.picks, self.default_button, self.copy_button = None, None, None
+        if self.ask_form is not None:
+            self.ask_kept = self.ask_form.kept()
+        self.picks, self.default_button, self.copy_button, self.ask_form = None, None, None, None
+        self.current_card = None
+        kept = self.scroll.verticalScrollBar().value()  # a body drawn afresh starts at the top: kept, unless it's due
         old = self.scroll.takeWidget()
         if old is not None:
             old.deleteLater()
@@ -399,10 +432,38 @@ class GuideWindow(QWidget):
         self.close_button.setObjectName("primary" if self.default_button is self.close_button else "")
         repolish(self.close_button)
         self.fit()
+        if self.scroll_due and self.current_card is not None:
+            QTimer.singleShot(0, self._show_card)  # once the body's laid out at the window's height
+        elif kept:
+            QTimer.singleShot(0, self, lambda: self._scroll_back(kept))  # drawn again on the same step: no jump
+        self.scroll_due = False
         if self.picks is not None:
             self.picks.focus_first()
-        elif self.isVisible():
-            self.default_button.setFocus()
+        elif self.isVisible():  # step 7's ask too: Enter asks as it stands, and To's People list stays folded until the
+            self.default_button.setFocus()  # owner goes to it (after the pictures of 5.299: it opened over the ask)
+
+    def _scroll_back(self, kept: int) -> None:
+        """Where the steps were scrolled before the body was drawn again on the same step (F5, Copy's line, a file
+        rewritten), as far as the new body goes (after the pictures of 5.299: any redraw went back to the top)."""
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(min(kept, bar.maximum()))
+
+    def _show_card(self) -> None:
+        """The current step's card scrolled into view, its title over it: all of it when it fits, else its top, so its
+        first lines and button show (after the pictures of 5.299: step 7's ask began below the foot). The card drawn
+        last, when the body was drawn again before this ran."""
+        card = self.current_card
+        if card is None or self.body is None:
+            return
+        try:
+            self.body.layout().activate()
+            self.scroll.ensureWidgetVisible(card, 0, SCROLL_MARGIN)
+            bar = self.scroll.verticalScrollBar()
+            top = card.mapTo(self.body, QPoint(0, 0)).y() - SCROLL_MARGIN
+            if top < bar.value():
+                bar.setValue(max(0, top))
+        except RuntimeError:  # drawn again since: that draw scrolls, if it's due
+            return
 
     def _head(self, p: Progress | None) -> QVBoxLayout:
         head = QVBoxLayout()
@@ -495,8 +556,11 @@ class GuideWindow(QWidget):
                 right.addWidget(_label(step.done, "mgDone"))
             if step.kind == mg.PREPARE:
                 self._prepared(right)
+            elif step.kind == mg.PACK_OUT:
+                self._packed(right)
         elif step.state == mg.CURRENT:
-            right.addWidget(self._card(step))
+            self.current_card = self._card(step)
+            right.addWidget(self.current_card)
         h.addLayout(right, 1)
         return row
 
@@ -601,6 +665,8 @@ class GuideWindow(QWidget):
             self._reconcile(card, lay, step)
         elif step.kind == mg.REVIEW:
             self._review(card, lay)
+        elif step.kind == mg.PACK_OUT:
+            self._pack_out(card, lay, step)
         return card
 
     def _no_speakers(self, lay: QVBoxLayout, step: Step) -> None:
@@ -767,6 +833,182 @@ class GuideWindow(QWidget):
             if r.proposals.codes:
                 lay.addWidget(_label(" · ".join(r.proposals.codes), "mgCode"))
             self._command(lay, mg.RECONCILE, mg.AGAIN[mg.RECONCILE])
+
+    # ---- step 7: Pack out (release 5.299, PO9; its pass since release 5.300, PO3) ----
+    def _pack_out(self, card: QFrame, lay: QVBoxLayout, step: Step) -> None:
+        """Pack out: the ask, inline (JE2); asked, meeting-email's command; the draft in, the check's line and Read the
+        draft; a draft that can't be used, why, Details… and the command again. Since release 5.300 its pass: "1 of 4
+        sent" over the email it's on, the summary first, then each request (``ui.request_pass``)."""
+        p = self.progress
+        assert p is not None
+        po, ps = p.pack_out, p.requests
+        if po is None or po.ask is None or self.asking:
+            self._ask(lay, po)
+            return
+        if ps is not None:
+            request_ui.head(lay, ps)
+            cur = ps.current()
+            if isinstance(cur, request_pass.Request):
+                request_ui.request_card(self, card, lay, step, ps, cur)
+                return
+            if cur is None:
+                request_ui.more_card(self, lay, ps)
+                return
+        if po.report is None:
+            if step.line:  # the draft couldn't be read
+                card.setProperty("tone", "caution")
+                lay.addWidget(_label(step.line, "mgLine"))
+            self._command(lay, mg.PACK_OUT, mg.ASKED_LEAD, waiting=True)
+            self._change_ask(lay, aside=True, requests=bool(ps is not None and ps.requests))
+            return
+        from docrepo import meeting_email as me
+
+        report = po.report
+        lay.addWidget(_label(me.check_line(report), "mgLine"))
+        if not report.usable():
+            card.setProperty("tone", "caution")
+            codes = list(dict.fromkeys(f.kind for f in report.problems))
+            if codes:
+                lay.addWidget(_label(" · ".join(codes), "mgCode"))
+            row = QHBoxLayout()
+            row.addWidget(_link("Details…", self.read_draft, "The email window, which says why each can't be used"))
+            row.addStretch(1)
+            lay.addLayout(row)
+            self._command(lay, mg.PACK_OUT, mg.PACK_OUT_AGAIN)
+            return
+        warned = list(dict.fromkeys(f.kind for f in report.warnings))
+        if warned:
+            lay.addWidget(_label(" · ".join(warned), "mgCode"))
+        for line in me.missing(report):  # an email asked for and not written (after a separate review of 5.299)
+            lay.addWidget(_label(line, "meWarn"))
+        opened = po.done.opened if po.done is not None else {}
+        if opened:
+            lay.addWidget(_label(f"Opened in Outlook: {len(opened)} of {len(report.usable())}.", "mgNote"))
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        read = QPushButton("Read the draft", objectName="primary")
+        read.setToolTip("Open the draft to read and edit, then Open in Outlook there (Enter)")
+        read.clicked.connect(lambda _=False: self.read_draft())
+        row.addWidget(read)
+        row.addStretch(1)
+        lay.addLayout(row)
+        if self.default_button is None:
+            self.default_button = read
+        lay.addWidget(_label(mg.READ_NOTE, "mgNote"))
+        self._change_ask(lay)
+
+    def _packed(self, into: QVBoxLayout) -> None:
+        """Step 7's done line's link (after a separate review of 5.299): Ask again…, as step 1's Prepare again…, the ask
+        opened under it for the same settle, as asked before; Ask writes it again, and a new draft is offered as usual.
+        Since release 5.300 the pass's last panel over it (PO3): what waits on whom, closed, logged, set aside, yours."""
+        p = self.progress
+        if self.asking:
+            self._ask(into, p.pack_out if p is not None else None)
+            return
+        if p is not None and p.requests is not None and p.requests.ask is not None and p.requests.requests:
+            request_ui.done_panel(self, into, p.requests)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(_link("Ask again…", self.change_ask,
+                            "Ask meeting-email again for this settle: its new draft is offered to read and open"))
+        row.addStretch(1)
+        into.addLayout(row)
+
+    def _ask(self, lay: QVBoxLayout, po) -> None:
+        """The ask (JE2, PO9): the lead, the form (as asked before when asking again, else the attendees and MP17's
+        defaults, or what it held before a redraw), and Ask; Cancel when asking again."""
+        p = self.progress
+        ps = p.requests if p is not None else None
+        lay.addWidget(_label(mg.ASK_LEAD_REQUESTS if ps is not None and any(f.open for f in ps.follow) else mg.ASK_LEAD,
+                             "mgLine"))
+        form = request_ui.ask_widget(self, po, ps)  # 5.299's form, under the summary's tick, then the follow-ups (PO1)
+        form.grew.connect(lambda: QTimer.singleShot(0, self.fit))
+        lay.addWidget(form)
+        self.ask_form = form
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        go = QPushButton("Ask", objectName="primary" if self.default_button is None else "")
+        go.setToolTip("Write what to draft, the record and what you settled into the pack, for meeting-email (Enter)")
+        go.clicked.connect(lambda _=False: self.ask())
+        row.addWidget(go)
+        if self.asking:
+            row.addWidget(_link("Cancel", self.cancel_ask, "Keep what was asked"))
+        else:
+            row.addWidget(_link("No email this time", self.set_aside, "Set Pack out aside: no summary email for this meeting"))
+        row.addStretch(1)
+        lay.addLayout(row)
+        if self.default_button is None:
+            self.default_button = go
+
+    def _change_ask(self, lay: QVBoxLayout, aside: bool = False, requests: bool = False) -> None:
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        row.addWidget(_link("Change what's asked…", self.change_ask,
+                            "Ask again with other people or parameters: meeting-email writes the draft again"))
+        if aside:
+            row.addWidget(_link("Set aside", self.set_aside,
+                                "No summary email this time: the requests go on" if requests else
+                                "No summary email this time: Pack out is done"))
+        row.addStretch(1)
+        lay.addLayout(row)
+
+    def ask(self) -> None:
+        """Ask (JE2): the three files written into the pack and the ask kept; the guide reads again and shows the command.
+        Since release 5.300 (PO1, PO2, RQ11) the follow-ups ticked are asked too, six at a time; with the summary unticked
+        and an ask already in for this settle, they're a run more (``add_round``), what's done with the rest kept."""
+        from docrepo import meeting_email as me
+
+        if self.ask_form is None:
+            return
+        ctx = self.browse.ctx
+        parts, tasks = self.ask_form.parts(), self.ask_form.tasks()
+        p = self.progress
+        asked_before = p is not None and p.pack_out is not None and p.pack_out.ask is not None
+        try:
+            if not parts and tasks and asked_before:
+                asked = me.add_round(self.browse.conn, ctx.data_root, ctx.fs, self.browse.model(), self.meeting, tasks,
+                                     ctx.now())
+            else:
+                asked = me.write_ask(self.browse.conn, ctx.data_root, ctx.fs, self.browse.model(), self.meeting, parts,
+                                     ctx.now(), tasks)
+        except (me.AskError, PackError) as e:
+            self.say(str(e), True)
+            return
+        except OSError as e:
+            self.say(f"The ask couldn't be written into the pack ({type(e).__name__}).", True)
+            return
+        self.asking, self.ask_kept, self.ask_form, self.copied_kind = False, None, None, None
+        self.reread()
+        n = len(asked.emails()) if parts else 0
+        k = min(len(tasks), request_pass.MAX_ROUND)
+        what = me.listed(["the summary email" if n == 1 else f"{n} emails" if n else "",
+                          f"{k} request{'s' if k != 1 else ''}" if k else ""])
+        self.say(f"Asked for {what}: {me.ASK_FILE}, {me.RECORD_FILE} and {me.SETTLED_FILE} are in the pack.")
+
+    def set_aside(self) -> None:
+        """Set aside before a draft is in (a call the plan left open): no summary email this time, step 7 done."""
+        from docrepo import meeting_email as me
+
+        p = self.progress
+        if p is None or p.pack_out is None or p.pack_out.settled is None:
+            return
+        me.set_aside_unwritten(self.browse.conn, self.meeting, p.pack_out.settled.name, self.browse.ctx.now())
+        self.asking, self.ask_kept, self.ask_form = False, None, None
+        self.reread()
+        self.say("Pack out set aside: no summary email this time.")
+
+    def change_ask(self) -> None:
+        self.asking, self.ask_kept = True, None
+        self.draw()
+
+    def cancel_ask(self) -> None:
+        self.asking, self.ask_kept, self.ask_form = False, None, None
+        self.draw()
+
+    def read_draft(self) -> None:
+        from docrepo.ui import meeting_email  # it imports this module's ``changed``
+
+        meeting_email.open_email(self.browse, self.meeting, self)
 
     # ---- what the buttons do ----
     def copy_command(self, agent: str, kind: str) -> None:
@@ -941,6 +1183,7 @@ def open_guide(browse: BrowseWindow, meeting_id: str, parent: QWidget | None = N
         win = GuideWindow(browse)
         browse.meeting_guide = win
     shown = win.isVisible()
+    win.scroll_due = True  # opening: the current step's card in view (after the pictures of 5.299)
     win.load(meeting_id)
     if not shown:
         win.place(parent or browse)

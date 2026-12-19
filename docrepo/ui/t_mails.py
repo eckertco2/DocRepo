@@ -130,6 +130,9 @@ def latest_menu(browse: BrowseWindow, task_id: str, parent: QWidget | None) -> Q
         a = menu.addAction(icon("mail"), latest_label(c, e), lambda: reply_all(browse, c.id, e.pos, task_id))
         a.setToolTip(f"Reply all in Outlook, as a T-mail of this task. Its capture is {c.id}.")
     add_ask(browse, task_id, menu)
+    from docrepo.ui import request_pass  # Draft the request…, for a meeting's follow-up (release 5.300, RQ11)
+
+    request_pass.add_menu(browse, task_id, menu)
     return menu
 
 

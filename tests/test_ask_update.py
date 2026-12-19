@@ -1,7 +1,8 @@
 """Release 5.125, Ask for an update (the cold-eyes plan's section 4, decisions 481 to 487), without Qt: who it goes to,
 its subject and words, "asked Mon" and what ends it, schema 25's T-mail kinds, and ``outlook.ask_t_mail`` with a fake
 Outlook (To and Subject filled, shown before the words go in above the signature, tagged by its conversation, never
-sent). Every name, address and email here is made up."""
+sent). Since release 5.299 (stage J of meeting processing, JE6) Cc too, filled with To only when given. Every name,
+address and email here is made up."""
 from __future__ import annotations
 
 import sqlite3
@@ -248,6 +249,15 @@ class Item:
         self._to = value
 
     @property
+    def CC(self):  # noqa: N802
+        raise AssertionError("DocRepo never reads Cc: Outlook's guard asks about that")
+
+    @CC.setter
+    def CC(self, value):  # noqa: N802
+        self.events.append("cc")
+        self._cc = value
+
+    @property
     def GetInspector(self):  # noqa: N802
         return Inspector(self)
 
@@ -316,6 +326,28 @@ def test_to_and_subject_are_filled_then_shown_then_the_words_go_above_the_signat
     assert asked.opened.how == "saved" and conversations.key(asked.opened.index) == GUID.hex().upper()
 
 
+def test_cc_is_filled_with_to_when_given_and_never_written_when_not(made, caplog):
+    """Release 5.299 (JE6): the meeting email's Cc, People's addresses, in the same try as To; no Cc, never written.
+    ``what`` names the email in the log, as it does for Ask for an update."""
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    with caplog.at_level("INFO", logger="docrepo.outlook"):
+        asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pump trip debrief", WORDS, what="Meeting email",
+                                   cc=["mike.ortiz@example.com", "tom.becker@example.com"])
+    assert item.events == ["to", "cc", "display", "words", "save"]
+    assert item._cc == "mike.ortiz@example.com; tom.becker@example.com" and asked.to_filled and asked.cc_filled
+    assert "Outlook: opened Meeting email, To filled, Cc filled" in caplog.text
+    assert "example.com" not in caplog.text  # no address in the log
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pump trip debrief", WORDS)
+    assert "cc" not in item.events and not hasattr(item, "_cc") and not asked.cc_filled
+
+
+def test_a_refused_to_leaves_cc_unwritten_and_the_email_still_opens(made):
+    item = made["item"] = Item(to_fails=True)
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pump trip debrief", WORDS, cc=["mike.ortiz@example.com"])
+    assert not asked.to_filled and not asked.cc_filled and "display" in item.events and "cc" not in item.events
+
+
 def test_without_the_editor_the_words_go_into_the_html_inside_words_section(made):
     item = made["item"] = Item(editor_fails=True)
     asked = outlook.ask_t_mail(NOW, ["mike.ortiz@example.com"], "Rigging plan: where does it stand?", WORDS)
@@ -350,6 +382,38 @@ def test_an_email_outlook_wont_show_is_closed_unsaved_and_said(made):
     with pytest.raises(outlook.OutlookError, match="didn't open the new email"):
         outlook.ask_t_mail(NOW, ["mike.ortiz@example.com"], "Rigging plan: where does it stand?", WORDS)
     assert item.closed == [outlook.OL_DISCARD] and "save" not in item.events
+
+
+class Attachments:
+    """A fake email's attachments: each path added, and how; one whose name ``refuse`` holds is refused."""
+
+    def __init__(self, item: Item, refuse: str = "") -> None:
+        self.item, self.refuse, self.added = item, refuse, []
+
+    def Add(self, source, kind):  # noqa: N802 - Outlook's name
+        if self.refuse and self.refuse in str(source):
+            raise RuntimeError("blocked")
+        self.item.events.append("attach")
+        self.added.append((source, kind))
+
+
+def test_files_ticked_are_attached_before_the_email_is_shown_and_one_refused_is_named(made, tmp_path):
+    """Release 5.300 (decision 1469, RQ9 (a), the owner's "DocRepo may attach the files I tick"): each path is attached by
+    value, before Display; one Outlook refuses is named in ``not_attached`` and the email still opens; the item comes back
+    for Log progress."""
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    item.Attachments = Attachments(item, refuse="blocked")  # noqa: N815
+    calc, blocked = tmp_path / "Pipe rating.xlsx", tmp_path / "blocked.pdf"
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pipe rating", WORDS, what="Request", attach=[calc, blocked])
+    assert item.events == ["to", "attach", "display", "words", "save"]
+    assert item.Attachments.added == [(str(calc), outlook.OL_BY_VALUE)]
+    assert asked.attached == ("Pipe rating.xlsx",) and asked.not_attached == ("blocked.pdf",) and asked.item is item
+
+
+def test_no_files_leaves_attachments_untouched(made):
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pipe rating", WORDS)  # Item has no Attachments at all
+    assert "attach" not in item.events and asked.attached == () and asked.not_attached == ()
 
 
 def test_words_first_html_without_words_section_or_body():

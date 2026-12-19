@@ -415,7 +415,9 @@ def test_settle_makes_it_all_then_undo(w):
     assert meeting_file.is_settled(w.conn, w.root, win.run.digest)
     made = [t for t in Model(w.conn).tasks.values() if t.title == "Replace the V-110 packing at the next outage"]
     assert len(made) == 1  # A5 and A6 one task
-    assert progress(w).finished  # nothing waits now
+    p = progress(w)
+    assert p.current.kind == mg.PACK_OUT and not p.finished  # since release 5.299 (PO9) Pack out follows Settle
+    assert win.pack_out_button.isVisibleTo(win) and win.pack_out_button.text() == "Pack out…"
     win.undo_button.click()
     assert win.settled is None and win.empty is None and not meeting_file.is_settled(w.conn, w.root, win.run.digest)
     assert not [t for t in Model(w.conn).tasks.values() if t.title == "Replace the V-110 packing at the next outage" and not t.discarded]

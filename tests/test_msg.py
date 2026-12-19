@@ -108,7 +108,7 @@ def test_a_recipient_table_with_to_cc_and_bcc():
 
 
 def test_no_recipient_table():
-    assert msg.read(build(FakeEmail())).recipients == []
+    assert msg.read(build(FakeEmail())).recipients == [] and msg.read(build(FakeEmail())).recipients_unread == 0
 
 
 @pytest.mark.parametrize(("flags", "expected"), [(0x21, True), (0x01, False), (None, None)])
@@ -128,6 +128,7 @@ def test_a_damaged_recipient_storage_leaves_the_rest(monkeypatch):
     email = msg.read(build(FakeEmail(sender_smtp="ann@example.com", recipients=[FakeRecipient("Sam Example"), FakeRecipient("Dana Example", 2),
                                                                                   FakeRecipient("Priya Example", 2, "priya@example.com")])))
     assert [r.name for r in email.recipients] == ["Sam Example", "Priya Example"]
+    assert email.recipients_unread == 1  # said, so a request's send knows its recipients aren't known whole (5.300)
     assert email.subject == "Crane booking" and email.sender_address == "ann@example.com"
 
 

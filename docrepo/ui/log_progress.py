@@ -54,6 +54,17 @@ Since release 5.175 (the same plan, decision 763) the rows (the line, State, Wai
 ``ui.progress_form.ProgressForm``, the same the workspace's status card opens into (decision 764): a change to one is a
 change to both. The window keeps the email line, the Task row, its foot and what Enter does after the log, and names the
 form's rows and state as it always has (``window.line``, ``window.people``, ``window.state_key`` and so on).
+
+Since release 5.300 (the design workspace's ``docs/mods/meeting-emails-plan.md``, RQ6 and RQ8 (a), decision 1468, a rule
+change in the owner's words: "yes, Enter may send requests") Pack out's pass opens it on the request DocRepo just opened
+(``open_for(..., request=)``): its task, the line meeting-email wrote, selected, the state it asked for (PO6), Waiting on
+its To. The email line shows To and Cc as Outlook holds them, read back from the item. Enter sends the request only when
+``request_pass.may_send`` says so: Settings' Log progress sends on, the pass opened it on that very request, Outlook took
+To, everyone had an address, and the recipients Outlook holds are exactly People's addresses for To and Cc; they're read
+again at Enter, just before the send (after a separate review of 5.300). Else Enter logs and brings the email to the
+front, saying why. A request found from the hotkey (its whole index or its place one kept by
+``request_pass.remember_mail``, however old) never sends; a reply in its conversation sends as any reply does. The log
+takes the T-mail it was opened as over (``t_mail``, release 5.296), which is how the pass reads it back as logged.
 """
 from __future__ import annotations
 
@@ -73,7 +84,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import current, outlook, progress, waits
+from docrepo import current, outlook, progress, request_pass, waits
 from docrepo.dates import long_date
 from docrepo.detail import esc
 from docrepo.model import Model
@@ -140,6 +151,10 @@ class LogProgress(QWidget):
         self.then_next = False
         self.own_problems: dict[str, QLabel] = {}  # the Task row's and the foot's; the form has its rows' (decision 753)
         self.kept: str | None = None  # the Update an Enter kept when the rest wasn't (decision 754)
+        #: The request the pass opened it on (release 5.300, RQ6); and whether the email is a request found otherwise,
+        #: which never sends (RQ8 (a)).
+        self.request: request_pass.LogRequest | None = None
+        self.no_send = False
         self.busy = False  # while Enter runs (decision 753)
         self.form = ProgressForm(self.ctx, self)
         self.form.submit.connect(self.submit)
@@ -306,14 +321,22 @@ class LogProgress(QWidget):
         return self.ctx.now().date()
 
     # ---- opening ----
-    def open_for(self, draft: outlook.FrontDraft | None, task: str | None = None, screen=None, state: str | None = None) -> None:
+    def open_for(self, draft: outlook.FrontDraft | None, task: str | None = None, screen=None, state: str | None = None,
+                 request: request_pass.LogRequest | None = None) -> None:
         """Open for the draft (or none, a call or a talk) on ``task``, or the task its email's conversation names, or since
         release 5.296 (RQ7) the task of the waiting T-mail that is this draft (``progress.draft_t_mail``), before the
         current task: a new T-mail Outlook wouldn't let DocRepo tag has only its draft to go by. ``state``
         (release 5.166) is where State starts: Closed from a Today tick (decision 755), Waiting on a reply from the state
-        menu (decision 762)."""
+        menu (decision 762). ``request`` (release 5.300, RQ6) is the pass's: its draft, its To as written and as People, its
+        line, selected."""
         m = self.model()
+        self.request, self.no_send = request, False
         self.draft, self.email, self.attached = draft, email_of(draft), None
+        if request is None and self.email is not None:
+            try:  # a request found from the hotkey never sends (RQ8 (a))
+                self.no_send = request_pass.is_request_email(self.ctx.conn, self.email)
+            except sqlite3.Error:
+                self.no_send = True
         found, self.task_how = None, ""
         if task in m.tasks:
             found = task
@@ -328,7 +351,11 @@ class LogProgress(QWidget):
             if now is not None:
                 found, self.task_how = now, CURRENT_HOW
         to_people = progress.people_in(m, self.email.to, self.ctx.settings.me) if self.email and self.email.to else []
+        if request is not None:
+            to_people = [p for p in request.to if p in m.people and p != self.ctx.settings.me]
         self.form.reset(found, to_people, state)
+        if request is not None and request.line:
+            self.line.setText(request.line)
         self.clear_problems()
         self.kept, self.busy = None, False
         self.enter.setEnabled(True)
@@ -341,6 +368,8 @@ class LogProgress(QWidget):
             self.pick_task()
         else:
             self.line.setFocus()  # the line first, even waiting with nobody: Enter then asks who
+            if request is not None:
+                self.line.selectAll()  # meeting-email's line, ready to keep or type over (RQ6)
 
     def open_next(self, after: str) -> None:
         """Log, then next…'s second window (decision 761): the next step after ``after``, under its parent (its first, as the
@@ -350,6 +379,7 @@ class LogProgress(QWidget):
         self.next_after = after
         self.next_parent = parents[0] if parents else None
         self.draft = self.email = self.attached = None
+        self.request, self.no_send = None, False
         self.task_how = ""
         self.form.reset_next()
         self.clear_problems()
@@ -380,6 +410,8 @@ class LogProgress(QWidget):
         elif e is not None:
             where = "a reply in the reading pane" if e.inline else "a draft in its own window"
             to = f"To {esc(e.to.split(';')[0].split('<')[0].strip())}" + (" and others" if ";" in e.to else "") if e.to else "To: DocRepo couldn't read it"
+            if self.request is not None:  # a request: To and Cc as Outlook holds them (RQ8 (a))
+                to = esc(request_pass.recipient_line(getattr(self.draft, "copy", None)) or "To: DocRepo couldn't read it")
             self.email_line.setText(f"<span style='{strong}'>{esc(e.subject or '(no subject yet)')}</span><br>"
                                     f"<span style='{soft}'>{to} · {where}</span>")
         elif a is not None:
@@ -423,13 +455,26 @@ class LogProgress(QWidget):
             self.after.setText("DocRepo sends this reply once it's logged: it pops out of the reading pane for a moment.")
         elif sends:
             self.after.setText("DocRepo sends this email for you once it's logged.")
+        elif self.request is not None and self.ctx.settings.progress_sends:  # RQ8 (a): why the pass's request isn't sent
+            why = request_pass.send_note(self.request, getattr(self.draft, "copy", None))
+            self.after.setText(f"Logged here, it comes to the front. {why}")
+        elif self.no_send:  # RQ8 (a): a request DocRepo opened, found here rather than from the pass
+            self.after.setText("A request DocRepo opened: logged here, it comes to the front for you to send.")
         else:
             self.after.setText("Then the email comes to the front: press Send.")
 
     def sends(self) -> bool:
         """Whether Enter sends (decision 590 A): the draft, in its own window or (since release 5.198, decision 878) in the
-        reading pane, with Settings' Log progress sends on."""
-        return self.email is not None and self.ctx.settings.progress_sends and not self.next_step
+        reading pane, with Settings' Log progress sends on. Since release 5.300 (RQ8 (a), decision 1468) a request DocRepo
+        opened sends only from the pass, and only as ``request_pass.may_send`` says, by what Outlook holds; one found
+        otherwise never."""
+        if self.email is None or not self.ctx.settings.progress_sends or self.next_step:
+            return False
+        r = self.request
+        if r is not None:  # what Outlook holds, never DocRepo's own value (after a separate review of 5.300)
+            draft = self.draft
+            return request_pass.may_send(True, r, draft, getattr(draft, "copy", None))
+        return not self.no_send
 
     # ---- the fields ----
     def pick_task(self) -> None:
@@ -583,9 +628,12 @@ class LogProgress(QWidget):
         """Keep it (``progress.log_progress``), with the form's values (decision 763)."""
         values = self.form.values()
 
+        t_mail = self.request.t_mail if self.request is not None and self.draft is self.request.draft else None
+
         def keep():
             return progress.log_progress(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id=self.task or "",
-                                         at=self.ctx.now(), email=self.email, kept=self.kept, attached=self.attached, **values)
+                                         at=self.ctx.now(), email=self.email, kept=self.kept, attached=self.attached,
+                                         t_mail=t_mail, **values)
 
         done = guarded(keep, self.task, self.stop, lambda capture: setattr(self, "kept", capture))
         if done is not None:
@@ -623,7 +671,11 @@ class LogProgress(QWidget):
         sends = self.sends()
         draft, subject = self.draft, self.email.subject if self.email else ""
         attached = self.attached is not None
+        request = self.request
+        if request is not None:
+            request.used = True  # logged: the pass's Log progress… never offers it again
         self.draft = self.email = self.attached = None  # the window holds nothing of Outlook's (decision 751)
+        self.request, self.no_send = None, False
         if draft is not None:  # while DocRepo is still in front, Outlook is let come forward (release 5.198, decision 875)
             outlook.allow_outlook("Log progress")
         self.hide()  # before Outlook is asked, so no prompt of Outlook's sits under it (decision 752)
@@ -632,6 +684,10 @@ class LogProgress(QWidget):
             said = f"{said} The email is kept with it."
         if draft is not None:
             sent = False
+            why = self._not_as_written(request, draft) if sends and request is not None else ""
+            if why:
+                sends, trouble = False, True  # changed in Outlook since, or not read again: never sent (RQ8 (a))
+                said = f"{said} {why}"
             if sends:
                 self._mark(progress.sending, done, subject, self.ctx.now())  # nothing of DocRepo's reads it on its way out (751)
                 self.ctx.t_mail_sending()  # listening first, so its own send is heard (release 5.237, decision 1043)
@@ -652,6 +708,16 @@ class LogProgress(QWidget):
         if done.done_today and not done.back:  # decision 697: what Enter did says so, last
             said = f"{said} Done for today."
         self.app.progress_logged(done, said, trouble)
+
+    def _not_as_written(self, request: request_pass.LogRequest, draft: outlook.FrontDraft) -> str:
+        """The request's recipients read again from Outlook at Enter, just before the send (RQ8 (a)): "" when still
+        exactly People's addresses for its To and Cc, else why it isn't sent (``UNREAD_WORDS`` when Outlook couldn't be
+        read again, ``CHANGED_WORDS`` when they changed). ``used`` is set already, so it's checked as it was opened."""
+        copy = outlook.read_draft(draft.item, outlook.copy_path(self.ctx.fs, self.ctx.data_root))
+        held = request_pass.recipients_of(copy)
+        if held is None:
+            return request_pass.UNREAD_WORDS
+        return "" if held == (request.to_addresses, request.cc_addresses, frozenset()) else request_pass.CHANGED_WORDS
 
     def _mark(self, how, done: progress.Logged, *args) -> None:
         """Mark the kept draft around the send (decision 751). The log is kept already, so a database too busy for the
