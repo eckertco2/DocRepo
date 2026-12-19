@@ -14,7 +14,7 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import opener  # noqa: E402
+from docrepo import opener, progress_report  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.ui import handover as handover_ui  # noqa: E402
 from docrepo.ui import work_window  # noqa: E402
@@ -100,7 +100,8 @@ def test_handover_folder_on_a_task_pages_more_makes_it_and_says_so(browse, explo
     more = page_more(browse)
     assert "Handover folder" in more.toolTip()
     names = [a.text() for a in more.menu().actions()]
-    assert names.index("Handover folder…") == names.index("Copy prompt") + 1
+    # After Copy prompt, behind the progress report (release 5.294), which merged first.
+    assert names.index("Handover folder…") == names.index(progress_report.MENU) + 1 == names.index("Copy prompt") + 2
     seen = answer(browse, closed=True, copies=True)
     next(a for a in more.menu().actions() if a.text() == "Handover folder…").trigger()
     assert len(seen) == 1 and seen[0].parent() is browse
@@ -121,7 +122,8 @@ def test_handover_folder_on_a_work_windows_more_says_it_there(browse, explorer):
     assert "handover folder" in space._more.parent().toolTip()
     space._fill_more()
     names = [a.text() for a in space._more.actions()]
-    assert names.index("Handover folder…") == names.index("Edit task…\tE") + 1
+    # After Edit task…, behind the progress report (release 5.294), which merged first.
+    assert names.index("Handover folder…") == names.index(progress_report.MENU) + 1 == names.index("Edit task…\tE") + 2
     seen = answer(browse)
     next(a for a in space._more.actions() if a.text() == "Handover folder…").trigger()
     assert len(seen) == 1 and seen[0].parent() is space.host.top()
