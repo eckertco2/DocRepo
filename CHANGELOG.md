@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Ninth train of 2026-12-18
 
-Releases 5.297 and 5.298, built 2026-12-18, to be committed, merged and pushed at the owner's word (decision 1041), after the eighth train of 2026-12-18 (5.292): Process with Copilot, the meeting guide plan's guide, one window for a meeting's whole run through Copilot's meeting agents, with the meeting's bar dropped everywhere (5.297); and fewer stops in it, the speaker map confirmed by DocRepo when nothing in it needs you and skipped for a transcript with no speaker labels (5.298). No schema change (docs.db stays at 37), no new setting, no new package; one new term, **Process with Copilot**.
+Releases 5.297 and 5.298, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Ship 5.297 and 5.298 once the tests pass"), after the eighth train of 2026-12-18 (5.292): Process with Copilot, the meeting guide plan's guide, one window for a meeting's whole run through Copilot's meeting agents, with the meeting's bar dropped everywhere (5.297); and fewer stops in it, the speaker map confirmed by DocRepo when nothing in it needs you and skipped for a transcript with no speaker labels (5.298). No schema change (docs.db stays at 37), no new setting, no new package; one new term, **Process with Copilot**.
 
 | Release | Date | What |
 |---|---|---|
