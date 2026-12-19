@@ -782,6 +782,10 @@ QLabel#mgLine { color: $text; }
 QLabel#mgCode { color: $text3; font-family: 'Cascadia Mono', 'Consolas'; font-size: ${caption}pt; }
 QFrame#mgCommand { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; }
 QLabel#mgCommandText { background: transparent; color: $text; font-family: 'Cascadia Mono', 'Consolas'; }
+/* release 5.299 (stage J of meeting processing, the design workspace's meeting-emails-plan.md, JE5): the meeting email
+   window, on the guide's names (its title, lines, notes, caution box and foot), and each of an email's warnings in words in
+   the caution colour. */
+QLabel#meWarn { color: $caution; font-size: ${caption}pt; }
 /* release 5.268 (the design workspace's notes-tasks-plan.md, release E, decisions 1300 to 1305), lane D: the capture window's
    top line. The type switch draws its own track and segments (ui/type_switch.py); the task box is a field, its accent edge
    when it has the cursor, with the chain picked as crumbs in it, a task to make dashed; its list is the # list's. */

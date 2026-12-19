@@ -24,6 +24,12 @@ speaker labels has "No speaker map to make" at step 2, Use it as written (``meet
 meeting-normalize's command, and its speaker map drawn not needed (``NOT_NEEDED``); used as written, step 3 stays so. A
 text that reads like a summary (``turns.looks_like_summary``) says so on Prepare's done line, and puts Use it as written
 first.
+
+Pack out (release 5.299; the design workspace's ``docs/mods/meeting-emails-plan.md``, PO9, decision 1482) is step 7,
+after the review, once the proposals are settled (a run whose record came with no proposals never reaches it: skipped).
+Where it is comes from ``meeting_email.pack_out``: not asked; asked, waiting for meeting-email's draft (its file is
+watched with the rest); the draft in, checked; or done, each email opened in Outlook or the draft set aside. "Process
+with Copilot · Done" comes only after it.
 """
 from __future__ import annotations
 
@@ -34,7 +40,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path, PureWindowsPath
 
-from docrepo import agent_files, agent_pack, meeting_agents, meeting_check, meeting_clean, meeting_file, meeting_pack
+from docrepo import agent_files, agent_pack, meeting_agents, meeting_check, meeting_clean, meeting_email, meeting_file, meeting_pack
 from docrepo import meeting_record, meeting_steps, tagged, transcripts, turns, vocabulary
 from docrepo.config import Settings
 from docrepo.meeting_clean import Confirmed
@@ -45,16 +51,20 @@ from docrepo.model import Model
 
 #: The steps, in the owner's order (MG9). The agents' steps are named by their prompt files' verbs.
 PREPARE, NORMALIZE, SPEAKERS, EXTRACT, RECONCILE, REVIEW = "prepare", "normalize", "speakers", "extract", "reconcile", "review"
-KINDS = (PREPARE, NORMALIZE, SPEAKERS, EXTRACT, RECONCILE, REVIEW)
+#: Step 7 (release 5.299, PO9): Pack out, the summary email.
+PACK_OUT = "pack-out"
+KINDS = (PREPARE, NORMALIZE, SPEAKERS, EXTRACT, RECONCILE, REVIEW, PACK_OUT)
 #: A step's state: done, the current one, waiting, or skipped (not in this run, so not drawn). Since release 5.298 a step
 #: may be not needed (MG2): drawn, with a dash, as the speaker map of a transcript with no speaker labels is.
 DONE, CURRENT, WAITING, SKIPPED, NOT_NEEDED = "done", "current", "waiting", "skipped", "not-needed"
 #: Each step's title, as the window lists them (board 1 of the mock).
 TITLES = {PREPARE: "Prepare the pack", NORMALIZE: "meeting-normalize maps the speakers", SPEAKERS: "The speaker map",
           EXTRACT: "meeting-extract reads the transcript, blind to your notes",
-          RECONCILE: "meeting-reconcile writes the record and its proposals", REVIEW: "Review the record and its proposals"}
-#: The agent a step sends the owner to, from ``meeting_agents.PROMPTS`` (its verb is the step's kind), never typed again.
-AGENTS = {verb.lower(): agent for agent, _description, verb in meeting_agents.PROMPTS}
+          RECONCILE: "meeting-reconcile writes the record and its proposals", REVIEW: "Review the record and its proposals",
+          PACK_OUT: "Pack out: the summary email"}
+#: The agent a step sends the owner to, from ``meeting_agents.PROMPTS`` (its verb is the step's kind: "Pack out" is
+#: ``pack-out``), never typed again.
+AGENTS = {verb.lower().replace(" ", "-"): agent for agent, _description, verb in meeting_agents.PROMPTS}
 #: The steps a notes-only run hasn't got: there's no transcript to normalize, map or extract.
 NOT_IN_NOTES_ONLY = (NORMALIZE, SPEAKERS, EXTRACT)
 
@@ -90,6 +100,14 @@ NOTHING_NEEDED = "Nothing needed you."
 REVIEW_TIP = "Open the Confirm window on meeting-normalize's file, to see or change what DocRepo confirmed"
 #: ``keep_step``'s last sentence, which the review says with its button instead.
 _KEEP_TAIL = " Keep saves it on the meeting, marked AI."
+#: Step 7's words (release 5.299, PO9): its title while it waits on each thing, its lead, and what it says.
+ASKED_TITLE = "meeting-email drafts the summary email"
+READY_TITLE = "The draft is ready"
+STOPPED_TITLE = "The draft can't be used"
+ASK_LEAD = "Ask meeting-email for the summary email: DocRepo writes what to draft, the record and what you settled into the pack."
+ASKED_LEAD = "Asked. In VS Code, in a new chat, send this:"
+PACK_OUT_AGAIN = "Have meeting-email write it again:"
+READ_NOTE = "Read the draft opens it to read and edit; Open in Outlook there fills a new email. Nothing is sent."
 
 _TRANSCRIPT_LINE = re.compile(r"^- \*\*Transcript:\*\* (.+), read as (\S+): (\d+) turns?, (\d+) speaker labels?$", re.M)
 
@@ -114,6 +132,8 @@ def waiting_words(kind: str, meeting_id: str) -> str:
         return "Waiting for its file in Copilot's folder…"
     if kind == EXTRACT:
         return f"Waiting for {meeting_id}-extract.md in Copilot's folder…"
+    if kind == PACK_OUT:
+        return f"Waiting for {meeting_id}-email.json in Copilot's folder…"
     return f"Waiting for {meeting_id}-record.md and {meeting_id}-proposals.json…"
 
 
@@ -214,12 +234,13 @@ def workspace_knows(data_root: Path, copilot_folder: str) -> bool:
 
 # ---- the check (MG10) ----
 def watched(data_root: Path, copilot_folder: str | None, meeting_id: str) -> list[Path]:
-    """The files the window's check looks at: the agents' four in Copilot's folder (when it's set), the owner's
-    confirmation in ``Imports`` and the pack's ``meeting.md``."""
+    """The files the window's check looks at: the agents' four in Copilot's folder (when it's set), and since release
+    5.299 meeting-email's draft, the owner's confirmation in ``Imports`` and the pack's ``meeting.md``."""
     out: list[Path] = []
     if copilot_folder:
         out += [meeting_check.normalize_path(copilot_folder, meeting_id), meeting_record.extract_path(copilot_folder, meeting_id),
-                meeting_record.record_path(copilot_folder, meeting_id), meeting_record.proposals_path(copilot_folder, meeting_id)]
+                meeting_record.record_path(copilot_folder, meeting_id), meeting_record.proposals_path(copilot_folder, meeting_id),
+                meeting_email.email_path(copilot_folder, meeting_id)]
     return out + [meeting_clean.confirmed_path(data_root, meeting_id), pack_path(data_root, meeting_id)]
 
 
@@ -335,16 +356,10 @@ def record_words(at: datetime | None, review: Review, today: date) -> str:
 def settled_words(data_root: Path, digest: str, today: date) -> str:
     """The review's done line, from the settled file in ``Imports`` for these proposals (the newest when there are
     several): "Settled today, 10:12: 8 follow-ups, 2 decisions and 2 agenda items made, 3 spellings added. The record is
-    marked reviewed." Just "Settled." when no such file can be read (``app_state`` marks it settled)."""
-    data = None
-    for path in reversed(meeting_file._settled_files(data_root)):
-        try:
-            found = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, UnicodeDecodeError):
-            continue
-        if isinstance(found, dict) and found.get("digest") == digest:
-            data = found
-            break
+    marked reviewed." Just "Settled." when no such file can be read (``app_state`` marks it settled). The newest by its
+    stamp, then its ``(n)``: a settle undone and made again that minute (after a separate review of 5.299)."""
+    data = next((found for _, found in reversed(meeting_file.settled_records(data_root)) if found.get("digest") == digest),
+                None)
     if data is None:
         return "Settled."
     rows = [r for r in data.get("rows") or () if isinstance(r, dict) and r.get("choice") == meeting_file.ACCEPTED]
@@ -422,6 +437,7 @@ class Progress:
     confirmed: Confirmed | None = None
     kept_at: datetime | None = None
     needs: list[str] = field(default_factory=list)
+    pack_out: meeting_email.PackOut | None = None
 
     def step(self, kind: str) -> Step:
         return next(s for s in self.steps if s.kind == kind)
@@ -436,7 +452,8 @@ class Progress:
 
     @property
     def finished(self) -> bool:
-        """Every step in the run done (or not needed): the proposals settled, or the record kept with none."""
+        """Every step in the run done (or not needed): the proposals settled and packed out (since release 5.299), or the
+        record kept with none."""
         return all(s.state in (DONE, NOT_NEEDED) for s in self.shown())
 
     @property
@@ -602,8 +619,26 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
     # as one from a later run does beside proposals settled before it (after a separate review of 5.297).
     if review.settled and review.run is not None and review.record is None:
         done.append(Step(REVIEW, DONE, TITLES[REVIEW], settled_words(data_root, review.run.digest, today)))
-        return None
+        return _pack_out(conn, data_root, settings, model, meeting_id, today, p, done)
     if review.kept and review.record is None and review.proposals is None:
         done.append(Step(REVIEW, DONE, TITLES[REVIEW], f"{kept_words(p.kept_at, today)} No proposals came with it."))
+        done.append(Step(PACK_OUT, SKIPPED, TITLES[PACK_OUT]))  # nothing settled, so nothing to pack out (PO9)
         return None
     return Step(REVIEW, CURRENT, TITLES[REVIEW])
+
+
+def _pack_out(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str, today: date,
+              p: Progress, done: list[Step]) -> Step | None:
+    """Step 7, Pack out (PO9, release 5.299): done when each email of the draft is opened in Outlook or the draft is set
+    aside; else the ask, the wait for meeting-email's draft, or the draft in, checked."""
+    po = meeting_email.pack_out(conn, data_root, settings, model, meeting_id)
+    p.pack_out = po
+    if po.finished:
+        done.append(Step(PACK_OUT, DONE, TITLES[PACK_OUT], meeting_email.done_words(po, lambda at: day_at_words(at, today))))
+        return None
+    if po.ask is None:
+        return Step(PACK_OUT, CURRENT, TITLES[PACK_OUT])
+    if po.report is None:
+        return Step(PACK_OUT, CURRENT, ASKED_TITLE, line=po.problem)
+    usable = po.report.usable()
+    return Step(PACK_OUT, CURRENT, READY_TITLE if usable else STOPPED_TITLE)

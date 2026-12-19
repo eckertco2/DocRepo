@@ -11,6 +11,9 @@ writes anything.
 
 Since release 5.290 (stage H's part 2) ``turn_tip`` gives a cited turn's words for a hover, in the window and on a From
 the meeting block (decisions 1273 and 1396), and ``spelling_goes`` says where a spelling goes (1293).
+
+Since release 5.299 (PO7, decision 1480) the follow-ups the owner adds are a part of their own, **Added by you**, after
+the follow-ups the notes back, each counted as a follow-up.
 """
 from __future__ import annotations
 
@@ -28,8 +31,12 @@ from docrepo.sort_apply import _listed, _n, day_words
 
 #: The parts, in the window's order: their keys and their heads.
 TO_JUDGE, IN_NOTES, DECISIONS, QUESTIONS, SPELLINGS, STOPPED = "to judge", "in your notes", "decisions", "questions", "spellings", "stopped"
-HEADS = {TO_JUDGE: "To judge", IN_NOTES: "In your notes too", DECISIONS: "Decisions", QUESTIONS: "Questions",
-         SPELLINGS: "Spellings", STOPPED: "Stopped"}
+#: The owner's own follow-ups (release 5.299, PO7).
+ADDED = "added"
+HEADS = {TO_JUDGE: "To judge", IN_NOTES: "In your notes too", ADDED: "Added by you", DECISIONS: "Decisions",
+         QUESTIONS: "Questions", SPELLINGS: "Spellings", STOPPED: "Stopped"}
+#: The parts whose rows are follow-ups.
+FOLLOW_UP_PARTS = (TO_JUDGE, IN_NOTES, ADDED)
 #: Each kind's name in the footer, and the part each is in.
 KINDS = {"follow-up": ("follow-up", "Follow-ups"), "decision": ("decision", "Decisions"), "question": ("agenda item", "Questions"),
          "spelling": ("spelling", "Spellings")}
@@ -86,10 +93,11 @@ def _merged_ids(merges: Iterable[Merge]) -> tuple[dict[str, Merge], dict[str, Me
     return taken, heads
 
 
-def parts(report: ProposalsReport, merges: Sequence[Merge] = ()) -> list[Part]:
+def parts(report: ProposalsReport, merges: Sequence[Merge] = (), added: Sequence[Choice] = ()) -> list[Part]:
     """The window's parts with rows in them, in order (decisions 1267, 1281, 1283): the follow-ups to judge first (a
     conflict, or one the notes don't back, which starts with no choice: ``meeting_file._starts``), then the follow-ups the
-    notes back, accepted to start with; the decisions, questions and spellings; then what the check stopped."""
+    notes back, accepted to start with; since release 5.299 the owner's own (``added``, PO7); the decisions, questions and
+    spellings; then what the check stopped."""
     taken, heads = _merged_ids(merges)
     out = {k: Part(k, HEADS[k], "") for k in HEADS}
     for p in report.offered():
@@ -101,9 +109,11 @@ def parts(report: ProposalsReport, merges: Sequence[Merge] = ()) -> list[Part]:
         else:
             out[_PARTS[p.kind]].rows.append(p.id)
     items = report.proposals.items if report.proposals else []
+    out[ADDED].rows = [c.id for c in added]
     out[STOPPED].rows = [p.id or f"items[{i}]" for i, p in enumerate(items) if not p.ok]
     out[TO_JUDGE].note = f"{len(out[TO_JUDGE].rows):,} from the transcript alone, or at odds with your notes"
     out[IN_NOTES].note = f"{len(out[IN_NOTES].rows):,} accepted to start with"
+    out[ADDED].note = "typed here: no citations"
     out[DECISIONS].note = "decided and agreed go to the decision register"
     out[QUESTIONS].note = "each goes on its person's agenda"
     out[SPELLINGS].note = "each goes where the vocabulary is read from"
@@ -160,8 +170,10 @@ def _choice(choices: Mapping[str, Choice], row: str) -> bool | None:
     return c.accepted if c is not None else None
 
 
-def counts(report: ProposalsReport, choices: Mapping[str, Choice], merges: Sequence[Merge] = ()) -> dict[str, Counts]:
-    """Each kind's rows accepted, rejected and with no choice yet, a merge counted once, by its own choice (1391)."""
+def counts(report: ProposalsReport, choices: Mapping[str, Choice], merges: Sequence[Merge] = (),
+           added: Sequence[Choice] = ()) -> dict[str, Counts]:
+    """Each kind's rows accepted, rejected and with no choice yet, a merge counted once, by its own choice (1391); an
+    owner's follow-up (PO7) by its own."""
     taken, _ = _merged_ids(merges)
     out = {k: Counts() for k in KINDS}
 
@@ -179,6 +191,8 @@ def counts(report: ProposalsReport, choices: Mapping[str, Choice], merges: Seque
             add(p.kind, _choice(choices, p.id))
     for g in merges:
         add("follow-up", g.choice.accepted)
+    for c in added:
+        add("follow-up", c.accepted)
     return out
 
 
@@ -190,7 +204,8 @@ def _owner(p: Proposal, c: Choice | None) -> str | None:
 
 
 def footer_words(report: ProposalsReport, choices: Mapping[str, Choice], merges: Sequence[Merge] = (),
-                 picked: Sequence[str] = (), people: Mapping[str, Person] | None = None) -> str:
+                 picked: Sequence[str] = (), people: Mapping[str, Person] | None = None,
+                 added: Sequence[Choice] = ()) -> str:
     """The footer's sentence (decisions 1278, 1285, 1385, board 6, 7 and 9). With two or more follow-ups picked, the
     pick's: "3 follow-ups picked, all Tyler Nguyen's. One task takes their place; Split puts them back." With a row with
     no choice yet, the first part holding one, counted (call H10): "Follow-ups: 9 accepted, 1 rejected, 1 with no choice
@@ -210,11 +225,11 @@ def footer_words(report: ProposalsReport, choices: Mapping[str, Choice], merges:
         else:
             whose = f"for {_n(len(named), 'person', 'people')}" + (", some with no one yet" if None in owners else "")
         return f"{len(picked):,} follow-ups picked, {whose}. One task takes their place; Split puts them back."
-    by_kind = counts(report, choices, merges)
-    for part in parts(report, merges):
+    by_kind = counts(report, choices, merges, added)
+    for part in parts(report, merges, added):
         if part.key == STOPPED:
             continue
-        kind = "follow-up" if part.key in (TO_JUDGE, IN_NOTES) else next(k for k, v in _PARTS.items() if v == part.key)
+        kind = "follow-up" if part.key in FOLLOW_UP_PARTS else next(k for k, v in _PARTS.items() if v == part.key)
         if by_kind[kind].undecided:
             c = by_kind[kind]
             said = ", ".join(x for x in (f"{c.accepted:,} accepted" if c.accepted else "", f"{c.rejected:,} rejected" if c.rejected else "",
@@ -249,7 +264,8 @@ def settled_words(settled: Settled, message: str, model: Model, me: str, at: dat
     whose = ", ".join(f"{_n(n, 'follow-up') if i == 0 else f'{n:,}'} {words}" for i, (n, words) in enumerate(said))
     merged = {x for g in settled.merges for x in g.rows}
     rejected = (sum(1 for c in settled.choices if c.accepted is False and c.id not in merged)
-                + sum(1 for g in settled.merges if g.choice.accepted is False))
+                + sum(1 for g in settled.merges if g.choice.accepted is False)
+                + sum(1 for c in settled.added if c.accepted is False))
     kept = ("The settled file and the rejection's reason are kept in Imports." if rejected == 1
             else "The settled file and the rejections' reasons are kept in Imports." if rejected else "The settled file is kept in Imports.")
     return [when, message, f"{whose}. {kept}" if whose else kept]

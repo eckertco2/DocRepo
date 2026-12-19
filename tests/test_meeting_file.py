@@ -148,9 +148,9 @@ def choose(report: meeting_record.ProposalsReport, mode: str = meeting_pack.BOTH
 
 
 def settle(env, m: str, text: str, report: meeting_record.ProposalsReport, choices: dict[str, Choice],
-           at: datetime = WHEN, merges: list[meeting_file.Merge] | None = None) -> edits.Outcome:
+           at: datetime = WHEN, merges: list[meeting_file.Merge] | None = None, added: list[Choice] | None = None) -> edits.Outcome:
     conn, root, fs = env
-    return meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, at, merges or [])
+    return meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, at, merges or [], added=added or [])
 
 
 def content(env, capture_id: str) -> str:
@@ -799,3 +799,51 @@ def test_an_edited_background_citing_a_turn_the_meeting_hasnt_got_is_refused_nam
     choices["A2"] = replace(choices["A2"], accepted=False, reason="Asked already")
     out = meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, WHEN, [], known)
     assert not out.problems
+
+
+# ======== release 5.299: a follow-up the owner adds at Settle (PO7, decision 1480) ========
+def test_the_owners_own_follow_up_is_made_kept_in_the_settled_file_and_comes_back_after_undo(env):
+    """PO7: a row the owner types in Settle (its words, owner, due and Under) is made as any accepted follow-up is, after
+    the file's rows; its From the meeting block cites no turn; the settled file keeps it as the owner's, with no
+    citations; Undo takes it back and offers it again, typed as it was."""
+    conn, root, fs = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    key = meeting_file.digest(text)
+    o1 = Choice("O1", accepted=True, text="Order a spare seal kit", owner="P004", due="2026-12-22", task="T000012")
+    o2 = Choice("O2", accepted=False, reason="Not this time", text="Walk the line with the vendor")
+    assert meeting_file.next_added_id([]) == "O1" and meeting_file.next_added_id([o1, o2]) == "O3"
+    meeting_file.save_added(conn, key, [o1, o2])
+    assert meeting_file.load_added(conn, key) == [o1, o2]
+    out = settle(env, m, text, report, choose(report), added=[o1, o2])
+    assert out.message.startswith("Made 10 follow-ups") and "Rejected 1." in out.message
+    assert meeting_file.load_added(conn, key) == []  # settled: no longer kept as typed
+    model = Model(conn)
+    t, c = out.undo.follow_ups[-1]
+    assert model.task(t).title == "Order a spare seal kit" and model.parents_of(t) == ["T000012"]
+    assert model.task(t).due == "2026-12-22" and model.task(t).leads + model.task(t).assignees == ["P004"]
+    page = page_of(env, t)
+    assert page[1] == "Asked: Order a spare seal kit." and not any(x.startswith("Said in") for x in page)
+    [path] = settled_files(root)
+    rows = {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))["rows"]}
+    assert rows["O1"] == {"id": "O1", "kind": "follow-up", "added": "owner",
+                          "item": {"text": "Order a spare seal kit", "owner": "P004", "due": "2026-12-22", "task": "T000012"},
+                          "choice": "accepted", "reason": "", "changes": {}, "made": {"task": t, "capture": c, "under": "T000012"}}
+    assert rows["O2"]["choice"] == "rejected" and rows["O2"]["made"] == {} and rows["O2"]["item"]["owner"] is None
+    assert "cites" not in rows["O1"]["item"]
+    meeting_file.undo_settle(conn, root, fs, SETTINGS, out.undo, LATER)
+    assert Model(conn).tasks[t].discarded
+    assert meeting_file.load_added(conn, key) == [o1, o2]
+
+
+def test_an_added_row_with_a_files_id_or_no_choice_is_refused_and_nothing_is_made(env):
+    conn, root, _ = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    with pytest.raises(edits.EditError, match="A1 isn't an added row's own ID"):
+        settle(env, m, text, report, choose(report), added=[Choice("A1", accepted=True, text="x")])
+    with pytest.raises(edits.EditError, match="no choice yet: O1"):
+        settle(env, m, text, report, choose(report), added=[Choice("O1", text="Order a spare seal kit")])
+    with pytest.raises(edits.EditError, match="O1"):  # accepted with no words: refused as any follow-up's would be
+        settle(env, m, text, report, choose(report), added=[Choice("O1", accepted=True, text="")])
+    assert settled_files(root) == []

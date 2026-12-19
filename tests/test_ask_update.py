@@ -1,7 +1,8 @@
 """Release 5.125, Ask for an update (the cold-eyes plan's section 4, decisions 481 to 487), without Qt: who it goes to,
 its subject and words, "asked Mon" and what ends it, schema 25's T-mail kinds, and ``outlook.ask_t_mail`` with a fake
 Outlook (To and Subject filled, shown before the words go in above the signature, tagged by its conversation, never
-sent). Every name, address and email here is made up."""
+sent). Since release 5.299 (stage J of meeting processing, JE6) Cc too, filled with To only when given. Every name,
+address and email here is made up."""
 from __future__ import annotations
 
 import sqlite3
@@ -248,6 +249,15 @@ class Item:
         self._to = value
 
     @property
+    def CC(self):  # noqa: N802
+        raise AssertionError("DocRepo never reads Cc: Outlook's guard asks about that")
+
+    @CC.setter
+    def CC(self, value):  # noqa: N802
+        self.events.append("cc")
+        self._cc = value
+
+    @property
     def GetInspector(self):  # noqa: N802
         return Inspector(self)
 
@@ -314,6 +324,28 @@ def test_to_and_subject_are_filled_then_shown_then_the_words_go_above_the_signat
     assert item.text == "Hi Mike,\r\rWhere does the rigging plan stand?\r\rThanks,\r\rMe\rLead engineer"  # the signature stays, below
     assert asked.to_filled and asked.words == "editor"
     assert asked.opened.how == "saved" and conversations.key(asked.opened.index) == GUID.hex().upper()
+
+
+def test_cc_is_filled_with_to_when_given_and_never_written_when_not(made, caplog):
+    """Release 5.299 (JE6): the meeting email's Cc, People's addresses, in the same try as To; no Cc, never written.
+    ``what`` names the email in the log, as it does for Ask for an update."""
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    with caplog.at_level("INFO", logger="docrepo.outlook"):
+        asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pump trip debrief", WORDS, what="Meeting email",
+                                   cc=["mike.ortiz@example.com", "tom.becker@example.com"])
+    assert item.events == ["to", "cc", "display", "words", "save"]
+    assert item._cc == "mike.ortiz@example.com; tom.becker@example.com" and asked.to_filled and asked.cc_filled
+    assert "Outlook: opened Meeting email, To filled, Cc filled" in caplog.text
+    assert "example.com" not in caplog.text  # no address in the log
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pump trip debrief", WORDS)
+    assert "cc" not in item.events and not hasattr(item, "_cc") and not asked.cc_filled
+
+
+def test_a_refused_to_leaves_cc_unwritten_and_the_email_still_opens(made):
+    item = made["item"] = Item(to_fails=True)
+    asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pump trip debrief", WORDS, cc=["mike.ortiz@example.com"])
+    assert not asked.to_filled and not asked.cc_filled and "display" in item.events and "cc" not in item.events
 
 
 def test_without_the_editor_the_words_go_into_the_html_inside_words_section(made):
