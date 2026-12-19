@@ -121,6 +121,11 @@ SIZE = {
     "email_rail": 18,
     "email_dot": 10,
     "email_rail_width": 2,
+    # lane D, release 5.294: the progress report's window (the design workspace's reports-handover-plan.md, decision 1444):
+    # its width and height to start, and the least it narrows to
+    "report_width": 680,
+    "report_height": 720,
+    "report_min_width": 480,
 }
 
 
@@ -875,6 +880,16 @@ QWidget#msOpened QLineEdit[unread="true"], QWidget#msOpened QLineEdit[unread="tr
 QLabel#msUnread { color: $critical; font-size: ${caption}pt; }
 QWidget#mcPage { background: $base; }
 QTextBrowser#transcriptView { background: $content; border: 1px solid $stroke; border-radius: ${radius_l}px; padding: 8px; }
+/* release 5.294 (the design workspace's reports-handover-plan.md, decisions 1443 to 1446), lane D: the progress report's
+   window. Its head on the content's white with its title and Show; the report on the base, as a page reads, its words in the
+   text colour; the footer's line, red when the report couldn't be kept; Copy the one primary, Email to come beside it. */
+QDialog#progressReport { background: $base; }
+QFrame#reportHead { background: $content; border-bottom: 1px solid $stroke; }
+QLabel#reportTitle { color: $text; font-size: ${view_title}pt; font-weight: 600; }
+QTextBrowser#reportView { background: $content; color: $text; border: none; padding: 12px 20px; }
+QFrame#reportFoot { background: $content; border-top: 1px solid $stroke; }
+QLabel#reportSaid { color: $text2; font-size: ${caption}pt; }
+QLabel#reportSaid[error="true"] { color: $critical; }
 /* ---- end lane D ---- */
 
 /* ---- lane E (planning views and forms) ---- */

@@ -211,7 +211,7 @@ class TMail:
 
     id: int
     task: str
-    kind: str  # "new", "reply", "ask" (Ask for an update, release 5.125) or "report" (kept for decision 507)
+    kind: str  # "new", "reply", "ask" (Ask for an update, release 5.125) or "report" (a progress report on one task, emailed, release 5.294)
     reply_capture: str | None
     reply_pos: int | None
     opened: str

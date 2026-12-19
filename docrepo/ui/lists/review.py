@@ -12,8 +12,9 @@ decisions 496 to 503). Functions of the browse window ``w``, its tree and its mo
 - **Projects due for review** (step 4): each project's row, then what's happened on it since its last review, as the
   Activity view's lines. Its page, on the right, has its status card, its open subtasks and its next date. Its row has
   **Mark reviewed** (R, with Undo), **Update**, **Park**, **Close** and **Review every…**; its page has Mark reviewed first.
-- **Done** (step 7): what the review did, and **Plan next week**, which opens Priorities. **Make this week's report** comes
-  with the status report (release 5.129, decision 504), not before.
+- **Done** (step 7): what the review did, **Plan next week**, which opens Priorities, and **Make this week's report**, a
+  progress report of this week by project (release 5.294, the design workspace's ``docs/mods/reports-handover-plan.md``,
+  decision 1443).
 - **Today's line** (decision 502): on the review day, until a review is finished, Today's first row is "Weekly review",
   with Start (or Carry on).
 """
@@ -27,10 +28,11 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QLabel, QMenu, QPushButton
 
 from docrepo.ui.empty_state import LEFT, Empty, say  # empty states (release 5.196)
-from docrepo import activity, edits, review
+from docrepo import activity, edits, progress_report, review
 from docrepo.dates import long_date, short, to_date
 from docrepo.detail import esc
 from docrepo.tasks import REVIEW_WEEKS, review_every_words
+from docrepo.ui import progress_report as report_ui
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.common import _cols
@@ -325,7 +327,8 @@ STEP_ICONS = {"unfiled": "unfiled", "due": "due", "waiting": "waiting", "project
 
 def _done(w: BrowseWindow, s: review.Session) -> None:
     """Done: what the review did (decision 497's "filed 4, reviewed 6, asked 2"), what's still there, each with Go back,
-    and Plan next week, which opens Priorities. Make this week's report comes with release 5.129."""
+    Plan next week, which opens Priorities, and Make this week's report (release 5.294, decision 1443): This week, by
+    project, no filters."""
     w._set_head("Done")
     w.tree.set_columns(["Done"], [0])
     m, today = w.model(), w.today()
@@ -350,6 +353,11 @@ def _done(w: BrowseWindow, s: review.Session) -> None:
     plan.clicked.connect(lambda _=False: w.set_view("priorities"))
     w.filters_layout.insert_widget(1, plan)  # after Back, before the step's line
     plan.show()
+    report = QPushButton(progress_report.WEEKLY)
+    report.setToolTip(f"A {progress_report.NAME.lower()} of this week, by project, to copy")
+    report.clicked.connect(lambda _=False: report_ui.this_week(w))
+    w.filters_layout.insert_widget(2, report)  # beside Plan next week
+    report.show()
 
 
 def goto(w: BrowseWindow, index: int) -> None:

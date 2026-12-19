@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty states (release 5.196)
-from docrepo import activity, edits, kinds, task_tile
+from docrepo import activity, edits, kinds, progress_report, task_tile
 from docrepo.dates import long_date, short, to_date
 from docrepo.detail import esc
 from docrepo.model import TODAY
@@ -36,7 +36,8 @@ class ActivityList:
     def _activity_view(self) -> None:
         m, today, a = self.model(), self.today(), self.act
         act = activity.Activity(m, today)
-        span = activity.window(a["win"], today, to_date(a["from"]) if a["from"] else None, to_date(a["to"]) if a["to"] else None)
+        span = activity.window(a["win"], today, to_date(a["from"]) if a["from"] else None, to_date(a["to"]) if a["to"] else None,
+                               self._last_report())
         f = activity.Filter(tuple(a["people"]), tuple(a["labels"]), tuple(a["kinds"]))
         everything = act.lines(*span)
         lines = [x for x in everything if act.passes(x, f)]
@@ -80,8 +81,10 @@ class ActivityList:
         a = self.act
         show = QComboBox()
         show.setAccessibleName("Show")
-        for key, label in activity.WINDOWS:
-            show.addItem(f"Show: {label[0].lower()}{label[1:]}", key)
+        kept = self._last_report() is not None
+        for key, label in activity.WINDOWS:  # Since the last report only once a progress report is kept (release 5.294, decision 1445)
+            if key != "since" or kept:
+                show.addItem(f"Show: {label[0].lower()}{label[1:]}", key)
         show.setCurrentIndex(max(0, show.findData(a["win"])))
         show.currentIndexChanged.connect(lambda _: self._set_act_window(show.currentData()))
         self._filter_widget(show, "filter")  # its chip is its own words, off This week (release 5.184)
@@ -115,6 +118,8 @@ class ActivityList:
         select.clicked.connect(lambda: self._set_act_select(not a["select"]))
         self._filter_widget(select, "tool" if a["select"] else "display")
         self._button("Copy as Markdown", self.copy_activity, tip="Copy what's shown, as Markdown")
+        # Make report (release 5.294, decision 1443): a progress report of what's shown, in its own window.
+        self._button(progress_report.MAKE, self.make_activity_report, tip=progress_report.MAKE_TIP)
         if not a["select"]:
             return
         # Select's bar: how many are ticked, the agenda to add them to, and Add to agenda (decision 72). The agendas are the
@@ -208,9 +213,13 @@ class ActivityList:
         self.act[key] = value
         self.render_list()
 
+    def _last_report(self):
+        """The day of the newest progress report kept in Reports, for Since the last report (release 5.294)."""
+        return progress_report.last_report(self.ctx.data_root)
+
     def _set_act_window(self, choice: str) -> None:
         if choice == "range" and not self.act["from"]:
-            first, last = activity.window(self.act["win"], self.today())
+            first, last = activity.window(self.act["win"], self.today(), last_report=self._last_report())
             self.act["from"], self.act["to"] = first.isoformat(), last.isoformat()
         self._set_act("win", choice)
 
@@ -241,6 +250,12 @@ class ActivityList:
         if out is not None:
             self.act["picked"], self.act["select"] = set(), False
             self.render_list()
+
+    def make_activity_report(self) -> None:
+        """Make report (release 5.294, decision 1443): Activity's window, grouping, People and Labels, as a progress report."""
+        from docrepo.ui import progress_report as report_ui
+
+        report_ui.from_activity(self)
 
     def copy_activity(self) -> None:
         act, span, shown, how = self._act_shown

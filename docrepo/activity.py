@@ -30,7 +30,11 @@ from docrepo.model import TODAY, Capture, Model, StatusEntry, is_person
 from docrepo.schedule import start_of
 from docrepo.stories import Stories, clip, is_none, state_words
 
-WINDOWS = (("week", "This week"), ("last", "Last week"), ("7d", "The last 7 days"), ("range", "From and to…"))
+#: The windows, in the Show menu's order. "since" is Since the last report (release 5.294, the design workspace's
+#: ``docs/mods/reports-handover-plan.md``, decision 1445): the day after the newest progress report kept to today; Activity
+#: offers it only when one is kept.
+WINDOWS = (("week", "This week"), ("last", "Last week"), ("7d", "The last 7 days"), ("since", "Since the last report"),
+           ("range", "From and to…"))
 #: How the lines are grouped. "top" is by project since release 5.220 (decision 974), its key kept as it was. "none" is
 #: No grouping (release 5.273, decision 1342): ``groups`` is never asked for it, as the view draws ``rows`` instead.
 GROUPS = (("none", "No grouping"), ("top", "Project"), ("person", "Person"), ("group", "Group"), ("label", "Label"))
@@ -51,9 +55,13 @@ WHERE = {"Agenda view": "In the Agendas view", "Reminders list": "In the reminde
 VIA = "Activity view"
 
 
-def window(choice: str, today: date, start: date | None = None, end: date | None = None) -> tuple[date, date]:
-    """The window's first and last days, both included: This week is Monday to today."""
+def window(choice: str, today: date, start: date | None = None, end: date | None = None,
+           last_report: date | None = None) -> tuple[date, date]:
+    """The window's first and last days, both included: This week is Monday to today. Since the last report is the day
+    after ``last_report`` to today (a report kept today: today), and This week when there's none (decision 1445)."""
     mon = monday_of(today)
+    if choice == "since" and last_report is not None:
+        return min(last_report + timedelta(days=1), today), today
     if choice == "last":
         return mon - timedelta(days=7), mon - timedelta(days=1)
     if choice == "7d":

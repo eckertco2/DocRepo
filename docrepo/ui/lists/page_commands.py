@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 
-from docrepo import edits, opener, prompts, task_commands
+from docrepo import edits, opener, progress_report, prompts, task_commands
 from docrepo.captures import capture_md_path
 from docrepo.detail import SCOPE_NAMES
 from docrepo.links import is_folder, is_link
@@ -156,6 +156,8 @@ class PageCommands:
         prompt = more.addMenu(icon("copy"), "Copy prompt")
         for i, st in enumerate(self._summary_types):
             prompt.addAction(st.name, lambda n=i: (self.summary_type.setCurrentIndex(n), self.copy_prompt(task_id)))
+        # Progress report… (release 5.294, decision 1443): the task and everything under it, by project, in Activity's window.
+        more.addAction(icon("activity"), progress_report.MENU, lambda: self.open_progress_report(task_id))
         more.addAction(icon("templates"), "Save as template…", lambda: self.templates.save_as(task_id))
         more.addAction(icon("templates"), "Apply template…", lambda: self.templates.apply([task_id]))
         more.addAction("Export tree…", lambda: self.tree_files.export_task(task_id))
@@ -167,7 +169,8 @@ class PageCommands:
         if tidy_notes.has_typed_operators(m.pages.get(task_id, "")):  # lines older pages keep as typed (release 5.150)
             more.addAction(tidy_notes.NAME, lambda: tidy_notes.run(self, task_id))
         more.addAction(icon("folder"), "Open folder", lambda: self.reveal(self.ctx.data_root / "Tasks" / task_id))
-        b = self._action("", tip="More: New task under this one, Open agenda, Copy, Copy prompt, Save as template, Export tree and Open folder", menu=more,
+        b = self._action("", tip=f"More: New task under this one, Open agenda, Copy, Copy prompt, {progress_report.NAME}, Save as template, "
+                                 "Export tree and Open folder", menu=more,
                          icon_name="more")
         b.setAccessibleName("More")
         b.setProperty("flowEnd", True)  # at the row's end
@@ -175,6 +178,12 @@ class PageCommands:
         b.setProperty("menu", False)
         b.style().unpolish(b)
         b.style().polish(b)
+
+    def open_progress_report(self, task_id: str) -> None:
+        """Progress report… on the task page's More (release 5.294, decision 1443)."""
+        from docrepo.ui import progress_report as report_ui
+
+        report_ui.for_task(self, task_id)
 
     def _capture_actions(self, capture_id: str) -> None:
         m = self.model()
