@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.301, waiting to be committed, merged and pushed (decision 1041): a fix, the sticky line's check on a pane already gone. No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.301.
+
+| Release | Date | What |
+|---|---|---|
+| 5.301 | 2026-12-19 | A page's sticky line checked only while its pane is there (an order effect in the tests, found by the design workspace's Remote session 7 after 5.294's): the check `show_parts` defers (release 5.260, decision 1098) ran on a pane already destroyed, and the pane's scroll bar ran it too while the pane was being destroyed, raising an error, so closing a work window just after its page was drawn could show "DocRepo hit a problem". The deferred check now goes with its pane, and a check on a pane gone or going does nothing. `ui/task_pane.py` only; a test in `tests/test_nesting_ui.py`. |
+
 ## Train of 2026-12-19
 
 Releases 5.299 and 5.300, pushed to GitHub on Saturday 2026-12-19 at the owner's word ("Yes", relayed by Remote sessions setup, to shipping both together before 5.301), after the tenth train of 2026-12-18 (5.294 and 5.295): the summary email and Pack out (5.299); and requests from a meeting's follow-ups, with Pack out's pass (5.300). Built 2026-12-19 in the `meeting-email` and `meeting-requests` worktrees from `main` at `b4a2aa8` (version 5.298, schema 37), 5.300 on 5.299. No schema change (docs.db stays at 37), no new setting, no new package; three new terms, **Pack out**, **meeting email** and **request**.

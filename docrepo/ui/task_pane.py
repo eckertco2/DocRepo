@@ -26,6 +26,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QMimeData, QPoint, QPropertyAni
 from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QShortcut, QTextCursor, QTextLength, QTextTable
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QScrollArea, QScrollBar,
                                QSizePolicy, QToolButton, QToolTip, QVBoxLayout, QWidget)
+from shiboken6 import isValid
 
 from docrepo import nesting, topics
 from docrepo.detail import esc
@@ -749,7 +750,10 @@ class TaskPane(QScrollArea):
 
     def _sticky_check(self) -> None:
         """The sticky line shows once the facts have scrolled off the top, and goes as they come back; while a topic is
-        zoomed into, it shows wherever the page is (release 5.260, decision 1098), in a work window too."""
+        zoomed into, it shows wherever the page is (release 5.260, decision 1098), in a work window too. Nothing once the
+        pane is gone or going: its scroll bar moves as its page is destroyed, and a check deferred before then may run after."""
+        if not isValid(self) or not isValid(self.facts):
+            return
         on = self.notes.zoom.depth > 0 or (not self.facts.isHidden() and self.verticalScrollBar().value() > self.facts.geometry().bottom())
         if on != self.sticky.isVisible():
             self.sticky.setVisible(on)
@@ -1108,7 +1112,7 @@ class TaskPane(QScrollArea):
         self.history.set_content(parts["history_summary"], parts["history"], parts.get("history_short"))
         self.history.set_open(folds.get("history", False))
         self.set_title(parts.get("title", ""))
-        QTimer.singleShot(0, self._sticky_check)
+        QTimer.singleShot(0, self, self._sticky_check)  # dropped if the pane is gone by then
 
     def _fit_head(self) -> None:
         """The Notes heading's lines, by the pane's width alone (release 5.186, the redesign's decision 860): all in one row
