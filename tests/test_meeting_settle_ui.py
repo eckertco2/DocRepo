@@ -1,6 +1,7 @@
-"""The meeting bar's Settle and the Settle proposals window, offscreen (release 5.290, stage H's part 2 of meeting
+"""Process with Copilot's Settle… and the Settle proposals window, offscreen (release 5.290, stage H's part 2 of meeting
 processing; the design workspace's ``docs/mods/meeting-settle-plan.md``, decisions 1283 to 1296 and 1380 to 1400, calls
-H1 to H17): the bar's Settle and Details; the window's parts and strip; Accept and Reject by keys, Why not?, a question's
+H1 to H17; the meeting's bar's Settle and Details until release 5.297): the guide's review step, Settle… and a file that
+can't be used; the window's parts and strip; Accept and Reject by keys, Why not?, a question's
 person before Accept; F2, Up, Down, Space and Esc; picking by Ctrl+click, Shift+click and Space, a rejected row's box;
 Make one task, Split back and Ctrl+Z right after; Settle waiting on every row, reading the file again first, the Settled
 panel and its Undo; Close keeping choices and merges; the empty state. The made-up debrief only."""
@@ -21,9 +22,11 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit  # noqa: E402
 
 from docrepo import meeting_file, meeting_settle, meeting_steps, notes_page, tagged, tree_files  # noqa: E402
+from docrepo import meeting_guide as mg  # noqa: E402
+from docrepo import meeting_prepare as mp  # noqa: E402
 from docrepo.meeting_settle import DECISIONS, IN_NOTES, QUESTIONS, SPELLINGS, TO_JUDGE  # noqa: E402
 from docrepo.model import Model  # noqa: E402
-from docrepo.ui import meeting_bar, meeting_proposals  # noqa: E402
+from docrepo.ui import meeting_guide, meeting_proposals  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -50,9 +53,9 @@ def w(qapp, sample_root, tmp_path):
     world.capture = CaptureWindow(world.ctx)
     world.browse = BrowseWindow(world.ctx, world.capture)
     world.browse.show_browse()
-    meeting_bar._FOUND.clear()
     yield world
-    for win in (meeting_proposals.settle_of(world.browse), getattr(world.browse, "transcript_view", None)):
+    for win in (meeting_proposals.settle_of(world.browse), getattr(world.browse, "transcript_view", None),
+                meeting_guide.guide_of(world.browse)):
         if win is not None:
             win.close()
             win.deleteLater()
@@ -65,25 +68,21 @@ def w(qapp, sample_root, tmp_path):
 
 
 def kept(w, proposals: str = PROPOSALS) -> None:
-    """The debrief confirmed and its record kept, meeting-reconcile's proposals in Copilot's folder."""
+    """The debrief confirmed and its record kept, meeting-reconcile's proposals in Copilot's folder (the record written
+    after the confirmation, as meeting-reconcile writes it, so Process with Copilot counts it)."""
     w.drop("normalize.json", NORMALIZE)
-    w.drop("record.md", RECORD)
     w.confirm()
+    w.drop("record.md", RECORD)
     assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, WHEN).error
     w.drop("proposals.json", proposals)
-    meeting_bar._FOUND.clear()
 
 
-def page(w):
-    w.browse.select("task", w.meeting)
-    QApplication.processEvents()
-    return w.browse.task_pane.header.bar
+def progress(w) -> mg.Progress:
+    return mg.progress(w.conn, w.root, w.settings, w.model(), w.meeting, NOW.date())
 
 
 def opened(w) -> meeting_proposals.SettleWindow:
-    bar = page(w)
-    bar.buttons["Settle"].click()
-    win = meeting_proposals.settle_of(w.browse)
+    win = meeting_proposals.open_settle(w.browse, w.meeting)  # Process with Copilot's Settle… since release 5.297
     assert win is not None and win.isVisible()
     return win
 
@@ -102,25 +101,31 @@ def settled_files(w) -> list:
     return sorted((w.root / tree_files.IMPORTS).glob("*proposals settled*.json"))
 
 
-# ---- the bar (call H1) ----
-def test_the_bar_offers_settle_once_the_record_is_kept(w):
+# ---- Process with Copilot's review step (call H1; the meeting's bar's until release 5.297) ----
+def test_the_guides_review_offers_settle_once_the_record_is_kept_and_opens_the_window(w):
+    mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, NOW)
     w.drop("proposals.json", PROPOSALS)
     w.drop("normalize.json", NORMALIZE)
-    assert list(page(w).buttons) == ["Confirm"]  # the proposals wait for the record
+    assert progress(w).current.kind == mg.SPEAKERS  # the proposals wait for the speaker map and the record
     kept(w)
-    bar = page(w)
-    assert list(bar.buttons) == ["Settle"] and bar.property("tone") == ""
-    assert bar.text().startswith("14 proposals from this meeting From its meeting record, kept ")
-    assert bar.text().endswith("Follow-ups your notes back start accepted. Settle")
+    guide = meeting_guide.open_guide(w.browse, w.meeting)
+    assert guide.progress.current.kind == mg.REVIEW and guide.default_button.text() == "Settle…"
+    assert guide.default_button.isEnabled()
+    shown = texts(guide)
+    assert "14 proposals: 9 follow-ups, 2 decisions, 1 question, 2 spellings." in shown
+    assert "Follow-ups your notes back start accepted." in shown
+    QTest.keyClick(guide, Qt.Key.Key_Return)  # Enter: the current step's first button
+    win = meeting_proposals.settle_of(w.browse)
+    assert win is not None and win.isVisible()
 
 
-def test_a_refused_file_says_why_and_details_opens_the_empty_state(w):
+def test_a_refused_file_says_why_and_the_window_shows_its_empty_state(w):
     kept(w, PROPOSALS.replace(MEETING, "T000999"))
     (w.folder / f"{w.meeting}-proposals.json").write_text(PROPOSALS.replace(MEETING, "T000999"), encoding="utf-8")
-    meeting_bar._FOUND.clear()
-    bar = page(w)
-    assert bar.property("tone") == "caution" and list(bar.buttons) == ["Details"]
-    bar.buttons["Details"].click()
+    guide = meeting_guide.open_guide(w.browse, w.meeting)
+    assert guide.progress.current.kind == mg.REVIEW and not guide.default_button.isEnabled()
+    assert "wrong-meeting" in texts(guide) and f"/meeting-reconcile {w.meeting}" in texts(guide)
+    meeting_proposals.open_settle(w.browse, w.meeting)
     win = meeting_proposals.settle_of(w.browse)
     assert win.empty is not None
     shown = texts(win)
@@ -410,8 +415,7 @@ def test_settle_makes_it_all_then_undo(w):
     assert meeting_file.is_settled(w.conn, w.root, win.run.digest)
     made = [t for t in Model(w.conn).tasks.values() if t.title == "Replace the V-110 packing at the next outage"]
     assert len(made) == 1  # A5 and A6 one task
-    meeting_bar._FOUND.clear()
-    assert page(w) is None  # nothing waits now
+    assert progress(w).finished  # nothing waits now
     win.undo_button.click()
     assert win.settled is None and win.empty is None and not meeting_file.is_settled(w.conn, w.root, win.run.digest)
     assert not [t for t in Model(w.conn).tasks.values() if t.title == "Replace the V-110 packing at the next outage" and not t.discarded]

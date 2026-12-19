@@ -19,8 +19,6 @@ the panel's own bar (Back, Done, Remove, Add to Today, Edit, Make it a task and 
   the detail's own ``PageState``; anything else (a file, an email, a web address, a command) is the browse window's
   ``on_link``, which comes forward for a link that shows one of its pages.
 - **its cards:** a task's link or tile at rest shows its card beside the panel (``PanelCards``), as the rows' do.
-- **a meeting's bar** (release 5.292, the design workspace's ``docs/mods/meeting-guide-plan.md``, MG14): under the facts,
-  as on the meeting's page (``meeting_bar.show``), its buttons opening the same windows, and taking no keyboard.
 
 It's built the first time a task's detail opens and drawn only while it's open, never while the panel is narrow. While
 its notes have the caret it isn't drawn again under the typing: the notes take in what changed, and the rest is drawn once
@@ -39,7 +37,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QTextEdit, QVBoxLa
 
 from docrepo import all_notes, file_edits
 from docrepo.detail import PageState
-from docrepo.ui import file_drag, file_menu, meeting_bar, rename_topic
+from docrepo.ui import file_drag, file_menu, rename_topic
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.style import page_css
@@ -125,8 +123,6 @@ class PanelDetail:
         self._keys_stay()
         lay.addWidget(self.pane, 1)
         self.browse.side_pane = self.pane  # one of the browse window's note_panes from now on
-        # What a meeting's bar's Keep and Read it did is said under the panel's list, not on the browse window (5.292).
-        self.pane.header.bar_slot.say = lambda words, error: panel.tell_state(words, None)
 
     def _wire(self) -> None:
         b, pane = self.browse, self.pane
@@ -156,7 +152,6 @@ class PanelDetail:
         hands a click's keyboard to the notes, as on the task page."""
         notes = self.pane.notes
         self.pane.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.pane.header.bar_slot.takes_keys = False  # a meeting's bar, made later, takes none either (release 5.292)
         for w in self.pane.findChildren(QWidget):
             if w is notes or notes.isAncestorOf(w) or w.focusProxy() is not None or isinstance(w, QLineEdit):
                 continue
@@ -185,7 +180,6 @@ class PanelDetail:
         pages = b.pages()
         pane.header.work_log = lambda: pages.work_history(task_id, st)  # a project's In its work (release 5.222)
         pane.show_parts(pages.task_parts(task_id, st, pane.parts_width()), b._page_folds(task_id), False)
-        meeting_bar.show(b, pane.header, task_id)  # a meeting's step waiting, under the facts, as on its page (release 5.292)
         b.load_notes(task_id, pane)
         b._show_notes_mode(task_id, pages, pane)
         pane.verticalScrollBar().setValue(scroll)
@@ -263,6 +257,10 @@ class PanelDetail:
             self.say(f"Copied {name} {value}.")
         elif kind == "goto" and ":" in rest and rest.split(":", 1)[0] == task:  # the Captures tab's On the notes page, here
             self._go_to_block(rest.split(":", 1)[1])
+        elif kind == "prepare":  # Process with Copilot… (release 5.297, MG8): over the panel, its refusals on the panel's line
+            from docrepo.ui import meeting_prepare
+
+            meeting_prepare.prepare(self.browse, rest, parent=self.panel, say=self.say)
         else:
             if kind in BROWSE_PAGES or kind == "goto":
                 self._browse_forward()

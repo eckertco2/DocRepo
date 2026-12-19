@@ -151,6 +151,8 @@ _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SHOWN_ID = re.compile(r"[A-Z]\d{1,4}")
 _ID_PARTS = re.compile(r"([A-Za-z]+)(\d+)")
 _TIER_LINE = re.compile(r"^- \*\*Tier:\*\* (light|full)$", re.M)
+#: What a pack's run has, as ``meeting.md`` says it (release 5.297, Process with Copilot's ``progress``).
+_MODE_LINE = re.compile(r"^- \*\*What this run has:\*\* (notes and transcript|notes only|transcript only)$", re.M)
 _RECORD_NAME = re.compile(r"record(?:-(\d+))?\.md", re.I)
 _SPACE_BEFORE = re.compile(r"\s+([.,;:!?])")
 #: A turn's time as transcripts write it: 1:02:03, 01:02:03.500 or 12:34.

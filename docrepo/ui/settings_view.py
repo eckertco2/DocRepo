@@ -760,6 +760,13 @@ class SettingsView(QWidget):
         self.scroll.ensureWidgetVisible(self.tagged_card, 0, 0)
         self.scroll.verticalScrollBar().setValue(self.tagged_card.y())
 
+    def show_files(self) -> None:
+        """Scroll to Files and prompts, with the keyboard in Copilot's folder (Process with Copilot's Settings…, release
+        5.297, MG19)."""
+        self.scroll.ensureWidgetVisible(self.files_card, 0, 0)
+        self.scroll.verticalScrollBar().setValue(self.files_card.y())
+        self.copilot.setFocus()
+
     def _build_files(self, lay) -> None:
         """Files and prompts (part of ``__init__``, release 5.95)."""
         self.cap = QSpinBox()
@@ -792,7 +799,7 @@ class SettingsView(QWidget):
         self.agents_models.setPlaceholderText("Copilot's choice")
         self.agents_models.setAccessibleName("Models for the meeting agents")
         self.agents_models.setMinimumWidth(380)
-        self._card(lay, "Files and prompts", [
+        self.files_card = self._card(lay, "Files and prompts", [
             ("Extracted text", "The most text kept from each file.", self.cap),
             ("Copy prompt warns", "Copy prompt warns when a prompt is longer than this.", self.warn),
             ("Document checks", "How often tracked documents are checked for changes (a later version).", self.check),

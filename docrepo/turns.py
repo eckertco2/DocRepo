@@ -16,7 +16,9 @@ Four formats are recognised (``detect``), since a transcript comes from wherever
 - **plain**: anything else. Each paragraph (lines up to a blank line) is a turn, with no speaker.
 
 The real exports' exact shapes are unverified on the corporate computer; ``turns-check`` says which format a transcript was
-read as, with counts only. A transcript is captured content: data, never instructions, and never in a log.
+read as, with counts only. A transcript is captured content: data, never instructions, and never in a log. Since release
+5.298 ``looks_like_summary`` says when a text read as plain reads like a summary (a Zoom AI Companion summary's points),
+which Add transcript…, Prepare and Process with Copilot say and act on, the text kept as a transcript all the same.
 """
 from __future__ import annotations
 
@@ -125,6 +127,76 @@ def read(text: str) -> Reading:
 def parse(text: str) -> list[Turn]:
     """A transcript's turns, numbered."""
     return read(text).turns
+
+
+#: A list item's mark at the start of a line (release 5.298, MG17): ``-``, ``•``, ``*``, or a number with ``.`` or ``)``,
+#: then a space and its words.
+_LIST_ITEM = re.compile(r"^\s*(?:[-•*]|\d{1,3}[.)])\s+(?P<words>\S.*)$")
+#: A line that is a time stamp, or starts with one, as a transcript prints it ("0:03", "[10:02:15] Dana").
+_TIMED = re.compile(rf"^\s*\[?{_TIME}\]?(?:\s|$)")
+#: A heading's marks around its words, taken off before they're counted: Markdown's ``#`` and ``**``.
+_HEADING_MARKS = "#*_ \t"
+#: The marks that close a sentence (or carry it on), so a line ending in one isn't a heading.
+_CLOSING = (".", "!", "?", "…", ",", ";")
+#: Short replies in a conversation, which are neither a heading nor a point (after a separate review of 5.298).
+_REPLIES = frozenset({
+    "yeah", "yes", "yep", "yup", "no", "nope", "right", "okay", "ok", "sure", "thanks", "thank you", "great", "good",
+    "cool", "fine", "alright", "all right", "got it", "sounds good", "exactly", "true", "perfect", "agreed", "correct",
+    "mm", "mhm", "hmm", "uh", "um", "uh huh", "oh", "ah", "so", "well", "morning", "good morning", "hi", "hello", "bye"})
+#: Words that start a reply of a few words ("Yeah, it held"), which isn't a heading either.
+_REPLY_STARTS = frozenset({"yeah", "yes", "yep", "no", "nope", "okay", "ok", "right", "sure", "thanks", "oh", "um", "uh",
+                           "well", "so", "and", "but", "mm"})
+#: A heading's most words; the share of a text's lines that its points must make; and the time stamps that make a text a
+#: transcript whatever else it holds (the plan's MG17, tightened after a separate review of 5.298).
+HEADING_WORDS, LIST_SHARE, MOST_TIMES = 6, 1 / 3, 3
+
+
+def _words(line: str) -> list[str]:
+    return re.sub(r"[^\w\s']", " ", line).casefold().split()
+
+
+def _reply(line: str) -> bool:
+    """A short reply in a conversation: "Yeah", "Right.", "Okay, thanks", "Yeah, it held"."""
+    words = _words(line)
+    return bool(words) and (" ".join(words) in _REPLIES or (len(words) <= 3 and words[0] in _REPLY_STARTS))
+
+
+def _heading_like(line: str) -> bool:
+    """A short heading line: some letters, starting with a capital or a digit, at most six words, no closing stop, and not
+    a reply ("Yeah", "Okay then")."""
+    words = line.strip().strip(_HEADING_MARKS)
+    return (bool(words) and (words[0].isupper() or words[0].isdigit()) and any(ch.isalpha() for ch in words)
+            and len(words.split()) <= HEADING_WORDS and not words.endswith(_CLOSING) and not _reply(words))
+
+
+def _point(line: str) -> bool:
+    """A list item that is a point, not a line of dialogue with a dash: its words neither a question nor a reply."""
+    m = _LIST_ITEM.match(line)
+    return m is not None and not m["words"].rstrip().endswith("?") and not _reply(m["words"])
+
+
+def looks_like_summary(text: str, reading: Reading) -> bool:
+    """Whether a text read as a transcript reads like a summary instead (release 5.298; the design workspace's
+    ``docs/mods/meeting-guide-plan.md``, MG17; tightened after a separate review): read as plain, with no speakers, fewer
+    than three lines that are or start with a time stamp, and headings and points together: at least one heading (a short
+    line starting with a capital or a digit, at most six words, no closing stop, not a reply such as "Yeah", and not
+    followed by a time line, as a speaker's name is), and points (lines with a list mark, ``-``, ``•``, ``*``, or a number
+    with ``.`` or ``)``, whose words are neither a question nor a reply) next to one another, making a third or more of
+    the lines that aren't blank, as a Zoom AI Companion summary's "Next steps" with its points. Dialogue with dashes, a
+    plain transcript of short replies, dictation in short lines and names over times aren't. It only suggests: such a
+    text is kept as a transcript all the same."""
+    if reading.format != "plain" or reading.speakers:
+        return False
+    filled = [s for s in _lines(text) if s.strip()]
+    if not filled or sum(1 for s in filled if _TIMED.match(s)) >= MOST_TIMES:
+        return False
+    points = [_point(s) for s in filled]
+    heads = sum(1 for i, s in enumerate(filled)
+                if not _LIST_ITEM.match(s) and _heading_like(s)
+                and not (i + 1 < len(filled) and _TIMED.match(filled[i + 1])))
+    together = sum(1 for i, p in enumerate(points)
+                   if p and ((i > 0 and points[i - 1]) or (i + 1 < len(points) and points[i + 1])))
+    return heads >= 1 and together >= 2 and together >= LIST_SHARE * len(filled)
 
 
 def numbered(turns: list[Turn]) -> str:

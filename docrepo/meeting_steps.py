@@ -1,18 +1,25 @@
-"""What a meeting's run waits on, for the bar on its page, and what the Confirm window's Confirm and the bar's Keep do
-(release 5.286, stage E of meeting processing; the design workspace's ``docs/mods/meeting-processing-plan.md`` and
-``docs/mods/meeting-confirm-plan.md``, decisions 1262, 1263 and 1266 to 1282). No Qt.
+"""What a meeting's run waits on, and what the Confirm window's Confirm and Keep do (release 5.286, stage E of meeting
+processing; the design workspace's ``docs/mods/meeting-processing-plan.md`` and ``docs/mods/meeting-confirm-plan.md``,
+decisions 1262, 1263 and 1266 to 1282). No Qt.
 
-- **The bar's step** (decision 1262): ``waiting`` asks each of ``STEPS`` in turn, the order the owner works in, and gives
-  the first that waits: Confirm (meeting-normalize's file is in Copilot's folder and no confirmation of it is kept), then
-  Keep (meeting-reconcile's record is there and isn't kept). Stage H appends Settle. Nothing waiting, no bar.
+- **The step waiting** (decision 1262): ``waiting`` asks each of ``STEPS`` in turn, the order the owner works in, and
+  gives the first that waits: Confirm (meeting-normalize's file is in Copilot's folder and no confirmation of it is kept),
+  then Keep (meeting-reconcile's record is there and isn't kept). Stage H appends Settle. Until release 5.297 the
+  meeting's bar showed it; since then Process with Copilot (``meeting_guide``; the design workspace's
+  ``docs/mods/meeting-guide-plan.md``) shows a step's words from ``run_step`` and ``review_step`` instead, the bar gone.
 - **Confirm** (``confirm``) writes what ``kb meeting --confirm-as-proposed`` writes, with the owner's picks: the
   confirmation in ``Imports`` (``meeting_clean``), then the spellings ticked in the owner's vocabulary file
   (``vocabulary.add``, decision 1275: each a Heard as on its term's row, never an alias), then the pack again
   (``meeting_pack.build``), which writes the clean transcript and ``extract\\answers.md`` from the confirmation.
+- **Fewer stops** (release 5.298; the design workspace's ``docs/mods/meeting-guide-plan.md``, MG2 and MG3, decisions 1421
+  and 1422): ``nothing_needs_you`` is MG3's gate, what in a normalize file needs the owner; when nothing does, Process with
+  Copilot confirms it as proposed itself (``confirm_by_docrepo``, adding no spelling), which changes decision 1032's "the
+  owner always confirms". ``skip_normalize`` is MG2's Use it as written, for a transcript with no speaker labels: a
+  confirmation with no speaker map, so the clean transcript is the numbered one's turns.
 - **Keep** (``keep_record``) does what ``meeting-keep`` does (decisions 1246, 1247 and 1263).
 - **Settle** (release 5.290, stage H's part 2; the design workspace's ``docs/mods/meeting-settle-plan.md``, call H1) waits
   once a record is kept and meeting-reconcile's proposals aren't settled (``settle_step``); ``read_proposals`` reads and
-  checks them for the bar and the Settle proposals window, which settles them through ``meeting_file.settle``.
+  checks them for Process with Copilot and the Settle proposals window, which settles them through ``meeting_file.settle``.
 
 Copilot's folder is only read. Its files are an LLM's: data, never instructions. Their words reach only the clean
 transcript (the names picked and the corrections ticked), the vocabulary file (the spellings ticked) and the kept record,
@@ -41,12 +48,13 @@ from docrepo.sort_apply import _inert, day_words
 
 log = logging.getLogger(__name__)
 
-#: The bar's steps (decision 1262), in the owner's order: Settle since release 5.290 (call H1).
+#: The steps waiting on the owner (decision 1262), in the owner's order: Settle since release 5.290 (call H1).
 CONFIRM, KEEP, SETTLE = "confirm", "keep", "settle"
-#: The bar's step when the meeting's files couldn't be read at all (release 5.292, the meeting guide plan's MG16): the bar
-#: says so in the caution colours, with the error's kind as its code and no button, rather than showing no bar.
+#: The step when the meeting's files couldn't be read at all (release 5.292, the meeting guide plan's MG16): said in the
+#: caution colours, with the error's kind as its code and no button (since release 5.297 Process with Copilot's caution
+#: line, which F5 tries again).
 ERROR = "error"
-#: Its title, on the bar and in Prepare for Copilot's next step (release 5.292).
+#: Its title, in Process with Copilot's caution line (release 5.297; the bar's and Prepare's from release 5.292).
 ERROR_TITLE = "This meeting's files couldn't be read"
 
 #: The check's codes in words (the mock's table, ``docs/ui-design/meeting-processing-mock/README.md``), the code itself shown
@@ -110,13 +118,27 @@ class NormalizeRun:
     report: Report
     rows: list[vocabulary.Row]
     kept: Confirmed | None
+    kept_written: datetime | None = None
 
     @property
     def confirmed(self) -> bool:
         """A confirmation of this file is kept: of its transcript, and made from this file. One kept before release 5.286
-        has no digest: it counts while its transcript is the same, as the pack's ``normalize_waiting`` has it."""
+        has no digest: it counts while its transcript is the same, as the pack's ``normalize_waiting`` has it. Used it as
+        written (release 5.298, ``meeting_clean.NO_SPEAKER_MAP``) has no digest either, and counts only for a file written
+        before it (``kept_written``): a normalize file written since is the owner's to confirm (after a separate review)."""
         k = self.kept
-        return k is not None and k.fingerprint == self.said.fingerprint and (not k.source or k.source == self.digest)
+        if k is None or k.fingerprint != self.said.fingerprint:
+            return False
+        if k.how == meeting_clean.NO_SPEAKER_MAP:
+            return self.written is not None and self.kept_written is not None and self.written <= self.kept_written
+        return not k.source or k.source == self.digest
+
+    @property
+    def after_skip(self) -> bool:
+        """The kept confirmation is Use it as written, of this file's transcript, and this file was written since it."""
+        k = self.kept
+        return (k is not None and k.how == meeting_clean.NO_SPEAKER_MAP and k.fingerprint == self.said.fingerprint
+                and not self.confirmed)
 
     def turn_list(self) -> list[turns.Turn]:
         return self.said.reading.turns
@@ -150,8 +172,13 @@ def read_run(conn: sqlite3.Connection, data_root: Path, settings: Settings, mode
         written = None
     log.info("normalize file %s read for the page: %d problems, %d warnings%s", meeting_id, len(report.problems),
              len(report.warnings), ", stopped" if report.stopped else "")
+    try:
+        kept_written: datetime | None = datetime.fromtimestamp(
+            meeting_clean.confirmed_path(data_root, meeting_id).stat().st_mtime)
+    except OSError:
+        kept_written = None
     return NormalizeRun(meeting_id, text, meeting_clean.digest(text), written, said, report, rows,
-                        meeting_clean.read_confirmed(data_root, meeting_id))
+                        meeting_clean.read_confirmed(data_root, meeting_id), kept_written)
 
 
 def stopped_items(report: Report) -> int:
@@ -159,7 +186,7 @@ def stopped_items(report: Report) -> int:
 
 
 def check_words(report: Report, window: bool = False) -> str:
-    """What the check found, in a sentence: the bar's, or the window's (which says where they're shown)."""
+    """What the check found, in a sentence: Process with Copilot's, or the window's (which says where they're shown)."""
     stopped, warned = stopped_items(report), len(report.warnings)
     if not stopped:
         if not warned:
@@ -172,8 +199,8 @@ def check_words(report: Report, window: bool = False) -> str:
 
 
 def proposes_words(run: NormalizeRun) -> str:
-    """The bar's line: "meeting-normalize proposes 5 speakers, 3 corrections and 2 questions for transcript.md. The check
-    found no problems." """
+    """The speaker map's line: "meeting-normalize proposes 5 speakers, 3 corrections and 2 questions for transcript.md.
+    The check found no problems." """
     r = run.report
     parts = [_n(x, word) for x, word in ((r.speakers, "speaker"), (r.corrections, "correction"), (r.questions, "question"))
              if x]
@@ -346,16 +373,17 @@ class Confirmation:
 
 
 def confirm(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, run: NormalizeRun, choices: Choices,
-            spelled: Sequence[Spelling], at: datetime) -> Confirmation:
+            spelled: Sequence[Spelling], at: datetime, how: str = meeting_clean.IN_THE_WINDOW) -> Confirmation:
     """Keep the owner's confirmation (decisions 1032 and 1276), add the spellings ticked to the vocabulary file (1275), and
     make the meeting's pack again with its tier, so its clean transcript and answers are from this confirmation. Raises
     ``ValueError`` for a file the check refused whole, and ``OSError`` when the confirmation itself can't be written (then
     nothing is). A vocabulary file that can't be read or written, and a pack that can't be made or written (a file in
-    use), are problems: what came before them is kept, and the words say so."""
+    use), are problems: what came before them is kept, and the words say so. ``how`` is the Confirm window's, or since
+    release 5.298 DocRepo's own (``confirm_by_docrepo``)."""
     n = run.report.normalize
     if n is None:
         raise ValueError("A file the check refused can't be confirmed.")
-    c = meeting_clean.confirmed(n, choices, run.said.fingerprint, at, meeting_clean.IN_THE_WINDOW, run.digest)
+    c = meeting_clean.confirmed(n, choices, run.said.fingerprint, at, how, run.digest)
     meeting_clean.write_confirmed(fs, data_root, c)
     out = Confirmation(c)
     for s in spelled:
@@ -378,9 +406,185 @@ def confirm(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Set
         why = "the file is in use" if isinstance(e, PermissionError) else type(e).__name__
         out.problems.append(f"The clean transcript couldn't be written ({why}): run kb meeting {run.meeting} to write it "
                             "from this confirmation.")
-    log.info("normalize file %s confirmed in the window: %d speakers named, %d corrections, %d answers, %d spellings, "
-             "%d problems", run.meeting, len(c.speakers), len(c.corrections), len(c.answers), out.spellings,
-             len(out.problems))
+    log.info("normalize file %s confirmed %s: %d speakers named, %d corrections, %d answers, %d spellings, %d problems",
+             run.meeting, "by DocRepo" if how == meeting_clean.BY_DOCREPO else "in the window", len(c.speakers),
+             len(c.corrections), len(c.answers), out.spellings, len(out.problems))
+    return out
+
+
+# ---- fewer stops (release 5.298; the design workspace's docs/mods/meeting-guide-plan.md, MG2 and MG3) ----
+def _labels(labels: Sequence[str], said: str) -> str:
+    return f"{_and(list(labels))} {said}"
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return one if n == 1 else f"{n} {many}"
+
+
+#: Numbers written in words (after a separate review of 5.298): a correction with one on either side always needs the owner.
+NUMBER_WORDS = re.compile(
+    r"(?<![^\W\d_])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|"
+    r"millions?|half|halves|quarters?|dozens?)(?![^\W\d_])", re.IGNORECASE)
+#: Words that are units without a number in digits before them (``meeting_check.units_of`` has those): a correction that
+#: changes which of them it has needs the owner. Single letters aren't among them ("a", "m"): they're words too.
+UNIT_WORDS = frozenset(
+    {w for w in meeting_check.SAME_UNIT if len(w) > 1}
+    | {"psi", "psig", "psia", "bar", "barg", "bara", "kpa", "mpa", "pa", "gpm", "mph", "rpm", "ppm", "hz", "mm", "cm", "km",
+       "inch", "inches", "litre", "litres", "liter", "liters", "gallon", "gallons", "kw", "mw", "kv", "amp", "amps", "ton",
+       "tons", "tonne", "tonnes", "lb", "lbs", "pound", "pounds", "degree", "degrees", "deg", "cubic", "day", "days", "week",
+       "weeks", "month", "months", "year", "years", "cent"})
+_WORD = re.compile(r"%|[^\W\d_]+")
+
+
+def _units(text: str) -> list[str]:
+    """The unit words in ``text``, each as ``meeting_check`` compares it ("months" as "month", "percent" as "%")."""
+    return sorted(meeting_check._unit(w) for w in _WORD.findall(text) if w.casefold() in UNIT_WORDS or w == "%")
+
+
+def changes_a_number(original: str, corrected: str) -> bool:
+    """Whether a correction may change a number, as the gate counts it (after a separate review of 5.298; the plan's 1.4, a
+    changed number or unit always needs the owner): its corrected words gain digits the original lacks ("fifty psi" to
+    "15 psi"), its digits change (``number-changed``), or either side has a number in words ("three months")."""
+    were, are = meeting_check._DIGITS.findall(original), meeting_check._DIGITS.findall(corrected)
+    return bool(set(are) - set(were)) or are != were or bool(NUMBER_WORDS.search(original) or NUMBER_WORDS.search(corrected))
+
+
+def changes_a_unit(original: str, corrected: str) -> bool:
+    """Whether a correction changes a unit, as the gate counts it: the word after a number (``unit-changed``), or which unit
+    words it has ("psi" to "barg")."""
+    return meeting_check.unit_changed(original, corrected) or _units(original) != _units(corrected)
+
+
+def nothing_needs_you(report: Report, transcript: str | None = None) -> list[str]:
+    """What in a normalize file needs the owner before its speaker map is confirmed (MG3's gate, decision 1422): empty when
+    nothing does, and DocRepo may confirm it as proposed. The gate: the check stopped nothing and warned of nothing; the
+    file asks no questions; no correction may change a number or a unit (``changes_a_number``, ``changes_a_unit``), but one
+    by ``vocabulary`` to a term in the vocabulary ("pee two oh four" to "P-204A"); every speaker is a person in People at
+    high confidence, each on one label only, or there are none; ``degraded_from`` is null; no correction's basis is
+    ``inference``; and, when ``transcript`` is given, the file names it (the one the pack reads). Each reason in the
+    guide's words ("2 questions", "a correction that changes a number", "Speaker 4 unknown"): counts, codes and the
+    transcript's own labels, never the file's words."""
+    n = report.normalize
+    if report.stopped or n is None:
+        return ["the check refused the file"]
+    out: list[str] = []
+    if transcript is not None and fold(n.transcript) != fold(transcript):
+        out.append(f"it's for {n.transcript}, not {transcript}")
+    stopped = stopped_items(report)
+    if stopped:
+        out.append(f"the check stopped {_n(stopped, 'item')}")
+    if report.questions:
+        out.append(_count(report.questions, "a question", "questions"))
+    warned: dict[str, set[str]] = {}
+    for f in report.warnings:
+        warned.setdefault(f.where, set()).add(f.kind)
+    number = unit = 0
+    for i, c in enumerate(n.corrections):
+        kinds = warned.get(f"corrections[{i}]", set())
+        if not c.ok:
+            continue
+        if meeting_check.NUMBER_CHANGED in kinds:
+            number += 1
+        elif meeting_check.UNIT_CHANGED in kinds:
+            unit += 1
+        elif c.basis == "vocabulary" and meeting_check.NOT_IN_VOCABULARY not in kinds:
+            continue  # a term in the vocabulary: a tag's or a name's spelling, numbers and all
+        elif changes_a_number(c.original, c.corrected):
+            number += 1
+        elif changes_a_unit(c.original, c.corrected):
+            unit += 1
+    if number:
+        out.append(_count(number, "a correction that changes a number", "corrections that change a number"))
+    if unit:
+        out.append(_count(unit, "a correction that changes a unit", "corrections that change a unit"))
+    kinds = [f.kind for f in report.warnings]
+    other = len(kinds) - kinds.count(meeting_check.NUMBER_CHANGED) - kinds.count(meeting_check.UNIT_CHANGED)
+    if other:
+        out.append(f"{_n(other, 'other warning' if number or unit else 'warning')} from the check")
+    guessed = sum(1 for c in n.corrections if c.ok and c.basis == "inference")
+    if guessed:
+        out.append(_count(guessed, "a correction by inference", "corrections by inference"))
+    offered = [s for s in n.speakers if s.ok]
+    unknown = [s.label for s in offered if s.unknown]
+    elsewhere = [s.label for s in offered if not s.unknown and not s.person]
+    unsure = [s for s in offered if s.person and s.confidence != "high"]
+    if unknown:
+        out.append(_labels(unknown, "unknown"))
+    if elsewhere:
+        out.append(_labels(elsewhere, "not in People"))
+    for level in ("medium", "low"):
+        at = [s.label for s in unsure if s.confidence == level]
+        if at:
+            out.append(_labels(at, f"at {level} confidence"))
+    people: dict[str, list[str]] = {}
+    for s in offered:
+        if s.person:
+            people.setdefault(s.person, []).append(s.label)
+    for labels in people.values():
+        if len(labels) > 1:  # two voices made one person: the owner says whether they are (after a separate review)
+            out.append(_labels(labels, "the same person"))
+    if n.degraded_from:
+        out.append(f"the speakers can't be told apart from {n.degraded_from}")
+    return out
+
+
+def needs_words(needs: Sequence[str]) -> str:
+    """The speaker map's line of what needs the owner: "What needs you: 2 questions, a correction that changes a number,
+    Speaker 4 unknown." """
+    return f"What needs you: {', '.join(needs)}." if needs else ""
+
+
+def confirm_by_docrepo(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, run: NormalizeRun,
+                       at: datetime) -> Confirmation:
+    """DocRepo confirms meeting-normalize's file as proposed (MG3, decision 1422), when nothing in it needs the owner: exactly
+    what ``kb meeting --confirm-as-proposed`` keeps (``meeting_clean.as_proposed``, which ``starting`` equals once nothing is
+    warned), its ``how`` ``meeting_clean.BY_DOCREPO``, and the pack made again with its own tier. No spelling goes into the
+    vocabulary file: those wait for the owner's Review…. Process with Copilot calls it, only while it's open on the meeting.
+    Raises ``ValueError`` when something needs the owner, as ``confirm`` raises for the rest."""
+    needs = nothing_needs_you(run.report, run.said.name)
+    if needs:
+        raise ValueError(needs_words(needs))
+    return confirm(conn, data_root, fs, settings, run, meeting_clean.as_proposed(run.report), [], at, meeting_clean.BY_DOCREPO)
+
+
+def could_add(run: NormalizeRun, model: Model, labels: Iterable[tagged.Label], file: vocabulary.Vocabulary) -> int:
+    """How many spellings the owner could add from a file confirmed as proposed: those its corrections would add, ticked in
+    the Confirm window (``spellings``), which DocRepo's own confirmation never adds (MG3)."""
+    return len(spellings(run, model, labels, meeting_clean.as_proposed(run.report).corrections, file))
+
+
+def skip_normalize(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str,
+                   transcript: str | None, at: datetime) -> Confirmation:
+    """Use it as written (MG2 and MG17, decision 1421): a transcript with no speaker labels, such as a Zoom AI summary,
+    confirmed as it is, with no speaker map: an empty ``meeting_check.Normalize`` through ``meeting_clean.confirmed``, its
+    ``how`` ``meeting_clean.NO_SPEAKER_MAP``, kept in ``Imports``, then the pack made again with its own tier
+    (``meeting_pack.build``), so the clean transcript is the numbered one's turns and meeting-extract is next. ``transcript``
+    is the one the pack reads (the newest, when None). Raises ``PackError`` when there's no such transcript or it can't be
+    read, ``ValueError`` when it has speaker labels (meeting-normalize maps those), and ``OSError`` when the confirmation
+    can't be written; a pack that can't be made again is a problem, as ``confirm`` has it."""
+    model = Model(conn)
+    doc = meeting_pack.choose_transcript(model, meeting_id, transcript)
+    if doc is None:
+        raise PackError(f"{meeting_id} has no transcript to use as written.")
+    said = meeting_pack.read_transcript(data_root, meeting_id, doc)
+    if said.reading.speakers:
+        raise ValueError(f"{said.name} has speaker labels: meeting-normalize maps them.")
+    c = meeting_clean.confirmed(meeting_check.Normalize(meeting_id, said.name), Choices(), said.fingerprint, at,
+                                meeting_clean.NO_SPEAKER_MAP)
+    meeting_clean.write_confirmed(fs, data_root, c)
+    out = Confirmation(c)
+    try:
+        out.pack = meeting_pack.build(conn, data_root, settings, fs, meeting_id, meeting_record._pack_tier(data_root, meeting_id),
+                                      said.name)
+    except PackError as e:
+        out.problems.append(str(e))
+    except (OSError, ValueError) as e:  # a pack file in use: the confirmation is kept all the same
+        log.warning("the pack of %s couldn't be made again after using it as written: %s", meeting_id, type(e).__name__)
+        why = "the file is in use" if isinstance(e, PermissionError) else type(e).__name__
+        out.problems.append(f"The clean transcript couldn't be written ({why}): run kb meeting {meeting_id} to write it "
+                            "from this confirmation.")
+    log.info("transcript of %s used as written, with no speaker map: %d problems", meeting_id, len(out.problems))
     return out
 
 
@@ -458,11 +662,12 @@ def use_abstract(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     return KeepOutcome(replace(kept, summary="replaced", problems=[*kept.problems, *problems]), words, bool(problems))
 
 
-# ---- the bar ----
+# ---- the steps ----
 @dataclass(frozen=True)
 class Step:
-    """The step the bar shows: its kind (``CONFIRM``, ``KEEP`` or ``SETTLE``, or ``ERROR`` when the meeting's files
-    couldn't be read), the meeting, whether its file can be used, its title and line, and the codes of what stops it."""
+    """A step waiting on the owner, as Process with Copilot words it: its kind (``CONFIRM``, ``KEEP`` or ``SETTLE``, or
+    ``ERROR`` when the meeting's files couldn't be read), the meeting, whether its file can be used, its title and line,
+    and the codes of what stops it."""
 
     kind: str
     meeting: str
@@ -472,7 +677,7 @@ class Step:
     codes: tuple[str, ...] = ()
 
 
-#: The bar's words for a file that can't be used, and what to do.
+#: The words for a file that can't be used, and what to do.
 AGAIN = "Have {agent} write it again; DocRepo checks the new one when it lands."
 
 
@@ -484,11 +689,17 @@ def confirm_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, 
         return Step(CONFIRM, meeting_id, False, "meeting-normalize's file can't be read", str(e))
     if run is None or run.confirmed:
         return None
+    return run_step(run)
+
+
+def run_step(run: NormalizeRun) -> Step:
+    """Confirm's step for a normalize file read: "Speaker map ready", or, for a file the check refused whole, why it can't
+    be used, with its codes (Process with Copilot's speaker step too, release 5.297)."""
     if run.report.stopped:
         codes = tuple(_codes(run.report.problems))
-        return Step(CONFIRM, meeting_id, False, "meeting-normalize's file can't be used",
+        return Step(CONFIRM, run.meeting, False, "meeting-normalize's file can't be used",
                     f"{code_words(codes[0])} {AGAIN.format(agent='meeting-normalize')}", codes)
-    return Step(CONFIRM, meeting_id, True, "Speaker map ready", proposes_words(run))
+    return Step(CONFIRM, run.meeting, True, "Speaker map ready", proposes_words(run))
 
 
 def keep_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str) -> Step | None:
@@ -637,26 +848,80 @@ def settle_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, m
         return Step(SETTLE, meeting_id, False, "The proposals can't be checked", str(e))
     if run is None or meeting_file.is_settled(conn, data_root, run.digest):
         return None
-    again = AGAIN.format(agent="meeting-reconcile")
+    step = proposals_step(run)
+    if not step.usable:
+        return step
+    return replace(step, line=kept_words(run.kept, today or date.today()) + _backed(run))
+
+
+def _backed(run: ProposalsRun) -> str:
+    """" Follow-ups your notes back start accepted." when one does and the run has notes, else ""."""
+    if run.mode != meeting_pack.TRANSCRIPT_ONLY and any(p.kind == "follow-up" and p.notes_backed for p in run.report.offered()):
+        return " Follow-ups your notes back start accepted."
+    return ""
+
+
+#: The proposals' kinds, in the order their counts are said, with their plurals.
+KINDS = (("follow-up", "follow-ups"), ("decision", "decisions"), ("question", "questions"), ("spelling", "spellings"))
+
+
+def proposals_words(run: ProposalsRun) -> str:
+    """The proposals counted by kind (release 5.297, MG1): "18 proposals: 10 follow-ups, 3 decisions, 2 questions, 3
+    spellings. Follow-ups your notes back start accepted." """
+    offered = run.report.offered()
+    kinds = [_n(n, one, many) for one, many in KINDS if (n := sum(1 for p in offered if p.kind == one))]
+    return f"{_n(len(offered), 'proposal')}: {', '.join(kinds)}.{_backed(run)}"
+
+
+def proposals_step(run: ProposalsRun) -> Step:
+    """The proposals as a step: "18 proposals from this meeting" with their counts by kind, or, refused whole or with
+    nothing offered, why they can't be used and what to do, with their codes."""
     offered = run.report.offered()
     if run.report.stopped or not offered:
         codes = tuple(_codes(run.report.problems))
         said = meeting_settle.code_words(codes[0]) if codes else "It proposes nothing."
-        return Step(SETTLE, meeting_id, False, "The proposals can't be used", f"{said} {again}", codes)
-    line = kept_words(run.kept, today or date.today())
-    if run.mode != meeting_pack.TRANSCRIPT_ONLY and any(p.kind == "follow-up" and p.notes_backed for p in offered):
-        line += " Follow-ups your notes back start accepted."
-    return Step(SETTLE, meeting_id, True, f"{_n(len(offered), 'proposal')} from this meeting", line)
+        return Step(SETTLE, run.meeting, False, "The proposals can't be used",
+                    f"{said} {AGAIN.format(agent='meeting-reconcile')}", codes)
+    return Step(SETTLE, run.meeting, True, f"{_n(len(offered), 'proposal')} from this meeting", proposals_words(run))
 
 
-#: The bar's steps in the order the owner works (decision 1262): the first that waits is the bar's; Settle last (release
+@dataclass(frozen=True)
+class Review:
+    """Process with Copilot's last step (release 5.297, MG1: Keep and settle as one review): the record's step
+    (``keep_step``: None when it's kept already or isn't there), whether a record is kept on the meeting, the proposals'
+    step (``proposals_step``, or one that says they can't be read; None when there's no proposals file) and the file read,
+    and whether they're settled."""
+
+    record: Step | None
+    kept: bool
+    proposals: Step | None
+    run: ProposalsRun | None
+    settled: bool
+
+
+def review_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str) -> Review:
+    """The record and its proposals, as the guide's review reads them: what Keep would do, and what Settle would."""
+    record = keep_step(conn, data_root, settings, model, meeting_id)
+    kept = bool(meeting_record.records_of(model, meeting_id))
+    if not settings.copilot_folder or not meeting_record.proposals_path(settings.copilot_folder, meeting_id).is_file():
+        return Review(record, kept, None, None, False)
+    try:
+        run = read_proposals(conn, data_root, settings, model, meeting_id)
+    except PackError as e:
+        return Review(record, kept, Step(SETTLE, meeting_id, False, "The proposals can't be checked", str(e)), None, False)
+    if run is None:
+        return Review(record, kept, None, None, False)
+    return Review(record, kept, proposals_step(run), run, meeting_file.is_settled(conn, data_root, run.digest))
+
+
+#: The steps in the order the owner works (decision 1262): the first that waits is ``waiting``'s; Settle last (release
 #: 5.290, call H1).
 STEPS: list[Callable[[sqlite3.Connection, Path, Settings, Model, str], Step | None]] = [confirm_step, keep_step, settle_step]
 
 
 def waiting(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
             today: date | None = None) -> Step | None:
-    """The first step waiting on the owner for a meeting (decision 1262), or None: nothing waiting, no bar. A task that
+    """The first step waiting on the owner for a meeting (decision 1262), or None: nothing waiting. A task that
     isn't a meeting has none, whatever is in Copilot's folder under its ID (after a separate review of 5.286). ``today``
     is the app's (``ctx.now()``), for Settle's "kept today"; the computer's date when not given."""
     t = model.tasks.get(meeting_id)

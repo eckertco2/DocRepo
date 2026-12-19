@@ -731,8 +731,9 @@ def whose_chip(m: Model, task_id: str, picked: str, words: list[str]) -> str:
 
 def page_commands(picked: str, page: str, meeting: bool = False) -> str:
     """A page's commands at its top right (release 5.275, decision 1317; Resources' sections' before it): Emails' New
-    T-mail, Meetings' Discussion or meeting (release 5.170) with a meeting's Add summary…, Add transcript… and Prepare for
-    Copilot… (release 5.287, decision 1258) before it, and Decisions' Copy. "" for a page with none."""
+    T-mail, Meetings' Discussion or meeting (release 5.170) with a meeting's Add summary…, Add transcript… and Process with
+    Copilot… (release 5.287, decision 1258; Prepare for Copilot… until release 5.297) before it, and Decisions' Copy. "" for
+    a page with none."""
     if page == "emails":
         return link(f"tmail:{picked}", "New T-mail", "A new email in Outlook, tagged for the task")
     if page == "meetings":
