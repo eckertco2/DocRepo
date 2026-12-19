@@ -11,7 +11,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import date  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
+import shiboken6  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QFont, QKeyEvent, QTextBlockFormat, QTextCharFormat, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
@@ -398,6 +399,25 @@ def pane(qapp):
     yield p
     p.hide()
     p.deleteLater()
+
+
+def test_a_pane_gone_before_its_sticky_check_isnt_checked(qapp):
+    """A page drawn, then its pane destroyed before the sticky line's check, deferred by ``show_parts``, has run (a work
+    window closed, a test's browse window deleted): the check does nothing, and nothing is raised, neither then nor as the
+    pane's scroll bar moves while it's being destroyed. The check ran on the deleted pane, after 5.294's tests."""
+    p = TaskPane("", 16)
+    p.resize(900, 520)
+    p.notes.show_added = False
+    p.notes.tile_of = tile_for
+    p.notes.set_page(PAGE)
+    p.show()
+    QApplication.processEvents()
+    bar = p.verticalScrollBar()
+    bar.setValue(bar.maximum())  # scrolled, so the bar moves as the page goes
+    QTimer.singleShot(0, p._sticky_check)  # pending, as show_parts leaves it
+    shiboken6.delete(p)
+    for _ in range(3):
+        QApplication.processEvents()  # raised RuntimeError (the pane's facts already deleted) before the fix
 
 
 def test_the_sticky_line_says_the_day_and_the_topic_where_you_are(pane):

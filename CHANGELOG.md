@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.301, waiting to be committed, merged and pushed (decision 1041): a fix, the sticky line's check on a pane already gone. No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.301.
+
+| Release | Date | What |
+|---|---|---|
+| 5.301 | 2026-12-19 | A page's sticky line checked only while its pane is there (an order effect in the tests, found by the design workspace's Remote session 7 after 5.294's): the check `show_parts` defers (release 5.260, decision 1098) ran on a pane already destroyed, and the pane's scroll bar ran it too while the pane was being destroyed, raising an error, so closing a work window just after its page was drawn could show "DocRepo hit a problem". The deferred check now goes with its pane, and a check on a pane gone or going does nothing. `ui/task_pane.py` only; a test in `tests/test_nesting_ui.py`. |
+
 ## Tenth train of 2026-12-18
 
 Releases 5.294 and 5.295, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Ship them out after session 7's items"), after the ninth train of 2026-12-18 (5.297 and 5.298): the progress report, what Activity shows written as a report to paste, Copy keeping it in `Reports` and Email opening it in Outlook, never sent (5.294); and the handover folder, a task and everything under it written as Markdown pages in `Exports\Handover`, with copies of its saved files and emails only when ticked (5.295). Both from the design workspace's `docs/mods/reports-handover-plan.md`, decisions 1440 to 1450, taken at the owner's "Yes, as recommended.", two of them rule changes with that yes (1446, the report's Email; 1449, the folder's copies). No schema change (docs.db stays at 37), no new setting, no new package; three new terms, **progress report**, **Reports** and **handover folder**; version 5.298, the ninth train's, the higher number.
