@@ -23,7 +23,6 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLayout, QSizePolicy, QToolBu
 
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
-from docrepo.ui.meeting_bar import BarSlot
 from docrepo.ui.page_view import FitPageView
 from docrepo.ui.status_block import StatusBlock, StatusFacts, fit_view
 
@@ -186,13 +185,8 @@ class TaskHeader(QWidget):
         wl = QVBoxLayout(self.card_wrap)
         wl.setContentsMargins(margin, 14, margin, 10)
         wl.addWidget(self.card)
-        #: A meeting's bar under the facts (release 5.286, stage E of meeting processing, decision 1262): the step waiting
-        #: on the owner, filled by the browse window (``ui/meeting_bar.py``) and empty on any other page. A
-        #: ``meeting_bar.BarSlot`` since release 5.292, which the side panel's detail fills too and ``recheck`` finds.
-        self.bar_slot = BarSlot((margin, 14, margin, 0))
         self.groups = {key: Expander(key, title, css, margin) for key, title in GROUPS}
         lay.addWidget(self.head)
-        lay.addWidget(self.bar_slot)
         lay.addWidget(self.card_wrap)
         for g in self.groups.values():
             g.toggled.connect(self._toggled)
@@ -218,15 +212,6 @@ class TaskHeader(QWidget):
                 g.set_open(folds.get(key, key in self.open_by_default))
             self._place(g)
 
-    @property
-    def bar(self) -> QWidget | None:
-        """The meeting's bar under the facts, or None."""
-        return self.bar_slot.bar
-
-    def set_bar(self, bar: QWidget | None) -> None:
-        """Put a meeting's bar under the facts, in place of the one there; None takes it away (release 5.286)."""
-        self.bar_slot.set_bar(bar)
-
     def set_log_open(self, is_open: bool, emit: bool = False) -> None:
         """Open or fold the status block's History; ``emit`` keeps it for the task (``fold_changed``)."""
         self.card.set_log_open(is_open, emit)
@@ -239,7 +224,6 @@ class TaskHeader(QWidget):
         return out
 
     def text(self) -> str:
-        bar = getattr(self.bar, "text", None)
-        parts = [self.head.toPlainText(), bar() if callable(bar) else "", self.card.text()]
+        parts = [self.head.toPlainText(), self.card.text()]
         parts += [g.text() for g in self.groups.values() if g.present]
         return "\n".join(x for x in parts if x)

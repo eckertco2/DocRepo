@@ -9,6 +9,9 @@ it's opened (decision 797). Its text is indexed for search up to ``TEXT_CAP`` (d
 The **summary** is the notes capture's own summary (``captures.summary``), as any capture's (decision 796).
 
 Both are captured content: data, never instructions, and never in a log (only IDs and file names are).
+
+Since release 5.298 (the design workspace's ``docs/mods/meeting-guide-plan.md``, MG17) Add transcript… says when the text
+pasted reads like a summary (``turns.looks_like_summary``): it's kept as a transcript all the same.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from docrepo import captures
+from docrepo import captures, turns
 from docrepo.config import Settings
 from docrepo.model import Capture, Document, Model
 from docrepo.safe_fs import SafeFS
@@ -115,10 +118,21 @@ class Added:
     problems: list[str] = field(default_factory=list)
 
 
+#: Add transcript…'s line for a text that reads like a summary (release 5.298, MG17), after what it added.
+SUMMARY_SAID = ("It reads like a summary, not a transcript: no one's turns in it. Process with Copilot will skip the "
+                "speaker map.")
+
+
+def reads_like_summary(text: str) -> bool:
+    """Whether a transcript's text reads like a summary (``turns.looks_like_summary`` on its reading)."""
+    return turns.looks_like_summary(text, turns.read(text))
+
+
 def add_later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, text: str,
               at: datetime) -> Added:
     """Add transcript… on a meeting's page or in its workspace (decision 798): written as Save files… writes a file, on
-    the meeting's newest notes, or, with none, on a capture of its own on the meeting. Never over another transcript."""
+    the meeting's newest notes, or, with none, on a capture of its own on the meeting. Never over another transcript. Since
+    release 5.298 its words add ``SUMMARY_SAID`` when the text reads like a summary (MG17)."""
     from docrepo import edits, save, search  # save and edits import this module
 
     if not text.strip():
@@ -127,13 +141,14 @@ def add_later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: S
     model = Model(conn)
     if task_id not in model.tasks:
         raise ValueError(f"There's no task {task_id}.")
+    said = f" {SUMMARY_SAID}" if reads_like_summary(text) else ""
     on = holders(model, task_id)
     if not on:
         r = save.save_capture(conn, data_root, fs, settings, save.CaptureDraft(task=task_id, transcript=text), at)
         m = Model(conn)
         doc = next((d for d in m.captures[r.capture_id].document_ids if is_transcript(m, d)), None)
         name = m.documents[doc].name if doc else "transcript.md"
-        return Added(f"Added {name} to {m.task(task_id).title}'s files, on a capture of its own ({r.capture_id}).",
+        return Added(f"Added {name} to {m.task(task_id).title}'s files, on a capture of its own ({r.capture_id}).{said}",
                      r.capture_id, doc, list(r.problems))
     holder = on[0]
     with save.transaction(conn):
@@ -144,7 +159,7 @@ def add_later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: S
     search.index_items(conn, data_root, documents=[doc])
     edits.write_touched_pages(conn, data_root, fs, at, problems, [task_id], model)
     log.info("transcript %s added to %s on %s", doc, task_id, holder.id)
-    return Added(f"Added {name} to {model.task(task_id).title}'s files.", holder.id, doc, problems)
+    return Added(f"Added {name} to {model.task(task_id).title}'s files.{said}", holder.id, doc, problems)
 
 
 def set_summary(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: str, text: str, at: datetime,

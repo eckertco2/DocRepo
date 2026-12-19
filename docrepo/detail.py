@@ -129,9 +129,12 @@ def state_chip(state: str, text: str | None = None) -> str:
     return chip(text or state, STATE_CLASS.get(state, "st-ns"))
 
 
-#: Prepare for Copilot… (release 5.287, decision 1258): on a meeting's Summary head and its work window's Meetings page.
-PREPARE = "Prepare for Copilot…"
-PREPARE_TIP = "Write the meeting's pack for Copilot's meeting agents, as kb meeting does"
+#: Process with Copilot… (release 5.297, the design workspace's meeting-guide-plan.md, MG8; Prepare for Copilot… from release
+#: 5.287, decision 1258): on a meeting's Summary head and its work window's Meetings page. It opens the meeting's guided
+#: window, which walks it from Prepare to Settle.
+PREPARE = "Process with Copilot…"
+PREPARE_TIP = ("Walk this meeting through Copilot's meeting agents, from its pack to its record and proposals settled; "
+               "DocRepo moves on by itself as each file lands")
 
 
 def link(href: str, text: str, title: str = "", quiet: str = "") -> str:
@@ -796,8 +799,8 @@ class Pages:
     def summary_section(self, t: Task) -> tuple[str, str, str] | None:
         """A meeting's Summary section (release 5.170, decisions 796 to 798): each summary of its notes, newest first, with
         the day and the capture it's on, then its transcripts, each opening in its own program; at the right Add summary…
-        (Edit summary… once there's one), Add transcript… and, since release 5.287 (decision 1258), Prepare for Copilot… in
-        the accent. On a meeting's page always, so the two are there to use;
+        (Edit summary… once there's one), Add transcript… and, since release 5.287 (decision 1258), Process with Copilot… (Prepare for
+        Copilot… until release 5.297) in the accent. On a meeting's page always, so the two are there to use;
         elsewhere only when a capture on the task holds a summary or a transcript. Its few words, its head and its body."""
         sums = transcripts.summaries(self.m, t.id)
         said = transcripts.meeting_transcripts(self.m, t.id)

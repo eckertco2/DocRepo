@@ -47,7 +47,7 @@ from docrepo.turns import Turn
 from docrepo.ui import confirm, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
-from docrepo.ui.meeting_bar import changed
+from docrepo.ui.meeting_guide import changed
 from docrepo.ui.style import style_sheet
 from docrepo.ui.task_list import TaskList, Words
 from docrepo.ui.toast import Toast

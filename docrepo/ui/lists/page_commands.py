@@ -319,7 +319,7 @@ class PageCommands:
             from docrepo.ui import meeting_add
 
             (meeting_add.add_summary if kind == "addsummary" else meeting_add.add_transcript)(self, rest)
-        elif kind == "prepare":  # Prepare for Copilot… on a meeting's Summary head (release 5.287, decision 1258)
+        elif kind == "prepare":  # Process with Copilot… on a meeting's Summary head (release 5.297, MG8; 5.287's 1258)
             from docrepo.ui import meeting_prepare
 
             meeting_prepare.prepare(self, rest)
