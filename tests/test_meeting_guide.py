@@ -15,7 +15,8 @@ import pytest
 import test_meeting_steps as steps
 from test_meeting_steps import MEETING, NORMALIZE, PROPOSALS, RECORD, WHEN
 
-from docrepo import agent_files, meeting_agents, meeting_check, meeting_clean, meeting_file, meeting_record, meeting_steps
+from docrepo import agent_files, meeting_agents, meeting_check, meeting_clean, meeting_email, meeting_file, meeting_record
+from docrepo import meeting_steps
 from docrepo import meeting_guide as mg
 from docrepo import meeting_prepare as mp
 from docrepo import db, tagged, transcripts
@@ -126,9 +127,14 @@ def test_a_run_from_nothing_to_settled(w):
 
     settle(w)
     p = progress(w)
-    assert p.current is None and p.finished
+    # Since release 5.299 (PO9) Pack out is step 7, after the proposals are settled: the run isn't finished until the
+    # draft is opened in Outlook or set aside (``test_meeting_email.py`` walks it).
+    assert p.current.kind == mg.PACK_OUT and not p.finished
     done = p.step(mg.REVIEW).done
     assert re.fullmatch(r"Settled today, 09:00: .+ made(, \d+ spellings? added)?\. The record is marked reviewed\.", done)
+    meeting_email.set_aside_unwritten(w.conn, w.meeting, p.pack_out.settled.name, WHEN)  # no email this time
+    p = progress(w)
+    assert p.finished and p.step(mg.PACK_OUT).done == "Set aside today, 09:00: no summary email this time."
 
     # A later run's record, beside the proposals settled before it: the review waits on Keep again, never Done (after a
     # separate review of 5.297), and Keep alone, as those proposals are settled.
@@ -172,13 +178,13 @@ def test_the_order_holds_an_extraction_or_record_older_than_what_it_read_waits_a
     assert [s.kind for s in p.shown()] == list(mg.KINDS)
 
 
-def test_notes_only_has_prepare_reconcile_and_review(w):
+def test_notes_only_has_prepare_reconcile_review_and_pack_out(w):
     w.meeting = save_capture(w.conn, w.root, w.fs, w.settings, CaptureDraft(content=steps.NOTES, meeting=True,
                                                                              meeting_name="2026-12-11 Notes only"),
                              steps.AT).meeting
     prepare(w)
     p = progress(w)
-    assert [s.kind for s in p.shown()] == [mg.PREPARE, mg.RECONCILE, mg.REVIEW]
+    assert [s.kind for s in p.shown()] == [mg.PREPARE, mg.RECONCILE, mg.REVIEW, mg.PACK_OUT]
     assert p.pack.mode == mg.NOTES_ONLY and p.step(mg.PREPARE).done.endswith("· Light · notes only")
     assert p.current.kind == mg.RECONCILE
     drop(w, "record.md", RECORD, WHEN - timedelta(hours=1))
@@ -290,9 +296,10 @@ def test_each_command_is_its_prompt_files_name_and_the_meeting(w):
         text = (w.root / ".github" / "prompts" / f"{agent}.prompt.md").read_text(encoding="utf-8")
         name = re.search(r"^name: (.+)$", text, re.M).group(1).strip().strip("'\"")
         assert mg.command(agent, "T000123") == f"/{name} T000123"
-    assert mg.AGENTS == {"normalize": "meeting-normalize", "extract": "meeting-extract", "reconcile": "meeting-reconcile"}
+    assert mg.AGENTS == {"normalize": "meeting-normalize", "extract": "meeting-extract", "reconcile": "meeting-reconcile",
+                         "pack-out": "meeting-email"}  # release 5.299: Pack out's agent
     with pytest.raises(ValueError):
-        mg.command("meeting-email", "T000123")
+        mg.command("meeting-summary", "T000123")  # no prompt file of that name
     assert mg.fallback_words("meeting-normalize") == ("No /meeting-normalize in the chat? Pick the meeting-normalize agent "
                                                        "and send the meeting's ID.")
 

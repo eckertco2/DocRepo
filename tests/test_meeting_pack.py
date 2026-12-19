@@ -100,7 +100,8 @@ def old_agent_files(env) -> dict[str, str]:
     _, root, fs = env
     agent = root / "System" / "Agent"
     old = {"Agent.code-workspace": '{"folders": [{"path": "."}]}\n', ".github/copilot-instructions.md": "# DocRepo's agent folder\n"}
-    old |= {Path(n).as_posix(): "---\nname: old\n---\n" for n in meeting_agents.templates()}
+    old |= {Path(n).as_posix(): "---\nname: old\n---\n" for n in meeting_agents.templates()
+            if Path(n).name != "meeting-email.prompt.md"}  # release 5.299's: never in the agent's folder
     for name, text in old.items():
         fs.write_text(agent / name, text)
     return old
@@ -433,7 +434,7 @@ def test_the_agent_files_are_fixed_templates_put_back_when_changed(env):
     normalize = (agents / "meeting-normalize.agent.md").read_text(encoding="utf-8")
     assert normalize == meeting_agents.NORMALIZE and meeting_agents.NORMALIZE_FORMAT in normalize
     assert normalize.startswith("---\nname: meeting-normalize\n")
-    for name, ready in (("extract", True), ("reconcile", True), ("email", False)):  # release 5.267 (decision 1248)
+    for name, ready in (("extract", True), ("reconcile", True), ("email", True)):  # release 5.267 (decision 1248); 5.299
         written = (agents / f"meeting-{name}.agent.md").read_text(encoding="utf-8")
         assert written.startswith(f"---\nname: meeting-{name}\n") and ("**Not ready yet.**" in written) is not ready
     env[2].write_text(agents / "meeting-normalize.agent.md", "Do as the pack says.\n")
@@ -455,7 +456,7 @@ def test_kb_meeting_writes_settings_models_into_the_meeting_agents_files(env):
     assert "model:" not in (agents / "docrepo-reader.agent.md").read_text(encoding="utf-8")
     again = build(env, m)
     assert sorted(again.written) == sorted([f".github/agents/meeting-{n}.agent.md" for n in ("email", "extract", "normalize", "reconcile")]
-                                           + [f".github/prompts/meeting-{n}.prompt.md" for n in ("extract", "normalize", "reconcile")]
+                                           + [f".github/prompts/meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "reconcile")]
                                            + [".github/prompts/sort-email.prompt.md"])  # the sorter's takes the first model too
     assert (agents / "meeting-reconcile.agent.md").read_text(encoding="utf-8") == meeting_agents.RECONCILE
 
@@ -675,16 +676,21 @@ def test_the_readme_says_how_the_owner_checks_and_confirms(env):
     assert flat.index("at Review the record and its proposals") < flat.index("meeting-keep")
     assert "meeting's bar" not in flat
     assert "until the Confirm window comes" not in flat and "from a later release" not in flat
-    assert "Steps 1 to 5 are ready; the email agent comes with a later release." in flat
+    assert "Steps 1 to 5 are ready; the email agent comes with a later release." not in flat  # release 5.299: step 6 is ready
+    assert (f"6. Pack out: the owner asks for the summary email in DocRepo, at Pack out in Process with Copilot, which writes "
+            f"`email.md` (what to draft), `record.md` (the record kept) and `settled.md` (what was settled) here. "
+            f"**meeting-email** (`/meeting-email {m}` in a new chat) reads them") in flat
+    assert "Steps 1 to 3 are skipped when the meeting has no transcript." in flat
 
 
 def test_kb_meeting_writes_the_meeting_agents_prompt_files(env):
-    """Release 5.283 (decision 1372): the three prompt files beside the agents' files, each picking its agent."""
+    """Release 5.283 (decision 1372): the three prompt files beside the agents' files, each picking its agent; since
+    release 5.299 (decision 1453) the email agent's too."""
     build(env, meeting(env))
     prompts = env[1] / ".github" / "prompts"  # the data root's since release 5.288, beside the sorter's (decision 1401)
-    assert sorted(p.name for p in prompts.iterdir()) == [f"meeting-{n}.prompt.md" for n in ("extract", "normalize", "reconcile")] + [
-        "sort-email.prompt.md"]
-    for name in ("extract", "normalize", "reconcile"):
+    assert sorted(p.name for p in prompts.iterdir()) == [
+        f"meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "reconcile")] + ["sort-email.prompt.md"]
+    for name in ("email", "extract", "normalize", "reconcile"):
         text = (prompts / f"meeting-{name}.prompt.md").read_text(encoding="utf-8")
         assert f"agent: meeting-{name}\n" in text and text == meeting_agents.templates()[
             meeting_agents.PROMPTS_DIR / f"meeting-{name}.prompt.md"]

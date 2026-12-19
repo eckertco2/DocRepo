@@ -569,12 +569,13 @@ def prompts(files: dict) -> dict[str, str]:
     return {Path(k).name: v for k, v in files.items() if str(k).endswith(".prompt.md")}
 
 
-def test_three_meeting_agents_have_a_prompt_file_that_picks_the_agent_and_the_first_model():
+def test_each_meeting_agent_has_a_prompt_file_that_picks_the_agent_and_the_first_model():
     """Release 5.283 (decision 1372): /meeting-normalize, /meeting-extract and /meeting-reconcile in any chat pick the
-    agent, and the first of Settings' models (a prompt file takes one; the agent's file keeps the list)."""
+    agent, and the first of Settings' models (a prompt file takes one; the agent's file keeps the list); since release
+    5.299 (decision 1453) /meeting-email too."""
     files = meeting_agents.templates()
     assert {str(k).replace("\\", "/") for k in files if str(k).endswith(".prompt.md")} == {
-        f".github/prompts/meeting-{n}.prompt.md" for n in ("normalize", "extract", "reconcile")}
+        f".github/prompts/meeting-{n}.prompt.md" for n in ("normalize", "extract", "reconcile", "email")}
     for name, text in prompts(files).items():
         agent = name.removesuffix(".prompt.md")
         head = text.split("\n")
@@ -585,7 +586,7 @@ def test_three_meeting_agents_have_a_prompt_file_that_picks_the_agent_and_the_fi
     for name, text in with_models.items():
         head = text.split("\n")
         assert head[4:7] == [f"agent: {name.removesuffix('.prompt.md')}", "model: 'GPT-6 Sol'", "---"]
-    assert "meeting-email.prompt.md" not in prompts(files)  # the email agent isn't ready
+    assert "Pack out" in prompts(files)["meeting-email.prompt.md"]  # the guide's step 7 (decision 1482)
 
 
 def test_the_next_step_is_always_last_within_ten_lines():
@@ -617,7 +618,7 @@ def test_each_meeting_agent_ends_by_naming_the_next_step():
     plan's section 4a) naming Process with Copilot, which sees the agent's file and moves on by itself: no bar, no
     command, no separate --check."""
     for text, file in ((meeting_agents.NORMALIZE, "this file"), (meeting_agents.EXTRACT, "this file"),
-                       (meeting_agents.RECONCILE, "these files")):
+                       (meeting_agents.RECONCILE, "these files"), (meeting_agents.EMAIL, "these files")):  # 5.300: requests
         words = last_words(text)
         assert (f"\"Next: back in DocRepo, Process with Copilot sees {file} and moves on by itself (or press F5 "
                 "there).") in words
@@ -627,6 +628,8 @@ def test_each_meeting_agent_ends_by_naming_the_next_step():
                                                          "run a command yourself.")
     assert last_words(meeting_agents.RECONCILE).endswith("Keep and settle them there.\" You have no terminal: never run a "
                                                          "command yourself.")
+    assert last_words(meeting_agents.EMAIL).endswith("Read each draft there, in its order.\" You have no terminal: never run "
+                                                     "a command yourself.")  # release 5.299 (JE3), a request's too (5.300)
 
 
 def test_no_meeting_agent_sends_the_owner_to_a_terminal():
@@ -714,16 +717,23 @@ def test_each_meeting_agents_file_starts_with_the_rules_and_names_its_pack_from_
             assert body.count(rules) == 1, path
             assert "System/Agent/meetings/<meeting ID>/" in body.replace(rules, ""), path
             assert "Its pack is `meetings/" not in body and "read `meetings/" not in body, path
-    for text in (meeting_agents.NORMALIZE, meeting_agents.EXTRACT, meeting_agents.RECONCILE):
+    for text in (meeting_agents.NORMALIZE, meeting_agents.EXTRACT, meeting_agents.RECONCILE, meeting_agents.EMAIL):
         assert "Its pack is `System/Agent/meetings/<meeting ID>/`." in " ".join(text.split())  # wherever its line breaks
     assert "read `System/Agent/meetings/<meeting ID>/extract/transcript_clean.md`, whole" in meeting_agents.EXTRACT
 
 
-def test_extract_and_reconcile_are_ready_and_email_is_still_a_draft():
-    for text in (meeting_agents.EXTRACT, meeting_agents.RECONCILE):
+def test_extract_reconcile_and_email_are_ready():
+    """Since release 5.299 (stage J, JE3) the email agent is whole: it reads only the pack's ask, record, settled file,
+    meeting and People, never the transcript, and writes one file."""
+    for text in (meeting_agents.EXTRACT, meeting_agents.RECONCILE, meeting_agents.EMAIL):
         assert "Not ready yet" not in text and text.startswith("---\nname: meeting-")
         assert "meeting-keep" not in text  # since release 5.292 (MG15) reconcile names the bar's Keep, not the command
-    assert "**Not ready yet.**" in meeting_agents.EMAIL
+    email = " ".join(meeting_agents.EMAIL.split())
+    for name in ("email.md", "record.md", "settled.md", "meeting.md", "people.md"):
+        assert f"`{name}`" in email, name
+    assert "transcript_numbered" not in email and "transcript_clean" not in email and "extract/" not in email
+    assert "`<meeting ID>-email.json`" in email and "docrepo-meeting-email-1" in email
+    assert "tools: ['read', 'search', 'edit']" in meeting_agents.EMAIL
     assert "extract/answers.md" in meeting_agents.RECONCILE and "notes.md" in meeting_agents.EXTRACT
     assert agent_pack.ADDRESS.search(meeting_agents.EXTRACT + meeting_agents.RECONCILE) is None
 
@@ -1094,14 +1104,16 @@ def test_the_owners_answers_reach_the_pack_and_are_retired_without_them(env):
     assert (meeting_pack.ANSWERS.as_posix(), "the owner's confirmation of this transcript has no answers") in pack.retired
 
 
-def test_the_readme_lists_the_answers_and_says_steps_1_to_5_are_ready(env):
+def test_the_readme_lists_the_answers_and_says_every_step_is_ready(env):
     """Steps 1 to 5 since release 5.292 (MG15), which names Keep and settle in Process with Copilot first since release
-    5.297, Settle being built (release 5.290); ``meeting-keep`` after it, as the other way."""
+    5.297, Settle being built (release 5.290); ``meeting-keep`` after it, as the other way. Since release 5.299 step 6,
+    Pack out, is ready too."""
     _, root, fs = env
     m = debrief(env)
     pack = meeting_pack.build(read_only(root), root, SETTINGS, fs, m, when=WHEN)
     readme = (pack.folder / "README.md").read_text(encoding="utf-8")
-    assert "| `extract/answers.md` |" in readme and "Steps 1 to 5 are ready" in " ".join(readme.split())
+    assert "| `extract/answers.md` |" in readme and "Steps 1 to 5 are ready" not in " ".join(readme.split())
+    assert f"(`/meeting-email {m}` in a new chat)" in " ".join(readme.split())
     assert f"`meeting-keep {m}`, which checks the record first and keeps it" in " ".join(readme.split())
     assert "--check" not in readme
     assert f"(`/meeting-extract {m}` in a new chat)" in readme  # release 5.283

@@ -213,3 +213,87 @@ def test_windows_open_is_reached_only_through_the_opens_the_rules_name():
     assert "`DocRepo.code-workspace`" in rules and "`agent_files.workspace_file`" in rules
     workspace = next(fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "start_workspace")
     assert "agent_files.workspace_file(data_root)" in ast.unparse(workspace)
+
+
+def _functions_calling(tree: ast.AST, attr: str) -> set[str]:
+    """The top-level functions of ``tree`` with a call to ``….attr(…)`` or ``attr(…)`` in them; "<module>" for one outside
+    any function."""
+    found = set()
+    for fn in getattr(tree, "body", []):
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Call) and ((isinstance(node.func, ast.Attribute) and node.func.attr == attr)
+                                               or (isinstance(node.func, ast.Name) and node.func.id == attr)):
+                found.add(fn.name if isinstance(fn, (ast.FunctionDef, ast.ClassDef)) else "<module>")
+    return found
+
+
+def test_only_log_progress_sends_and_only_two_outlook_functions_attach():
+    """Release 5.300 (decisions 1468 and 1469, RQ8 (a) and RQ9 (a), rule changes in the owner's words): a request may be
+    sent only by Log progress's Enter, through ``outlook.send_draft``, which only ``ui/log_progress.py`` calls (and
+    ``outlook``'s own try-out, run by hand); and a file is attached to a new email only by ``outlook.ask_t_mail``, the
+    files the owner ticked, besides ``save_whole``'s attaching of the selected email to a scratch email that's never sent
+    (release 5.33.1). The hard rules say so in the owner's words."""
+    callers = {}
+    for f in PACKAGE.rglob("*.py"):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        fns = _functions_calling(tree, "send_draft")
+        if fns:
+            callers[f.relative_to(PACKAGE).as_posix()] = fns
+    assert callers == {"ui/log_progress.py": {"LogProgress"}, "outlook.py": {"try_out"}}, callers
+    sends = {f.relative_to(PACKAGE).as_posix(): _functions_calling(ast.parse(f.read_text(encoding="utf-8")), "Send")
+             for f in PACKAGE.rglob("*.py")}
+    assert {k: v for k, v in sends.items() if v} == {"outlook.py": {"send_draft"}}
+    outlook_tree = ast.parse((PACKAGE / "outlook.py").read_text(encoding="utf-8"))
+    attaching = {fn.name for fn in outlook_tree.body if isinstance(fn, ast.FunctionDef)
+                 and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "Add"
+                         and isinstance(n.func.value, ast.Attribute) and n.func.value.attr == "Attachments"
+                         for n in ast.walk(fn))}
+    assert attaching == {"ask_t_mail", "save_whole"}
+    others = [f.name for f in PACKAGE.rglob("*.py") if f.name != "outlook.py" and "Attachments.Add" in f.read_text(encoding="utf-8")]
+    assert others == []
+    rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+    assert '"yes, Enter may send requests"' in rules and '"DocRepo may attach the files I tick"' in rules
+    assert "decision 1033, for requests only" in rules
+
+
+def test_a_request_is_sent_only_when_every_one_of_rq8_as_conditions_holds():
+    """Release 5.300 (RQ8 (a), decision 1468), after a separate review: Log progress's Enter sends a request only with
+    Settings' Log progress sends on, on the very email the pass opened, To filled by Outlook, everyone with an address, and
+    To, Cc and Bcc as Outlook holds them exactly People's addresses (case aside). Each condition alone stops it; Log
+    progress asks ``may_send`` and reads the recipients again just before ``send_draft``. Made-up addresses only."""
+    from types import SimpleNamespace
+
+    from docrepo.request_pass import LogRequest, may_send
+    from docrepo.save import Recipient
+
+    draft = SimpleNamespace(item=object())
+
+    def held(to=("tom@example.com",), cc=(), bcc=()):
+        return SimpleNamespace(recipients=[Recipient("", k, a, "smtp") for k, xs in (("to", to), ("cc", cc), ("bcc", bcc))
+                                           for a in xs])
+
+    def request(**kw):
+        base = dict(draft=draft, task="T000001", line="", state="", t_mail=1, to=["P003"], to_line="", subject="",
+                    to_addresses=frozenset({"tom@example.com"}), cc_addresses=frozenset(), to_filled=True, complete=True)
+        return LogRequest(**{**base, **kw})
+
+    assert may_send(True, request(), draft, held()) and may_send(True, request(), draft, held(("TOM@example.com",)))
+    stopped = [
+        may_send(False, request(), draft, held()),  # Settings' Log progress sends off
+        may_send(True, None, draft, held()),  # not opened by the pass
+        may_send(True, request(), SimpleNamespace(item=object()), held()),  # another email
+        may_send(True, request(to_filled=False), draft, held()),  # Outlook didn't take To
+        may_send(True, request(complete=False), draft, held()),  # someone without an address
+        may_send(True, request(to_addresses=frozenset()), draft, held(())),  # nobody in To
+        may_send(True, request(used=True), draft, held()),  # logged already
+        may_send(True, request(), draft, None),  # Outlook's recipients unread
+        may_send(True, request(), draft, held(("someone@example.com",))),  # To changed in Outlook
+        may_send(True, request(), draft, held(cc=("priya@example.com",))),  # Cc added
+        may_send(True, request(), draft, held(bcc=("priya@example.com",))),  # Bcc added
+    ]
+    assert stopped == [False] * len(stopped)
+    source = (PACKAGE / "ui" / "log_progress.py").read_text(encoding="utf-8")
+    sends = source[source.index("    def sends(self)"):source.index("    def ", source.index("    def sends(self)") + 10)]
+    assert "request_pass.may_send(" in sends and "self.email.to" not in sends  # never DocRepo's own To
+    after = source[source.index("    def _after(self"):source.index("    def _not_as_written")]
+    assert after.index("_not_as_written(") < after.index("outlook.send_draft(")

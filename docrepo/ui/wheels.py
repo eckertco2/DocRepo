@@ -284,6 +284,16 @@ class Wheels(QObject):
         if problem:
             self._log_progress.message.setText(f"Outlook didn't give DocRepo the email ({problem}).")
 
+    def log_request(self, request) -> None:
+        """Log progress on a request DocRepo just opened (release 5.300, RQ6): the pass's, on its draft and task, its line
+        and state ready; Enter there sends it only while the window names it (RQ8 (a), decision 1468)."""
+        from docrepo.ui.log_progress import LogProgress
+
+        if self._log_progress is None:
+            self._log_progress = LogProgress(self.app)
+        self._log_progress.open_for(request.draft, request.task, self._screen_for(self.snapshot.hwnd if self.snapshot else 0),
+                                    state=request.state, request=request)
+
     def recent_captures(self) -> None:
         """Recent captures (release 5.158, decision 723): the popup of the last captures saved, on the monitor you were on."""
         from docrepo.ui.recent_captures import RecentCaptures

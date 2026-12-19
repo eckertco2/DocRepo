@@ -1,0 +1,18 @@
+{
+  "format": "docrepo-meeting-email-1",
+  "meeting": "T000123",
+  "asked": "000000000000",
+  "emails": [
+    {
+      "kind": "request",
+      "to": ["P004"],
+      "cc": [],
+      "subject": "Pump work order history",
+      "words": "Hi Mike,\n\nCould you pull the pump's work order history?\n\nThanks,",
+      "task": "T000460",
+      "attach": [],
+      "progress": {"line": "Asked Mike for the pump's history", "state": "Waiting on a reply"},
+      "sources": ["T010"]
+    }
+  ]
+}

@@ -22,6 +22,10 @@ confirmation of this transcript's normalize file (``Imports\\<meeting ID>-confir
 release 5.247), so the same confirmation makes the same file; without one it's left alone while the transcript is the
 same, and retired when it changes.
 
+Since release 5.299 (stage J, decision 1452) Pack out, the guide's step 7, writes three more files here once the
+proposals are settled (``docrepo.meeting_email``): ``email.md``, ``record.md`` and ``settled.md``. A run leaves them
+alone; with no settled file left for the meeting (Settle undone), it retires them.
+
 The pack is captured content: the log says IDs and counts only, and ``Pack.lines`` no title, name or words.
 """
 from __future__ import annotations
@@ -367,10 +371,12 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"5. The owner keeps the record and settles its proposals in DocRepo: Keep and settle…, at Review the record "
             f"and its proposals in Process with Copilot (or, in a terminal, `meeting-keep {meeting_id}`, which checks the "
             "record first and keeps it; the proposals are settled only in DocRepo).",
-            f"6. **meeting-email**, when asked, drafts from the kept record and the settled proposals into "
-            f"`{meeting_id}-email.json`.", "",
-            "Steps 1 to 3 are skipped when the meeting has no transcript. Steps 1 to 5 are ready; the email agent comes "
-            "with a later release."]
+            f"6. Pack out: the owner asks for the summary email in DocRepo, at Pack out in Process with Copilot, which "
+            f"writes `email.md` (what to draft), `record.md` (the record kept) and `settled.md` (what was settled) here. "
+            f"**meeting-email** (`/meeting-email {meeting_id}` in a new chat) reads them, with `{MEETING}` and "
+            f"`{PEOPLE}`, and writes `{meeting_id}-email.json` in Copilot's folder. The owner reads and edits it in "
+            "DocRepo's email window, and opens it in Outlook from there; nothing is sent but by the owner.", "",
+            "Steps 1 to 3 are skipped when the meeting has no transcript."]
     return "\n".join(out) + "\n"
 
 
@@ -725,6 +731,12 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
     for name, body in files.items():
         if name != README and agent_pack.write_pack_file(fs, folder / name, body):
             pack.written.append(name)
+    from docrepo import meeting_email  # it reads this module's files
+
+    # Pack out's three files (release 5.299, JE2) are left alone while the meeting's proposals are settled, and retired
+    # once no settled file is left for it (Settle undone).
+    if meeting_email.settled_file(conn, data_root, meeting_id) is None:
+        pack.retired += [(name, meeting_email.RETIRED_WHY) for name in meeting_email.retire_ask(fs, folder, when)]
     # The README says when the pack was made, so it's written only when something else was, or when it's missing.
     if pack.written or pack.retired or not (folder / README).exists():
         agent_pack.write_pack_file(fs, folder / README, files[README])

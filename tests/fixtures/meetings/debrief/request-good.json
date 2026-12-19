@@ -1,0 +1,18 @@
+{
+  "format": "docrepo-meeting-email-1",
+  "meeting": "T000123",
+  "asked": "000000000000",
+  "emails": [
+    {
+      "kind": "request",
+      "to": ["P003"],
+      "cc": [],
+      "subject": "Pump work order history before the outage",
+      "words": "Hi Tom,\n\nCould you pull the cooling water pump's work order history for the last two years? We want to see how often the seal has been changed before we plan the outage.\n\nAt the debrief we found the seal weeping at the gland and its flush line partly blocked, and the pump has tripped twice since its seal was changed.\n\nBy Thursday, if you can.\n\nThanks,",
+      "task": "T000460",
+      "attach": [],
+      "progress": {"line": "Asked Tom for the pump's work order history, wanted by Thursday", "state": "Waiting on a reply"},
+      "sources": ["T010", "T011", "The record's follow-ups"]
+    }
+  ]
+}

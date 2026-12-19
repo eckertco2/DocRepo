@@ -16,6 +16,12 @@ Since release 5.289 (stage H's part 1, the design workspace's ``docs/mods/meetin
 its notes their words as a checklist (1393, 1395); every follow-up task's notes open with the **From the meeting**
 block, written once at Settle and never again (``from_meeting``, 1394); and the settled file
 (``docrepo-meeting-settled-2``, the first format still read) records each merge (1392).
+
+Since release 5.299 (the design workspace's ``docs/mods/meeting-emails-plan.md``, section 7, PO7, decision 1480) the owner
+may **add a follow-up** of their own in the Settle window: a row they type (its words, owner, due and Under), kept in
+``app_state`` beside the choices (``load_added``, ``save_added``), accepted like the others, made by Settle as any accepted
+follow-up is, its From the meeting block with no turns cited, and kept in the settled file as the owner's (``"added":
+"owner"``, no citations), so it reaches Pack out (``docrepo.meeting_email``).
 """
 from __future__ import annotations
 
@@ -57,6 +63,10 @@ UNDONE_KEY = "meeting-proposals-undone:"
 SETTLED_KEY = "meeting-proposals-settled:"
 #: Where the merges on a proposals file are kept as they're made, under its digest (release 5.289, call H7).
 MERGES_KEY = "meeting-proposals-merges:"
+#: Where the owner's own follow-ups are kept as they're typed, under the file's digest (release 5.299, PO7).
+ADDED_KEY = "meeting-proposals-added:"
+#: An owner's row's source, and how the settled file marks it (PO7): ``"added": "owner"``.
+OWNER = "owner"
 #: What the settled file's name says after the meeting's ID: ``Imports\<date time> T000123 proposals settled.json``.
 SETTLED = "proposals settled"
 #: Where an agenda item Settle puts on comes from, as its history says.
@@ -72,6 +82,7 @@ MERGED = "merged"
 #: The sources, the most cautious first: a merged row's is the most cautious of its rows' (call H8).
 CAUTION = ("conflict", "transcript only", "notes only", "both")
 _MERGE_ID = re.compile(r"M\d{1,4}")
+_ADDED_ID = re.compile(r"O\d{1,4}")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 #: How many steps a merged task's Asked line names, in words to nine (call H9).
 _COUNTS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
@@ -149,6 +160,7 @@ class Settled:
     description: str | None = None
     reviewed: str | None = None
     merges: list[Merge] = field(default_factory=list)
+    added: list[Choice] = field(default_factory=list)
 
 
 @dataclass
@@ -271,11 +283,69 @@ def save_merges(conn: sqlite3.Connection, digest_: str, merges: Iterable[Merge])
         ensure_ascii=False))
 
 
+# ---- the owner's own follow-ups (release 5.299, PO7) ----
+def added_proposal(c: Choice) -> Proposal:
+    """An owner's follow-up as a row stands for it: a follow-up with no words of its own (they're the choice's), source
+    ``owner``, citing nothing, its owner, due and Under all the owner's (the choice's)."""
+    return Proposal(kind="follow-up", id=c.id, text="", source=OWNER, cites=[], notes_backed=False)
+
+
+def is_added(row_id: str) -> bool:
+    """Whether a row's ID is an owner's follow-up's ("O1", "O2")."""
+    return _ADDED_ID.fullmatch(row_id) is not None
+
+
+def next_added_id(added: Iterable[Choice]) -> str:
+    """The next owner's row's ID: "O1", "O2", in the order typed."""
+    numbers = [int(c.id[1:]) for c in added if is_added(c.id)]
+    return f"O{max(numbers, default=0) + 1}"
+
+
+def load_added(conn: sqlite3.Connection, digest_: str) -> list[Choice]:
+    """The owner's follow-ups on a proposals file so far, in the order typed; none when nothing is kept or it can't be
+    read. One whose ID isn't an owner's row's is dropped."""
+    raw = get_state(conn, ADDED_KEY + digest_)
+    try:
+        data = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    out = [c for d in (data if isinstance(data, list) else []) if (c := _choice_of(d)) is not None and is_added(c.id)]
+    return list({c.id: c for c in out}.values())
+
+
+def save_added(conn: sqlite3.Connection, digest_: str, added: Iterable[Choice]) -> None:
+    """Keep the owner's follow-ups on a proposals file as they're typed (PO7), beside its choices."""
+    set_state(conn, ADDED_KEY + digest_, json.dumps([asdict(c) for c in added], ensure_ascii=False))
+
+
 def _settled_files(data_root: Path) -> list[Path]:
     try:
         return sorted((data_root / tree_files.IMPORTS).glob(f"*{SETTLED}*.json"))
     except OSError:
         return []
+
+
+_COPY = re.compile(r" \((\d+)\)$")
+
+
+def settled_records(data_root: Path) -> list[tuple[Path, dict[str, Any]]]:
+    """Every settled file in ``Imports`` that can be read, and what it holds, oldest first: by its ``settled`` stamp, then
+    the ``(2)`` its name took when another was kept that minute, so a settle undone and made again in the same minute comes
+    after the one it replaced (after a separate review of 5.299: by name, ``… settled (2).json`` came first)."""
+    out: list[tuple[Path, dict[str, Any]]] = []
+    for path in _settled_files(data_root):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+            continue
+        if isinstance(data, dict) and data.get("format") in FORMATS and isinstance(data.get("digest"), str):
+            out.append((path, data))
+
+    def order(found: tuple[Path, dict[str, Any]]) -> tuple[str, int]:
+        copy = _COPY.search(found[0].stem)
+        return str(found[1].get("settled") or ""), int(copy.group(1)) if copy else 1
+
+    return sorted(out, key=order)
 
 
 def _settled_digest(path: Path) -> str | None:
@@ -602,7 +672,7 @@ def _raw_items(text: str, report: ProposalsReport) -> list[Any]:
 
 def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str, report: ProposalsReport,
            text: str, choices: Mapping[str, Choice], at: datetime, merges: Sequence[Merge] = (),
-           known: Collection[str] | None = None) -> edits.Outcome:
+           known: Collection[str] | None = None, added: Sequence[Choice] = ()) -> edits.Outcome:
     """Settle a meeting's proposals (decisions 1252 to 1257). Every check first, naming the rows (``edits.EditError``,
     nothing made): a choice on every offered row, an accepted follow-up with its words, People for its owner and people,
     a date for its Due and an open task to go under; an accepted question with someone in People; an accepted spelling
@@ -621,7 +691,12 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
 
     Since release 5.290 (stage H's part 2) ``known``, the turns the meeting's transcript has and ``N`` when it has notes
     (``meeting_steps.ProposalsRun.known_turns``), checks every accepted follow-up's background as it will be written, so
-    one the owner edited can't put a turn the meeting hasn't got in a Said in line: refused, naming the row."""
+    one the owner edited can't put a turn the meeting hasn't got in a Said in line: refused, naming the row.
+
+    Since release 5.299 (PO7, decision 1480) ``added`` are the owner's own follow-ups (``O1``, ``O2``), each with its
+    choice: an accepted one is made after the file's rows, as any accepted follow-up is (checked by ``_row``: its words,
+    People for its owner, a date for its Due, an open task to go under), and each is kept in the settled file with
+    ``"added": "owner"`` and no citations."""
     if report.stopped or report.proposals is None:
         raise edits.EditError("The proposals can't be used, so nothing was made.")
     if report.proposals.meeting.upper() != meeting_id.upper():
@@ -652,10 +727,14 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
                 bad.append(f"{g.id} takes in {x}, which was rejected.")
             else:
                 taken[x] = g.id
+    for c in added:
+        if not is_added(c.id) or c.id in by_id or sum(1 for x in added if x.id == c.id) > 1:
+            bad.append(f"{c.id or 'A follow-up you added'} isn't an added row's own ID.")
     if bad:
         raise edits.EditError(" ".join(bad) + " Nothing was made.")
     undecided = [p.id for p in offered if p.id not in taken and (p.id not in choices or choices[p.id].accepted is None)]
     undecided += [g.id for g in merges if g.choice.accepted is None]
+    undecided += [c.id for c in added if c.accepted is None]
     if undecided:
         raise edits.EditError(f"{_n(len(undecided), 'row')} {'has' if len(undecided) == 1 else 'have'} no choice yet: "
                               f"{', '.join(undecided)}.")
@@ -674,6 +753,11 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             r, w = _row(before, meeting_id, p, choices[p.id])
             rows.append(r)
             wrong += w
+    for c in added:  # the owner's own, after the file's rows (PO7)
+        if c.accepted:
+            r, w = _row(before, meeting_id, added_proposal(c), c)
+            rows.append(r)
+            wrong += w
     if known is not None:  # an edited background's citations (release 5.290): the check read only the agent's
         for r in rows:
             bad = [x for x in cites_of(r.background)[1] if x not in known] if r.p.kind == "follow-up" else []
@@ -685,7 +769,8 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     if wrong:
         raise edits.EditError(" ".join(wrong))
 
-    done = Settled(meeting_id, key, [choices[p.id] for p in offered if p.id in choices], merges=list(merges))
+    done = Settled(meeting_id, key, [choices[p.id] for p in offered if p.id in choices], merges=list(merges),
+                   added=[replace(c) for c in added])
     out = edits.Outcome("")
     made: dict[str, dict[str, Any]] = {}  # what each accepted row made, by its ID
     persons = dict(before.people)
@@ -725,7 +810,8 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             conn.execute("UPDATE documents SET description = ? WHERE id = ?", (reviewed, target.id))
             done.description, done.reviewed = target.description, reviewed
             search.index_items(conn, data_root, documents=[target.id])
-        conn.execute("DELETE FROM app_state WHERE key IN (?, ?, ?)", (CHOICES_KEY + key, UNDONE_KEY + key, MERGES_KEY + key))
+        conn.execute("DELETE FROM app_state WHERE key IN (?, ?, ?, ?)", (CHOICES_KEY + key, UNDONE_KEY + key, MERGES_KEY + key,
+                                                                          ADDED_KEY + key))
         set_state(conn, SETTLED_KEY + key, stamp(at))
         search.index_pages(conn, [t for t, _ in done.follow_ups])
     # then what writes files, each on its own: one that can't be written is a problem said, and what's made stays made
@@ -774,6 +860,11 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             row.update(choice=ACCEPTED if c.accepted else REJECTED, reason=c.reason, changes=c.changes(),
                        made=made.get(p.id, {}) if c.accepted else {})
         file_rows.append(row)
+    for c in added:  # the owner's own (PO7): what they typed, no citations
+        typed = {"text": _one(c.text), "owner": c.owner or None, "due": c.due or None, "task": c.task or None}
+        file_rows.append({"id": c.id, "kind": "follow-up", "added": OWNER, "item": typed,
+                          "choice": ACCEPTED if c.accepted else REJECTED, "reason": c.reason, "changes": {},
+                          "made": made.get(c.id, {}) if c.accepted else {}})
     file_merges = [{"id": g.id, "rows": g.rows, "choice": ACCEPTED if g.choice.accepted else REJECTED, "reason": g.choice.reason,
                     "changes": g.choice.changes(), "made": made.get(g.id, {}) if g.choice.accepted else {}} for g in merges]
     settled_file = {"format": FORMAT, "meeting": meeting_id, "digest": key, "settled": stamp(at), "record": done.record,
@@ -787,7 +878,7 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     touched = [meeting_id, *(t for t, _ in done.follow_ups), *(r.under for r in rows if r.p.kind == "follow-up")]
     edits.hand_back(out, edits.write_touched_pages(conn, data_root, fs, at, out.problems, list(dict.fromkeys(touched)), before))
     rejected = (sum(1 for p in offered if p.id not in taken and choices[p.id].accepted is False)
-                + sum(1 for g in merges if g.choice.accepted is False))
+                + sum(1 for g in merges if g.choice.accepted is False) + sum(1 for c in added if c.accepted is False))
     said = _listed([_n(len(done.follow_ups), "follow-up") if done.follow_ups else "",
                     _n(len(done.decisions), "decision") if done.decisions else "",
                     _n(len(done.agenda), "agenda item") if done.agenda else ""])
@@ -800,6 +891,22 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     return out
 
 
+def _retire_ask(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settled: Settled, at: datetime,
+                problems: list[str]) -> None:
+    """Since release 5.299 (JE2): Pack out's ask made for this settle, its three files in the pack, retired with it,
+    each as one line saying why; an ask for another settle is left alone. One that can't be written is a problem said,
+    and the next Prepare retires it (``meeting_pack.build``)."""
+    from docrepo import meeting_email  # it reads this module's files, so it's imported here, not at the top
+
+    ask = meeting_email.load_ask(conn, settled.meeting)
+    if ask is None or not settled.file or ask.settled != settled.file:
+        return
+    try:
+        meeting_email.retire_ask(fs, meeting_email.pack_folder(data_root, settled.meeting), at)
+    except OSError as e:
+        problems.append(f"Pack out's files in the pack couldn't be retired ({type(e).__name__}): the next Prepare does it.")
+
+
 def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, settled: Settled,
                 at: datetime) -> edits.Outcome:
     """Settle's Undo (decision 1252): the meeting's notes page as it was while it's as Settle left it, the decisions'
@@ -808,7 +915,8 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
     settle marked undone, so the file is offered again (since release 5.289 its merges too). The spellings stay. Nothing is taken back while a follow-up has
     subtasks or open agenda items of its own (``edits.EditError``), as it couldn't be discarded and the file would be
     offered again with it still made. Anything else changed since is a problem said; the rest is still taken back. A
-    follow-up's item capture is discarded only once its task is. The pages are written once, at the end."""
+    follow-up's item capture is discarded only once its task is. The pages are written once, at the end. Since release
+    5.299 Pack out's ask for this settle is retired with it (``_retire_ask``)."""
     m = Model(conn)
     held = [m.tasks[t] for t, _ in settled.follow_ups if t in m.tasks and not m.tasks[t].discarded
             and (any(not m.task(k).discarded for k in m.children_of(t)) or m.open_items_for(t))]
@@ -859,9 +967,12 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
         save_choices(conn, settled.digest, settled.choices)
         if settled.merges:  # release 5.289: offered again with its merges as they were
             save_merges(conn, settled.digest, settled.merges)
+        if settled.added:  # release 5.299 (PO7): and the follow-ups the owner added
+            save_added(conn, settled.digest, settled.added)
         conn.execute("DELETE FROM app_state WHERE key = ?", (SETTLED_KEY + settled.digest,))
         set_state(conn, UNDONE_KEY + settled.digest, stamp(at))
     edits.write_all_pages(conn, data_root, fs, at, out.problems)
+    _retire_ask(conn, data_root, fs, settled, at, out.problems)
     said = _listed([_n(follow_ups, "follow-up") if follow_ups else "", _n(decisions, "decision") if decisions else "",
                     _n(items, "agenda item") if items else ""])
     out.message = f"Undid the settle: {said} taken back." if said else "Undid the settle: nothing was made to take back."
