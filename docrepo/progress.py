@@ -42,21 +42,32 @@ a reply's index is read from its draft while it's being written, and Outlook may
 marks each as sent by DocRepo, and its sent copy is found by its whole index, by the index Outlook sent it with, or by
 its conversation, its subject and the time (``docrepo.sent_watch``). Its copy gets the task's category by Settings' "Log
 progress marks the email it sends" (``progress_category``, on by default).
+
+Since release 5.296 (the design workspace's ``docs/mods/meeting-emails-plan.md``, RQ7: one email, one T-mail) an email
+DocRepo opened itself (New T-mail, Reply all, Ask for an update) and then logged here on the same task isn't kept twice.
+Log progress used to keep a second T-mail for the same draft, so the sent copy was captured once for each, or, both
+known by the draft, left alone as two claims. Now it takes the first over (``t_mail_for``, ``conversations.take_over``):
+the T-mail the window names (``t_mail``) when it may be this draft, or one still waiting for its copy whose whole
+conversation index is the draft's or whose kept draft is this one, this task's first. It becomes kind ``progress``, so
+its copy gets the category and its replies are watched for (release 5.251), as any email Log progress sent; an ask's
+too. Logged on another task, that T-mail moves there with the email: the owner's choice of task wins, and a wait of the
+first task's that names it stays there. From the hotkey, a draft whose conversation names no task takes its task from
+that T-mail (``draft_t_mail``) before the current task.
 """
 from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from docrepo import agenda, conversations, current, edits, later, sent_watch, tasks, waits
 from docrepo.db import set_state, transaction
 from docrepo.layer0 import LinkRules
-from docrepo.model import TODAY, Model
+from docrepo.model import TODAY, Model, TMail
 from docrepo.save import CaptureDraft, EmailItem, SaveError, email_rows, save_capture
 
 if TYPE_CHECKING:
@@ -68,6 +79,9 @@ log = logging.getLogger(__name__)
 #: The T-mail kind an email logged here is kept as (``t_mails.kind``, schema 26); ``sent_watch`` holds it, since it marks
 #: this kind's sent copy by a switch of its own (release 5.237, decision 1046) and can't import this module.
 KIND = sent_watch.PROGRESS_KIND
+#: The T-mails Log progress takes over on their own draft (release 5.296, RQ7): each kind DocRepo opens an email for the
+#: owner to send as (New T-mail, Reply all, Ask for an update), and its own, from an earlier log on that draft.
+TAKES_OVER = ("new", "reply", "ask", KIND)
 #: The command's name and the window's title.
 LABEL = "Log progress"
 #: Follow up (decision 588), from ``docrepo.waits``.
@@ -145,6 +159,71 @@ def people_in(m: Model, to: str, me: str | None) -> list[str]:
     return [p for _, p in sorted(found)]
 
 
+def is_draft(t: TMail, kept: Mapping[int, sent_watch.Draft], email: Email) -> bool:
+    """Whether T-mail ``t`` is this very draft (release 5.296, RQ7), by either of two tests and nothing looser: its whole
+    conversation index is the draft's (one with a key), or its kept draft (``sent_watch.keep_draft``) is this one by its
+    EntryID, and by its StoreID when both have one."""
+    hexed = conversations.clean_hex(email.index)
+    if conversations.key(hexed) and conversations.clean_hex(t.conversation_index) == hexed:
+        return True
+    d = kept.get(t.id)
+    return (d is not None and bool(email.entry_id) and d.entry_id == email.entry_id
+            and (not d.store_id or not email.store_id or d.store_id == email.store_id))
+
+
+def _may_be(t: TMail, kept: Mapping[int, sent_watch.Draft], email: Email) -> bool:
+    """Whether the T-mail a window names may be this draft (release 5.296, RQ7): it is (``is_draft``), or the draft's
+    index is of its conversation (a reply's index read again), or it has neither an index nor a kept draft to say."""
+    if is_draft(t, kept, email):
+        return True
+    own = conversations.key(t.conversation_index)
+    if own:
+        return own == conversations.key(email.index)
+    return t.id not in kept
+
+
+def _waiting(conn: sqlite3.Connection, m: Model, at: datetime) -> tuple[list[TMail], dict[int, sent_watch.Draft]]:
+    """The T-mails Log progress may take over (release 5.296, RQ7): each still waiting for its sent copy
+    (``sent_watch.waiting``: not captured, opened in the last 14 days, its task still there), of a kind in ``TAKES_OVER``,
+    oldest first as the watch matches them; and the drafts kept."""
+    kept = sent_watch.drafts(conn)
+    return [t for t in sent_watch.waiting(m, at, kept) if t.kind in TAKES_OVER], kept
+
+
+def _named(m: Model, at: datetime, task_id: str, given: int) -> TMail | None:
+    """The T-mail a window names, when it's one Log progress may take over on ``task_id`` (release 5.296, RQ7): on it, of
+    a kind in ``TAKES_OVER``, not captured, opened in the last 14 days. Unlike ``_waiting`` it needn't be known to the
+    watch yet: one with neither an index nor a kept draft is looked for once it's taken over, with the draft's."""
+    t = next((x for x in m.t_mails if x.id == given), None)
+    since = waits.stamp_of(at - timedelta(days=conversations.WAIT_DAYS))
+    if t is None or t.task != task_id or t.kind not in TAKES_OVER or t.capture or t.opened < since:
+        return None
+    return t
+
+
+def draft_t_mail(conn: sqlite3.Connection, m: Model, email: Email, at: datetime) -> TMail | None:
+    """The waiting T-mail, on any task, that is this very draft (``is_draft``), oldest first; None when there's none.
+    Log progress from the hotkey takes its task when the draft's conversation names none (release 5.296, RQ7): a new
+    email Outlook wouldn't let DocRepo tag has no conversation to go by, only its draft."""
+    found, kept = _waiting(conn, m, at)
+    return next((t for t in found if is_draft(t, kept, email)), None)
+
+
+def t_mail_for(conn: sqlite3.Connection, m: Model, task_id: str, email: Email, at: datetime, given: int | None = None) -> TMail | None:
+    """The T-mail DocRepo already keeps for this draft, for Log progress on ``task_id`` to take over rather than keep a
+    second (release 5.296, RQ7). First ``given`` (the T-mail a window opened the email as), when it's on this task, not
+    captured, opened in the last 14 days (``_named``), and may be this draft (``_may_be``). Else one still waiting for
+    its sent copy, of a kind in ``TAKES_OVER`` (``_waiting``), that is this draft (``is_draft``): this task's first, else
+    another task's, by the same two tests and nothing looser, which the caller moves to ``task_id``: the owner's choice
+    of task wins, one email, one T-mail. None when there's none, and a new T-mail is kept."""
+    found, kept = _waiting(conn, m, at)
+    mine = [t for t in found if t.task == task_id]
+    named = _named(m, at, task_id, given) if given is not None else None
+    if named is not None and _may_be(named, kept, email):
+        return named
+    return next((t for t in mine if is_draft(t, kept, email)), None) or next((t for t in found if is_draft(t, kept, email)), None)
+
+
 class NotAllKept(SaveError):
     """The Update was kept and what comes after it wasn't (decision 754): ``capture`` is the Update, for ``kept`` on the
     next try."""
@@ -174,7 +253,7 @@ class Logged:
 def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, *, task_id: str, line: str,
                  on: Sequence[str], follow_up: date | None, at: datetime, email: Email | None = None, choice: str = "",
                  state: str | None = None, done_today: bool = False, kept: str | None = None, back: date | None = None,
-                 attached: EmailItem | None = None) -> Logged:
+                 attached: EmailItem | None = None, t_mail: int | None = None) -> Logged:
     """Keep one Log progress (decisions 586 to 592). Raises SaveError, keeping nothing, when the task is gone or closed,
     the line is empty, or it's to wait with nobody named.
 
@@ -191,7 +270,16 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     ``back`` (release 5.166, decision 757) is the day the task comes back on Today, whatever the state but Closed: its
     Reminder is set to it, and its Today item closes as Done now; with a wait it's the follow-up, in place of
     ``follow_up``, which is 5.139's (a wait's follow-up, leaving Today as it is). ``attached`` (decision 759) is an email
-    kept on the Update capture."""
+    kept on the Update capture.
+
+    ``t_mail`` (release 5.296, RQ7) is the T-mail DocRepo opened ``email`` as, when the caller knows it; it's taken only
+    when it may be this draft (``t_mail_for``). With ``email``, a T-mail DocRepo keeps for the same draft (that one, or one
+    found by the draft's whole index or its place in Outlook) is taken over (``conversations.take_over``) rather than a
+    second kept: one email, one T-mail, so its sent copy is captured once. One of another task's is moved to ``task_id``,
+    the owner's choice of task; a wait of that task's that names it (an Ask for an update's) stays there as it was, open,
+    naming it still, and ends as any wait there does: by a reply filed on that task, Got it, or another log there. The lookup and
+    the takeover are inside the transaction, so a failure in either keeps nothing but the Update and the T-mail is left
+    as it was."""
     line = " ".join(line.split())
     m = Model(conn)
     t = m.tasks.get(task_id)
@@ -232,12 +320,19 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                               CaptureDraft(content=line, task=task_id, types={"update"}, update=update, files=files), at)
         capture = result.capture_id or ""
     stamp = waits.stamp_of(at)
-    t_mail = wait = None
+    given, t_mail, wait = t_mail, None, None
     closed_today = False
     try:
         with transaction(conn):  # the rest, all or nothing (decision 754)
             if email is not None:
-                t_mail = conversations.record_t_mail(conn, task_id, KIND, stamp, email.index, untagged=True)
+                # the T-mail DocRepo opened this draft as, found inside the transaction so a failure keeps nothing more:
+                # one email, one T-mail (release 5.296, RQ7), moved here from another task when it was there
+                taken = t_mail_for(conn, m, task_id, email, at, given)
+                if taken is not None:
+                    conversations.take_over(conn, taken.id, KIND, stamp, email.index, task=task_id if taken.task != task_id else None)
+                    t_mail = taken.id
+                else:
+                    t_mail = conversations.record_t_mail(conn, task_id, KIND, stamp, email.index, untagged=True)
                 if t_mail is not None:  # every email, whatever its index, with no place too (release 5.237, decision 1042)
                     sent_watch.keep_draft(conn, t_mail, email.entry_id, email.store_id, email.subject)
             if people:

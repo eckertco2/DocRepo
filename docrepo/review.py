@@ -381,7 +381,10 @@ def did(m: Model, started: str) -> list[tuple[str, int]]:
     start = started[:16]
     filed = sum(1 for c in m.live_captures() if c.filed and c.filed[:16] >= start)
     reviewed = sum(1 for t in m.tasks.values() if t.reviewed and t.reviewed[:16] >= start and not t.discarded)
-    asked = sum(1 for x in m.t_mails if x.kind == "ask" and x.opened[:16] >= start)
+    # An ask then logged with Log progress is its T-mail taken over as kind ``progress`` (release 5.296, RQ7), known by the
+    # wait the ask started: the one wait that names a T-mail and no Update capture (``ask_update.start_wait``).
+    asks = {w.t_mail for w in m.waits if w.t_mail is not None and not w.capture}
+    asked = sum(1 for x in m.t_mails if (x.kind == "ask" or x.id in asks) and x.opened[:16] >= start)
     since = [e for e in m.status if e.at[:16] >= start and e.task in m.tasks]
     closed = sum(1 for e in since if e.field == "State" and e.to_value == "Closed")
     parked = sum(1 for e in since if e.field == "State" and e.to_value == "Parked")
