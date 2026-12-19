@@ -1,6 +1,7 @@
 """Process with Copilot's steps, without Qt (release 5.297; the design workspace's ``docs/mods/meeting-guide-plan.md``, MG9
 to MG11, MG18 and MG19): where a run is, read from its files each time (``meeting_guide.progress``), the agents' chat
-commands from their prompt files' names, and the check's stamps. The made-up debrief in ``tests/fixtures/meetings/debrief``
+commands from their prompt files' names, and the check's stamps. Since release 5.298 fewer stops (MG2, MG3 and MG17): the
+gate, the speaker map confirmed by DocRepo, a transcript with no speaker labels used as written, and a summary noticed. The made-up debrief in ``tests/fixtures/meetings/debrief``
 as a meeting on the sample root, its agents' files dropped in a made-up Copilot's folder. Made-up people and words only."""
 from __future__ import annotations
 
@@ -25,6 +26,8 @@ from docrepo.save import CaptureDraft, save_capture
 
 TODAY = WHEN.date()
 SHORT = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nThe seal kit ships Friday.\n"
+#: A short second transcript with a voice, so it has a speaker map to make (release 5.298: one with no labels hasn't).
+VOICED = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v Priya Shah>The seal kit ships Friday.</v>\n"
 
 
 @pytest.fixture
@@ -191,7 +194,7 @@ def test_notes_only_has_prepare_reconcile_and_review(w):
 
 
 def test_a_normalize_file_for_another_transcript_sends_the_run_back_to_normalize(w):
-    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, SHORT, steps.AT + timedelta(hours=1))
+    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, VOICED, steps.AT + timedelta(hours=1))
     prepare(w, "transcript-2.md")
     drop(w, "normalize.json", NORMALIZE, WHEN)  # meeting-normalize's file names transcript.md
     p = progress(w)
@@ -208,11 +211,17 @@ def test_preparing_again_with_another_transcript_waits_on_normalize_again(w):
     confirm(w, WHEN + timedelta(minutes=20))
     prepare(w)
     assert progress(w).current.kind == mg.EXTRACT
-    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, SHORT, steps.AT + timedelta(hours=1))
+    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, VOICED, steps.AT + timedelta(hours=1))
     prepare(w, "transcript-2.md")
     p = progress(w)
     assert p.current.kind == mg.NORMALIZE
     assert p.current.line == "The pack now reads transcript-2.md: meeting-normalize's turn again."
+    # One with no speaker labels has no speaker map to make (release 5.298, MG2), whatever was confirmed before.
+    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, SHORT, steps.AT + timedelta(hours=2))
+    prepare(w, "transcript-3.md")
+    p = progress(w)
+    assert (p.current.kind, p.current.title) == (mg.NORMALIZE, mg.NO_SPEAKERS)
+    assert p.current.line == "transcript-3.md has no speaker labels, so there's no one to map."
 
 
 def test_copilots_folder_unset_leaves_the_agent_steps_waiting(w):
@@ -316,3 +325,141 @@ def test_the_pack_read_from_meeting_md(w):
                                                                                   "transcript.md", 40, 5)
     assert pack.at == WHEN and pack.fingerprint != "none"
     assert [name for name, _ in mg.pack_rows(w.root, w.meeting)] == ["Record", "Run", "Transcript", "Notes"]
+
+
+# ---- fewer stops (release 5.298; MG2, MG3 and MG17) ----
+def test_a_file_in_which_nothing_needs_you_clears_the_gate_and_one_that_needs_you_says_what(w):
+    prepare(w)
+    drop(w, "normalize.json", NORMALIZE, WHEN + timedelta(minutes=12))
+    p = progress(w)
+    assert p.current.kind == mg.SPEAKERS and not p.clears
+    assert p.needs == ["2 questions", "a correction by inference", "Speaker 2, Speaker 4 and Speaker 5 unknown",
+                       "the speakers can't be told apart from T037"]
+    drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=13))
+    p = progress(w)
+    assert p.current.kind == mg.SPEAKERS and p.needs == [] and p.clears
+    assert meeting_clean.read_confirmed(w.root, w.meeting) is None  # progress writes nothing: the window confirms
+
+
+def test_confirmed_by_docrepo_says_so_and_confirming_again_sends_extract_back(w):
+    prepare(w)
+    drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=12))
+    run = progress(w).run
+    meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, run, WHEN + timedelta(minutes=13))
+    at(meeting_clean.confirmed_path(w.root, w.meeting), WHEN + timedelta(minutes=13))
+    p = progress(w)
+    assert p.step(mg.SPEAKERS).state == mg.DONE and p.current.kind == mg.EXTRACT and not p.clears
+    assert re.fullmatch(r"Confirmed by DocRepo as proposed: 5 speakers named, 2 corrections\. Nothing needed you\."
+                        r"( \d+ spellings? you could add\.)?", p.step(mg.SPEAKERS).done)
+    assert p.confirmed.how == meeting_clean.BY_DOCREPO
+    could = meeting_steps.could_add(run, w.model(), tagged.read_labels(w.conn), steps.vocabulary.read(w.root))
+    assert could and p.step(mg.SPEAKERS).done.endswith(f" {could} spelling{'s' if could > 1 else ''} you could add.")
+    drop(w, "extract.md", "# Extraction\n", WHEN + timedelta(minutes=20))
+    assert progress(w).current.kind == mg.RECONCILE
+    confirm(w, WHEN + timedelta(minutes=25))  # Review…, then Confirm in the window
+    p = progress(w)
+    assert p.current.kind == mg.EXTRACT
+    assert p.current.line == "The speaker map changed after meeting-extract read it: send it again."
+    assert p.step(mg.SPEAKERS).done.startswith("Confirmed in the Confirm window")
+
+
+#: meeting-normalize's file for the made-up summary: no speakers, nothing to correct.
+SUMMARY_NORMALIZE = ('{"format": "docrepo-meeting-normalize-1", "meeting": "%s", "transcript": "transcript.md", '
+                     '"speakers": [], "corrections": [], "questions": [], "degraded_from": null}')
+
+
+def test_docrepo_never_replaces_the_owners_confirmation_but_may_replace_its_own(w):
+    """After a separate review of 5.298: a newer file for a transcript the owner confirmed is the owner's to confirm."""
+    prepare(w)
+    drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=12))
+    confirm(w, WHEN + timedelta(minutes=13))  # the owner's, in the Confirm window
+    assert progress(w).step(mg.SPEAKERS).state == mg.DONE
+    def tweak(d):
+        d["speakers"][0]["basis"] = "Made up, written again"
+    drop(w, "normalize.json", steps.clear(tweak), WHEN + timedelta(minutes=14))
+    p = progress(w)
+    assert (p.current.kind, p.current.title, p.needs) == (mg.SPEAKERS, "Speaker map ready", [])
+    assert p.current.file.line == meeting_steps.proposes_words(p.run) and not p.clears
+    meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, p.run, WHEN + timedelta(minutes=15))
+    at(meeting_clean.confirmed_path(w.root, w.meeting), WHEN + timedelta(minutes=15))
+    drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=16))
+    p = progress(w)
+    assert p.current.kind == mg.SPEAKERS and p.clears  # DocRepo's own may be replaced
+
+
+def test_no_confirming_by_docrepo_when_the_transcript_changed_since_prepare(w):
+    prepare(w)
+    drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=12))
+    assert progress(w).clears
+    path = transcripts.path_of(w.root, w.meeting, "transcript.md")
+    path.write_text(path.read_text(encoding="utf-8").rstrip("\n") + "\n\n00:59:00.000 --> 00:59:03.000\n"
+                    "<v Speaker 1>One more made-up line.</v>\n", encoding="utf-8")
+    p = progress(w)
+    assert p.current.kind == mg.SPEAKERS and p.needs == [] and p.run.said.fingerprint != p.pack.fingerprint
+    assert not p.clears
+
+
+def summary_meeting(w) -> str:
+    draft = CaptureDraft(content=steps.NOTES, meeting=True, meeting_name="2026-12-11 Seal kit call",
+                         transcript=steps.ZOOM_SUMMARY)
+    return save_capture(w.conn, w.root, w.fs, w.settings, draft, steps.AT).meeting
+
+
+def test_a_summary_has_no_speaker_map_to_make_and_used_as_written_goes_on_to_extract(w):
+    w.meeting = summary_meeting(w)
+    prepare(w, tier="light")
+    p = progress(w)
+    assert p.pack.summary and p.pack.no_labels
+    assert p.step(mg.PREPARE).done == "Prepared today, 09:00 · Light · transcript.md, 6 turns, no speakers, reads like a summary"
+    assert (p.current.kind, p.current.title, p.current.line) == (
+        mg.NORMALIZE, mg.NO_SPEAKERS, "transcript.md has no speaker labels, so there's no one to map.")
+    assert (p.step(mg.SPEAKERS).state, p.step(mg.SPEAKERS).title) == (mg.NOT_NEEDED, mg.NOT_NEEDED_TITLE)
+    assert [s.kind for s in p.shown()] == list(mg.KINDS)  # drawn, with a dash
+    meeting_steps.skip_normalize(w.conn, w.root, w.fs, w.settings, w.meeting, p.pack.transcript, WHEN + timedelta(minutes=14))
+    at(meeting_clean.confirmed_path(w.root, w.meeting), WHEN + timedelta(minutes=14))
+    p = progress(w)
+    assert p.step(mg.NORMALIZE).state == mg.DONE and p.step(mg.NORMALIZE).title == mg.NO_SPEAKERS
+    assert p.step(mg.NORMALIZE).done == "transcript.md used as written, 09:14: no speaker map and no corrections."
+    assert p.step(mg.SPEAKERS).state == mg.NOT_NEEDED and p.current.kind == mg.EXTRACT
+    drop(w, "normalize.json", SUMMARY_NORMALIZE % w.meeting, WHEN + timedelta(minutes=13))  # written before the skip: it stands
+    assert progress(w).current.kind == mg.EXTRACT and progress(w).run.confirmed
+    drop(w, "normalize.json", SUMMARY_NORMALIZE % w.meeting, WHEN + timedelta(minutes=15))  # written since: the owner's to confirm
+    p = progress(w)
+    assert p.step(mg.NORMALIZE).title == mg.TITLES[mg.NORMALIZE] and p.step(mg.NORMALIZE).state == mg.DONE
+    assert (p.current.kind, p.current.title) == (mg.SPEAKERS, "Speaker map ready")
+    assert p.step(mg.EXTRACT).state == mg.WAITING and p.run.after_skip and not p.run.confirmed
+    assert p.needs == [] and not p.clears  # nothing needs the owner, but the skip was theirs: no confirming by DocRepo
+    confirm(w, WHEN + timedelta(minutes=16))
+    p = progress(w)
+    assert p.step(mg.SPEAKERS).state == mg.DONE and p.current.kind == mg.EXTRACT
+    drop(w, "extract.md", "# Extraction\n", WHEN + timedelta(minutes=17))
+    assert progress(w).current.kind == mg.RECONCILE
+    done = mg.Progress(w.meeting, [mg.Step(k, mg.NOT_NEEDED if k == mg.SPEAKERS else mg.DONE, "") for k in mg.KINDS])
+    assert done.finished  # not needed counts as done
+
+
+def test_a_recording_with_no_labels_has_no_speaker_map_to_make_and_isnt_a_summary(w):
+    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, SHORT, steps.AT + timedelta(hours=1))
+    prepare(w, "transcript-2.md")
+    p = progress(w)
+    assert p.pack.no_labels and not p.pack.summary
+    assert p.step(mg.PREPARE).done.endswith("transcript-2.md, 1 turn, no speakers")
+    assert (p.current.kind, p.current.title) == (mg.NORMALIZE, mg.NO_SPEAKERS)
+    # meeting-normalize run on it for its corrections: its file is read, as any transcript's
+    drop(w, "normalize.json", NORMALIZE.replace('"transcript.md"', '"transcript-2.md"'), WHEN + timedelta(minutes=5))
+    p = progress(w)
+    assert p.step(mg.NORMALIZE).title == mg.TITLES[mg.NORMALIZE] and p.current.kind == mg.SPEAKERS
+
+
+def test_a_summary_at_prepare_and_at_add_transcript(w):
+    w.meeting = summary_meeting(w)
+    (only,) = mp.choices(w.model(), w.root, w.meeting)
+    assert only.summary and only.line(TODAY).startswith("6 turns, no speakers, reads like a summary · added ")
+    assert mp.default_tier(True, summary=True) == "light" and mp.default_tier(True) == "full"
+    added = transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, steps.ZOOM_SUMMARY, steps.AT)
+    assert added.message == f"Added transcript-2.md to 2026-12-11 Seal kit call's files. {transcripts.SUMMARY_SAID}"
+    assert transcripts.SUMMARY_SAID == ("It reads like a summary, not a transcript: no one's turns in it. Process with "
+                                        "Copilot will skip the speaker map.")
+    plain = transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, SHORT, steps.AT)
+    assert plain.message == "Added transcript-3.md to 2026-12-11 Seal kit call's files."
+    assert [c.summary for c in mp.choices(w.model(), w.root, w.meeting)] == [False, True, True]

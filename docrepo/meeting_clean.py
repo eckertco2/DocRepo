@@ -12,7 +12,10 @@ speakers can't be told apart, keep the transcript's label), and each ticked corr
 else in any turn changes. The Confirm window (release 5.286, stage E) makes a confirmation from the owner's picks, starting
 from ``starting``; ``kb meeting --confirm-as-proposed`` takes everything as the agent proposed it (``as_proposed``). Since
 release 5.286 a confirmation keeps a digest of the normalize file it was made from (``source``), so the meeting's page
-knows a file meeting-normalize wrote again waits to be confirmed.
+knows a file meeting-normalize wrote again waits to be confirmed. Since release 5.298 Process with Copilot confirms a file as
+proposed itself when nothing in it needs the owner (``BY_DOCREPO``), and keeps a confirmation of a transcript with no
+speaker labels used as written (``NO_SPEAKER_MAP``: no speakers, no corrections, no ``source``), whose clean transcript is
+the numbered one's turns.
 """
 from __future__ import annotations
 
@@ -30,8 +33,12 @@ from docrepo.tree_files import IMPORTS, MAX_FILE
 
 #: The confirmation's format.
 CONFIRMED_FORMAT = "docrepo-meeting-confirmed-1"
-#: How a confirmation was made.
+#: How a confirmation was made: as proposed (``kb meeting --confirm-as-proposed``), in the Confirm window, and since
+#: release 5.298 (the design workspace's ``docs/mods/meeting-guide-plan.md``) by DocRepo itself, as proposed, when nothing in
+#: the file needed the owner (MG3's gate, ``meeting_steps.nothing_needs_you``), or without a speaker map, a transcript with
+#: no speaker labels used as written (MG2, ``meeting_steps.skip_normalize``).
 AS_PROPOSED, IN_THE_WINDOW = "as proposed", "in the Confirm window"
+BY_DOCREPO, NO_SPEAKER_MAP = "as proposed, by DocRepo: nothing needed the owner", "without a speaker map"
 #: The warnings that leave a correction unticked when the Confirm window opens (decisions 1268 and 1269; release 5.286):
 #: a number or a unit changes.
 HELD = (NUMBER_CHANGED, UNIT_CHANGED)
@@ -246,8 +253,13 @@ def clean(meeting_id: str, transcript_name: str, turn_list: list[turns.Turn], c:
     out, made, skipped = clean_turns(turn_list, c)
     ids = [t.id for t in turn_list]
     cut = ids.index(c.degraded_from) if c.degraded_from in ids else None
-    line = (f"The turns of {transcript_name} as in transcript_numbered.md, with the same IDs: the speakers named and the "
-            f"ticked corrections made, from the owner's confirmation of {c.confirmed_at} ({c.how}).")
+    if c.how == NO_SPEAKER_MAP:  # release 5.298 (MG2): the turns as they are
+        line = (f"The turns of {transcript_name} as in transcript_numbered.md, with the same IDs and words: it has no "
+                f"speaker labels, and the owner used it as written on {c.confirmed_at}, with no speaker map and no "
+                "corrections.")
+    else:
+        line = (f"The turns of {transcript_name} as in transcript_numbered.md, with the same IDs: the speakers named and "
+                f"the ticked corrections made, from the owner's confirmation of {c.confirmed_at} ({c.how}).")
     if cut is not None:
         line += (f" From {c.degraded_from} on, the speakers can't be told apart, so their labels are kept as "
                  "transcribed.")

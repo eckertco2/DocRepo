@@ -749,7 +749,8 @@ QLabel#prepRemark[tone="caution"] { color: $caution; }  /* "Your confirmation is
    down a 2 px rail, each a 20 px round marker (a tick on the success colour when done, its number on the accent when it's
    the current step, grey on an edge while it waits); a done step's line in grey; the current step's card on the accent's
    ground (the caution ground for a file that can't be used); the command box, a field's height, in the mono face; and the
-   foot with its keys. No colour of its own: both themes from the tokens. */
+   foot with its keys. Since release 5.298 (MG2) a step not needed is a dash on a dashed edge, its title grey as a waiting
+   one's. No colour of its own: both themes from the tokens. */
 QScrollArea#mgScroll, QWidget#mgBody { background: $content; border: none; }
 QWidget#mgFoot { background: $content; border: none; border-top: 1px solid $stroke; }
 QLabel#mgTitle { color: $text; font-size: ${subtitle}pt; font-weight: 600; }
@@ -762,10 +763,11 @@ QLabel#mgMarker { border-radius: 10px; font-size: ${caption}pt; font-weight: 600
 QLabel#mgMarker[state="done"] { background: $success; color: $content; }
 QLabel#mgMarker[state="current"] { background: $accent_fill; color: $on_accent; }
 QLabel#mgMarker[state="waiting"] { background: $content; color: $text3; border: 1px solid $stroke_strong; }
+QLabel#mgMarker[state="not-needed"] { background: $content; color: $text3; border: 1px dashed $stroke_strong; }
 QFrame#mgRail { background: $stroke; border: none; }
 QLabel#mgStepTitle { color: $text; font-weight: 600; }
 QLabel#mgStepTitle[state="done"] { font-weight: 400; }
-QLabel#mgStepTitle[state="waiting"] { color: $text3; font-weight: 400; }
+QLabel#mgStepTitle[state="waiting"], QLabel#mgStepTitle[state="not-needed"] { color: $text3; font-weight: 400; }
 QLabel#mgDone, QLabel#mgNote, QLabel#mgSaid { color: $text2; font-size: ${caption}pt; }
 QLabel#mgSaid[error="true"] { color: $critical; }
 QFrame#mgCard { background: $info_bg; border: 1px solid $info_line; border-radius: ${radius}px; }

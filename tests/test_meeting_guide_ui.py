@@ -4,21 +4,23 @@ detail and on another meeting; Copy and Copied, Enter copying, Copy T000123; the
 file still growing not read, coming back checking at once, F5, the timer stopped on close); Confirm… and the guide moving
 on when the Confirm window confirms; Keep and settle… with Keep's Summary question; Read the record saying in the guide
 what went wrong; a run that can't be read, and the next check trying again; Copilot's folder unset; and no meeting's bar
-on any page. The made-up debrief only."""
+on any page. Since release 5.298 fewer stops (MG2, MG3, MG17): a file in which nothing needs the owner confirmed by DocRepo
+on the guide's read, with Review…; what needs the owner said before Confirm…; and a transcript with no speaker labels used
+as written, Use it as written first for a summary. The made-up debrief and a made-up summary only."""
 from __future__ import annotations
 
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from datetime import datetime  # noqa: E402
+from datetime import datetime, timedelta  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSystemTrayIcon, QWidget  # noqa: E402
 
-from docrepo import capacity, edits, hotkey, meeting_record, meeting_steps, prompts, tagged  # noqa: E402
+from docrepo import capacity, edits, hotkey, meeting_clean, meeting_record, meeting_steps, prompts, tagged, transcripts  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo import meeting_prepare as mp  # noqa: E402
 from docrepo.app import CaptureApp  # noqa: E402
@@ -29,7 +31,7 @@ from docrepo.ui import meeting_confirm, meeting_guide, meeting_proposals, task_o
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
-from test_meeting_steps import AT, NORMALIZE, NOTES, PROPOSALS, RECORD, World, debrief  # noqa: E402
+from test_meeting_steps import AT, NORMALIZE, NOTES, PROPOSALS, RECORD, ZOOM_SUMMARY, World, clear, debrief  # noqa: E402
 
 NOW = datetime(2026, 12, 15, 10, 0)
 
@@ -406,3 +408,181 @@ def test_the_side_panels_detail_opens_the_guide_and_draws_no_bar(app):
     panel.side.on_link(f"prepare:{w.meeting}")
     guide = meeting_guide.guide_of(app.browse)
     assert guide is not None and guide.isVisible() and kind(guide) == mg.SPEAKERS
+
+
+# ---- fewer stops (release 5.298; MG2, MG3 and MG17) ----
+def test_nothing_needing_you_is_confirmed_by_docrepo_on_the_guides_read_and_review_opens_confirm(w):
+    prepared(w)
+    guide = opened(w)
+    assert kind(guide) == mg.NORMALIZE
+    w.drop("normalize.json", clear())
+    guide.tick()
+    guide.tick()  # two ticks alike: read, the gate clears, DocRepo confirms, read again
+    assert kind(guide) == mg.EXTRACT
+    assert meeting_clean.read_confirmed(w.root, w.meeting).how == meeting_clean.BY_DOCREPO
+    done = guide.progress.step(mg.SPEAKERS).done
+    assert done.startswith("Confirmed by DocRepo as proposed: 5 speakers named, 2 corrections. Nothing needed you.")
+    assert done in texts(guide) and guide.default_button is guide.copy_button  # extract's Copy
+    button(guide, "Review…").click()
+    win = meeting_confirm.confirm_of(w.browse)
+    assert win is not None and win.isVisible()
+    assert win.do_confirm() is not None  # confirming again in the window: the owner's
+    assert guide.progress.step(mg.SPEAKERS).done.startswith("Confirmed in the Confirm window, ")
+
+
+def test_a_file_that_needs_you_says_what_before_confirm_and_isnt_confirmed(w):
+    prepared(w)
+    w.drop("normalize.json", NORMALIZE)
+    guide = opened(w)
+    assert kind(guide) == mg.SPEAKERS and guide.default_button.text() == "Confirm…"
+    assert ("What needs you: 2 questions, a correction by inference, Speaker 2, Speaker 4 and Speaker 5 unknown, the "
+            "speakers can't be told apart from T037.") in texts(guide)
+    assert meeting_clean.read_confirmed(w.root, w.meeting) is None
+
+
+def test_a_confirmation_docrepo_cant_write_is_said_and_not_tried_at_every_check(w, monkeypatch):
+    prepared(w)
+    w.drop("normalize.json", clear())
+    tried: list[str] = []
+
+    def refused(*_a, **_k):
+        tried.append("confirm")
+        raise PermissionError("made up")
+
+    monkeypatch.setattr(meeting_steps, "confirm_by_docrepo", refused)
+    guide = opened(w)
+    assert kind(guide) == mg.SPEAKERS and tried == ["confirm"]
+    assert guide.said.text() == ("DocRepo couldn't confirm the speaker map: the confirmation couldn't be written "
+                                 "(PermissionError). Confirm… opens it.")
+    assert guide.said.property("error") is True and guide.default_button.text() == "Confirm…"
+    QTest.keyClick(guide, Qt.Key.Key_F5)
+    assert tried == ["confirm"] and kind(guide) == mg.SPEAKERS
+
+
+def test_failed_tries_are_forgotten_when_the_guide_closes_or_moves_to_another_meeting(w, monkeypatch):
+    """After a separate review of 5.298: a file DocRepo couldn't confirm is tried again once the guide's opened again."""
+    prepared(w)
+    w.drop("normalize.json", clear())
+    tried: list[str] = []
+
+    def refused(*_a, **_k):
+        tried.append("confirm")
+        raise PermissionError("made up")
+
+    monkeypatch.setattr(meeting_steps, "confirm_by_docrepo", refused)
+    guide = opened(w)
+    assert tried == ["confirm"] and guide.not_confirmed
+    guide.close()
+    assert not guide.not_confirmed
+    assert opened(w) is guide and tried == ["confirm", "confirm"] and guide.not_confirmed
+    other = debrief(w)
+    w.browse.refresh()
+    opened(w, other)
+    assert guide.meeting == other and not guide.not_confirmed
+
+
+def test_docrepo_confirms_nothing_after_one_tick_nor_while_the_guide_is_hidden(w):
+    """After a separate review of 5.298: a stamp read once waits a tick, and a hidden guide reads nothing; read while hidden
+    (as it's opened), it confirms only once it's on the screen."""
+    prepared(w)
+    guide = opened(w)
+    w.drop("normalize.json", clear())
+    guide.tick()  # one tick: the file seen, not read
+    assert kind(guide) == mg.NORMALIZE and meeting_clean.read_confirmed(w.root, w.meeting) is None
+    guide.hide()
+    guide.tick()
+    guide.tick()
+    meeting_guide.changed(w.browse)
+    assert kind(guide) == mg.NORMALIZE and meeting_clean.read_confirmed(w.root, w.meeting) is None
+    guide.load(w.meeting)  # as open_guide reads before showing it
+    assert kind(guide) == mg.SPEAKERS and guide.progress.clears
+    assert meeting_clean.read_confirmed(w.root, w.meeting) is None
+    opened(w)  # on the screen: DocRepo confirms
+    assert kind(guide) == mg.EXTRACT
+    assert meeting_clean.read_confirmed(w.root, w.meeting).how == meeting_clean.BY_DOCREPO
+
+
+def test_the_owners_tier_pick_is_kept_when_the_guide_is_drawn_again(w):
+    """After a separate review of 5.298: whether the owner picked the tier is kept with the picks, not guessed from the
+    default; "picked: a summary" only while Light is the summary's own pick."""
+    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, ZOOM_SUMMARY, AT + timedelta(hours=1))
+    w.browse.refresh()
+    guide = opened(w)
+    assert kind(guide) == mg.PREPARE
+
+    def tiers() -> list[str]:
+        return [o.value for o in guide.picks.tier_options if o.radio.isChecked()]
+
+    def marks() -> list[str]:
+        return [o.marks_label.text() for o in guide.picks.tier_options]
+
+    def click(option) -> None:
+        QTest.mouseClick(option, Qt.MouseButton.LeftButton, pos=QPoint(200, 10))
+
+    summary, voiced = guide.picks.transcript_options
+    assert (summary.value, voiced.value) == ("transcript-2.md", "transcript.md")
+    assert tiers() == ["light"] and marks() == ["", "· picked: a summary"]
+    guide.reread()  # untouched, drawn again: the tier still follows the transcript
+    click(guide.picks.transcript_options[1])
+    assert tiers() == ["full"] and not guide.picks.tier_touched
+    click(guide.picks.tier_options[1])  # the owner picks Light, then Full: Full is theirs, though it's the default
+    click(guide.picks.tier_options[0])
+    assert tiers() == ["full"] and guide.picks.tier_touched
+    guide.reread()
+    assert guide.picks.tier_touched and guide.picks.picked_transcript() == "transcript.md"
+    click(guide.picks.transcript_options[0])  # the summary: Full stays, the owner's
+    assert tiers() == ["full"] and marks() == ["", ""]
+    assert mp.SUMMARY_LINE in texts(guide)
+    guide.reread()
+    assert tiers() == ["full"] and marks() == ["", ""] and guide.picks.picked_transcript() == "transcript-2.md"
+
+
+def summary_meeting(w) -> str:
+    draft = CaptureDraft(content=NOTES, meeting=True, meeting_name="2026-12-11 Seal kit call", transcript=ZOOM_SUMMARY)
+    meeting = save_capture(w.conn, w.root, w.fs, w.settings, draft, AT).meeting
+    w.browse.refresh()
+    return meeting
+
+
+def marker(guide, step_kind: str) -> QLabel:
+    row = next(x for x in guide.findChildren(QWidget) if x.objectName() == "mgStep" and x.property("kind") == step_kind)
+    return next(x for x in row.findChildren(QLabel) if x.objectName() == "mgMarker")
+
+
+def test_a_summary_offers_use_it_as_written_first_and_enter_uses_it(w):
+    w.meeting = summary_meeting(w)
+    prepared(w)
+    guide = opened(w)
+    assert kind(guide) == mg.NORMALIZE and guide.default_button.text() == mg.USE_AS_WRITTEN
+    shown = texts(guide)
+    assert mg.NO_SPEAKERS in shown and mg.SUMMARY_SAID in shown and mg.NORMALIZE_INSTEAD in shown
+    assert "transcript.md has no speaker labels, so there's no one to map." in shown
+    assert guide.command_label.text() == f"/meeting-normalize {w.meeting}" and guide.copy_button.objectName() == ""
+    assert not [b for b in guide.findChildren(QPushButton) if b.text() == "Open in VS Code" and b.isVisibleTo(guide)]
+    assert mg.NOT_NEEDED_TITLE in shown
+    dash = marker(guide, mg.SPEAKERS)
+    assert dash.text() == "\u2013" and dash.property("state") == mg.NOT_NEEDED
+    assert marker(guide, mg.EXTRACT).text() == "4"
+    QTest.keyClick(guide, Qt.Key.Key_Return)  # Enter: Use it as written
+    assert kind(guide) == mg.EXTRACT
+    assert meeting_clean.read_confirmed(w.root, w.meeting).how == meeting_clean.NO_SPEAKER_MAP
+    assert guide.said.text() == "Used transcript.md as written: meeting-extract is next."
+    assert guide.progress.step(mg.NORMALIZE).done.startswith("transcript.md used as written, ")
+    assert marker(guide, mg.SPEAKERS).property("state") == mg.NOT_NEEDED
+
+
+def test_a_recording_with_no_labels_offers_normalize_first_and_use_it_as_written_under_it(w):
+    short = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nThe seal kit ships Friday.\n"
+    transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, short, AT)
+    w.browse.refresh()
+    mp.prepare(w.root, w.settings, w.fs, w.meeting, None, "transcript-2.md", NOW)
+    guide = opened(w)
+    assert kind(guide) == mg.NORMALIZE and guide.default_button is guide.copy_button
+    assert guide.copy_button.objectName() == "primary"
+    shown = texts(guide)
+    assert mg.NORMALIZE_FIRST in shown and mg.SUMMARY_SAID not in shown and mg.AS_WRITTEN_NOTE in shown
+    use = button(guide, mg.USE_AS_WRITTEN)
+    assert use.objectName() == ""
+    use.click()
+    settle()
+    assert kind(guide) == mg.EXTRACT

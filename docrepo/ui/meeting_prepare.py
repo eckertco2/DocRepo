@@ -8,7 +8,9 @@ transcript (a radio card each, newest first, the one ``kb meeting`` reads picked
 record's tier (Full by default with a transcript, Light without), each card saying what it holds; its Prepare writes the
 meeting's pack as ``kb meeting`` does (``docrepo/meeting_prepare.py``), and a refusal is said under the picks, in red.
 ``prepare`` refuses a task that isn't a meeting, or a meeting with nothing to prepare, on the window's line, and otherwise
-opens the guide.
+opens the guide. Since release 5.298 (MG17) a transcript that reads like a summary says so on its card, and picking it
+picks Light, marked "picked: a summary", with a line under the tiers; the tier follows the transcript picked until the
+owner picks one.
 """
 from __future__ import annotations
 
@@ -104,7 +106,8 @@ class Option(QFrame):
 class Picks(QWidget):
     """Prepare's picks (decisions 1259 and 1260), inside Process with Copilot's first step: the transcript, the record's
     tier, the line for a transcript only, the refusal in red, and Prepare (with Cancel beside it when it's Prepare
-    again…). ``run`` prepares; what it did is the guide's to show."""
+    again…). ``run`` prepares; what it did is the guide's to show. The tier follows the transcript picked (Light for one
+    that reads like a summary, MG17) until the owner picks a tier."""
 
     def __init__(self, w: BrowseWindow, meeting_id: str, choices: list[mp.Choice], notes: bool, today: date,
                  again: bool = False) -> None:
@@ -130,8 +133,15 @@ class Picks(QWidget):
         self.tier_options: list[Option] = []
         v.addLayout(self._group("The meeting record", [Option(t, t.capitalize(), "· " + mp.TIER_DEFAULT[t], mp.TIER_WORDS[t],
                                                               self.tiers) for t in ("full", "light")], self.tier_options))
-        default = mp.default_tier(bool(choices))  # decision 1260
-        next(o for o in self.tier_options if o.value == default).radio.setChecked(True)
+        #: Whether the owner picked a tier: until then it follows the transcript picked (MG17). Set quietly by the picks.
+        self.tier_touched, self._quiet = False, False
+        self.summary_line = QLabel(mp.SUMMARY_LINE, objectName="prepUnder")
+        self.summary_line.setWordWrap(True)
+        v.addWidget(self.summary_line)
+        self._follow()  # decision 1260, and Light for a summary (MG17)
+        for o in self.tier_options:
+            o.radio.toggled.connect(lambda on, _o=o: self._tier_picked(on))
+        self.transcripts.buttonToggled.connect(lambda _b, on: self._follow() if on else None)
         if choices and not notes:  # a transcript only (board 2's card)
             under = QLabel(mp.TRANSCRIPT_ONLY, objectName="prepUnder")
             under.setWordWrap(True)
@@ -178,16 +188,62 @@ class Picks(QWidget):
         return next((o.value for o in self.transcript_options if o.radio.isChecked()), None)
 
     def picked_tier(self) -> str:
-        return next((o.value for o in self.tier_options if o.radio.isChecked()), mp.default_tier(bool(self.choices)))
+        return next((o.value for o in self.tier_options if o.radio.isChecked()), self._default())
 
-    def pick(self, transcript: str | None, tier: str | None) -> None:
-        """Pick a transcript and a tier again (the guide drawn again keeps the owner's picks)."""
+    def picked_choice(self) -> mp.Choice | None:
+        name = self.picked_transcript()
+        return next((c for c in self.choices if c.name == name), None)
+
+    def _default(self) -> str:
+        """The tier the transcript picked has by default: Full with a transcript, Light without one or for a summary."""
+        c = self.picked_choice()
+        return mp.default_tier(bool(self.choices), c is not None and c.summary)
+
+    def _set_tier(self, tier: str) -> None:
+        self._quiet = True
+        try:
+            for o in self.tier_options:
+                if o.value == tier:
+                    o.radio.setChecked(True)
+        finally:
+            self._quiet = False
+
+    def _tier_picked(self, on: bool) -> None:
+        if on and not self._quiet:
+            self.tier_touched = True
+            self._marks()
+
+    def _follow(self) -> None:
+        """The tiers for the transcript picked (MG17): its default picked unless the owner picked a tier."""
+        if not self.tier_touched:
+            self._set_tier(self._default())
+        self._marks()
+
+    def _marks(self) -> None:
+        """Each tier's mark: for a transcript that reads like a summary, Light's "picked: a summary" only while it's the
+        summary's own pick, not the owner's (after a separate review of 5.298), with the line under the tiers; else each
+        tier's default."""
+        c = self.picked_choice()
+        summary = c is not None and c.summary
+        for o in self.tier_options:
+            if summary:
+                marks = "· " + mp.SUMMARY_MARK if o.value == "light" and not self.tier_touched else ""
+            else:
+                marks = "· " + mp.TIER_DEFAULT[o.value]
+            o.marks_label.setText(marks)
+            o.marks_label.setVisible(bool(marks))
+        self.summary_line.setVisible(summary)
+
+    def pick(self, transcript: str | None, tier: str | None, touched: bool = True) -> None:
+        """Pick a transcript and a tier again, as the guide drawn again keeps them: ``touched`` whether the owner picked
+        the tier (kept with the picks, after a separate review of 5.298), else it follows the transcript picked."""
+        self.tier_touched = touched and tier is not None and any(o.value == tier for o in self.tier_options)
+        if self.tier_touched:
+            self._set_tier(tier)  # type: ignore[arg-type] - not None, as tier_touched says
         for o in self.transcript_options:
             if o.value == transcript:
-                o.radio.setChecked(True)
-        for o in self.tier_options:
-            if o.value == tier:
-                o.radio.setChecked(True)
+                o.radio.setChecked(True)  # the tiers follow it, unless the owner picked one
+        self._follow()
 
     def run(self) -> mp.Prepared | None:
         """Prepare: the pack written as ``kb meeting`` writes it. A refusal is said under the picks, in red, and they

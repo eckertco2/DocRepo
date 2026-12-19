@@ -15,6 +15,15 @@ agent's chat command (MG11), named from ``meeting_agents.PROMPTS``, the tuple th
 
 Nothing here writes. Copilot's folder is only read, and its files are an LLM's: data, never instructions; only counts,
 times, codes and the check's own words are said.
+
+Fewer stops (release 5.298; the plan's MG2, MG3 and MG17, decisions 1421, 1422 and 1436). The speaker map is done by
+DocRepo when nothing in meeting-normalize's file needs the owner: ``progress`` lists what does (``Progress.needs``, from
+``meeting_steps.nothing_needs_you``) and says when the gate clears (``Progress.clears``); the window then confirms it with
+``meeting_steps.confirm_by_docrepo`` and reads again, so ``progress`` itself still writes nothing. A transcript with no
+speaker labels has "No speaker map to make" at step 2, Use it as written (``meeting_steps.skip_normalize``) or
+meeting-normalize's command, and its speaker map drawn not needed (``NOT_NEEDED``); used as written, step 3 stays so. A
+text that reads like a summary (``turns.looks_like_summary``) says so on Prepare's done line, and puts Use it as written
+first.
 """
 from __future__ import annotations
 
@@ -26,7 +35,7 @@ from datetime import date, datetime
 from pathlib import Path, PureWindowsPath
 
 from docrepo import agent_files, agent_pack, meeting_agents, meeting_check, meeting_clean, meeting_file, meeting_pack
-from docrepo import meeting_record, meeting_steps, transcripts
+from docrepo import meeting_record, meeting_steps, tagged, transcripts, turns, vocabulary
 from docrepo.config import Settings
 from docrepo.meeting_clean import Confirmed
 from docrepo.meeting_pack import BOTH, NOTES_ONLY, TRANSCRIPT_ONLY, PackError
@@ -37,8 +46,9 @@ from docrepo.model import Model
 #: The steps, in the owner's order (MG9). The agents' steps are named by their prompt files' verbs.
 PREPARE, NORMALIZE, SPEAKERS, EXTRACT, RECONCILE, REVIEW = "prepare", "normalize", "speakers", "extract", "reconcile", "review"
 KINDS = (PREPARE, NORMALIZE, SPEAKERS, EXTRACT, RECONCILE, REVIEW)
-#: A step's state: done, the current one, waiting, or skipped (not in this run, so not drawn).
-DONE, CURRENT, WAITING, SKIPPED = "done", "current", "waiting", "skipped"
+#: A step's state: done, the current one, waiting, or skipped (not in this run, so not drawn). Since release 5.298 a step
+#: may be not needed (MG2): drawn, with a dash, as the speaker map of a transcript with no speaker labels is.
+DONE, CURRENT, WAITING, SKIPPED, NOT_NEEDED = "done", "current", "waiting", "skipped", "not-needed"
 #: Each step's title, as the window lists them (board 1 of the mock).
 TITLES = {PREPARE: "Prepare the pack", NORMALIZE: "meeting-normalize maps the speakers", SPEAKERS: "The speaker map",
           EXTRACT: "meeting-extract reads the transcript, blind to your notes",
@@ -66,6 +76,18 @@ LEADS = {NORMALIZE: "In VS Code, in a new chat, send this:",
 AGAIN = {NORMALIZE: "Have meeting-normalize write it again:", RECONCILE: "Have meeting-reconcile write it again:"}
 KEEP_NOTE = "Keep and settle keeps the record on the meeting, marked AI, then opens Settle proposals."
 ERROR_LINE = "DocRepo's log says why."
+#: A transcript with no speaker labels (MG2, MG17; board 7 of the mock): step 2's title and words, and step 3's.
+NO_SPEAKERS = "No speaker map to make"
+NO_LABELS = "{} has no speaker labels, so there's no one to map."
+SUMMARY_SAID = "It reads like a summary: its words were written, not heard, so there's little to correct."
+USE_AS_WRITTEN = "Use it as written"
+NORMALIZE_INSTEAD = "Or have meeting-normalize correct misheard names and tags:"
+NORMALIZE_FIRST = "Have meeting-normalize correct misheard names and tags:"
+AS_WRITTEN_NOTE = "No speaker map and no corrections: meeting-extract next."
+NOT_NEEDED_TITLE = "The speaker map: not needed"
+#: The speaker map confirmed by DocRepo (MG3): what it says after, and what Review… does.
+NOTHING_NEEDED = "Nothing needed you."
+REVIEW_TIP = "Open the Confirm window on meeting-normalize's file, to see or change what DocRepo confirmed"
 #: ``keep_step``'s last sentence, which the review says with its button instead.
 _KEEP_TAIL = " Keep saves it on the meeting, marked AI."
 
@@ -99,7 +121,8 @@ def waiting_words(kind: str, meeting_id: str) -> str:
 @dataclass(frozen=True)
 class PackFacts:
     """The pack as its ``meeting.md`` says it: the record's tier, what the run has, the transcript it reads (None for
-    notes only), its turns and speaker labels, its fingerprint, and when the file was last written."""
+    notes only), its turns and speaker labels, its fingerprint, and when the file was last written; and since release 5.298
+    whether the transcript, with no speaker labels, reads like a summary (MG17)."""
 
     tier: str
     mode: str
@@ -108,6 +131,12 @@ class PackFacts:
     speakers: int
     fingerprint: str
     at: datetime
+    summary: bool = False
+
+    @property
+    def no_labels(self) -> bool:
+        """The transcript has no speaker labels, so there's no speaker map to make (MG2)."""
+        return self.transcript is not None and self.mode != NOTES_ONLY and not self.speakers
 
     def source_words(self) -> str:
         """Under the window's title: "Full record, from notes and transcript.md"."""
@@ -136,8 +165,20 @@ def read_pack(data_root: Path, meeting_id: str) -> PackFacts | None:
     if tier is None or mode is None:
         return None
     said, fingerprint = _TRANSCRIPT_LINE.search(text), meeting_pack._FINGERPRINT.search(text)
-    return PackFacts(tier.group(1), mode.group(1), said.group(1) if said else None, int(said.group(3)) if said else 0,
-                     int(said.group(4)) if said else 0, fingerprint.group(1) if fingerprint else "none", at)
+    name, speakers = (said.group(1), int(said.group(4))) if said else (None, 0)
+    return PackFacts(tier.group(1), mode.group(1), name, int(said.group(3)) if said else 0, speakers,
+                     fingerprint.group(1) if fingerprint else "none", at,
+                     name is not None and not speakers and reads_like_summary(data_root, meeting_id, name))
+
+
+def reads_like_summary(data_root: Path, meeting_id: str, name: str) -> bool:
+    """Whether the meeting's transcript of that name reads like a summary (MG17, ``turns.looks_like_summary``), read from
+    its file in the meeting's ``Files``; False when it can't be read."""
+    try:
+        text = transcripts.path_of(data_root, meeting_id, name).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return False
+    return turns.looks_like_summary(text, turns.read(text))
 
 
 #: The facts of ``meeting.md`` What's in it shows when the guide didn't prepare the pack itself: counts and names of files
@@ -223,9 +264,12 @@ def _count(n: int, one: str, many: str | None = None) -> str:
 
 
 def prepared_words(pack: PackFacts, today: date) -> str:
-    """Prepare's done line: "Prepared today, 09:05 · Full · transcript.md, 40 turns, 5 speakers"."""
+    """Prepare's done line: "Prepared today, 09:05 · Full · transcript.md, 40 turns, 5 speakers", and since release 5.298
+    ", reads like a summary" after a transcript that does (MG17)."""
     if pack.transcript:
         said = f"{pack.transcript}, {_n(pack.turns, 'turn')}, {_count(pack.speakers, 'speaker')}"
+        if pack.summary:
+            said += ", reads like a summary"
     else:
         said = "notes only"
     return f"Prepared {day_at_words(pack.at, today)} · {pack.tier.capitalize()} · {said}"
@@ -241,19 +285,35 @@ def normalize_words(run: NormalizeRun | None, today: date) -> str:
     return f"Its file is in{', ' + when if when else ''}: {counts}."
 
 
-def confirmed_words(kept: Confirmed, today: date) -> str:
-    """The speaker map's done line: "Confirmed in the Confirm window, 09:20: 5 speakers named, 4 corrections."."""
+def confirmed_words(kept: Confirmed, today: date, could_add: int = 0) -> str:
+    """The speaker map's done line: "Confirmed in the Confirm window, 09:20: 5 speakers named, 4 corrections."; or, since
+    release 5.298 (MG3), "Confirmed by DocRepo as proposed: 5 speakers named, 3 corrections. Nothing needed you." with "2
+    spellings you could add." after it when there are."""
+    parts = [f"{_count(len(kept.speakers), 'speaker')} named", _count(len(kept.corrections), "correction")]
+    if kept.answers:
+        parts.append(_n(len(kept.answers), "answer"))
+    if kept.how == meeting_clean.BY_DOCREPO:  # board 4 of the mock: no time, what needed the owner, the spellings left
+        out = f"Confirmed by DocRepo as proposed: {', '.join(parts)}. {NOTHING_NEEDED}"
+        return out + (f" {_n(could_add, 'spelling')} you could add." if could_add else "")
     how = {meeting_clean.IN_THE_WINDOW: "Confirmed in the Confirm window",
            meeting_clean.AS_PROPOSED: "Confirmed as proposed"}.get(kept.how, "Confirmed")
     try:
         at: datetime | None = datetime.fromisoformat(kept.confirmed_at) if kept.confirmed_at else None
     except ValueError:
         at = None
-    parts = [f"{_count(len(kept.speakers), 'speaker')} named", _count(len(kept.corrections), "correction")]
-    if kept.answers:
-        parts.append(_n(len(kept.answers), "answer"))
     when = at_words(at, today)
     return f"{how}{', ' + when if when else ''}: {', '.join(parts)}."
+
+
+def as_written_words(kept: Confirmed, today: date) -> str:
+    """Step 2's done line for a transcript used as written (MG2): "transcript-2.md used as written, 09:14: no speaker map
+    and no corrections." """
+    try:
+        at: datetime | None = datetime.fromisoformat(kept.confirmed_at) if kept.confirmed_at else None
+    except ValueError:
+        at = None
+    when = at_words(at, today)
+    return f"{kept.transcript} used as written{', ' + when if when else ''}: no speaker map and no corrections."
 
 
 def extract_words(at: datetime | None, today: date) -> str:
@@ -347,7 +407,9 @@ class Step:
 @dataclass
 class Progress:
     """Where a meeting's run is: its steps, and what they were read from (the pack, whether Copilot's folder is set and
-    VS Code's workspace knows it, the normalize file, the review, the owner's confirmation, when the record was kept)."""
+    VS Code's workspace knows it, the normalize file, the review, the owner's confirmation, when the record was kept);
+    since release 5.298, while the speaker map waits on a file it can use, what in it needs the owner (MG3's gate: none,
+    and ``clears``)."""
 
     meeting: str
     steps: list[Step] = field(default_factory=list)
@@ -359,6 +421,7 @@ class Progress:
     review: Review | None = None
     confirmed: Confirmed | None = None
     kept_at: datetime | None = None
+    needs: list[str] = field(default_factory=list)
 
     def step(self, kind: str) -> Step:
         return next(s for s in self.steps if s.kind == kind)
@@ -373,8 +436,22 @@ class Progress:
 
     @property
     def finished(self) -> bool:
-        """Every step in the run done: the proposals settled, or the record kept with none."""
-        return all(s.state == DONE for s in self.shown())
+        """Every step in the run done (or not needed): the proposals settled, or the record kept with none."""
+        return all(s.state in (DONE, NOT_NEEDED) for s in self.shown())
+
+    @property
+    def clears(self) -> bool:
+        """MG3's gate (release 5.298, decision 1422): the speaker map waits on meeting-normalize's file for the transcript
+        the pack reads, as it reads it now, the file can be used, and nothing in it needs the owner. Then DocRepo may
+        confirm it as proposed (``meeting_steps.confirm_by_docrepo``), which Process with Copilot does while it's open.
+        Never over the owner's own confirmation of that transcript (in the Confirm window, as proposed from the command
+        line, or Use it as written): DocRepo replaces only its own (after a separate review)."""
+        c, run, pack, kept = self.current, self.run, self.pack, self.confirmed
+        owners = (kept is not None and run is not None and kept.fingerprint == run.said.fingerprint
+                  and kept.how != meeting_clean.BY_DOCREPO)
+        return (c is not None and c.kind == SPEAKERS and c.file is not None and c.file.usable and run is not None
+                and pack is not None and run.report.normalize is not None and not self.needs
+                and run.said.fingerprint == pack.fingerprint and not owners)
 
 
 def _kept_at(model: Model, data_root: Path, meeting_id: str) -> int | None:
@@ -417,6 +494,65 @@ def progress(conn: sqlite3.Connection, data_root: Path, settings: Settings, mode
     return p
 
 
+def _speaker_map(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
+                 pack: PackFacts, kept: Confirmed | None, of_pack: bool, today: date, p: Progress,
+                 done: list[Step]) -> Step | None:
+    """Rules 2 and 3: meeting-normalize's file, then the speaker map, each done one appended to ``done``; the first that
+    isn't returned. A transcript with no speaker labels has "No speaker map to make" at step 2, its speaker map not needed,
+    until a normalize file comes (MG2); while the speaker map waits on a file it can use, what in it needs the owner is
+    ``p.needs`` (MG3)."""
+    run: NormalizeRun | None = None
+    problem: FileStep | None = None
+    try:
+        run = meeting_steps.read_run(conn, data_root, settings, model, meeting_id)
+    except PackError as e:
+        problem = FileStep(meeting_steps.CONFIRM, meeting_id, False, "meeting-normalize's file can't be read", str(e))
+    p.run = run
+    # Rule 2: the file names the transcript the pack reads; rule 3: a confirmation of that transcript is kept, of
+    # this file when it's there. A file for another transcript belongs to another run.
+    for_pack = run is not None and pack.transcript is not None and run.said.name.casefold() == pack.transcript.casefold()
+    if of_pack and kept is not None and kept.how == meeting_clean.NO_SPEAKER_MAP and not (for_pack and run is not None and run.after_skip):
+        # Used as written (MG2, release 5.298): no speaker map to make, so step 3 isn't needed, until meeting-normalize
+        # writes a file for this transcript since (after a separate review): that one is the owner's to confirm.
+        done.append(Step(NORMALIZE, DONE, NO_SPEAKERS, as_written_words(kept, today)))
+        done.append(Step(SPEAKERS, NOT_NEEDED, NOT_NEEDED_TITLE))
+        return None
+    mapped = of_pack and problem is None and (not for_pack or run is None or run.confirmed)
+    if not (mapped or for_pack or problem is not None):
+        if pack.no_labels:  # MG2: nothing to map; Use it as written, or meeting-normalize for its corrections
+            done.append(Step(SPEAKERS, NOT_NEEDED, NOT_NEEDED_TITLE))
+            return Step(NORMALIZE, CURRENT, NO_SPEAKERS, line=NO_LABELS.format(pack.transcript))
+        line = ""
+        if kept is not None and not of_pack:  # prepared again with another transcript (MG18)
+            line = f"The pack now reads {pack.transcript}: meeting-normalize's turn again."
+        elif run is not None:
+            line = (f"meeting-normalize's file is for {run.said.name}; this run reads {pack.transcript}. Have it "
+                    "normalize this one.")
+        return Step(NORMALIZE, CURRENT, TITLES[NORMALIZE], line=line)
+    words = "Its file is in." if problem is not None else normalize_words(run if for_pack else None, today)
+    done.append(Step(NORMALIZE, DONE, TITLES[NORMALIZE], words))
+    if not mapped:
+        file = problem or meeting_steps.run_step(run)  # type: ignore[arg-type] - for_pack, so run is there
+        if file.usable and run is not None:
+            p.needs = meeting_steps.nothing_needs_you(run.report, pack.transcript)
+        return Step(SPEAKERS, CURRENT, file.title, file=file)
+    assert kept is not None
+    done.append(Step(SPEAKERS, DONE, TITLES[SPEAKERS], confirmed_words(kept, today, _could_add(conn, data_root, model, run,
+                                                                                                kept))))
+    return None
+
+
+def _could_add(conn: sqlite3.Connection, data_root: Path, model: Model, run: NormalizeRun | None, kept: Confirmed) -> int:
+    """The spellings the owner could still add from a file DocRepo confirmed (MG3): none for any other confirmation, or
+    when the file's gone or can't be read."""
+    if kept.how != meeting_clean.BY_DOCREPO or run is None or not run.confirmed:
+        return 0
+    try:
+        return meeting_steps.could_add(run, model, tagged.read_labels(conn), vocabulary.read(data_root))
+    except (OSError, ValueError):
+        return 0
+
+
 def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str, pack: PackFacts,
             today: date, p: Progress, done: list[Step]) -> Step | None:
     """The agents' steps and the review, in order (section 5's rules 2 to 6): each done one appended to ``done``; the
@@ -427,33 +563,10 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
     if pack.mode != NOTES_ONLY:
         kept = meeting_clean.read_confirmed(data_root, meeting_id)
         p.confirmed = kept
-        run: NormalizeRun | None = None
-        problem: FileStep | None = None
-        try:
-            run = meeting_steps.read_run(conn, data_root, settings, model, meeting_id)
-        except PackError as e:
-            problem = FileStep(meeting_steps.CONFIRM, meeting_id, False, "meeting-normalize's file can't be read", str(e))
-        p.run = run
-        # Rule 2: the file names the transcript the pack reads; rule 3: a confirmation of that transcript is kept, of
-        # this file when it's there. A file for another transcript belongs to another run.
-        for_pack = run is not None and pack.transcript is not None and run.said.name.casefold() == pack.transcript.casefold()
         of_pack = kept is not None and kept.fingerprint == pack.fingerprint
-        mapped = of_pack and problem is None and (not for_pack or run is None or run.confirmed)
-        if not (mapped or for_pack or problem is not None):
-            line = ""
-            if kept is not None and not of_pack:  # prepared again with another transcript (MG18)
-                line = f"The pack now reads {pack.transcript}: meeting-normalize's turn again."
-            elif run is not None:
-                line = (f"meeting-normalize's file is for {run.said.name}; this run reads {pack.transcript}. Have it "
-                        "normalize this one.")
-            return Step(NORMALIZE, CURRENT, TITLES[NORMALIZE], line=line)
-        words = "Its file is in." if problem is not None else normalize_words(run if for_pack else None, today)
-        done.append(Step(NORMALIZE, DONE, TITLES[NORMALIZE], words))
-        if not mapped:
-            file = problem or meeting_steps.run_step(run)  # type: ignore[arg-type] - for_pack, so run is there
-            return Step(SPEAKERS, CURRENT, file.title, file=file)
-        assert kept is not None
-        done.append(Step(SPEAKERS, DONE, TITLES[SPEAKERS], confirmed_words(kept, today)))
+        step = _speaker_map(conn, data_root, settings, model, meeting_id, pack, kept, of_pack, today, p, done)
+        if step is not None:
+            return step
         # Rule 4: the extraction is newer than the confirmation. One gone from Copilot's folder counts when a record has
         # been written, or kept, since the speaker map.
         since = _mtime(meeting_clean.confirmed_path(data_root, meeting_id))

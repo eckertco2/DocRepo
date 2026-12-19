@@ -3,7 +3,8 @@
 ``docs/mods/meeting-guide-plan.md``, MG8 and MG18), driven offscreen over the sample data and the made-up debrief in
 ``tests/fixtures/meetings/debrief``: the link on a meeting's Summary head and in its work window, the picks' cases (several
 transcripts, one, notes only, a transcript only, neither), Prepare and its done line, Copy pack path, What's in it, and
-Open in VS Code through a fake starter, so nothing is started."""
+Open in VS Code through a fake starter, so nothing is started. Since release 5.298 (MG17) a transcript that reads like a
+summary: Light picked for it, and the tier following the transcript until the owner picks one."""
 from __future__ import annotations
 
 import os
@@ -381,3 +382,43 @@ def test_the_arrow_keys_move_the_pick_within_a_group_and_show_the_cards_ring(set
     assert checked(d.transcript_options) == ["transcript.md"] and second.radio.hasFocus()
     assert second.property("focused") is True
     assert checked(d.tier_options) == ["full"]  # the other group's pick stays
+
+
+# ---- a summary (release 5.298, MG17) ----
+def test_a_summary_picks_light_says_why_and_full_can_still_be_picked(setup):
+    from test_meeting_steps import ZOOM_SUMMARY
+
+    browse = setup
+    d = picks(browse, debrief(browse, transcript=ZOOM_SUMMARY))
+    assert d.one_line.text().startswith("transcript.md · 6 turns, no speakers, reads like a summary · added ")
+    assert checked(d.tier_options) == ["light"]
+    assert [o.marks_label.text() for o in d.tier_options] == ["", "· picked: a summary"]
+    assert not d.tier_options[0].marks_label.isVisibleTo(d)
+    assert meeting_prepare.mp.SUMMARY_LINE in texts(d)
+    QTest.mouseClick(d.tier_options[0], Qt.MouseButton.LeftButton, pos=QPoint(200, 10))
+    assert checked(d.tier_options) == ["full"]
+    assert [o.marks_label.text() for o in d.tier_options] == ["", ""]  # the owner's pick: no "picked: a summary"
+    d.go.click()
+    assert meeting_guide.guide_of(browse).prepared.pack.tier == "full"
+
+
+def test_the_tier_follows_the_transcript_picked_until_the_owner_picks_one(setup):
+    from test_meeting_steps import ZOOM_SUMMARY
+
+    browse = setup
+    meeting = debrief(browse)
+    ctx = browse.ctx
+    transcripts.add_later(ctx.conn, ctx.data_root, ctx.fs, ctx.settings, meeting, ZOOM_SUMMARY, LATER)
+    d = picks(browse, meeting)
+    assert checked(d.transcript_options) == ["transcript-2.md"] and checked(d.tier_options) == ["light"]
+    assert d.transcript_options[0].what_label.text().startswith("6 turns, no speakers, reads like a summary · ")
+    assert meeting_prepare.mp.SUMMARY_LINE in texts(d)
+    QTest.mouseClick(d.transcript_options[1], Qt.MouseButton.LeftButton, pos=QPoint(200, 10))
+    assert checked(d.tier_options) == ["full"] and meeting_prepare.mp.SUMMARY_LINE not in texts(d)
+    assert d.tier_options[0].marks_label.text() == "· the default with a transcript"
+    QTest.mouseClick(d.transcript_options[0], Qt.MouseButton.LeftButton, pos=QPoint(200, 10))
+    assert checked(d.tier_options) == ["light"]
+    QTest.mouseClick(d.tier_options[0], Qt.MouseButton.LeftButton, pos=QPoint(200, 10))  # the owner picks Full
+    QTest.mouseClick(d.transcript_options[1], Qt.MouseButton.LeftButton, pos=QPoint(200, 10))
+    QTest.mouseClick(d.transcript_options[0], Qt.MouseButton.LeftButton, pos=QPoint(200, 10))
+    assert checked(d.tier_options) == ["full"]

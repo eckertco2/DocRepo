@@ -134,6 +134,7 @@ class Pack:
     confirmed_for: str = ""
     #: The digest of the normalize file the confirmation used was made from ("" for one kept before release 5.286).
     confirmed_source: str = ""
+    confirmed_how: str = ""
     #: The meeting's newest transcript, when a run with none named read the confirmed one and there's a newer one
     #: (release 5.276, decision 1359).
     newer: str | None = None
@@ -527,6 +528,18 @@ def _normalize_since(settings: Settings, meeting_id: str, source: str) -> bool:
     return text is not None and meeting_clean.digest(text) != source
 
 
+def _written_since_skip(settings: Settings, data_root: Path, pack: Pack) -> bool:
+    """meeting-normalize's file was written since the owner used the transcript as written (release 5.298, after a separate
+    review): that has no digest, so the file's time against the confirmation's tells."""
+    if pack.confirmed_how != meeting_clean.NO_SPEAKER_MAP:
+        return False
+    try:
+        return (meeting_check.normalize_path(settings.copilot_folder, pack.meeting).stat().st_mtime
+                > meeting_clean.confirmed_path(data_root, pack.meeting).stat().st_mtime)
+    except OSError:
+        return False
+
+
 def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None, when: datetime) -> None:
     """The clean transcript (decision 1032, release 5.247): written from the owner's confirmation when it's of this
     transcript, through ``write_pack_file``, so the same confirmation leaves the file, and its time, as they were.
@@ -541,7 +554,7 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         if pack.clean == "made":
             pack.written.append(CLEAN.as_posix())
         pack.confirmed_at, pack.corrections_made, pack.corrections_skipped = kept.confirmed_at, cleaned.made, cleaned.skipped
-        pack.confirmed_source = kept.source
+        pack.confirmed_source, pack.confirmed_how = kept.source, kept.how
         log.info("meeting pack %s: clean transcript %s, %d corrections made, %d skipped", meeting_id, pack.clean,
                  cleaned.made, cleaned.skipped)
         return
@@ -684,7 +697,8 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
         # confirming it would move the pack back to that one), and no confirmation of this transcript is kept, or the
         # one kept is of an earlier file (release 5.286).
         pack.normalize_waiting = (waiting and _normalize_for(settings, meeting_id, said.name)
-                                  and (not pack.confirmed_at or _normalize_since(settings, meeting_id, pack.confirmed_source)))
+                                  and (not pack.confirmed_at or _normalize_since(settings, meeting_id, pack.confirmed_source)
+                                       or _written_since_skip(settings, data_root, pack)))
     if settings.copilot_folder:
         from docrepo import meeting_record  # it reads this module's files
 

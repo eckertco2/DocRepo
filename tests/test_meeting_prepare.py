@@ -360,8 +360,10 @@ def test_a_speaker_map_for_another_transcript_gives_the_transcript_reads_step_wh
     assert done.next_step == cli._meeting_next(done.pack, settings) and "Confirm" not in done.next_step
     p = meeting_guide.progress(env[0], root, settings, Model(env[0]), meeting, TODAY)
     assert p.current.kind == meeting_guide.NORMALIZE
-    assert p.current.line == ("meeting-normalize's file is for transcript.md; this run reads transcript-2.md. Have it "
-                              "normalize this one.")
+    # transcript-2.md has no speaker labels, so since release 5.298 (MG2) step 2 says there's no speaker map to make; one
+    # with labels gets the line naming the other transcript (test_meeting_guide's).
+    assert (p.current.title, p.current.line) == (meeting_guide.NO_SPEAKERS,
+                                                 "transcript-2.md has no speaker labels, so there's no one to map.")
 
 
 # ---- Open in VS Code ----

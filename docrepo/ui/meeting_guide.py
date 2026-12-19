@@ -20,6 +20,13 @@ each down a thin rail, a done step a line, the current one a card, a later one i
   ``stat`` only); a change waits a tick, and two ticks alike that differ from what's drawn read ``progress`` again. On coming
   back to the window it checks at once; F5 reads everything again. No file watcher; the checking stops when it closes.
 
+- **Fewer stops** (release 5.298; MG2, MG3 and MG17): when the guide reads a normalize file in which nothing needs the
+  owner (``Progress.clears``), it confirms it as proposed itself (``meeting_steps.confirm_by_docrepo``) and reads again;
+  the speaker map's done line then says so, with Review…, which opens the Confirm window on the file. When something needs
+  the owner, the card says what before Confirm…. A transcript with no speaker labels has Use it as written
+  (``meeting_steps.skip_normalize``) and meeting-normalize's command, Use it as written first for a text that reads like
+  a summary, the command first for a recording; its speaker map is drawn not needed, a dash on a dashed edge.
+
 What the meeting's bar did (release 5.286 to 5.292) is here since the bar went (4a): ``keep`` with Keep's Summary question,
 ``read_it`` and its ``RecordView``, and ``changed``, which the Confirm and Settle proposals windows call after they write
 and which reads an open guide again. Copilot's folder is only read; its files are an LLM's, data, never instructions: the
@@ -37,7 +44,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from docrepo import agent_files, meeting_record, meeting_steps, opener
+from docrepo import agent_files, meeting_clean, meeting_record, meeting_steps, opener
 from docrepo import meeting_guide as mg
 from docrepo import meeting_prepare as mp
 from docrepo.meeting_pack import PackError
@@ -83,15 +90,16 @@ def guide_of(browse: BrowseWindow) -> GuideWindow | None:
     return getattr(browse, "meeting_guide", None)
 
 
-def changed(browse: BrowseWindow) -> None:
-    """What a step did, shown: the browse window drawn again, or marked to be, and an open guide read again (MG12)."""
+def changed(browse: BrowseWindow, guide_too: bool = True) -> None:
+    """What a step did, shown: the browse window drawn again, or marked to be, and an open guide read again (MG12), unless
+    it's the guide that's reading."""
     if browse.isVisible():
         browse.refresh()
     else:
         browse.dirty = True
         browse.redraw_work()
     guide = guide_of(browse)
-    if guide is not None and guide.isVisible():
+    if guide_too and guide is not None and guide.isVisible():
         guide.reread()
 
 
@@ -215,11 +223,13 @@ class GuideWindow(QWidget):
         self.copied_kind: str | None = None
         #: The picks as they were, kept across a redraw.
         self.picks: Picks | None = None
-        self.kept_picks: tuple[str | None, str] | None = None
+        self.kept_picks: tuple[str | None, str, bool] | None = None
         #: What the window said last (its line under the steps): the words, and whether they're an error.
         self.said_words: tuple[str, bool] | None = None
         #: The kind of error the last read failed with, so a failure that lasts is logged once.
         self.failing: str | None = None
+        #: The normalize files (by digest) DocRepo tried to confirm and couldn't (MG3): not tried again at every check.
+        self.not_confirmed: set[str] = set()
         #: The buttons the keys press: the current step's first (Enter), Copy and Close.
         self.default_button: QPushButton | None = None
         self.copy_button: QPushButton | None = None
@@ -260,6 +270,7 @@ class GuideWindow(QWidget):
             self.picks = None
             self.meeting, self.prepared, self.again, self.whats_in = meeting_id, None, False, False
             self.copied_kind, self.kept_picks, self.said_words = None, None, None
+            self.not_confirmed.clear()  # another meeting's files (after a separate review of 5.298)
         t = self.browse.model().tasks.get(meeting_id)
         self.setWindowTitle(f"Process with Copilot · {t.title if t is not None else meeting_id} · DocRepo")
         self.reread()
@@ -268,15 +279,29 @@ class GuideWindow(QWidget):
         ctx = self.browse.ctx
         return mg.stamps(ctx.data_root, ctx.settings.copilot_folder, self.meeting)
 
+    def _may_confirm(self, found: Progress | None) -> bool:
+        """Whether DocRepo may confirm the speaker map now (MG3): it clears the gate, DocRepo hasn't failed to confirm
+        this file while the guide's been open, and the guide is on the screen, never hidden or minimised (after a separate
+        review of 5.298)."""
+        return (found is not None and found.clears and found.run is not None and found.run.digest not in self.not_confirmed
+                and self.isVisible() and not self.isMinimized())
+
     def reread(self) -> None:
         """Read where the run is (``meeting_guide.progress``) and draw it again. A run that can't be read is the caution
-        line, with the error's kind, and isn't kept: the next check tries again (4a)."""
+        line, with the error's kind, and isn't kept: the next check tries again (4a). The speaker map is confirmed by
+        DocRepo only while the guide is on the screen (``_may_confirm``)."""
         ctx = self.browse.ctx
         self.drawn = self.last = self._stamps()
         error: Exception | None = None
+        said: tuple[str, bool] | None = None
         try:
             found = mg.progress(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting,
                                 ctx.now().date())
+            if self._may_confirm(found):
+                said = self._confirm(found)  # MG3: nothing needs the owner, so DocRepo confirms it
+                self.drawn = self.last = self._stamps()
+                found = mg.progress(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting,
+                                    ctx.now().date())
         except Exception as e:  # noqa: BLE001 - a run that can't be read is the guide's caution line, never a crash
             if self.failing != type(e).__name__:  # logged once, not at every check while it lasts
                 log.exception("Process with Copilot: %s's run couldn't be read", self.meeting)
@@ -289,7 +314,27 @@ class GuideWindow(QWidget):
             self.copied_kind, self.whats_in, self.said_words = None, False, None
             if now != mg.PREPARE:
                 self.again = False
+        if said is not None:
+            self.said_words = said
         self.draw(error)
+
+    def _confirm(self, found: Progress) -> tuple[str, bool] | None:
+        """DocRepo confirms meeting-normalize's file as proposed, nothing in it needing the owner (MG3, decision 1422): what
+        ``kb meeting --confirm-as-proposed`` keeps, no spelling added. One it can't confirm isn't tried again while the
+        guide is open, and the guide's line says why; a pack that couldn't be made again is said in red too."""
+        ctx, run = self.browse.ctx, found.run
+        assert run is not None
+        try:
+            out = meeting_steps.confirm_by_docrepo(self.browse.conn, ctx.data_root, ctx.fs, ctx.settings, run, ctx.now())
+        except (ValueError, OSError) as e:
+            self.not_confirmed.add(run.digest)
+            log.warning("Process with Copilot: %s's speaker map couldn't be confirmed by DocRepo: %s", self.meeting,
+                        type(e).__name__)
+            why = str(e).rstrip(".") if isinstance(e, ValueError) else (
+                f"the confirmation couldn't be written ({type(e).__name__})")
+            return f"DocRepo couldn't confirm the speaker map: {why}. Confirm… opens it.", True
+        changed(self.browse, guide_too=False)
+        return (" ".join(out.problems), True) if out.problems else None
 
     def tick(self) -> None:
         """The check (MG10): a stamp that changed waits a tick; two alike that differ from what's drawn read again."""
@@ -303,15 +348,16 @@ class GuideWindow(QWidget):
             self.reread()
 
     def check_now(self) -> None:
-        """On coming back to the window (MG10): read again at once when anything changed since it was drawn."""
-        if self.meeting and self._stamps() != self.drawn:
+        """On coming back to the window (MG10): read again at once when anything changed since it was drawn, or when the
+        speaker map, read while the guide was hidden or minimised, may be confirmed now."""
+        if self.meeting and (self._stamps() != self.drawn or self._may_confirm(self.progress)):
             self.reread()
 
     # ---- drawing ----
     def draw(self, error: Exception | None = None) -> None:
         """The head, the watch line or a caution line, the steps and the window's line, drawn again from ``progress``."""
         if self.picks is not None:
-            self.kept_picks = (self.picks.picked_transcript(), self.picks.picked_tier())
+            self.kept_picks = (self.picks.picked_transcript(), self.picks.picked_tier(), self.picks.tier_touched)
         self.picks, self.default_button, self.copy_button = None, None, None
         old = self.scroll.takeWidget()
         if old is not None:
@@ -418,6 +464,8 @@ class GuideWindow(QWidget):
         marker.setProperty("state", step.state)
         if step.state == mg.DONE:
             marker.setPixmap(icons.tinted("tick", tokens.colour("content"), MARKER_TICK, self.devicePixelRatioF()))
+        elif step.state == mg.NOT_NEEDED:  # MG2: a dash, on a dashed edge
+            marker.setText("\u2013")
         else:
             marker.setText(str(number))
         left.addWidget(marker, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -436,7 +484,15 @@ class GuideWindow(QWidget):
         title.setProperty("state", step.state)
         right.addWidget(title)
         if step.state == mg.DONE:
-            right.addWidget(_label(step.done, "mgDone"))
+            p = self.progress
+            if step.kind == mg.SPEAKERS and p is not None and p.confirmed is not None and p.confirmed.how == meeting_clean.BY_DOCREPO:
+                line = QHBoxLayout()  # MG3: confirmed by DocRepo, and Review… beside it
+                line.setSpacing(10)
+                line.addWidget(_label(step.done, "mgDone"), 1)
+                line.addWidget(_link("Review…", self.open_confirm, mg.REVIEW_TIP), 0, Qt.AlignmentFlag.AlignTop)
+                right.addLayout(line)
+            else:
+                right.addWidget(_label(step.done, "mgDone"))
             if step.kind == mg.PREPARE:
                 self._prepared(right)
         elif step.state == mg.CURRENT:
@@ -533,6 +589,8 @@ class GuideWindow(QWidget):
         lay.setSpacing(GAP_CARD)
         if step.kind == mg.PREPARE:
             lay.addWidget(self._picks())
+        elif step.kind == mg.NORMALIZE and step.title == mg.NO_SPEAKERS:
+            self._no_speakers(lay, step)
         elif step.kind in (mg.NORMALIZE, mg.EXTRACT):
             if step.line:
                 lay.addWidget(_label(step.line, "mgLine"))
@@ -545,9 +603,40 @@ class GuideWindow(QWidget):
             self._review(card, lay)
         return card
 
-    def _command(self, lay: QVBoxLayout, kind: str, lead: str, waiting: bool = False) -> None:
+    def _no_speakers(self, lay: QVBoxLayout, step: Step) -> None:
+        """No speaker map to make (MG2, board 7): the line; for a text that reads like a summary, its line, Use it as
+        written first, then meeting-normalize's command alone; for a recording with no labels, the command first, as step
+        2's, and Use it as written under it."""
+        p = self.progress
+        assert p is not None and p.pack is not None
+        lay.addWidget(_label(step.line, "mgLine"))
+        if p.pack.summary:
+            lay.addWidget(_label(mg.SUMMARY_SAID, "mgLine"))
+            self._as_written(lay, first=True)
+            self._command(lay, mg.NORMALIZE, mg.NORMALIZE_INSTEAD, brief=True)
+        else:
+            self._command(lay, mg.NORMALIZE, mg.NORMALIZE_FIRST, waiting=True)
+            self._as_written(lay, first=False)
+
+    def _as_written(self, lay: QVBoxLayout, first: bool) -> None:
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        go = QPushButton(mg.USE_AS_WRITTEN, objectName="primary" if first else "")
+        go.setToolTip("Use the transcript as it is: no speaker map and no corrections, then meeting-extract"
+                      + (" (Enter)" if first else ""))
+        go.clicked.connect(lambda _=False: self.use_as_written())
+        row.addWidget(go)
+        if not first:
+            row.addWidget(_label(mg.AS_WRITTEN_NOTE, "mgNote"), 1)
+        row.addStretch(1)
+        lay.addLayout(row)
+        if first and self.default_button is None:  # Prepare again…'s picks, open above, keep Enter
+            self.default_button = go
+
+    def _command(self, lay: QVBoxLayout, kind: str, lead: str, waiting: bool = False, brief: bool = False) -> None:
         """An agent's command (MG11): the lead, the box with Copy, Copied's line, Open in VS Code, the line for when VS
-        Code offers no prompt file, and what DocRepo waits for."""
+        Code offers no prompt file, and what DocRepo waits for; ``brief``, the lead and the box with Copy alone (MG2's
+        other way, as board 7 draws it)."""
         agent = mg.AGENTS[kind]
         lay.addWidget(_label(lead, "mgLine"))
         row = QHBoxLayout()
@@ -573,6 +662,8 @@ class GuideWindow(QWidget):
             if self.copied_timer.isActive():
                 self._copy_look(copy, True)
             lay.addWidget(_label(mg.COPIED, "mgNote"))
+        if brief:
+            return
         code = QHBoxLayout()
         code.setSpacing(8)
         open_code = QPushButton(icons.icon("open"), "Open in VS Code")
@@ -605,11 +696,15 @@ class GuideWindow(QWidget):
         lay.addLayout(row)
 
     def _speakers(self, card: QFrame, lay: QVBoxLayout, step: Step) -> None:
-        """The speaker map (step 3): Speaker map ready, with Confirm…; or a file that can't be used or read."""
+        """The speaker map (step 3): Speaker map ready, what needs the owner (MG3), and Confirm…; or a file that can't be
+        used or read."""
         file = step.file
         assert file is not None
         if file.usable:
             lay.addWidget(_label(file.line, "mgLine"))
+            p = self.progress
+            if p is not None and p.needs:
+                lay.addWidget(_label(meeting_steps.needs_words(p.needs), "mgLine"))
             row = QHBoxLayout()
             go = QPushButton("Confirm…", objectName="primary")
             go.setToolTip("Open the Confirm window on meeting-normalize's file (Enter)")
@@ -708,6 +803,27 @@ class GuideWindow(QWidget):
         problem = opener.start_workspace(self.browse.ctx.data_root, STARTER)
         self.say(problem or f"Opening {agent_files.WORKSPACE_FILE}.", bool(problem))
 
+    def use_as_written(self) -> None:
+        """Use it as written (MG2): the transcript confirmed as it is, with no speaker map; the guide reads again and moves on
+        to meeting-extract. What went wrong is said on the guide's line."""
+        p, ctx = self.progress, self.browse.ctx
+        if p is None or p.pack is None or p.pack.transcript is None:
+            return
+        try:
+            out = meeting_steps.skip_normalize(self.browse.conn, ctx.data_root, ctx.fs, ctx.settings, self.meeting,
+                                               p.pack.transcript, ctx.now())
+        except (PackError, ValueError) as e:
+            self.say(str(e), True)
+            return
+        except OSError as e:
+            self.say(f"The confirmation couldn't be written ({type(e).__name__}).", True)
+            return
+        changed(self.browse)
+        if out.problems:
+            self.say(" ".join(out.problems), True)
+        else:
+            self.say(f"Used {p.pack.transcript} as written: meeting-extract is next.")
+
     def open_confirm(self) -> None:
         from docrepo.ui import meeting_confirm  # the window imports this module's ``changed``
 
@@ -792,6 +908,7 @@ class GuideWindow(QWidget):
     def closeEvent(self, e) -> None:  # noqa: N802 - Qt's name
         self.timer.stop()
         self.copied_timer.stop()
+        self.not_confirmed.clear()  # opened again, DocRepo tries again (after a separate review of 5.298)
         super().closeEvent(e)
 
     def changeEvent(self, e) -> None:  # noqa: N802 - Qt's name
@@ -828,4 +945,5 @@ def open_guide(browse: BrowseWindow, meeting_id: str, parent: QWidget | None = N
     if not shown:
         win.place(parent or browse)
     bring_to_front(win)
+    win.check_now()  # read while hidden: DocRepo confirms only once it's on the screen (MG3)
     return win
