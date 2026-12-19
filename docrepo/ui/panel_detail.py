@@ -257,6 +257,10 @@ class PanelDetail:
             self.say(f"Copied {name} {value}.")
         elif kind == "goto" and ":" in rest and rest.split(":", 1)[0] == task:  # the Captures tab's On the notes page, here
             self._go_to_block(rest.split(":", 1)[1])
+        elif kind == "prepare":  # Process with Copilot… (release 5.297, MG8): over the panel, its refusals on the panel's line
+            from docrepo.ui import meeting_prepare
+
+            meeting_prepare.prepare(self.browse, rest, parent=self.panel, say=self.say)
         else:
             if kind in BROWSE_PAGES or kind == "goto":
                 self._browse_forward()

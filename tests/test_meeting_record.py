@@ -607,16 +607,41 @@ def test_the_next_step_is_always_last_within_ten_lines():
     assert _within_ten([str(n) for n in range(14)], "Next: x.") == [*map(str, range(9)), "Next: x."]
 
 
+def last_words(text: str) -> str:
+    """An agent's last paragraph, on one line wherever it breaks."""
+    return " ".join(text.rsplit("When you finish", 1)[1].split())
+
+
 def test_each_meeting_agent_ends_by_naming_the_next_step():
-    """Release 5.283 (decision 1371): normalize names the confirmation, then /meeting-extract; extract names
-    /meeting-reconcile; reconcile names meeting-keep, which checks first, and no separate --check."""
-    assert "`kb meeting <ID> --confirm-as-proposed`, which checks the file first" in meeting_agents.NORMALIZE
-    assert "new chat, `/meeting-extract <ID>`" in meeting_agents.NORMALIZE
-    assert "\"Next: in a new chat, `/meeting-reconcile\n<ID>`.\"" in meeting_agents.EXTRACT
-    assert "keep the record with `meeting-keep <ID>`, which checks it first." in meeting_agents.RECONCILE
-    assert "--check" not in meeting_agents.RECONCILE.rsplit("When you finish", 1)[1]
-    for text in (meeting_agents.NORMALIZE, meeting_agents.RECONCILE):
+    """Release 5.283 (decision 1371), worded for DocRepo since release 5.292 (MG15), and since release 5.297 (the guide
+    plan's section 4a) naming Process with Copilot, which sees the agent's file and moves on by itself: no bar, no
+    command, no separate --check."""
+    for text, file in ((meeting_agents.NORMALIZE, "this file"), (meeting_agents.EXTRACT, "this file"),
+                       (meeting_agents.RECONCILE, "these files")):
+        words = last_words(text)
+        assert (f"\"Next: back in DocRepo, Process with Copilot sees {file} and moves on by itself (or press F5 "
+                "there).") in words
         assert " ".join(text.split()).endswith("You have no terminal: never run a command yourself.")
+        assert "bar" not in words.split() and "bar." not in words and "--check" not in words
+    assert last_words(meeting_agents.NORMALIZE).endswith("Confirm the speaker map there.\" You have no terminal: never "
+                                                         "run a command yourself.")
+    assert last_words(meeting_agents.RECONCILE).endswith("Keep and settle them there.\" You have no terminal: never run a "
+                                                         "command yourself.")
+
+
+def test_no_meeting_agent_sends_the_owner_to_a_terminal():
+    """Release 5.292 (MG15): no meeting agent's file says "in a terminal"; since release 5.297 each one's last words name
+    Process with Copilot, never ``kb meeting``, ``meeting-keep`` or the meeting's bar. Each agent's file, as written to
+    the data root, says the same."""
+    files = agent_files(meeting_agents.templates())
+    assert len(files) == 4
+    for text in (*files.values(), meeting_agents.NORMALIZE, meeting_agents.EXTRACT, meeting_agents.RECONCILE,
+                 meeting_agents.EMAIL):
+        assert "in a terminal" not in " ".join(text.split()) and "meeting's bar" not in " ".join(text.split())
+    normalize, reconcile = last_words(meeting_agents.NORMALIZE), last_words(meeting_agents.RECONCILE)
+    assert "Process with Copilot" in normalize and "kb meeting" not in normalize and "--confirm-as-proposed" not in normalize
+    assert "Process with Copilot" in reconcile and "meeting-keep" not in reconcile and "meeting-keep" not in meeting_agents.RECONCILE
+    assert "/meeting-reconcile" not in last_words(meeting_agents.EXTRACT)
 
 
 @pytest.mark.parametrize("name, plain", [
@@ -697,7 +722,7 @@ def test_each_meeting_agents_file_starts_with_the_rules_and_names_its_pack_from_
 def test_extract_and_reconcile_are_ready_and_email_is_still_a_draft():
     for text in (meeting_agents.EXTRACT, meeting_agents.RECONCILE):
         assert "Not ready yet" not in text and text.startswith("---\nname: meeting-")
-        assert "meeting-keep" not in text.replace("keep the record with `meeting-keep <ID>`", "")
+        assert "meeting-keep" not in text  # since release 5.292 (MG15) reconcile names the bar's Keep, not the command
     assert "**Not ready yet.**" in meeting_agents.EMAIL
     assert "extract/answers.md" in meeting_agents.RECONCILE and "notes.md" in meeting_agents.EXTRACT
     assert agent_pack.ADDRESS.search(meeting_agents.EXTRACT + meeting_agents.RECONCILE) is None
@@ -1069,12 +1094,15 @@ def test_the_owners_answers_reach_the_pack_and_are_retired_without_them(env):
     assert (meeting_pack.ANSWERS.as_posix(), "the owner's confirmation of this transcript has no answers") in pack.retired
 
 
-def test_the_readme_lists_the_answers_and_says_steps_1_to_4_are_ready(env):
+def test_the_readme_lists_the_answers_and_says_steps_1_to_5_are_ready(env):
+    """Steps 1 to 5 since release 5.292 (MG15), which names Keep and settle in Process with Copilot first since release
+    5.297, Settle being built (release 5.290); ``meeting-keep`` after it, as the other way."""
     _, root, fs = env
     m = debrief(env)
     pack = meeting_pack.build(read_only(root), root, SETTINGS, fs, m, when=WHEN)
     readme = (pack.folder / "README.md").read_text(encoding="utf-8")
-    assert "| `extract/answers.md` |" in readme and "Steps 1 to 4 are ready" in readme
-    assert f"keeps the record (`meeting-keep {m}`, which checks it first)" in readme and "--check" not in readme
+    assert "| `extract/answers.md` |" in readme and "Steps 1 to 5 are ready" in " ".join(readme.split())
+    assert f"`meeting-keep {m}`, which checks the record first and keeps it" in " ".join(readme.split())
+    assert "--check" not in readme
     assert f"(`/meeting-extract {m}` in a new chat)" in readme  # release 5.283
     assert "Vocabulary additions" in readme and not (pack.folder / meeting_pack.ANSWERS).exists()

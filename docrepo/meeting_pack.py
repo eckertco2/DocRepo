@@ -134,11 +134,12 @@ class Pack:
     confirmed_for: str = ""
     #: The digest of the normalize file the confirmation used was made from ("" for one kept before release 5.286).
     confirmed_source: str = ""
+    confirmed_how: str = ""
     #: The meeting's newest transcript, when a run with none named read the confirmed one and there's a newer one
     #: (release 5.276, decision 1359).
     newer: str | None = None
     #: A normalize file for this meeting waits in Copilot's folder, and no confirmation of this transcript is kept, or the
-    #: one kept is of an earlier file (its digest isn't this file's: release 5.286, as the meeting's bar has it).
+    #: one kept is of an earlier file (its digest isn't this file's: release 5.286, as Process with Copilot has it).
     normalize_waiting: bool = False
     #: How many of the owner's answers ``extract/answers.md`` holds (release 5.267).
     answers: int = 0
@@ -346,24 +347,30 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"| `{ANSWERS.as_posix()}` | The owner's answers to meeting-normalize's questions, from the same confirmation: each "
             "question, its turn and the answer. Not there when there are none |",
             "", "## The steps", "",
-            f"The meeting agents are with DocRepo's other agents, in the data root's `.github` folder: in VS Code, open "
-            f"`{agent_files.WORKSPACE_FILE}` at the top of the data root, and run each step in a new chat there. This "
-            f"pack is `{agent_pack.PACK_ROOT.as_posix()}/{FOLDER}/{meeting_id}/` from the data root.", "",
+            f"DocRepo walks the owner through these steps in Process with Copilot, on the meeting's page or in its work "
+            f"window, and moves on by itself as each file lands (or at F5 there). The meeting agents are with DocRepo's "
+            f"other agents, in the data root's `.github` folder: in VS Code, open `{agent_files.WORKSPACE_FILE}` at the "
+            f"top of the data root, and run each step in a new chat there. This pack is "
+            f"`{agent_pack.PACK_ROOT.as_posix()}/{FOLDER}/{meeting_id}/` from the data root.", "",
             f"1. **meeting-normalize** (`/meeting-normalize {meeting_id}` in a new chat) reads this pack and writes "
             f"`{meeting_id}-normalize.json` in Copilot's folder: the speaker map, corrections and questions.",
-            f"2. The owner confirms them in DocRepo (until the Confirm window comes, `kb meeting {meeting_id} "
-            f"--confirm-as-proposed`, which checks them first), which writes `{CLEAN.as_posix()}` here.",
+            # Release 5.297 (the guide plan's 4a): the step in Process with Copilot first, the command after it as the
+            # other way.
+            f"2. The owner confirms the speaker map in DocRepo: Confirm…, at The speaker map in Process with Copilot (or, "
+            f"in a terminal, `kb meeting {meeting_id} --confirm-as-proposed`, which checks them first). Either writes "
+            f"`{CLEAN.as_posix()}` here.",
             f"3. **meeting-extract** (`/meeting-extract {meeting_id}` in a new chat) reads only `{CLEAN.as_posix()}`, blind "
             f"to the notes, and writes `{meeting_id}-extract.md` in Copilot's folder.",
             f"4. **meeting-reconcile** (`/meeting-reconcile {meeting_id}` in a new chat) reads the notes, the clean "
             f"transcript, the owner's answers and the extraction, and writes `{meeting_id}-record.md` and "
             f"`{meeting_id}-proposals.json` in Copilot's folder.",
-            f"5. The owner keeps the record (`meeting-keep {meeting_id}`, which checks it first), and settles the proposals "
-            "in DocRepo (from a later release).",
+            f"5. The owner keeps the record and settles its proposals in DocRepo: Keep and settle…, at Review the record "
+            f"and its proposals in Process with Copilot (or, in a terminal, `meeting-keep {meeting_id}`, which checks the "
+            "record first and keeps it; the proposals are settled only in DocRepo).",
             f"6. **meeting-email**, when asked, drafts from the kept record and the settled proposals into "
             f"`{meeting_id}-email.json`.", "",
-            "Steps 1 to 3 are skipped when the meeting has no transcript. Steps 1 to 4 are ready; settling the proposals "
-            "and the email agent come with later releases."]
+            "Steps 1 to 3 are skipped when the meeting has no transcript. Steps 1 to 5 are ready; the email agent comes "
+            "with a later release."]
     return "\n".join(out) + "\n"
 
 
@@ -510,7 +517,7 @@ def _old_fingerprint(path: Path) -> str | None:
 
 def _normalize_since(settings: Settings, meeting_id: str, source: str) -> bool:
     """meeting-normalize's file was written again since the confirmation kept was made from it (release 5.286): its digest
-    isn't the one kept. A confirmation with no digest (kept before 5.286) counts, as on the meeting's bar; a file that
+    isn't the one kept. A confirmation with no digest (kept before 5.286) counts, as in Process with Copilot; a file that
     can't be read waits, so the next step's check says why."""
     if not source:
         return False
@@ -519,6 +526,18 @@ def _normalize_since(settings: Settings, meeting_id: str, source: str) -> bool:
     except PackError:
         return True
     return text is not None and meeting_clean.digest(text) != source
+
+
+def _written_since_skip(settings: Settings, data_root: Path, pack: Pack) -> bool:
+    """meeting-normalize's file was written since the owner used the transcript as written (release 5.298, after a separate
+    review): that has no digest, so the file's time against the confirmation's tells."""
+    if pack.confirmed_how != meeting_clean.NO_SPEAKER_MAP:
+        return False
+    try:
+        return (meeting_check.normalize_path(settings.copilot_folder, pack.meeting).stat().st_mtime
+                > meeting_clean.confirmed_path(data_root, pack.meeting).stat().st_mtime)
+    except OSError:
+        return False
 
 
 def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None, when: datetime) -> None:
@@ -535,7 +554,7 @@ def _clean_transcript(pack: Pack, fs: SafeFS, data_root: Path, said: Said | None
         if pack.clean == "made":
             pack.written.append(CLEAN.as_posix())
         pack.confirmed_at, pack.corrections_made, pack.corrections_skipped = kept.confirmed_at, cleaned.made, cleaned.skipped
-        pack.confirmed_source = kept.source
+        pack.confirmed_source, pack.confirmed_how = kept.source, kept.how
         log.info("meeting pack %s: clean transcript %s, %d corrections made, %d skipped", meeting_id, pack.clean,
                  cleaned.made, cleaned.skipped)
         return
@@ -678,7 +697,8 @@ def build(conn: sqlite3.Connection, data_root: Path, settings: Settings, fs: Saf
         # confirming it would move the pack back to that one), and no confirmation of this transcript is kept, or the
         # one kept is of an earlier file (release 5.286).
         pack.normalize_waiting = (waiting and _normalize_for(settings, meeting_id, said.name)
-                                  and (not pack.confirmed_at or _normalize_since(settings, meeting_id, pack.confirmed_source)))
+                                  and (not pack.confirmed_at or _normalize_since(settings, meeting_id, pack.confirmed_source)
+                                       or _written_since_skip(settings, data_root, pack)))
     if settings.copilot_folder:
         from docrepo import meeting_record  # it reads this module's files
 

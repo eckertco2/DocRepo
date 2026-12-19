@@ -1,4 +1,4 @@
-"""The meeting page's bar and what its Confirm and Keep do, without Qt (release 5.286, stage E of meeting processing; the
+"""What a meeting's run waits on and what Confirm and Keep do, without Qt (release 5.286, stage E of meeting processing; the
 design workspace's ``docs/mods/meeting-confirm-plan.md``, decisions 1262, 1263 and 1266 to 1282). The made-up debrief in
 ``tests/fixtures/meetings/debrief`` as a meeting on the sample root, its agents' files dropped in a made-up Copilot's
 folder. Made-up people and words only."""
@@ -17,7 +17,7 @@ from docrepo import vocabulary
 from docrepo.cli import main
 from docrepo.config import Settings, init_data_root
 from docrepo.meeting_clean import Named
-from docrepo.model import Model
+from docrepo.model import Model, Person
 from docrepo.sample import load_sample
 from docrepo.save import CaptureDraft, save_capture
 
@@ -137,6 +137,21 @@ def test_confirm_then_keep_then_nothing(w):
     assert out.words == ("Kept record.md on the meeting, described Meeting record (AI, unreviewed). Its abstract is the "
                          "meeting's Summary now.")
     assert w.step() is None
+
+
+def test_the_agents_last_words_name_process_with_copilot(w):
+    """Release 5.297 (the guide plan's 4a): meeting-normalize's and meeting-reconcile's last words send the owner back to
+    Process with Copilot, which moves on by itself, and name what's done there; neither names a terminal or a bar."""
+    from docrepo import meeting_agents
+
+    def last(text: str) -> str:
+        return " ".join(text.rsplit("When you finish", 1)[1].split())
+    for text in (meeting_agents.NORMALIZE, meeting_agents.RECONCILE):
+        assert "back in DocRepo, Process with Copilot sees" in last(text) and "or press F5 there" in last(text)
+    assert "Confirm the speaker map there" in last(meeting_agents.NORMALIZE)
+    assert "Keep and settle them there" in last(meeting_agents.RECONCILE)
+    assert "in a terminal" not in last(meeting_agents.NORMALIZE) + last(meeting_agents.RECONCILE)
+    assert "bar" not in (last(meeting_agents.NORMALIZE) + " " + last(meeting_agents.RECONCILE)).split()
 
 
 def test_a_file_written_again_waits_again_and_a_confirmation_before_5_286_counts_while_its_transcript_is_the_same(w):
@@ -383,6 +398,204 @@ def test_the_window_as_proposed_writes_what_confirm_as_proposed_writes(w, capsys
     lines = zip(clean_by_cli.splitlines(), (folder / meeting_pack.CLEAN).read_text(encoding="utf-8").splitlines(), strict=True)
     differ = [(a, b) for a, b in lines if a != b]  # only the line saying when and how it was confirmed
     assert len(differ) == 1 and "(as proposed)" in differ[0][0] and "(in the Confirm window)" in differ[0][1]
+
+
+# ---- fewer stops (release 5.298; the design workspace's meeting-guide-plan.md, MG2 and MG3) ----
+def clear(edit=None) -> str:
+    """A normalize file in which nothing needs the owner (MG3's gate): every label a person in People at high confidence,
+    corrections from the vocabulary and the notes only, no questions, the speakers told apart to the end. ``edit`` changes
+    it further."""
+    def change(d):
+        named = {"Speaker 2": ("P004", "Mike Ortiz"), "Speaker 4": ("P005", "Tyler Nguyen"), "Speaker 5": ("P007", "Rob Lee")}
+        for sp in d["speakers"]:
+            if sp["label"] in named:
+                sp["person"], sp["name"] = named[sp["label"]]
+                sp["confidence"] = "high"
+        d["corrections"] = d["corrections"][:2]
+        d["questions"], d["degraded_from"] = [], None
+        if edit is not None:
+            edit(d)
+    return edited(change)
+
+
+def needs(w, text: str, transcript: str | None = "transcript.md") -> list[str]:
+    w.drop("normalize.json", text)
+    return meeting_steps.nothing_needs_you(w.run().report, transcript)
+
+
+def test_nothing_needs_you_for_a_file_that_clears_every_gate(w):
+    assert needs(w, clear()) == []
+    assert meeting_steps.needs_words([]) == ""
+
+
+def test_nothing_needs_you_says_each_gates_reason(w):
+    """The debrief's own file: two questions, three labels unknown, an inference and a cut; then each gate alone."""
+    assert needs(w, NORMALIZE) == ["2 questions", "a correction by inference", "Speaker 2, Speaker 4 and Speaker 5 unknown",
+                                   "the speakers can't be told apart from T037"]
+    assert meeting_steps.needs_words(["2 questions", "Speaker 4 unknown"]) == "What needs you: 2 questions, Speaker 4 unknown."
+
+    def one_question(d):
+        d["questions"] = [{"id": "Q1", "turn": "T030", "question": "Made up?", "options": ["Yes", "No"]}]
+    assert needs(w, clear(one_question)) == ["a question"]
+
+    def low(d):
+        d["speakers"][1]["confidence"] = "low"
+        d["speakers"][3]["confidence"] = "medium"
+    assert needs(w, clear(low)) == ["Speaker 4 at medium confidence", "Speaker 2 at low confidence"]
+
+    def elsewhere(d):
+        d["speakers"][4]["person"], d["speakers"][4]["name"] = None, "A contractor"
+    assert needs(w, clear(elsewhere)) == ["Speaker 5 not in People"]
+
+    def cut(d):
+        d["degraded_from"] = "T037"
+    assert needs(w, clear(cut)) == ["the speakers can't be told apart from T037"]
+
+    def guessed(d):
+        d["corrections"].append({"turn": "T025", "original": "gland backing", "corrected": "gland packing",
+                                 "basis": "inference"})
+    assert needs(w, clear(guessed)) == ["a correction by inference"]
+
+    def stopped(d):
+        d["corrections"][0]["turn"] = "T031"  # its words aren't in that turn
+    assert needs(w, clear(stopped)) == ["the check stopped 1 item"]
+
+    def unit(d):
+        d["corrections"].append({"turn": "T009", "original": "9 psig", "corrected": "9 barg", "basis": "notes"})
+    assert needs(w, clear(unit)) == ["a correction that changes a unit"]
+
+    def number(d):
+        d["corrections"].append({"turn": "T009", "original": "9 psig", "corrected": "19 psig", "basis": "notes"})
+    assert needs(w, clear(number)) == ["a correction that changes a number"]
+
+    assert needs(w, clear(), "transcript-2.md") == ["it's for transcript.md, not transcript-2.md"]
+    assert needs(w, NORMALIZE.replace(MEETING, "T000999")) == ["the check refused the file"]
+
+
+PROBE_PEOPLE = {"P002": Person("P002", "Priya Shah", 40, "active", None, ["Priya"]),
+                "P003": Person("P003", "Tom Becker", 40, "active", None, ["Tom"])}
+PROBE_KNOWN = meeting_check.known_spellings([vocabulary.Row("P-204A", "tag", ["P204A"], ["pee two oh four"])])
+PROBE_VTT = ("WEBVTT\n\n00:00:01.000 --> 00:00:05.000\n<v Speaker 1>The seal held at {} after the change.</v>\n\n"
+             "00:00:06.000 --> 00:00:09.000\n<v Speaker 2>Good, thanks.</v>\n")
+BOTH = [{"label": "Speaker 1", "person": "P002", "name": "Priya Shah", "basis": "Made up", "confidence": "high"},
+        {"label": "Speaker 2", "person": "P003", "name": "Tom Becker", "basis": "Made up", "confidence": "high"}]
+
+
+def probe(words: str, corrected: str, basis: str = "notes", speakers=None, transcript: str | None = None) -> list[str]:
+    """The gate on a made-up transcript of two made-up turns, the first holding ``words``, and one correction of them."""
+    from docrepo import turns
+
+    reading = turns.read(transcript if transcript is not None else PROBE_VTT.format(words))
+    data = {"format": "docrepo-meeting-normalize-1", "meeting": MEETING, "transcript": "transcript.md",
+            "speakers": BOTH if speakers is None else speakers,
+            "corrections": [{"turn": "T001", "original": words, "corrected": corrected, "basis": basis}],
+            "questions": [], "degraded_from": None}
+    report = meeting_check.check_normalize(json.dumps(data), MEETING, "transcript.md", reading, PROBE_PEOPLE, PROBE_KNOWN)
+    return meeting_steps.nothing_needs_you(report, "transcript.md")
+
+
+def test_a_number_in_words_or_a_unit_word_changed_needs_the_owner_but_a_tag_from_the_vocabulary_doesnt():
+    """After a separate review of 5.298: the plan's 1.4, a changed number or unit always needs the owner, digits or not."""
+    number = ["a correction that changes a number"]
+    assert probe("fifty psi", "15 psi") == number  # digits gained, and a number in words
+    assert probe("fifteen percent", "50 percent") == number
+    assert probe("three months", "three years") == number  # a number in words, kept, its unit changed
+    assert probe("a few psi", "a few barg") == ["a correction that changes a unit"]  # a unit word, no number
+    assert probe("seal hold", "seal held up") == []  # no number and no unit: nothing to ask
+    assert probe("pee two oh four", "P-204A", "vocabulary") == []  # a tag's spelling from the vocabulary
+    assert probe("pee two oh four", "P-204A", "notes") == number  # the same words from the notes: the owner looks
+    assert probe("pee two oh four", "P-204B", "vocabulary") == number + ["1 other warning from the check"]  # not a term
+
+
+def test_one_person_on_two_labels_needs_the_owner():
+    twice = [dict(BOTH[0]), dict(BOTH[1], person="P002", name="Priya Shah")]
+    assert probe("seal hold", "seal held up", speakers=twice) == ["Speaker 1 and Speaker 2 the same person"]
+
+
+def test_a_file_with_no_speakers_for_a_transcript_with_no_labels_clears_the_gate():
+    plain = "The seal held at pee two oh four after the change.\n\nGood, thanks.\n"
+    assert probe("pee two oh four", "P-204A", "vocabulary", speakers=[], transcript=plain) == []
+
+
+def test_confirm_by_docrepo_writes_what_confirm_as_proposed_writes_and_adds_no_spelling(w, capsys):
+    init_data_root(w.root)
+    w.settings.save(w.fs, w.root)
+    w.drop("normalize.json", clear())
+    assert main(["--data-root", str(w.root), "kb", "meeting", w.meeting, "--confirm-as-proposed"]) == 0
+    capsys.readouterr()
+    by_cli = json.loads(meeting_clean.confirmed_path(w.root, w.meeting).read_text(encoding="utf-8"))
+    before = vocabulary.read(w.root)
+    run = w.run()
+    assert meeting_steps.could_add(run, w.model(), tagged.read_labels(w.conn), before) >= 1  # a spelling waits for Review…
+    done = meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, run, WHEN)
+    assert done.problems == [] and done.spellings == 0 and done.pack is not None and done.pack.clean == "made"
+    by_docrepo = json.loads(meeting_clean.confirmed_path(w.root, w.meeting).read_text(encoding="utf-8"))
+    assert by_docrepo["how"] == meeting_clean.BY_DOCREPO and by_cli["how"] == meeting_clean.AS_PROPOSED
+    for k in ("confirmed_at", "how"):
+        by_cli.pop(k), by_docrepo.pop(k)
+    assert by_docrepo == by_cli
+    assert vocabulary.read(w.root).entries == before.entries  # nothing added: the spellings wait behind Review…
+    assert w.run().confirmed and w.step() is None
+
+
+def test_confirm_by_docrepo_refuses_a_file_that_needs_the_owner(w):
+    w.drop("normalize.json", NORMALIZE)
+    with pytest.raises(ValueError, match="What needs you: 2 questions"):
+        meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, w.run(), WHEN)
+    assert meeting_clean.read_confirmed(w.root, w.meeting) is None
+
+
+#: A made-up summary as a meeting tool's AI writes one: headings and their points, no one's turns.
+ZOOM_SUMMARY = """Quick recap
+
+The team went through the pump trip on line 2 and agreed on the seal kit.
+
+Next steps
+
+- Priya to send the seal findings by Friday.
+- Tom to pull the work order history for P-204A.
+- Isolate V-110 before the seal change.
+
+Summary
+
+Pump trip review
+- The trip came after the strainer clogged.
+- The seal kit ships Friday.
+"""
+
+
+def summary_meeting(w: World) -> str:
+    draft = CaptureDraft(content=NOTES, meeting=True, meeting_name="2026-12-11 Seal kit call", transcript=ZOOM_SUMMARY)
+    return save_capture(w.conn, w.root, w.fs, w.settings, draft, AT).meeting
+
+
+def test_skip_normalize_makes_the_clean_transcript_the_numbered_ones_turns_and_extract_is_next(w):
+    from docrepo import cli, turns
+
+    w.meeting = summary_meeting(w)
+    pack = meeting_pack.build(w.conn, w.root, w.settings, w.fs, w.meeting)
+    assert pack.speakers == 0 and not pack.confirmed_at
+    done = meeting_steps.skip_normalize(w.conn, w.root, w.fs, w.settings, w.meeting, None, WHEN)
+    assert done.problems == [] and done.pack is not None and done.pack.clean == "made"
+    kept = meeting_clean.read_confirmed(w.root, w.meeting)
+    assert (kept.how, kept.speakers, kept.corrections, kept.answers, kept.source) == (
+        meeting_clean.NO_SPEAKER_MAP, {}, [], {}, "")
+    folder = done.pack.folder
+    clean = (folder / meeting_pack.CLEAN).read_text(encoding="utf-8")
+    numbered = (folder / meeting_pack.NUMBERED).read_text(encoding="utf-8")
+    turns_part = turns.numbered(turns.read(ZOOM_SUMMARY + "\n").turns)
+    assert clean.endswith(turns_part) and numbered.endswith(turns_part)  # the same turns, IDs and words
+    assert "used it as written" in clean and "no speaker map and no corrections" in clean
+    again = meeting_pack.build(w.conn, w.root, w.settings, w.fs, w.meeting)
+    assert "/meeting-extract" in cli._meeting_next(again, w.settings)
+
+
+def test_skip_normalize_refuses_a_transcript_with_speaker_labels(w):
+    with pytest.raises(ValueError, match="has speaker labels"):
+        meeting_steps.skip_normalize(w.conn, w.root, w.fs, w.settings, w.meeting, None, WHEN)
+    assert meeting_clean.read_confirmed(w.root, w.meeting) is None
+    with pytest.raises(meeting_pack.PackError):
+        meeting_steps.skip_normalize(w.conn, w.root, w.fs, w.settings, w.meeting, "transcript-9.md", WHEN)
 
 
 # ---- Settle (release 5.290, stage H's part 2 of meeting processing, call H1) ----

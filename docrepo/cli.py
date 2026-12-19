@@ -540,8 +540,9 @@ def _within_ten(lines: list[str], next_line: str) -> list[str]:
 def _meeting_next(pack: Pack, settings: Settings) -> str:
     """The one next step for a meeting's run (release 5.283, decision 1371), from what's waiting: always the step that's
     needed, a command that checks before it acts rather than a check of its own, and a chat's prompt file
-    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered. Prepare for Copilot shows
-    these same words (release 5.287, ``meeting_prepare.next_step``). The workspace to open is the data root's
+    (``/meeting-extract T000123``) with its agent named for when prompt files aren't offered. Prepare's result holds
+    these same words (release 5.287, ``meeting_prepare.next_step``), which Process with Copilot shows as its own steps
+    since release 5.297. The workspace to open is the data root's
     ``DocRepo.code-workspace`` since release 5.288 (decision 1406), where every agent is, named by
     ``agent_files.workspace_file``."""
     from docrepo import agent_files, agent_pack, meeting_pack

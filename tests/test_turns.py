@@ -308,3 +308,62 @@ def test_turns_check_reads_bad_bytes_without_failing(tmp_path, capsys):
 def test_turns_check_says_when_it_cannot_read_the_file(tmp_path, capsys):
     assert cli.main(["turns-check", str(tmp_path / "missing.txt")]) == 1
     assert "Can't read" in capsys.readouterr().err
+
+
+# ---- a summary noticed (release 5.298; the design workspace's meeting-guide-plan.md, MG17) ----
+#: A made-up summary as a meeting tool's AI writes one: headings and their points, no one's turns.
+ZOOM_SUMMARY = """Quick recap
+
+The team went through the pump trip on line 2 and agreed on the seal kit.
+
+Next steps
+
+- Dana to send the seal findings by Friday.
+- Sam to pull the work order history for P-204A.
+- Isolate V-110 before the seal change.
+
+Summary
+
+Pump trip review
+- The trip came after the strainer clogged.
+- The seal kit ships Friday.
+"""
+
+
+def summary(text: str) -> bool:
+    return turns.looks_like_summary(text, turns.read(text))
+
+
+def test_a_summary_of_points_and_headings_reads_like_one():
+    assert turns.read(ZOOM_SUMMARY).format == "plain" and turns.read(ZOOM_SUMMARY).speakers == 0
+    assert summary(ZOOM_SUMMARY)
+    assert summary("Actions\n1. The seal kit ships Friday.\n2) Sam pulls the history.\nA line of prose after them, long enough.\n")
+    assert summary("## Decisions\n- The kit ships Friday, as agreed with the vendor.\n- Sam pulls the history today.\n")
+
+
+#: Texts that a looser reading took for summaries (a separate review of 5.298): made-up words, no one's labels.
+NAMES_OVER_TIMES = ("Dana Shore\n0:03\nMorning all, shall we start with the pump?\nSam Patel\n0:09\n"
+                    "The seal went on Tuesday and held overnight.\nDana Shore\n0:15\nGood, then the strainer next.\n")
+DICTATION = ("checked the pump this morning\nseal looks worn on the drive end\nSam to pull the work order history\n"
+             "Vendor says Friday for the kit\ncall back after lunch\n")
+SHORT_REPLIES = ("Did the seal hold overnight?\nYeah\nAnd the strainer was clean when you looked at it this morning?\n"
+                 "Right\nGood, then we can close it out on Friday.\nOkay\nThanks\n")
+DASHES = ("Did the seal hold overnight\n- Yeah it held\nAnd the strainer this morning\n- Clean when I looked\n"
+          "Then we can close it out\n- Okay\n- Did the vendor call back?\n- Not yet\n")
+
+
+def test_a_transcript_or_prose_doesnt_read_like_a_summary():
+    from pathlib import Path
+
+    debrief = (Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief" / "transcript.vtt").read_text(
+        encoding="utf-8")
+    for text in (debrief, TEAMS_VTT, ZOOM_VTT, LABELLED, LABELLED_TIMES, NAMED_TIME, BRACKETED, PLAIN, ""):
+        assert not summary(text), text[:30]
+    assert not summary("- a point\n- another\nSpeaker A: Morning all.\nSpeaker B: Morning.\nSpeaker A: Good.\n")  # labels
+    for text in (NAMES_OVER_TIMES, DICTATION, SHORT_REPLIES, DASHES):  # each read as plain, with no speakers
+        assert turns.read(text).speakers == 0 and not summary(text), text[:30]
+    assert not summary("Decisions\nActions\nRisks\nNotes\n")  # headings alone
+    assert not summary("- The kit ships Friday.\n- Sam pulls the history.\n- The vendor's report may slip.\n")  # points alone
+    assert not summary(ZOOM_SUMMARY + "0:01\n0:02\n0:03\n")  # many time stamps: a transcript, whatever else it holds
+    prose = "The seal was replaced on Tuesday, and the pump ran clean.\n\nWe're waiting on the vendor's report.\n"
+    assert not summary(prose)

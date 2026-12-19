@@ -368,6 +368,23 @@ def learn_index(conn: sqlite3.Connection, t_mail: int, index: str, same_conversa
     return bool(changed)
 
 
+def take_over(conn: sqlite3.Connection, t_mail: int, kind: str, opened: str, index: str, task: str | None = None) -> None:
+    """A T-mail DocRepo opened, taken over by Log progress logged on its own draft (release 5.296, the design workspace's
+    ``docs/mods/meeting-emails-plan.md``, RQ7: one email, one T-mail), in place of a second T-mail for the same email.
+    Its kind becomes ``kind`` (``progress``, which the table's check allows: no schema change) and its time ``opened``,
+    the log's, as the T-mail Log progress kept would have had them, so the update logged with it finds it and the watch
+    waits for its copy from then. It learns the draft's index when that's of its own conversation, or it had none
+    (``learn_index``). ``task``, when given, is the task it moves to, Log progress's on another task: its conversation
+    follows it there. The email a reply answers, its capture (none yet) and the waits that name it stay as they are."""
+    with transaction(conn):
+        learn_index(conn, t_mail, index, same_conversation=True)
+        if task is None:
+            conn.execute("UPDATE t_mails SET kind = ?, opened = ? WHERE id = ?", (kind, opened, t_mail))
+        else:
+            conn.execute("UPDATE t_mails SET kind = ?, opened = ?, task = ? WHERE id = ?", (kind, opened, task, t_mail))
+    log.info("T-mail %s taken over by Log progress, as %s%s", t_mail, kind, f", moved to {task}" if task else "")
+
+
 def reply_task(model: Model, capture: Capture, preferred: str | None = None) -> str | None:
     """The task a Reply all to one of a capture's emails is a T-mail of: ``preferred`` (the task whose page or Find files
     it was clicked on) when the capture belongs to it, else the first task it belongs to that's still there; None for an

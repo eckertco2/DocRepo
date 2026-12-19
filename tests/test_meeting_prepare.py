@@ -1,4 +1,4 @@
-"""Prepare for Copilot (release 5.287, stage I of meeting processing; the design workspace's
+"""Prepare (release 5.287, stage I of meeting processing, Process with Copilot's first step since release 5.297; the design workspace's
 ``docs/mods/meeting-prepare-plan.md``, decisions 1258 to 1261), without Qt: the transcripts to pick from, the tiers, the
 pack written as ``kb meeting`` writes it, the result's counts and next step, and Open in VS Code through ``opener``. The
 made-up debrief in ``tests/fixtures/meetings/debrief`` only; the opener faked, so nothing is started."""
@@ -12,8 +12,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
+import test_meeting_steps as steps
 
-from docrepo import agent_files, cli, db, meeting_check, meeting_clean, meeting_pack, opener, tasks, transcripts
+from docrepo import agent_files, cli, db, meeting_check, meeting_clean, meeting_guide, meeting_pack, meeting_record, opener, tagged, tasks, transcripts
 from docrepo.captures import read_content
 from docrepo.detail import PageState, Pages
 from docrepo import meeting_prepare as mp
@@ -233,16 +234,20 @@ def test_after_a_confirmation_the_next_step_never_undoes_the_pick(env, tmp_path)
 
 
 def test_a_normalize_file_for_the_transcript_picked_still_waits(env, tmp_path):
-    """The waiting file names the transcript read, with no confirmation kept: the next step is to confirm it, as before."""
+    """The waiting file names the transcript read, with no confirmation kept: the next step is to confirm it, in
+    ``kb meeting``'s words again since release 5.297 (the bar's went with it). One for another transcript still isn't
+    offered."""
     _, root, fs = env
     settings = Settings(me="P001", copilot_folder=str(tmp_path / "Copilot"))
     meeting = debrief(env)
     normalize_waits(settings, meeting)
     add_short(env, meeting)
     done = mp.prepare(root, settings, fs, meeting, None, "transcript.md", WHEN)
-    assert done.pack.normalize_waiting and "--confirm-as-proposed" in done.next_step
+    assert done.pack.normalize_waiting and done.next_step == cli._meeting_next(done.pack, settings)
+    assert "--confirm-as-proposed" in done.next_step
     other = mp.prepare(root, settings, fs, meeting, None, "transcript-2.md", WHEN)
     assert not other.pack.normalize_waiting and f"/meeting-normalize {meeting}" in other.next_step
+    assert "Confirm" not in other.next_step and other.next_step == cli._meeting_next(other.pack, settings)
 
 
 def test_notes_only_and_transcript_only(env):
@@ -268,7 +273,7 @@ def test_a_meeting_with_nothing_and_a_transcript_it_hasnt_got_are_refused(env):
 
 def test_only_a_meeting_has_the_link_and_is_prepared(sample_root):
     """Decision 1258, "nowhere else": the Summary section shows on any task with a summary or transcript (the sample's
-    T000001 has a summary), but Prepare for Copilot… only on a meeting's; and a task that isn't a meeting is refused."""
+    T000001 has a summary), but Process with Copilot… only on a meeting's; and a task that isn't a meeting is refused."""
     conn, root, fs = env = sample_root
     meeting = debrief(env)
     m = Model(conn)
@@ -276,7 +281,7 @@ def test_only_a_meeting_has_the_link_and_is_prepared(sample_root):
     shown = {tid for tid in m.tasks if "prepare:" in pages.task_parts(tid, PageState()).get("summary_summary", "")}
     assert not m.tasks["T000001"].meeting and "summary_summary" in pages.task_parts("T000001", PageState())
     assert meeting in shown and all(m.tasks[tid].meeting for tid in shown), shown
-    with pytest.raises(meeting_pack.PackError, match="^T000001 isn't a meeting: Prepare for Copilot is for a meeting's notes"):
+    with pytest.raises(meeting_pack.PackError, match="^T000001 isn't a meeting: Process with Copilot is for a meeting's notes"):
         mp.prepare(root, SETTINGS, fs, "T000001", None, None, WHEN)
     assert not (root / "System" / "Agent" / "meetings" / "T000001").exists()
 
@@ -302,6 +307,63 @@ def test_the_workspace_is_named_in_one_place(env, monkeypatch):
     done = mp.prepare(root, SETTINGS, fs, debrief(env), None, None, WHEN)
     monkeypatch.setattr(agent_files, "workspace_file", lambda data_root: data_root / "Elsewhere.code-workspace")
     assert f"open {root / 'Elsewhere.code-workspace'}," in mp.next_step(done.pack, SETTINGS)
+
+
+# ---- the next step on the meeting's bar (release 5.292, the small fixes, MG15) ----
+@pytest.fixture
+def world(data_root, fs, tmp_path):
+    """The made-up debrief as ``test_meeting_steps`` makes it (V-110 on the tag list), its agents' files dropped in a
+    made-up Copilot's folder."""
+    conn = db.connect(fs, data_root)
+    load_sample(conn)
+    folder = tmp_path / "Copilot"
+    folder.mkdir()
+    w = steps.World(conn, data_root, fs, folder)
+    tagged.add_label(conn, "V-110", steps.AT, "Isolation valve", aliases=["V110"])
+    w.meeting = steps.debrief(w)
+    yield w
+    conn.close()
+
+
+def test_whatever_waits_the_next_step_is_kb_meetings_own_line(world):
+    """Release 5.297 (the guide plan's 4a): the bar's words for a step waiting (5.292's ``ON_THE_BAR``) went with it, and
+    Prepare's next step is ``kb meeting``'s own line again, whatever waits: Process with Copilot shows its own steps."""
+    w = world
+    w.drop("normalize.json", steps.NORMALIZE)
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert done.next_step == (
+        f"Next: confirm meeting-normalize's file with kb meeting {w.meeting} --confirm-as-proposed, which checks it first.")
+    w.drop("record.md", steps.RECORD)
+    w.confirm()
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert done.next_step == f"Next: keep the record with meeting-keep {w.meeting}, which checks it first."
+    w.drop("normalize.json", "not json at all")
+    done = mp.prepare(w.root, w.settings, w.fs, w.meeting, None, None, WHEN)
+    assert done.next_step == cli._meeting_next(done.pack, w.settings) and "bar" not in done.next_step.split()
+    assert not hasattr(mp, "ON_THE_BAR") and not hasattr(mp, "NOTHING_WAITS") and not hasattr(mp, "waiting_step")
+
+
+def test_a_speaker_map_for_another_transcript_gives_the_transcript_reads_step_whatever_else_waits(env, tmp_path):
+    """A normalize file for the meeting's first transcript and a record waiting, the second transcript prepared: the step
+    is to normalize the one read, not Confirm (which would move the pack back) and not meeting-keep. Since release 5.297
+    Process with Copilot says so (``meeting_guide.progress``, its step 2's line); Prepare's next step is ``kb meeting``'s
+    line, as the command prints it."""
+    _, root, fs = env
+    settings = Settings(me="P001", copilot_folder=str(tmp_path / "Copilot"))
+    meeting = debrief(env)
+    normalize_waits(settings, meeting)
+    meeting_record.record_path(settings.copilot_folder, meeting).write_text(
+        steps.RECORD.replace(steps.MEETING, meeting), encoding="utf-8")
+    add_short(env, meeting)
+    done = mp.prepare(root, settings, fs, meeting, None, "transcript-2.md", WHEN)
+    assert not done.pack.normalize_waiting and done.pack.record_waiting
+    assert done.next_step == cli._meeting_next(done.pack, settings) and "Confirm" not in done.next_step
+    p = meeting_guide.progress(env[0], root, settings, Model(env[0]), meeting, TODAY)
+    assert p.current.kind == meeting_guide.NORMALIZE
+    # transcript-2.md has no speaker labels, so since release 5.298 (MG2) step 2 says there's no speaker map to make; one
+    # with labels gets the line naming the other transcript (test_meeting_guide's).
+    assert (p.current.title, p.current.line) == (meeting_guide.NO_SPEAKERS,
+                                                 "transcript-2.md has no speaker labels, so there's no one to map.")
 
 
 # ---- Open in VS Code ----

@@ -4,12 +4,13 @@ known by its draft (the design workspace's docs/mods/email-progress-plan.md, dec
 made up."""
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
-from docrepo import capacity, conversations, db, diagnose, msg, progress, sent_watch
+from docrepo import ask_update, capacity, conversations, db, detail, diagnose, msg, progress, reply_watch, sent_watch, waits
 from docrepo.config import Settings
 from docrepo.model import Model
 from docrepo.outlook import DraftState, OutlookError, SendSeen, SentCopy
@@ -871,3 +872,237 @@ def test_the_notices_words_for_an_email_sent_hours_ago(env):
     d, t = sent_watch.drafts(conn)[tid], t_mail(conn, tid)
     words = sent_watch.late_notice(Model(conn), t, d, AT + timedelta(hours=3))
     assert words.startswith("“RE: Seal delivery” was sent 3 hours ago")
+
+
+# ---- one email, one T-mail (release 5.296, the design workspace's docs/mods/meeting-emails-plan.md, RQ7) ----
+OPENED = AT - timedelta(minutes=10)  # the owner writes the email for a while, then logs it
+#: Each way DocRepo opens an email for the owner to send: New T-mail, Reply all and Ask for an update, with the index
+#: Outlook let DocRepo give it, or kept by its draft where Outlook's guard refused it (release 5.141).
+WAYS = ("new", "new by its draft", "reply", "ask", "ask by its draft")
+SUBJECTS = {"new": "Crane quote", "reply": "RE: Seal delivery", "ask": "Rigging plan: where does it stand?"}
+TO_MIKE = "Mike Ortiz <mike.ortiz@example.com>"
+
+
+def opened_by_docrepo(env, way: str) -> tuple[int, progress.Email, str]:
+    """A T-mail as ``ui.t_mails`` keeps it (``_kept`` for New T-mail and Reply all, ``ask_for_update`` for Ask for an
+    update, its wait too), and its draft as Log progress's hotkey then reads it (``ui.log_progress.email_of``): its
+    subject, the index Outlook holds for it, and its place. Returns the T-mail, the draft, and the index its sent copy
+    has: its own, or the new conversation's Outlook gives it when it's sent."""
+    conn = env[0]
+    kind, by_draft = way.split()[0], way.endswith("by its draft")
+    idx = "" if by_draft else index(replies=1) if kind == "reply" else index()
+    stamp = OPENED.strftime("%Y-%m-%d %H:%M:%S")
+    if kind == "ask":
+        tid = conversations.record_t_mail(conn, RIGGING, ask_update.KIND, stamp, idx, untagged=True)
+        assert ask_update.start_wait(conn, SETTINGS, RIGGING, tid, OPENED) is not None  # waiting on Mike (decision 593)
+    elif kind == "reply":
+        tid = conversations.record_t_mail(conn, RIGGING, "reply", stamp, idx, next(iter(Model(conn).captures)), 0)
+    else:
+        tid = conversations.record_t_mail(conn, RIGGING, "new", stamp, idx, untagged=by_draft)
+    assert tid is not None
+    if by_draft:
+        sent_watch.keep_draft(conn, tid, "D1", "S1")
+    return tid, progress.Email(SUBJECTS[kind], idx, "D1", "S1", to=TO_MIKE), idx or NEW
+
+
+def log_on(env, email: progress.Email, task: str = RIGGING, **more) -> progress.Logged:
+    """Log progress's Enter on the draft in front, from the hotkey: a line, In progress."""
+    conn, root, fs = env
+    return progress.log_progress(conn, root, fs, SETTINGS, task_id=task, line="Sent Mike the crane quote", on=[], follow_up=None, at=AT,
+                                 email=email, state=progress.IN_PROGRESS, **more)
+
+
+def new_rows(conn, before: set[int]) -> list:
+    return [t for t in Model(conn).t_mails if t.id not in before]
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_t_mail_sent_with_log_progress_is_captured_once_by_the_sweep(env, way):
+    """RQ7: DocRepo opened the email, the owner logged it with Log progress, which sent it, and one sweep finds its copy
+    in Sent Items. One T-mail, of kind ``progress``, and one capture of the email; its category set (release 5.237), its
+    replies watched for (5.251), and the History's mark beside the update (5.203). Before 5.296 Log progress kept a
+    second T-mail for the same draft, so the sweep captured a tagged email twice, and left one kept by its draft
+    waiting."""
+    conn = env[0]
+    before = {t.id for t in Model(conn).t_mails}
+    tid, email, sent_index = opened_by_docrepo(env, way)
+    done = log_on(env, email)
+    progress.sending(conn, done, email.subject, AT)  # Enter sends it (decision 590 A), its draft marked first (751)
+    out = FakeOutlook()
+    out.sent.append((SentCopy(sent_index, "E9", "S1", email.subject, AT + timedelta(minutes=1)), email.subject))
+    w, _, told = watcher(env, out, now=AT + timedelta(minutes=2))
+    w.ensure()  # joins Outlook and sweeps (decision 43)
+    w.sweep()
+    assert out.copied == ["E9"] and len(told) == 1 and told[0].task == RIGGING
+    assert [(t.id, t.kind, t.capture) for t in new_rows(conn, before)] == [(tid, "progress", told[0].capture)] and done.t_mail == tid
+    assert out.marked == 1 and conversations.key(sent_index) in reply_watch.conversations_on(conn)
+    m = Model(conn)
+    assert [t.id for t in detail.progress_mails(m, m.captures[done.capture])] == [tid]
+    assert sent_watch.waiting(m, AT + timedelta(minutes=2), sent_watch.drafts(conn)) == []
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_t_mail_sent_with_log_progress_is_captured_once_as_the_app_hears_it(env, way):
+    """RQ7, as the app runs it: the T-mail watched from when it was opened, its draft looked at; Log progress listening
+    first (release 5.237), then sending; Outlook's send and Sent Items' copy heard; the ticks after, a sweep among them.
+    Before 5.296 a tagged email was captured twice, and one kept by its draft never: both T-mails claimed its copy, so
+    the sweep left it alone."""
+    conn = env[0]
+    before = {t.id for t in Model(conn).t_mails}
+    tid, email, sent_index = opened_by_docrepo(env, way)
+    out = FakeOutlook()
+    out.drafts["D1"] = DraftState(False, email.subject, email.index)
+    w, clock, told = watcher(env, out, now=OPENED)
+    assert w.ensure()  # opened: watched at once (``t_mail_opened``)
+    clock["now"] = AT
+    done = log_on(env, email)
+    assert w.listen()  # listening first, so its own send is heard (decision 1043)
+    progress.sending(conn, done, email.subject, AT)
+    out.send_handler(SendSeen("D1", email.subject, email.index))  # Outlook's ItemSend, as it sends the draft
+    out.drafts.pop("D1")
+    out.send(sent_index, email.subject, "E9", AT + timedelta(minutes=1))  # filed in Sent Items: ItemAdd
+    for minutes in (2, 7, 13):
+        clock["now"] = AT + timedelta(minutes=minutes)
+        w.tick()
+    assert out.copied == ["E9"] and len(told) == 1 and w.unsure == []
+    assert [(t.id, t.kind, t.capture) for t in new_rows(conn, before)] == [(tid, "progress", told[0].capture)]
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_log_progress_on_another_task_moves_the_t_mail_there(env, way):
+    """RQ7, the review's first fault: logged on another task than the one DocRepo opened the email from, the T-mail that
+    is this draft (its whole index, or its kept draft) moves to the task picked, as kind ``progress``, and its copy is
+    captured once, there: the owner's choice of task wins. Before, a second T-mail was kept on the task picked, so a
+    tagged email was captured twice and one known by its draft never (two claims). An ask's wait stays on the first
+    task, open, naming the T-mail still."""
+    conn = env[0]
+    before = {t.id for t in Model(conn).t_mails}
+    tid, email, sent_index = opened_by_docrepo(env, way)
+    done = log_on(env, email, REACTOR)
+    assert done.t_mail == tid and (t_mail(conn, tid).kind, t_mail(conn, tid).task) == ("progress", REACTOR)
+    progress.sending(conn, done, email.subject, AT)
+    out = FakeOutlook()
+    out.sent.append((SentCopy(sent_index, "E9", "S1", email.subject, AT + timedelta(minutes=1)), email.subject))
+    w, _, told = watcher(env, out, now=AT + timedelta(minutes=2))
+    w.ensure()
+    w.sweep()
+    assert out.copied == ["E9"] and [x.task for x in told] == [REACTOR]
+    assert [(t.id, t.task, t.capture) for t in new_rows(conn, before)] == [(tid, REACTOR, told[0].capture)]
+    asked = waits.current(Model(conn), RIGGING)
+    assert (asked is not None and asked.t_mail == tid) == way.startswith("ask")
+
+
+def test_the_hotkey_finds_the_task_of_the_t_mail_that_is_this_draft(env):
+    """The review's first fault, the hotkey's end (``ui.log_progress.open_for``, its Qt test in test_log_progress_ui.py):
+    a draft whose conversation names no task takes the task of the waiting T-mail that is this draft, by its whole index
+    or its kept draft, before the current task; another draft, or the same EntryID in another store, finds none."""
+    conn = env[0]
+    tid, email, _ = opened_by_docrepo(env, "new by its draft")
+    m = Model(conn)
+    assert progress.task_for(m, email) == (None, "")
+    found = progress.draft_t_mail(conn, m, email, AT)
+    assert found is not None and (found.id, found.task) == (tid, RIGGING)
+    for entry, store in (("D8", "S1"), ("D1", "S2")):
+        assert progress.draft_t_mail(conn, m, progress.Email("Crane quote", "", entry, store), AT) is None
+    tagged, by_index, _ = opened_by_docrepo(env, "reply")
+    found = progress.draft_t_mail(conn, Model(conn), progress.Email(by_index.subject, by_index.index), AT)
+    assert found is not None and found.id == tagged
+
+
+def test_log_progress_on_another_task_takes_no_t_mail_that_isnt_this_draft(env):
+    """Nothing looser than the two tests: another task's T-mail in the same conversation, or with another draft (another
+    EntryID, or the same in another store), isn't taken; the email logged gets a T-mail of its own on the task picked."""
+    conn = env[0]
+    tagged, _, _ = opened_by_docrepo(env, "new")
+    done = log_on(env, progress.Email("RE: Crane quote", index(replies=1), "D7", "S1"), REACTOR)
+    assert done.t_mail not in (None, tagged) and (t_mail(conn, tagged).kind, t_mail(conn, tagged).task) == ("new", RIGGING)
+    drafted, _, _ = opened_by_docrepo(env, "ask by its draft")
+    for entry, store in (("D8", "S1"), ("D1", "S2")):
+        done = log_on(env, progress.Email("Rigging plan: where does it stand?", "", entry, store), REACTOR)
+        assert done.t_mail != drafted and (t_mail(conn, drafted).kind, t_mail(conn, drafted).task) == ("ask", RIGGING)
+
+
+def test_only_a_t_mail_still_waiting_for_its_copy_is_taken_over(env):
+    """One opened more than 14 days ago is no longer looked for, nor one already captured: Log progress keeps its own."""
+    conn = env[0]
+    old = conversations.record_t_mail(conn, RIGGING, "new", (AT - timedelta(days=15)).strftime("%Y-%m-%d %H:%M:%S"), index())
+    done = log_on(env, progress.Email("Crane quote", index(), "D1", "S1"))
+    assert done.t_mail != old and t_mail(conn, old).kind == "new"
+    captured = conversations.record_t_mail(conn, RIGGING, "new", OPENED.strftime("%Y-%m-%d %H:%M:%S"), index(OTHER))
+    conn.execute("UPDATE t_mails SET capture = ? WHERE id = ?", (next(iter(Model(conn).captures)), captured))
+    conn.commit()
+    done = log_on(env, progress.Email("Pump trial numbers", index(OTHER), "D2", "S1"))
+    assert done.t_mail != captured and t_mail(conn, captured).kind == "new"
+
+
+def test_the_t_mail_given_is_taken_over_only_when_it_may_be_this_draft(env):
+    """``t_mail`` names the T-mail a window opened the email as (RQ6's, later). The review's third fault: it was taken
+    whatever the draft said. Now only when it is this draft, or the draft's index is of its conversation, or it has
+    neither an index nor a kept draft; else the usual match, and failing that a T-mail of the email's own. On its own
+    task only."""
+    conn = env[0]
+    tid, _, _ = opened_by_docrepo(env, "new")
+    done = log_on(env, progress.Email("Crane quote", index(OTHER), "D7", "S1"), t_mail=tid)  # another conversation
+    assert done.t_mail not in (None, tid) and t_mail(conn, tid).kind == "new"
+    done = log_on(env, progress.Email("RE: Crane quote", index(replies=1), "D7", "S2"), t_mail=tid)  # its conversation
+    assert done.t_mail == tid and t_mail(conn, tid).kind == "progress"
+    bare = conversations.record_t_mail(conn, RIGGING, "new", OPENED.strftime("%Y-%m-%d %H:%M:%S"), "", untagged=True)
+    assert bare is not None  # neither an index nor a kept draft: the watch doesn't look for it yet
+    done = log_on(env, progress.Email("Pump trial numbers", "", "D9", "S1"), t_mail=bare)
+    assert done.t_mail == bare and sent_watch.drafts(conn)[bare].entry_id == "D9"
+    other, _, _ = opened_by_docrepo(env, "new by its draft")
+    done = log_on(env, progress.Email("Pump trial numbers", "", "D8", "S1"), t_mail=other)  # another draft
+    assert done.t_mail not in (None, other) and t_mail(conn, other).kind == "new"
+    done = log_on(env, progress.Email("Crane quote", "", "D1", "S1"), REACTOR, t_mail=other)  # this draft, another task
+    assert done.t_mail == other and t_mail(conn, other).task == REACTOR
+
+
+def test_a_failure_finding_the_t_mail_keeps_nothing_but_the_update(env, monkeypatch):
+    """The review's second fault: the lookup ran after the Update was kept but outside the all-or-nothing block, so a
+    busy database there said nothing was kept while the Update was, and the next Enter kept a second. Now it's inside:
+    ``NotAllKept`` names the Update, no T-mail changes, and the next Enter, given it, keeps no second Update."""
+    conn = env[0]
+    tid, email, _ = opened_by_docrepo(env, "new by its draft")
+    before, rows = updates_on(conn, RIGGING), {t.id for t in Model(conn).t_mails}
+    monkeypatch.setattr(progress, "t_mail_for", busy)
+    with pytest.raises(progress.NotAllKept) as e:
+        log_on(env, email)
+    assert str(e.value) == "The update was kept. The email wasn't kept with it: press Enter to try again."
+    assert updates_on(conn, RIGGING) == before + 1 and t_mail(conn, tid).kind == "new" and new_rows(conn, rows) == []
+    monkeypatch.undo()
+    done = log_on(env, email, kept=e.value.capture)
+    assert done.capture == e.value.capture and updates_on(conn, RIGGING) == before + 1 and done.t_mail == tid
+
+
+def test_a_failure_after_the_takeover_leaves_the_t_mail_as_it_was(env, monkeypatch):
+    """Taken over and moved inside the transaction, so a failure after it (here, keeping its draft) rolls it back: the
+    T-mail's kind, time, task and index as they were, its draft and its ask's wait too."""
+    conn = env[0]
+    tid, email, _ = opened_by_docrepo(env, "ask by its draft")
+    was, drafts_were = t_mail(conn, tid), sent_watch.drafts(conn)
+    monkeypatch.setattr(sent_watch, "keep_draft", busy)
+    with pytest.raises(progress.NotAllKept):
+        log_on(env, email, REACTOR)
+    assert t_mail(conn, tid) == was and sent_watch.drafts(conn) == drafts_were
+    asked = waits.current(Model(conn), RIGGING)
+    assert asked is not None and asked.t_mail == tid
+
+
+def updates_on(conn, task: str) -> int:
+    return sum(1 for c in Model(conn).captures.values() if c.task == task and "update" in c.types)
+
+
+def busy(*args, **kwargs):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_log_progress_twice_on_one_draft_keeps_one_t_mail(env):
+    """Logged, sent by the owner later rather than by DocRepo (Settings' Log progress sends off), then logged again on
+    the same draft: still one T-mail, with its draft."""
+    conn = env[0]
+    before = {t.id for t in Model(conn).t_mails}
+    email = progress.Email("Crane quote", "", "D1", "S1", to=TO_MIKE)
+    first = log_on(env, email)
+    again = log_on(env, email)
+    assert first.t_mail == again.t_mail and len(new_rows(conn, before)) == 1
+    assert sent_watch.drafts(conn)[first.t_mail] == sent_watch.Draft("D1", "S1", "Crane quote")
