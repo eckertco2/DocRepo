@@ -600,11 +600,15 @@ def _by_month(pages: Pages, here: list[str], ids: list[str], about: str | None =
     return [*out, ""] if out else []
 
 
-def project_meetings(pages: Pages, t: Task) -> str:
+def project_meetings(pages: Pages, t: Task, whole: bool = False) -> str:
     """``Tasks\\<ID>\\Project meetings.md``: every meeting of a project and its work once, the regular ones first, then the
-    rest by month of their day, newest first; then the projects inside, which have their own."""
+    rest by month of their day, newest first; then the projects inside, which have their own. With ``whole`` (release
+    5.295, a handover folder's Meetings.md, decision 1448) the meetings of everything under it, the projects inside too,
+    none named apart; these Pages then give the whole tree's wherever the task's meetings are asked for."""
     m = pages.m
     here = task_dir(t.id)
+    if whole:
+        index(pages).rows[t.id] = {r.meeting: r for r in meeting_rows.rows(m, t.id)}
     found = project_meeting_ids(pages, t.id)
     n = len(found)
     out = [f"# {t.title}: meetings", "", *head_lines(pages.generated, "Change the project in the browse tool."),
@@ -616,7 +620,7 @@ def project_meetings(pages: Pages, t: Task) -> str:
     if regular:
         out += ["## Regular meetings", "", *[line(pages, here, x, about=t.id) for x in regular], ""]
     out += _by_month(pages, here, [x for x in found if not m.task(x).recurrence], about=t.id)
-    inner = m.inner_projects(t.id)
+    inner = [] if whole else m.inner_projects(t.id)
     if inner:
         named = " · ".join(f"[{_text(m.task(x).title)}]({rel_link(here, [*task_dir(x), PROJECT_MEETINGS])})" for x in inner)
         out += [f"Projects inside have their own: {named}", ""]

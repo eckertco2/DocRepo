@@ -168,6 +168,9 @@ class WorkWindow(QWidget):
         self._undo: Callable[[], None] | None = None
         self.toast.undo.clicked.connect(self._undo_clicked)
         self.toast.closed.connect(lambda: setattr(self, "_undo", None))
+        #: The toast's second button's action, as the browse window's (release 5.295: Show in File Explorer).
+        self._extra: Callable[[], None] | None = None
+        self.toast.extra_clicked.connect(self._extra_clicked)
         self._closing = False
         self._palette: CommandPalette | None = None
         self._keys()
@@ -176,12 +179,25 @@ class WorkWindow(QWidget):
     def say(self, text: str, error: bool = False) -> None:
         """A message at the window's foot for a few seconds; an error stays until it's dismissed or the next thing is said."""
         self._undo = None
+        self._extra = None
         self.toast.say(text, error=error)
 
     def say_undo(self, text: str, undo: Callable[[], None]) -> None:
         """A message with Undo on it, for ten seconds."""
         self.toast.say(text, undo=True, ms=UNDO_MS)
         self._undo = undo
+
+    def say_two(self, text: str, undo: Callable[[], None] | None, extra: str, action: Callable[[], None]) -> None:
+        """A message with Undo (when ``undo``) and a second button, ``extra`` its words, for Undo's ten seconds, as the
+        browse window's ``say_two`` (release 5.295: a handover folder's Show in File Explorer)."""
+        self.toast.say(text, undo=undo is not None, ms=UNDO_MS, extra=extra)
+        self._undo = undo
+        self._extra = action
+
+    def _extra_clicked(self) -> None:
+        action, self._extra = self._extra, None
+        if action is not None:
+            action()
 
     def _undo_clicked(self) -> None:
         if self._undo is not None:

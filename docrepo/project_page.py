@@ -17,7 +17,7 @@ deleted. Section 9, Meetings, is decision 1188's (``meetings_section``).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -343,12 +343,14 @@ def _people(pages: Pages, t: Task, work: list[str]) -> list[str]:
     return [*out, ""]
 
 
-def page(pages: Pages, t: Task) -> str:
+def page(pages: Pages, t: Task, keep: Collection[str] | None = None) -> str:
     """``Tasks\\<ID>\\Project.md`` (decision 1182): its sections in order, those with nothing to show left out (Waiting,
-    Projects inside, Decisions, Meetings, Email conversations, People) or saying so."""
+    Projects inside, Decisions, Meetings, Email conversations, People) or saying so. With ``keep`` (release 5.295, a
+    handover folder's README, decision 1448) its work is only the tasks among those: a closed task left out of the folder
+    is left out of the page."""
     m = pages.m
     here = task_dir(t.id)
-    work = m.work_of(t.id)[1:]
+    work = [x for x in m.work_of(t.id)[1:] if keep is None or x in keep]
     ids = [t.id, *work]
     out = [f"# {t.title}: project page", "", *head_lines(pages.generated, "Change the project in the browse tool.")]
     out += _fields(pages, t, here, work, ids)                               # 1. the head

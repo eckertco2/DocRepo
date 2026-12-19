@@ -19,6 +19,7 @@ from docrepo.detail import SCOPE_NAMES
 from docrepo.links import is_folder, is_link
 from docrepo.schedule import is_open
 from docrepo.ui import conversation_page, decision_register, file_menu, t_mails, task_menus, tidy_follow_ups, tidy_notes
+from docrepo.ui import handover as handover_ui
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.icons import icon
@@ -156,6 +157,8 @@ class PageCommands:
         prompt = more.addMenu(icon("copy"), "Copy prompt")
         for i, st in enumerate(self._summary_types):
             prompt.addAction(st.name, lambda n=i: (self.summary_type.setCurrentIndex(n), self.copy_prompt(task_id)))
+        # A handover folder (release 5.295, decision 1447): the task and everything under it, as Markdown to hand over.
+        more.addAction(icon("file"), handover_ui.MENU, lambda: handover_ui.for_task(self, task_id))
         more.addAction(icon("templates"), "Save as template…", lambda: self.templates.save_as(task_id))
         more.addAction(icon("templates"), "Apply template…", lambda: self.templates.apply([task_id]))
         more.addAction("Export tree…", lambda: self.tree_files.export_task(task_id))
@@ -167,7 +170,7 @@ class PageCommands:
         if tidy_notes.has_typed_operators(m.pages.get(task_id, "")):  # lines older pages keep as typed (release 5.150)
             more.addAction(tidy_notes.NAME, lambda: tidy_notes.run(self, task_id))
         more.addAction(icon("folder"), "Open folder", lambda: self.reveal(self.ctx.data_root / "Tasks" / task_id))
-        b = self._action("", tip="More: New task under this one, Open agenda, Copy, Copy prompt, Save as template, Export tree and Open folder", menu=more,
+        b = self._action("", tip="More: New task under this one, Open agenda, Copy, Copy prompt, Handover folder, Save as template, Export tree and Open folder", menu=more,
                          icon_name="more")
         b.setAccessibleName("More")
         b.setProperty("flowEnd", True)  # at the row's end

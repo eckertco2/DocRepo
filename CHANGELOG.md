@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.295, waiting to be committed, merged and pushed (decision 1041): the handover folder (the design workspace's `docs/mods/reports-handover-plan.md`, decisions 1447 to 1450). No schema change (docs.db stays at 37), no new setting, no new package; one new term, **handover folder**; version 5.296, the higher number, on GitHub already.
+
+| Release | Date | What |
+|---|---|---|
+| 5.295 | 2026-12-18 | The handover folder (the design workspace's `docs/mods/reports-handover-plan.md`, section 4, decisions 1447 to 1450): **Handover folder…** on a task page's More (after Copy prompt) and the work window's More (after Edit task…) asks two things, **Include closed tasks** and **Include copies of saved files and emails**, both off, then **Make** writes `Exports\Handover\<title> <YYYY-MM-DD HHMM>\` in the data root, ` (2)` and on rather than ever into another: `README.md` (the task's project page, for any task, headed as the handover, with its task pages listed), `Decisions.md`, `Emails.md` (each conversation as its tree, each email's sender, time and own words), `Files.md` (each file ending with where it is: its path, its address, or Saved in DocRepo), `Meetings.md`, and `Tasks\<ID> <title>.md`, each task's page with its whole notes. Its links reach only the folder: anything else is its words, an address after them as code. With the copies ticked, `Files\` holds a copy of each saved file and `Emails\` each email's `.msg`, never a linked file's original and never over a file (the hard rules' copying, decision 1449). A toast says it's made, with **Show in File Explorer**. `docrepo/handover.py`, `docrepo/ui/handover.py`. |
+
 ## Eighth train of 2026-12-18
 
 Release 5.292 alone, pushed to GitHub on Friday 2026-12-18 at the owner's word ("Yes, ship 5.292", relayed by Remote sessions setup), after the seventh train of 2026-12-18 (5.296): the small fixes to meeting processing's bar, the first release of the meeting guide plan. No schema change (docs.db stays at 37), no new setting, no new package, no new term; version 5.296, the higher number, on GitHub first.

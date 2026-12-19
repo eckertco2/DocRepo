@@ -264,7 +264,7 @@ class Workspace(QWidget):
         more = QToolButton(objectName="iconOnly")
         more.setIcon(icon("more"))
         more.setAccessibleName("More")
-        more.setToolTip("More: the task page, Edit task, Add to and its folder")
+        more.setToolTip("More: the task page, Edit task, a handover folder, Add to and its folder")
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._more = QMenu(more)
         self._more.aboutToShow.connect(self._fill_more)
@@ -1416,6 +1416,7 @@ class Workspace(QWidget):
         self._held_menu = menu
 
     def _fill_more(self) -> None:
+        from docrepo.ui import handover as handover_ui
         from docrepo.ui import task_menus
 
         b = self.browse
@@ -1423,6 +1424,8 @@ class Workspace(QWidget):
         menu.clear()
         menu.addAction(icon("open"), "Task page", self.to_task_page)
         menu.addAction(icon("edit"), "Edit task…\tE", lambda: b.edit_task(self.acting, parent=self.host.top()))
+        # A handover folder (release 5.295, decision 1447), said on this window's line.
+        menu.addAction(icon("file"), handover_ui.MENU, lambda: handover_ui.for_task(b, self.acting, parent=self.host.top()))
         menu.addMenu(task_menus.add_to_menu(b, self.acting, menu))
         menu.addAction(icon("folder"), "Open folder", lambda: b.reveal(b.ctx.data_root / "Tasks" / self.acting))
 

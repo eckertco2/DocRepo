@@ -212,7 +212,9 @@ class Pages:
         extra = [kind, *([("Archived", t.closed or "Yes")] if t.state == "Closed" else [])]
         return [kept[0], *extra, *kept[1:]]
 
-    def task_page(self, t: Task) -> str:
+    def task_page(self, t: Task, whole: bool = False) -> str:
+        """A task's Task.md. With ``whole`` (release 5.295, a handover folder's task pages, decision 1448) its notes and
+        captures are all on it, never by month."""
         here = task_dir(t.id)
 
         def link(task_id: str) -> str:
@@ -300,7 +302,7 @@ class Pages:
         on_page = notes_page.on_page(self.m, t.id, page)
         entries = self.m.raw_log_of(t.id)
         raw = [self._raw_line(here, e, on_page) for e in reversed(entries)]
-        long = notes_months.build(self, t, page, entries, on_page) if notes_months.is_long(notes, len(raw)) else None
+        long = notes_months.build(self, t, page, entries, on_page) if not whole and notes_months.is_long(notes, len(raw)) else None
         self._long = (t.id, long)
         out += ["## Notes", "", *(long.head if long else notes or ["_No notes yet._"]), ""]
         kids = self.m.children_of(t.id)
