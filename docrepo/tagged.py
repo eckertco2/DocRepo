@@ -40,6 +40,7 @@ import logging
 import re
 import sqlite3
 import uuid
+import weakref
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -467,6 +468,8 @@ class _Kept:
         self.patterns, self.never = list(patterns), list(never)
         self._finder: Finder | None = None
         self.made: dict[str, object] = {}  # what's worked out once per version, such as the tagged labels page's body (release 5.153)
+        self.conn: sqlite3.Connection | None = None  # with no version's token, where it was read from, and that connection's
+        self.state: tuple[int, int] | None = None  # state then (``_read_unversioned``, release 5.305)
 
     def finder(self) -> Finder:
         if self._finder is None:
@@ -475,6 +478,31 @@ class _Kept:
 
 
 _kept: dict[str, _Kept] = {}
+#: The glossary last read with no version's token (labels written without ``glossary_changed``: a data root's made-up
+#: sample, or one from before the token), while anything still holds it, with the connection it was read from and that
+#: connection's state then (release 5.305).
+_unversioned: list[weakref.ref[_Kept] | None] = [None]
+
+
+def _state_of(conn: sqlite3.Connection) -> tuple[int, int]:
+    """What says nothing was written: this connection's changes, and others' commits since."""
+    return conn.total_changes, conn.execute("PRAGMA data_version").fetchone()[0]
+
+
+def _read_unversioned(conn: sqlite3.Connection) -> _Kept:
+    """The glossary with no version's token, read once while nothing is written (release 5.305): a page's save read it,
+    and built its Finder, twice, for the Model's tagged labels and the search index's. Kept only as long as something
+    holds it (a Model's tagged labels), on the same connection, with neither its writes nor another's commits since; read
+    outside a transaction, so a rollback can't take back what it read."""
+    ref = _unversioned[0]
+    kept = ref() if ref is not None else None
+    if kept is not None and kept.conn is conn and kept.state == _state_of(conn):
+        return kept
+    kept = _Kept(read_labels(conn), *patterns_state(conn))
+    if not conn.in_transaction:
+        kept.conn, kept.state = conn, _state_of(conn)
+        _unversioned[0] = weakref.ref(kept)
+    return kept
 
 
 def _glossary(conn: sqlite3.Connection) -> _Kept:
@@ -482,7 +510,7 @@ def _glossary(conn: sqlite3.Connection) -> _Kept:
     (``glossary_changed``)."""
     token = get_state(conn, VERSION_KEY)
     if token is None:
-        return _Kept(read_labels(conn), *patterns_state(conn))
+        return _read_unversioned(conn)
     kept = _kept.get(token)
     if kept is None:
         if len(_kept) > 4:
@@ -1064,6 +1092,19 @@ def uses_of(model: Model, label: Label) -> list[Use]:
     return out
 
 
+def held_documents(model: Model) -> dict[str, list[str]]:
+    """Each task's documents, those it holds (``Model.document_holders``), in the Model's order of documents: one pass over
+    them, built once per Model (release 5.305), rather than a pass for each task's page. Don't change what it returns."""
+    def build() -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for d in model.documents:
+            for t in model.document_holders(d):
+                out.setdefault(t, []).append(d)
+        return out
+
+    return model.memo("tagged.held_documents", build)
+
+
 def task_tags(model: Model, task_id: str) -> list[tuple[Label, int]]:
     """A task's tagged labels (decision 367): from its own fields, its notes page, its captures and their documents, and
     the documents it holds, each item counted once. Each label with how often it's mentioned, the most first. Only those
@@ -1078,7 +1119,7 @@ def task_tags(model: Model, task_id: str) -> list[tuple[Label, int]]:
     for c in model.notes_of(task_id):
         items.append(("capture", c.id))
         items += [("document", d) for d in c.document_ids]
-    items += [("document", d) for d in model.documents if task_id in model.document_holders(d)]
+    items += [("document", d) for d in held_documents(model).get(task_id, ())]
     items = list(dict.fromkeys(items))  # each item counted once
     tg.read_items(items)
     for kind, item_id in items:
@@ -1246,3 +1287,18 @@ def try_everything(conn: sqlite3.Connection, model: Model, patterns: Iterable[ma
     for _, text in task_texts(conn):
         items += bool(note(f.find_all(text)))
     return sorted(out.values(), key=lambda t: (-t.items, natural(t.label))), items
+
+
+def edit_label_unmatched(conn: sqlite3.Connection, label_id: int, description: str, aliases: Iterable[str]) -> None:
+    """``edit_label`` without its matching everything again (release 5.308, settling a meeting, decision 1491): for a change that edits
+    several labels and then calls ``rematch`` once, which is what each ``edit_label`` would have left. The same checks;
+    ``TaggedError`` names what's wrong, and nothing is changed."""
+    aliases = list(dict.fromkeys(a.strip() for a in aliases if a.strip()))
+    problems = check_aliases(read_labels(conn), label_id, aliases)
+    if problems:
+        raise TaggedError(" ".join(problems))
+    with transaction(conn):
+        conn.execute("UPDATE tagged_labels SET description = ? WHERE id = ?", (description.strip(), label_id))
+        conn.execute("DELETE FROM tagged_aliases WHERE label = ?", (label_id,))
+        conn.executemany("INSERT INTO tagged_aliases (label, alias, pos) VALUES (?, ?, ?)", [(label_id, a, i) for i, a in enumerate(aliases)])
+        glossary_changed(conn)

@@ -477,13 +477,15 @@ def test_records_are_files_and_emails_each_once(app):
 
 
 def test_a_file_on_two_top_level_tasks_is_one_row(app, monkeypatch):
-    m = app.ctx.model()
+    from docrepo.model import Model
+
+    m = Model(app.ctx.conn)  # one of its own: File search's records are kept with their Model (release 5.309)
     tops = m.top_level()
     real = overview.build
 
-    def twice(model, root, task, texts):
-        records = real(model, root, task, texts)
-        return records if records else real(model, root, tops[0].id, texts)
+    def twice(model, root, task, texts, **kw):
+        records = real(model, root, task, texts, **kw)
+        return records if records else real(model, root, tops[0].id, texts, **kw)
 
     monkeypatch.setattr(overview, "build", twice)
     records = file_search.records(app.ctx.conn, m, app.ctx.data_root)

@@ -108,6 +108,11 @@ def _replace(source: PathLike, target: PathLike) -> None:
     _patiently(os.replace, source, target)
 
 
+def _append(target: Path, text: str) -> None:
+    with open(target, "a", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
 class SafeFS:
     """Writes files, but only inside the allowed roots."""
 
@@ -125,6 +130,10 @@ class SafeFS:
         for r in self._replace_roots:
             if not any(_is_within(Path(os.path.realpath(r)), Path(os.path.realpath(a))) for a in self._roots):
                 raise ValueError(f"{r} can't be a replace root: it isn't inside an allowed folder.")
+        # Release 5.305: each allowed root's real location, once it's there (resolved again on every write until then), and
+        # the folders this SafeFS has made or found already, so a write doesn't resolve and make them again each time.
+        self._real: list[Path | None] = [None] * len(self._roots)
+        self._folders: set[str] = set()
 
     @property
     def roots(self) -> tuple[Path, ...]:
@@ -142,10 +151,49 @@ class SafeFS:
         if problem:
             self._refuse(raw, problem)
         real = Path(os.path.realpath(raw))
-        roots = [Path(os.path.realpath(r)) for r in self._roots]
-        if not any(_is_within(real, root) for root in roots):
+        if not any(_is_within(real, root) for root in self._real_roots()):
             self._refuse(raw, "it's outside DocRepo's folders")
         return real
+
+    def _real_roots(self) -> list[Path]:
+        """The allowed roots' real locations (release 5.305): each resolved once it's there, as its real location can't
+        change after unless a junction or link above it is changed while DocRepo runs; one that isn't there yet is resolved
+        again each time, until it is."""
+        out = []
+        for i, root in enumerate(self._roots):
+            real = self._real[i]
+            if real is None:
+                real = Path(os.path.realpath(root))
+                if os.path.isdir(real):
+                    self._real[i] = real
+            out.append(real)
+        return out
+
+    def _folder_for(self, target: Path) -> Path:
+        """The folder of a path ``checked_path`` returned, checked as ``makedirs`` checks it and made when it isn't there
+        (release 5.305). ``target`` is a real location already, so its folder is too, and isn't resolved again; a folder this
+        SafeFS made or found before isn't made again (``_lost`` forgets one that's gone since)."""
+        folder = target.parent
+        raw = os.fspath(folder)
+        problem = path_problem(raw)
+        if problem:
+            self._refuse(raw, problem)
+        if not any(_is_within(folder, root) for root in self._real_roots()):
+            self._refuse(raw, "it's outside DocRepo's folders")
+        key = os.path.normcase(raw)
+        if key not in self._folders:
+            folder.mkdir(parents=True, exist_ok=True)
+            self._folders.add(key)
+        return folder
+
+    def _lost(self, target: Path) -> bool:
+        """After a write found no folder: forget it if it's gone (taken away outside DocRepo), so it's made again. True
+        when it was forgotten, and the write may be tried once more."""
+        folder = target.parent
+        if folder.is_dir():
+            return False
+        self._folders.discard(os.path.normcase(os.fspath(folder)))
+        return True
 
     def makedirs(self, path: PathLike) -> Path:
         """Create a folder, and any missing parents, inside the allowed roots."""
@@ -162,8 +210,7 @@ class SafeFS:
         target = self.checked_path(path)
         if target.suffix.lower() not in TEXT_SUFFIXES:
             self._refuse(os.fspath(path), f"DocRepo doesn't write {target.suffix or 'extensionless'} files")
-        self.makedirs(target.parent)
-        fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+        fd, tmp = self._temporary(target)
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
@@ -180,10 +227,26 @@ class SafeFS:
         target = self.checked_path(path)
         if target.suffix.lower() not in TEXT_SUFFIXES:
             self._refuse(os.fspath(path), f"DocRepo doesn't write {target.suffix or 'extensionless'} files")
-        self.makedirs(target.parent)
-        with open(target, "a", encoding="utf-8", newline="") as f:
-            f.write(text)
+        self._folder_for(target)
+        try:
+            _append(target, text)
+        except FileNotFoundError:
+            if not self._lost(target):
+                raise
+            self._folder_for(target)
+            _append(target, text)
         return target
+
+    def _temporary(self, target: Path) -> tuple[int, str]:
+        """A new temporary file beside ``target``, its folder made when it isn't there (``_folder_for``)."""
+        self._folder_for(target)
+        try:
+            return tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+        except FileNotFoundError:
+            if not self._lost(target):
+                raise
+            self._folder_for(target)
+            return tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
 
     def write_picture(self, path: PathLike, data: bytes) -> Path:
         """Write a picture the owner pasted, as a PNG file (release 5.27, the notes page plan's decision 127): the one
@@ -205,8 +268,7 @@ class SafeFS:
         """Write bytes to a new file at an already checked path, through a temporary file; refuses one that exists."""
         if target.exists():
             raise FileExistsError(f"{target} already exists.")
-        self.makedirs(target.parent)
-        fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+        fd, tmp = self._temporary(target)
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)

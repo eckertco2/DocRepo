@@ -67,6 +67,57 @@ def item_task(c: Capture) -> str | None:
     return c.created_task if c.item == "task" else c.task
 
 
+@dataclass(frozen=True)
+class _Index:
+    """What ``rows`` reads of every meeting, by the task it's about, worked out once per Model (release 5.305) rather than
+    in a pass over every capture and page for each task's page. Each entry starts with its place in that pass, so a task's
+    entries, gathered from several tasks, are put back in the pass's order.
+
+    - ``items``: by the task an item is about, (place, meeting, task, kind, capture) for each item a meeting's notes made;
+    - ``moved``: by the task lines were moved to, (place, meeting, task, lines) for each pointer line on a meeting's page;
+    - ``notes``: by meeting, its notes captures, in the Model's order of captures."""
+
+    items: dict[str, list[tuple[int, str, str, str, str]]]
+    moved: dict[str, list[tuple[int, str, str, int]]]
+    notes: dict[str, list[str]]
+
+
+def _index(model: Model) -> _Index:
+    def build() -> _Index:
+        items: dict[str, list[tuple[int, str, str, str, str]]] = {}
+        notes: dict[str, list[str]] = {}
+        for n, c in enumerate(model.captures.values()):
+            if c.discarded:
+                continue
+            if c.item == "notes" and c.task:
+                notes.setdefault(c.task, []).append(c.id)
+            if not c.from_notes or c.item not in ("task", "note", "update", "decision"):
+                continue
+            target = item_task(c)
+            if target is None:
+                continue
+            meeting = meeting_of(model, c.from_notes)
+            if meeting is None or (target == meeting and c.item == "task"):
+                continue
+            items.setdefault(target, []).append((n, meeting, target, "made" if c.item == "task" else c.item, c.id))
+        moved: dict[str, list[tuple[int, str, str, int]]] = {}
+        n = 0
+        for meeting, body in model.pages.items():
+            t = model.tasks.get(meeting)
+            if t is None or not t.meeting or t.discarded:
+                continue
+            for x in notes_page.lines_of(body):
+                pair = notes_page.pair_of(x.ref) if x.kind == "pointer" else None
+                if pair and pair[1].startswith("M"):
+                    span = notes_page.moved_block(model.pages.get(pair[0], ""), pair[1])
+                    lines = model.pages.get(pair[0], "").split("\n")[span[0] + 1:span[1]] if span else []
+                    moved.setdefault(pair[0], []).append((n, meeting, pair[0], sum(1 for y in lines if y.strip())))
+                    n += 1
+        return _Index(items, moved, notes)
+
+    return model.memo("meeting_rows.index", build)
+
+
 def rows(model: Model, task_id: str, stop_at_projects: bool = False) -> list[MeetingRow]:
     """The task's meetings (decision 607), the newest first. With ``stop_at_projects`` (release 5.222, the design
     workspace's docs/mods/project-plan.md, decision 986) over its work: a project below it and what's under it left out."""
@@ -82,30 +133,18 @@ def rows(model: Model, task_id: str, stop_at_projects: bool = False) -> list[Mee
     for x in scope:
         if x != task_id and model.tasks[x].meeting:
             row(x).under = True
-    for c in model.captures.values():
-        if c.discarded or not c.from_notes or c.item not in ("task", "note", "update", "decision"):
-            continue
-        target = item_task(c)
-        if target not in in_scope:
-            continue
-        meeting = meeting_of(model, c.from_notes)
-        if meeting is None or meeting == task_id or (target == meeting and c.item == "task"):
-            continue
-        row(meeting).touches.append(Touch(target, "made" if c.item == "task" else c.item, c.id))
-    # Lines moved from a meeting's page to a task in view (release 5.143, decision 613), by its pointer lines.
-    for meeting, body in model.pages.items():
-        t = model.tasks.get(meeting)
-        if t is None or not t.meeting or t.discarded or meeting == task_id:
-            continue
-        for x in notes_page.lines_of(body):
-            pair = notes_page.pair_of(x.ref) if x.kind == "pointer" else None
-            if pair and pair[0] in in_scope and pair[1].startswith("M"):
-                span = notes_page.moved_block(model.pages.get(pair[0], ""), pair[1])
-                lines = model.pages.get(pair[0], "").split("\n")[span[0] + 1:span[1]] if span else []
-                row(meeting).touches.append(Touch(pair[0], "moved", "", sum(1 for y in lines if y.strip())))
-    for c in model.captures.values():  # each meeting's notes, for its day and its unfolded lines
-        if c.item == "notes" and not c.discarded and c.task in found:
-            found[c.task].notes.append(c.id)
+    ix = _index(model)
+    # The items meetings' notes made on a task in view, in the Model's order of captures.
+    for _, meeting, target, kind, capture in sorted(e for x in in_scope for e in ix.items.get(x, ())):
+        if meeting != task_id:
+            row(meeting).touches.append(Touch(target, kind, capture))
+    # Lines moved from a meeting's page to a task in view (release 5.143, decision 613), by its pointer lines, in the
+    # Model's order of pages and each page's order of lines.
+    for _, meeting, target, n in sorted(e for x in in_scope for e in ix.moved.get(x, ())):
+        if meeting != task_id:
+            row(meeting).touches.append(Touch(target, "moved", "", n))
+    for meeting, r in found.items():  # each meeting's notes, for its day and its unfolded lines
+        r.notes.extend(ix.notes.get(meeting, ()))
     for r in found.values():
         r.notes.sort(key=lambda n: model.captures[n].saved)
         t = model.tasks[r.meeting]

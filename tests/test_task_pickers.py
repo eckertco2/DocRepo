@@ -486,3 +486,27 @@ def test_the_agenda_picker_finds_tasks_as_the_hash_list_does(env):
     assert [o.label for o in capture._agenda_options("plan rigging", [])] == ["Rigging plan"]
     assert "Book the alignment contractor" in [o.label for o in capture._agenda_options("installation book", [])]
     assert "Tyler Nguyen" in [o.label for o in capture._agenda_options("yler", [])]  # a person by any part of a name, as before
+
+
+def test_a_picker_reads_its_model_as_it_opens_and_lets_it_go_as_it_hides(env):
+    """Release 5.309 (decision 1492): making a picker reads nothing; opening it reads the Model, the same one while it's
+    open whatever changes; hidden, it holds none, so no old Model waits with it; opened again, it reads it again."""
+    ctx, capture, browse = env
+    asked: list = []
+
+    def model_fn():
+        asked.append(1)
+        return ctx.model()
+
+    p = TaskPicker(browse, model_fn)
+    assert asked == [] and p._model is None
+    p.popup(QPoint(100, 100))
+    first = p.model
+    assert asked == [1] and first is ctx.model()
+    ctx.conn.execute("UPDATE tasks SET title = title WHERE id = ?", (REACTOR,))  # docs.db changed under the open list
+    assert p.model is first and asked == [1]
+    p.close()
+    assert p._model is None
+    p.popup(QPoint(100, 100))
+    assert asked == [1, 1] and p.model is ctx.model() and p.model is not first
+    p.close()

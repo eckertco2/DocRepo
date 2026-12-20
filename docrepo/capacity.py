@@ -74,10 +74,16 @@ def rebuild_task(conn: sqlite3.Connection, task_id: str, today: date, settings: 
 def rebuild_all(conn: sqlite3.Connection, today: date, settings: Settings) -> int:
     """Rebuild the whole calendar from the task fields. Returns the number of rows."""
     count = 0
+    tasks = load_tasks(conn)  # one read of every task, not one whole read of four tables per task (release 5.304)
     with transaction(conn):
         conn.execute("DELETE FROM work_calendar")
-        for task_id in [r[0] for r in conn.execute("SELECT id FROM tasks ORDER BY id")]:
-            count += rebuild_task(conn, task_id, today, settings)
+        for task_id, task in tasks.items():  # in ID order, as the rows were written before
+            rows = task_rows(task, today, settings)
+            conn.executemany(
+                "INSERT INTO work_calendar (person, date, task, hours) VALUES (?, ?, ?, ?)",
+                [(p, d.isoformat(), task_id, h) for (p, d), h in sorted(rows.items())],
+            )
+            count += len(rows)
     return count
 
 

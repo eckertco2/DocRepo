@@ -629,7 +629,8 @@ def _file_spelling(conn: sqlite3.Connection, persons: dict[str, Person], meeting
         row_term = lb.label
         if place.new:
             try:
-                tagged.edit_label(conn, lb.id, lb.description, [*lb.aliases, *place.new])
+                # matched again once, after every spelling (release 5.308, F7): ``settle`` calls ``tagged.rematch``
+                tagged.edit_label_unmatched(conn, lb.id, lb.description, [*lb.aliases, *place.new])
                 made.update(label=lb.label, aliases=place.new)
             except tagged.TaggedError as e:
                 problems.append(f"{r.p.id}: {e}")
@@ -803,6 +804,8 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
                 made[r.p.id], entry = _file_spelling(conn, persons, meeting_id, r, out.problems)
                 if entry is not None:
                     rows_words.append((r.p.id, entry))
+        if any("label" in made[r.p.id] for r in rows if r.p.kind == "spelling"):
+            tagged.rematch(conn)  # once for every tag's new aliases, as each edit_label did after its own (F7)
         kept = records_of(before, meeting_id)
         target = next((d for d in reversed(kept) if d.description == RECORD_DESCRIPTION), None)
         done.record = target.id if target else (kept[-1].id if kept else None)
@@ -815,11 +818,19 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
         set_state(conn, SETTLED_KEY + key, stamp(at))
         search.index_pages(conn, [t for t, _ in done.follow_ups])
     # then what writes files, each on its own: one that can't be written is a problem said, and what's made stays made
-    for r in rows:
-        if r.p.kind == "decision":
-            source = _source_line(meeting.title, meeting_id, at, r.p.cites)
-            draft = save.CaptureDraft(content=f"**decision, {_inert(r.words)}\n- {_inert(source)}", task=meeting_id,
-                                      types={"note"})
+    decided = [(r, save.CaptureDraft(content=f"**decision, {_inert(r.words)}\n- "
+                                             f"{_inert(_source_line(meeting.title, meeting_id, at, r.p.cites))}",
+                                     task=meeting_id, types={"note"})) for r in rows if r.p.kind == "decision"]
+    # all at once, as Save would make each in turn (release 5.308, decision 1491, F5): one whole read of docs.db for them all, not six
+    at_once = _decisions_at_once(conn, data_root, fs, settings, meeting_id, [d for _, d in decided], at) if decided else None
+    read_after = at_once[1] if at_once is not None else None
+    if at_once is not None:
+        for (r, _), (cid, problems) in zip(decided, at_once[0], strict=True):
+            out.problems += problems
+            done.decisions.append(cid)
+            made[r.p.id] = {"capture": cid}
+    else:  # one Save at a time, each on its own, as before (none to make, too)
+        for r, draft in decided:
             try:
                 saved = save.save_capture(conn, data_root, fs, settings, draft, at)
             except (save.SaveError, OSError) as e:
@@ -832,7 +843,7 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             made[r.p.id] = {"capture": cid}
     if follow_text:  # their capture.md files, then the index, once for them all; their pages are their blocks (H3)
         try:
-            m = Model(conn)
+            m = read_after or Model(conn)  # the decisions' read holds them (F5); their capture.md reads no page
             for cid, body in follow_text:
                 fs.makedirs(captures.capture_folder(data_root, cid, m.captures[cid].saved))
                 captures.write_capture_md(fs, data_root, m, cid, body)
@@ -891,6 +902,75 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     return out
 
 
+def _decisions_at_once(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str,
+                       drafts: Sequence[save.CaptureDraft], at: datetime) -> tuple[list[tuple[str, list[str]]], Model] | None:
+    """Settle's decisions (release 5.308, decision 1491, F5 (b)), each a note on the meeting's page with its ``**decision,`` item, made
+    exactly as ``save.save_capture`` makes one, in turn, but in one transaction over one read of docs.db before the
+    records and one after, rather than a whole Save each (6 to 9 s on a large data root). Each draft's decision capture
+    and its problems, in order; ``capture.md`` written before the commit, as Save writes it, and the meeting's page and
+    the search index once. None, with nothing made, when one can't be made so (a draft Save would read otherwise, or any
+    failure): the caller then saves them one at a time, each failure its own, as before. The pages are left to the
+    caller's one write. With them, the read made after the records, which holds every capture and task as they are now
+    (only the pages it changed are newer)."""
+    from docrepo import items, page_lines
+
+    if any(d.formatted or d.files or d.meeting or d.chain or d.types != {"note"} or not d.words() or not d.task for d in drafts):
+        return None  # not the page note Save would make of it
+    try:
+        with transaction(conn):
+            first = Model(conn)
+            names, labels = save.item_names(first, settings, {}), save._parse_labels(first)
+            day, when = at.date().isoformat(), stamp(at)
+            made: list[tuple[str, str, items.Reading, set[str], dict[str, str], list[tuple[str, str, bool]]]] = []
+
+            def person(w: Any) -> str:  # as Save's, for a page note (no capture of its own)
+                if w.id:
+                    return w.id
+                note = f"Added on {day} in the capture window. Aliases and hours aren't set yet."
+                return people.find_or_add(conn, w.name, note)[0]
+
+            for draft in drafts:
+                words = draft.words()
+                reading = items.read(draft.lines(), names, at.date(), labels=labels, events=settings.event_words, home=True,
+                                     new_task=False, overrides=draft.item_overrides, own=draft.own_task())
+                used: set[str] = set()
+                item_made: dict[str, str] = {}
+                files, _, _ = save._save_items(conn, settings, reading, names, words, False, "Capture window", None, str(draft.task),
+                                               when, at, person, home_is_new=False, on_agendas=[], follow_home=None,
+                                               used=used, made_tasks=item_made)
+                made.append((str(draft.task), words, reading, used, item_made, files))
+            model = Model(conn)
+            for _, _, _, _, _, files in made:  # capture.md before the commit, as Save writes it
+                for cid, block, block_formatted in files:
+                    fs.makedirs(captures.capture_folder(data_root, cid, model.captures[cid].saved))
+                    captures.write_capture_md(fs, data_root, model, cid, items.store(block, names, block_formatted))
+            model, stories = edits.stories_for(conn, data_root, at, model=model, settings=settings)
+            changed: list[str] = []
+            out: list[tuple[str, list[str]]] = []
+            for task_id, words, reading, used, item_made, files in made:  # each note, then its items' blocks (edits.add_note, add_to_pages)
+                rewrite = page_lines.said_rewrite(page_lines.Said(reading, names, used, item_made, at.date(), False), task_id, model)
+                lines = notes_page.note_markup(items.store(words, names, False), False, own=task_id, rewrite=rewrite)
+                tasks_made = [(model.captures[cid].created_task, items.store(text, names, f), f) for cid, text, f in files
+                              if cid in model.captures and model.captures[cid].created_task]
+                if tasks_made and lines:
+                    lines = notes_page.task_lines(lines, [(x[0], notes_page.note_markup(x[1], x[2], "", task_id)) for x in tasks_made],
+                                                  model, at.date())
+                if lines:
+                    page, _ = notes_page.place_note(notes_page.get(conn, task_id), lines, at.date())
+                    notes_page.put(conn, task_id, page, at, by_owner=True)
+                    changed.append(task_id)
+                for cid, _, _ in files:
+                    changed += notes_page.add_capture(conn, model, stories, cid, at, None, None)
+                out.append((files[0][0] if files else "", []))
+            changed = list(dict.fromkeys(changed))  # indexed from the read above, with these pages as they are now
+            search.index_pages(conn, changed, edits.model_after(model, conn, pages={x: notes_page.get(conn, x) for x in changed}, at=at))
+            search.index_items(conn, data_root, captures=[cid for *_, files in made for cid, _, _ in files])
+            return out, model
+    except (save.SaveError, sqlite3.Error, OSError, KeyError) as e:
+        log.warning("settle's decisions not made at once (%s); made one at a time", type(e).__name__)
+        return None
+
+
 def _retire_ask(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settled: Settled, at: datetime,
                 problems: list[str]) -> None:
     """Since release 5.299 (JE2): Pack out's ask made for this settle, its three files in the pack, retired with it,
@@ -905,6 +985,62 @@ def _retire_ask(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settled: 
         meeting_email.retire_ask(fs, meeting_email.pack_folder(data_root, settled.meeting), at)
     except OSError as e:
         problems.append(f"Pack out's files in the pack couldn't be retired ({type(e).__name__}): the next Prepare does it.")
+
+
+def _discard_made(conn: sqlite3.Connection, data_root: Path, settings: Settings, settled: Settled, at: datetime,
+                  problems: list[str]) -> tuple[int, int]:
+    """Undo's discards (release 5.308, decision 1491, F6): the decisions' captures, then each follow-up task, the newest first, and its
+    item capture once the task is gone, each as ``edits.discard_capture`` and ``edits.discard_task`` discard one (their
+    checks, their words for what can't be, their records), in one transaction over one read of docs.db and its Stories,
+    rather than a whole read each (two for every follow-up). How many decisions and follow-ups were taken back; what
+    couldn't be is a problem said. The pages are left to the caller's one write."""
+    reason = " ".join(UNDONE_REASON.split()) or edits.DISCARD_REASON
+    model, stories = edits.stories_for(conn, data_root, at)
+    removed_from: list[str] = []
+
+    def capture(cid: str) -> bool:
+        c = model.captures.get(cid)
+        if c is None:
+            problems.append(f"There's no capture {cid}.")
+            return False
+        if c.discarded or conn.execute("SELECT discarded FROM captures WHERE id = ?", (cid,)).fetchone()[0]:
+            problems.append(f"{cid} is already discarded.")
+            return False
+        pages = notes_page.remove_capture(conn, model, stories, cid, at)
+        conn.execute("UPDATE captures SET discarded = ?, discard_reason = ? WHERE id = ?", (stamp(at), reason, cid))
+        removed_from.extend(x for x, what in pages.items() if what == "removed")
+        log.info("capture %s discarded", cid)
+        return True
+
+    decisions = follow_ups = 0
+    with transaction(conn):
+        for cid in settled.decisions:
+            decisions += capture(cid)
+        for task_id, cid in reversed(settled.follow_ups):
+            t = model.tasks.get(task_id)
+            try:
+                if t is None:
+                    raise edits.EditError(f"There's no task {task_id}.")
+                if any(not tasks.get_task(conn, k).discarded for k in model.children_of(task_id)):
+                    raise edits.EditError(f"{t.title} has subtasks. Move them somewhere else, or discard them first.")
+                if model.open_items_for(task_id):
+                    raise edits.EditError(f"{t.title}'s agenda has open items. Mark them Discussed or Remove them first.")
+                now = tasks.get_task(conn, task_id)
+                if now.discarded:  # set_discarded's refusal, before anything of it is changed (discard_task's own transaction)
+                    raise tasks.TaskError(f"{now.title} is already discarded.")
+                for a in model.agendas_on(task_id):
+                    agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=edits.BROWSE)
+                tasks.set_discarded(conn, settings, task_id, reason, at=at, via=edits.BROWSE)
+                follow_ups += 1
+                log.info("task %s discarded", task_id)
+            except (edits.EditError, tasks.TaskError) as e:  # discarded since
+                problems.append(str(e))
+            if tasks.get_task(conn, task_id).discarded:  # its item capture only once the task is gone, so a live task keeps its block
+                capture(cid)
+    if removed_from:
+        changed = list(dict.fromkeys(removed_from))
+        search.index_pages(conn, changed, edits.model_after(model, conn, pages={x: notes_page.get(conn, x) for x in changed}, at=at))
+    return decisions, follow_ups
 
 
 def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, settled: Settled,
@@ -933,24 +1069,8 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
         else:
             out.problems.append(f"{task_id}'s notes page changed since, so its decision lines stay on it.")
     search.index_pages(conn, back)
-    decisions = follow_ups = items = 0
-    for cid in settled.decisions:
-        try:
-            edits.discard_capture(conn, data_root, fs, cid, UNDONE_REASON, at, all_pages=False)
-            decisions += 1
-        except edits.EditError as e:  # discarded since
-            out.problems.append(str(e))
-    for task_id, cid in reversed(settled.follow_ups):
-        try:
-            edits.discard_task(conn, data_root, fs, settings, task_id, UNDONE_REASON, at, all_pages=False)
-            follow_ups += 1
-        except (edits.EditError, tasks.TaskError) as e:  # discarded since
-            out.problems.append(str(e))
-        if tasks.get_task(conn, task_id).discarded:  # its item capture only once the task is gone, so a live task keeps its block
-            try:
-                edits.discard_capture(conn, data_root, fs, cid, UNDONE_REASON, at, all_pages=False)
-            except edits.EditError as e:
-                out.problems.append(str(e))
+    decisions, follow_ups = _discard_made(conn, data_root, settings, settled, at, out.problems)
+    items = 0
     for item in settled.agenda:
         try:
             agenda.close_item(conn, item, how="Removed", closed=stamp(at), closed_by=VIA)
@@ -971,7 +1091,15 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
             save_added(conn, settled.digest, settled.added)
         conn.execute("DELETE FROM app_state WHERE key = ?", (SETTLED_KEY + settled.digest,))
         set_state(conn, UNDONE_KEY + settled.digest, stamp(at))
-    edits.write_all_pages(conn, data_root, fs, at, out.problems)
+    # the pages the undo can reach, against the Model from before it (release 5.308, decision 1491, F4), not every page
+    touched = [settled.meeting, *(t for t, _ in settled.follow_ups)]
+    for cid in [*settled.decisions, *(c for _, c in settled.follow_ups)]:
+        if cid in m.captures:
+            touched += m.capture_tasks(m.captures[cid])
+    for a in m.agenda:
+        if a.id in settled.agenda:
+            touched += [x for x in (a.subject, a.target) if x]
+    edits.hand_back(out, edits.write_touched_pages(conn, data_root, fs, at, out.problems, list(dict.fromkeys(touched)), m))
     _retire_ask(conn, data_root, fs, settled, at, out.problems)
     said = _listed([_n(follow_ups, "follow-up") if follow_ups else "", _n(decisions, "decision") if decisions else "",
                     _n(items, "agenda item") if items else ""])

@@ -230,14 +230,17 @@ def _pack_tier(data_root: Path, meeting_id: str) -> str | None:
 
 
 def context(conn: sqlite3.Connection, data_root: Path, settings: Settings, meeting_id: str,
-            transcript: str | None = None) -> Context:
+            transcript: str | None = None, model: Model | None = None) -> Context:
     """The meeting as the checks read it: from docs.db (which may be read-only: nothing is written), the transcript the
     pack reads (the one named, else the confirmed one, else the newest: release 5.276), the owner's kept confirmation (its clean turns, when it's of this
     transcript), the pack's tier, Settings' tag patterns and the pack's vocabulary. A task that isn't there, or a
-    transcript that can't be read, raises ``meeting_pack.PackError``."""
+    transcript that can't be read, raises ``meeting_pack.PackError``.
+
+    Since release 5.308 (F3) a caller holding a Model of docs.db as it is now (the windows' shared one, ``ctx.model()``)
+    passes it as ``model``, so it isn't read again; without one, as on a read-only connection, it's read here."""
     from docrepo import meeting_pack, vocabulary
 
-    model = Model(conn)
+    model = model if model is not None else Model(conn)
     t = model.tasks.get(meeting_id)
     if t is None or t.discarded:
         raise meeting_pack.PackError(f"There's no task {meeting_id}.")
@@ -1048,20 +1051,21 @@ def _what(record: Record) -> str:
 
 
 def keep(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str, text: str,
-         report: RecordReport, at: datetime, summary: str | None = None) -> Kept:
+         report: RecordReport, at: datetime, summary: str | None = None, model: Model | None = None) -> Kept:
     """Keep a checked record on its meeting (decision 1247), as Add transcript… keeps a transcript: on the meeting's
     first holder (its newest notes, else the capture holding its transcript), a document described "Meeting record (AI,
     unreviewed)" whose saved file is ``record.md`` (then ``record-2.md``) in the meeting's Files folder, the banner, a
     blank line and the record as written, its text read for search. Its abstract becomes the meeting's summary when the
     meeting has none, or with ``summary`` "replace". A record kept already, word for word, isn't kept again: with
     "replace", only the summary changes to its abstract (when it isn't that already); else nothing is written. A record with
-    a problem, a meeting that isn't there, and one with no notes and no transcript raise ``KeepError``."""
+    a problem, a meeting that isn't there, and one with no notes and no transcript raise ``KeepError``. Since release 5.308
+    ``model`` is docs.db as it is now, when the caller has one (it's read here otherwise)."""
     from docrepo import captures, edits, save, search, transcripts  # save and edits import much of DocRepo
 
     record = report.record
     if record is None or not report.keepable:
         raise KeepError("The record has problems, so nothing was kept.")
-    model = Model(conn)
+    model = model if model is not None else Model(conn)
     t = model.tasks.get(meeting_id)
     if t is None or t.discarded:
         raise KeepError(f"There's no task {meeting_id}.")

@@ -610,23 +610,24 @@ def _codes(findings: Sequence[meeting_check.Finding], limit: int = 3) -> list[st
 
 
 def keep_record(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str, at: datetime,
-                summary: str | None = None) -> KeepOutcome:
+                summary: str | None = None, model: Model | None = None) -> KeepOutcome:
     """Keep (decisions 1246, 1247 and 1263), as ``meeting-keep``: read meeting-reconcile's record from Copilot's folder,
-    check it, and keep it on the meeting; with ``summary`` "replace", its abstract replaces the meeting's summary."""
+    check it, and keep it on the meeting; with ``summary`` "replace", its abstract replaces the meeting's summary. Since
+    release 5.308 ``model``, docs.db as it is now (read before anything is written here), is what the check reads."""
     if not settings.copilot_folder:
         return KeepOutcome(None, "Copilot's folder isn't set in Settings, so there's no record to keep.", True)
     try:
         text = meeting_record.read_record(settings.copilot_folder, meeting_id)
         if text is None:
             return KeepOutcome(None, "meeting-reconcile's record isn't in Copilot's folder any more.", True)
-        report = meeting_record.check_record(text, meeting_record.context(conn, data_root, settings, meeting_id))
+        report = meeting_record.check_record(text, meeting_record.context(conn, data_root, settings, meeting_id, model=model))
     except PackError as e:
         return KeepOutcome(None, str(e), True)
     if not report.keepable:
         codes = ", ".join(_codes(report.problems)) or "not-a-record"
         return KeepOutcome(None, f"The record can't be kept: the check found problems ({codes}). Nothing was kept.", True)
     try:
-        kept = meeting_record.keep(conn, data_root, fs, settings, meeting_id, text, report, at, summary)
+        kept = meeting_record.keep(conn, data_root, fs, settings, meeting_id, text, report, at, summary, model=model)
     except meeting_record.KeepError as e:
         return KeepOutcome(None, str(e), True)
     if kept.already:
@@ -710,7 +711,7 @@ def keep_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, mod
         text = meeting_record.read_record(settings.copilot_folder, meeting_id)
         if text is None or kept_already(model, data_root, meeting_id, text):
             return None
-        report = meeting_record.check_record(text, meeting_record.context(conn, data_root, settings, meeting_id))
+        report = meeting_record.check_record(text, meeting_record.context(conn, data_root, settings, meeting_id, model=model))
     except PackError as e:
         return Step(KEEP, meeting_id, False, "Meeting record can't be checked", str(e))
     r = report.record
@@ -798,7 +799,7 @@ def read_proposals(conn: sqlite3.Connection, data_root: Path, settings: Settings
     text = meeting_record.read_proposals(settings.copilot_folder, meeting_id)
     if text is None:
         return None
-    ctx = meeting_record.context(conn, data_root, settings, meeting_id)
+    ctx = meeting_record.context(conn, data_root, settings, meeting_id, model=model)  # the caller's Model (release 5.308)
     record_ids = None
     record_text = meeting_record.read_record(settings.copilot_folder, meeting_id)
     if record_text is not None:

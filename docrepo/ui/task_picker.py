@@ -140,7 +140,9 @@ class TaskPicker(QFrame):
         self.hint = ""
         self.no_match: Callable[[str], None] | None = None
         self.modifiers = Qt.KeyboardModifier.NoModifier
-        self.model = model_fn()
+        # The Model it lists from: read as it opens and let go as it hides (release 5.309, decision 1492), so a picker
+        # neither reads every table when it's made nor keeps an old Model alive while it waits (``model``).
+        self._model: Model | None = None
         self._at = QPoint()
         self._none: items.Option | None = None
         self._everything: items.Option | None = None
@@ -177,8 +179,20 @@ class TaskPicker(QFrame):
         self.raise_()
         self.search.setFocus()
 
+    @property
+    def model(self) -> Model:
+        """The Model it lists from: the one read as it opened, the same until it hides, so the list doesn't change under
+        the owner; asked of ``model_fn`` when it hasn't one (a picker asked while it isn't open)."""
+        if self._model is None:
+            self._model = self._model_fn()
+        return self._model
+
+    @model.setter
+    def model(self, model: Model | None) -> None:
+        self._model = model
+
     def _opening(self) -> None:
-        self.model = self._model_fn()
+        self._model = self._model_fn()
         self.modifiers = Qt.KeyboardModifier.NoModifier
         self.note.setText(self.hint)
         self.note.setVisible(bool(self.hint))
@@ -202,6 +216,7 @@ class TaskPicker(QFrame):
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt's name
         self.aboutToHide.emit()
         super().hideEvent(event)
+        self._model = None  # read again as it next opens (release 5.309): no old Model kept while it waits
 
     # ---- what it lists ----
     def _kept(self, task_id: str) -> bool:

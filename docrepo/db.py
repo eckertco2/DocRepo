@@ -912,12 +912,94 @@ def db_path(data_root: Path) -> Path:
     return data_root / DB_FILE
 
 
+class Connection(sqlite3.Connection):
+    """A connection to docs.db that can carry a Model over to the next read (release 5.302, the design workspace's
+    ``docs/mods/speed-plan.md``, decision 1483). ``connect`` and ``connect_memory`` open one; a read-only connection is a
+    plain ``sqlite3.Connection`` and never carries.
+
+    - ``tracked``: ``track_changes`` made its temp triggers, so every change to the rows a Model carries is logged in
+      ``temp.model_changes``.
+    - ``model_carry``: what the last Model read outside a transaction left for the next (``model._Carry``), or None."""
+
+    tracked: bool = False
+    model_carry: object | None = None
+
+
+#: The tables whose rows a Model carries over (release 5.302): each logged under itself, keyed by its row's ID. A capture's
+#: child tables are logged under ``captures``, keyed by their capture, since a Model reads them into their capture.
+CARRIED_TABLES = ("captures", "documents")
+CAPTURE_CHILDREN = ("capture_documents", "capture_attachments", "capture_emails")
+
+
+def _carry_triggers() -> list[str]:
+    """The temp triggers ``track_changes`` makes: on ``main``'s tables, logging into ``temp.model_changes``."""
+    out: list[str] = []
+
+    def log_rows(name: str, table: str, tbl: str, key: str) -> None:  # DocRepo's own table and column names, never a value
+        insert = f"INSERT INTO model_changes (tbl, key) VALUES ('{tbl}', {{row}}.{key});"  # noqa: S608 - DocRepo's own names
+        moved = f"INSERT INTO model_changes (tbl, key) SELECT '{tbl}', NEW.{key} WHERE NEW.{key} IS NOT OLD.{key};"  # noqa: S608 - as above
+        head = "CREATE TEMP TRIGGER IF NOT EXISTS model_carry_{name}_{kind} AFTER {event} ON main.{table} BEGIN "
+        out.append(head.format(name=name, kind="i", event="INSERT", table=table) + insert.format(row="NEW") + " END")
+        out.append(head.format(name=name, kind="u", event="UPDATE", table=table) + insert.format(row="OLD") + " " + moved + " END")
+        out.append(head.format(name=name, kind="d", event="DELETE", table=table) + insert.format(row="OLD") + " END")
+
+    for table in CARRIED_TABLES:
+        log_rows(table, table, table, "id")
+    for table in CAPTURE_CHILDREN:
+        log_rows(table, table, "captures", "capture")
+    # The status log: an append (an ID past every other) is found by the next read itself; anything else is a flag to read
+    # it whole: an update, a delete, or an insert that isn't an append (an ID below the last, a REPLACE).
+    out.append("CREATE TEMP TRIGGER IF NOT EXISTS model_carry_status_log_i AFTER INSERT ON main.status_log "
+               "WHEN NEW.id < (SELECT max(id) FROM main.status_log) BEGIN "
+               "INSERT INTO model_changes (tbl, key) VALUES ('status_log', NULL); END")
+    out.append("CREATE TEMP TRIGGER IF NOT EXISTS model_carry_status_log_u AFTER UPDATE ON main.status_log BEGIN "
+               "INSERT INTO model_changes (tbl, key) VALUES ('status_log', NULL); END")
+    out.append("CREATE TEMP TRIGGER IF NOT EXISTS model_carry_status_log_d AFTER DELETE ON main.status_log BEGIN "
+               "INSERT INTO model_changes (tbl, key) VALUES ('status_log', NULL); END")
+    return out
+
+
+CARRY_TRIGGERS = _carry_triggers()
+#: Counts ``track_changes``' triggers still there: a table dropped takes its triggers with it, and the Model reads whole.
+CARRY_TRIGGER_COUNT = "SELECT count(*) FROM temp.sqlite_master WHERE type = 'trigger' AND name LIKE 'model\\_carry\\_%' ESCAPE '\\'"
+_CHANGES_TABLE = ("CREATE TEMP TABLE IF NOT EXISTS model_changes "
+                  "(seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, key TEXT)")
+
+
+def track_changes(conn: sqlite3.Connection) -> None:
+    """Log every change to the rows a Model carries over (release 5.302, decision 1483) in a temp table of this connection's
+    own, ``temp.model_changes``, through temp triggers: nothing is written to docs.db's file, and no other connection
+    sees them. Only a ``Connection`` is tracked; called after any upgrade, outside a transaction. One whose triggers can't
+    be made (an old schema's missing table) is left untracked."""
+    if not isinstance(conn, Connection):
+        return
+    conn.model_carry = None
+    try:
+        conn.execute("PRAGMA temp_store = MEMORY")
+        conn.execute(_CHANGES_TABLE)
+        for statement in CARRY_TRIGGERS:
+            conn.execute(statement)
+    except sqlite3.OperationalError as e:
+        log.warning("docs.db's changes can't be tracked, so each Model reads it whole: %s", e)
+        conn.tracked = False
+        return
+    conn.tracked = True
+
+
+def reset_changes(conn: Connection) -> None:
+    """Empty ``temp.model_changes`` by making it again (release 5.302): a table dropped and made doesn't move
+    ``total_changes``, as a DELETE would, which ``AppContext`` keys its shared Model on. Drops the carry."""
+    conn.model_carry = None
+    conn.execute("DROP TABLE IF EXISTS temp.model_changes")
+    conn.execute(_CHANGES_TABLE)
+
+
 def connect(fs: SafeFS, data_root: Path) -> sqlite3.Connection:
     """Open docs.db, creating it with the current schema if it doesn't exist yet. An older one is copied to the backup
     folder first (release 5.88), then brought up to date. A damaged one raises ``DatabaseError`` with ``DAMAGED``."""
     path = fs.checked_path(db_path(data_root))
     fs.makedirs(path.parent)
-    conn = sqlite3.connect(path, isolation_level=None, timeout=BUSY_TIMEOUT)
+    conn = sqlite3.connect(path, isolation_level=None, timeout=BUSY_TIMEOUT, factory=Connection)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -925,6 +1007,7 @@ def connect(fs: SafeFS, data_root: Path) -> sqlite3.Connection:
         if 0 < version < SCHEMA_VERSION:
             _copy_before_upgrade(data_root, version)
         _ensure_schema(conn)
+        track_changes(conn)
     except BaseException:
         conn.close()
         raise
@@ -986,10 +1069,11 @@ def _copy_before_upgrade(data_root: Path, version: int) -> None:
 
 def connect_memory() -> sqlite3.Connection:
     """An empty in-memory database with the schema, for tests."""
-    conn = sqlite3.connect(":memory:", isolation_level=None)
+    conn = sqlite3.connect(":memory:", isolation_level=None, factory=Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     _ensure_schema(conn)
+    track_changes(conn)
     return conn
 
 

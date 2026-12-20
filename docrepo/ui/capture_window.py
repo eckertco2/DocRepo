@@ -2677,6 +2677,7 @@ class CaptureWindow(QWidget):
         (release 5.77, decision 334)."""
         self._close_pin()
         self._closed()
+        self.let_go_names()  # closed for good: no old Model kept while it waits (release 5.309)
 
     def show_mods(self, on: bool) -> None:
         self.pages.setCurrentIndex(1 if on else 0)
@@ -2698,6 +2699,15 @@ class CaptureWindow(QWidget):
         self.agenda_scope.cancel_ask()  # a question about an Outlook event never comes back over the next (release 5.231)
         if not event.spontaneous() and not self.pinned and not self._saving:
             self._closed()
+            self.let_go_names()
+
+    def let_go_names(self) -> None:
+        """The window closed: its people and tasks (``names``) and its item cards' let go, so no old Model is kept while it
+        waits (release 5.309, decision 1492); ``names`` reads them again when next asked, and the cards are given them at
+        the next reading."""
+        self._names = None
+        if hasattr(self, "item_cards"):
+            self.item_cards._names = None
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:
@@ -3103,10 +3113,11 @@ class CaptureWindow(QWidget):
         self.n_inherit_row.setVisible(bool(t))
         self.n_inherited.setText(("Inherited: " + ", ".join(inherited) if inherited else "The parent has none.") if self.n_inherit.isChecked() else "")
         self.n_repeat_field.setVisible(self.n_recurrence.currentIndex() > 0)
-        for routine, rows, length in ((self.n_recurrence.currentIndex() > 0, (self.n_lead_row, self.n_asg_row), self.n_length),
-                                      (self.u_recurrence.currentIndex() > 0, (self.u_lead_row, self.u_asg_row), self.u_length)):
+        for routine, rows, length, showing in ((self.n_recurrence.currentIndex() > 0, (self.n_lead_row, self.n_asg_row), self.n_length, new),
+                                               (self.u_recurrence.currentIndex() > 0, (self.u_lead_row, self.u_asg_row), self.u_length, upd and bool(t))):
             for row in rows:  # a routine task has no Duration or rate (release 5.46)
-                row.set_routine(routine)
+                if showing or row.routine != routine:  # a hidden group's rows are told only of a change: their lines are
+                    row.set_routine(routine)  # brought up to date when the group shows, which is a refresh (release 5.307)
             length.setVisible(not routine)
         self.upd_group.setVisible(upd and bool(t))
         if t:
@@ -4570,6 +4581,7 @@ class CaptureWindow(QWidget):
             QGuiApplication.restoreOverrideCursor()
         finally:
             self._saving = False
+        self.ctx.keep(result.model)  # release 5.303: the Model the save read after, so what's drawn next doesn't read again
         found = list(result.problems)
         message = result.message
         if self.ctx.settings.outlook_categories and result.filed_emails:  # release 5.33

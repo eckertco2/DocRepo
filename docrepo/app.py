@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
+import gc
 import logging
 import os
 import sys
@@ -26,7 +27,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, intake, notes_page, people, prompts, reply_watch,
-                     search, sent_watch, tagged)
+                     search, sent_watch, system_idle, tagged)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp
 from docrepo.model import Model
@@ -55,6 +56,8 @@ SHOW_MESSAGE = "DocRepo.ShowCapture"
 SHOW_BROWSE_MESSAGE = "DocRepo.ShowBrowse"
 HOTKEY_ID = hotkey.HOTKEY_IDS["hotkey"]
 MAX_SINGLE_REMINDERS = 3
+#: The most the daily work waits for the computer to be idle, from the minute's tick that finds it due (release 5.304).
+DAILY_WAIT_SECONDS = 600
 APP_ID = "DocRepo"  # Windows shows this as the name on notifications
 
 
@@ -88,10 +91,13 @@ class IdleWatch(QObject):
 
     PRESSES = frozenset({QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick})
 
-    def __init__(self, clock=time_module.monotonic) -> None:
+    def __init__(self, clock=time_module.monotonic, system: Callable[[], float | None] | None = None) -> None:
         super().__init__()
         self.clock = clock
         self.last = clock()
+        #: Seconds since the last input anywhere on the computer, or None when Windows can't say (release 5.304,
+        #: decision 1486: ``system_idle.seconds``, which ``of`` gives it). None here: DocRepo's own measure alone.
+        self.system = system
 
     @classmethod
     def of(cls, qt: QApplication) -> IdleWatch:
@@ -99,7 +105,7 @@ class IdleWatch(QObject):
         application (the tests make many) shares it, rather than adding a filter every event passes through."""
         global _IDLE
         if _IDLE is None or _IDLE[0] is not qt:
-            watch = cls()
+            watch = cls(system=lambda: system_idle.seconds())  # looked up at each read, so a test can stand in for it
             qt.installEventFilter(watch)
             _IDLE = (qt, watch)
         return _IDLE[1]
@@ -108,8 +114,17 @@ class IdleWatch(QObject):
         self.last = self.clock()
 
     def idle_for(self) -> float:
-        """Seconds since the last key or mouse press in DocRepo."""
-        return self.clock() - self.last
+        """Seconds since the last key or mouse press in DocRepo or, when Windows says it's less, anywhere on the computer
+        (release 5.304, decision 1486): the owner typing in Outlook or Word is at work. A reader that fails or has no
+        answer leaves DocRepo's own measure alone."""
+        own = self.clock() - self.last
+        if self.system is None:
+            return own
+        try:
+            anywhere = self.system()
+        except Exception:  # noqa: BLE001 - a failing read of Windows never stops the idle measure
+            return own
+        return own if anywhere is None else min(own, anywhere)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         if event.type() in self.PRESSES:
@@ -166,6 +181,8 @@ class CaptureApp(QObject):
         ctx.settings_changed = self.settings_changed
         ctx.start_backup = self.start_backup
         self._backup_thread: threading.Thread | None = None
+        #: When the minute's tick first found the daily work due (``IdleWatch.clock``'s time), kept in memory only.
+        self.daily_due_since: float | None = None
         self.backup_finished.connect(self._backup_done)
         # Window 1, made at start-up and never deleted (release 5.253, decision 1157): every global hotkey is registered on
         # its handle, and its title is what a second copy finds. The others, up to four, are the host's to make on need.
@@ -369,10 +386,10 @@ class CaptureApp(QObject):
     def progress_logged(self, done, said: str, trouble: bool) -> None:
         """Log progress kept it (release 5.139): say so from the tray, and bring the lists up to date."""
         self.notify("Log progress" if not trouble else "Log progress: press Send in Outlook", said)
-        self.ctx.today_changed()
         if self.browse.isVisible():
-            self.browse.refresh()
+            self.browse.refresh()  # which draws the Today side panel too, once (release 5.306, decision 1488)
         else:
+            self.ctx.today_changed()
             self.browse.dirty = True
             self.browse.redraw_work()  # its work windows show it now, the browse window hidden or not (release 5.227)
         from docrepo.ui.meeting_guide import guide_of
@@ -392,10 +409,10 @@ class CaptureApp(QObject):
         self.reminder_task, self.reminder_many = None, False
         self.message_capture = captured.capture
         self.notify("T-mail captured", sent_watch.notice(self.ctx.model(), captured))
-        self.ctx.today_changed()
         if self.browse.isVisible():
-            self.browse.refresh()
+            self.browse.refresh()  # which draws the Today side panel too, once (release 5.306, decision 1488)
         else:
+            self.ctx.today_changed()
             self.browse.dirty = True
             self.browse.redraw_work()  # its work windows show it now (release 5.227)
 
@@ -421,7 +438,16 @@ class CaptureApp(QObject):
         """Show each open task's reminder that's due and hasn't been shown yet. Returns how many were shown."""
         conn, now = self.ctx.conn, self.ctx.now()
         today = now.date()
-        model = Model(conn)
+        # Most minutes nothing is due: one query says so, and no Model is read (release 5.304, decision 1486). It asks for
+        # a little more than ``is_work`` (a collection isn't left out), never less; the Model below decides.
+        if conn.execute(
+            "SELECT 1 FROM tasks t WHERE t.reminder IS NOT NULL AND t.reminder <= ? AND t.state IN ('Not started', 'In progress')"
+            " AND (t.discarded IS NULL OR t.discarded = '')"
+            " AND NOT EXISTS (SELECT 1 FROM reminders_shown s WHERE s.task = t.id AND s.reminder = t.reminder) LIMIT 1",
+            (today.isoformat(),),
+        ).fetchone() is None:
+            return 0
+        model = self.ctx.model()
         shown = {(r["task"], r["reminder"]) for r in conn.execute("SELECT task, reminder FROM reminders_shown")}
         due = [t for t in model.tasks.values() if is_work(t) and t.reminder and t.reminder <= today.isoformat() and (t.id, t.reminder) not in shown]
         if not due:
@@ -520,13 +546,38 @@ class CaptureApp(QObject):
         used = edits.reminders_to_today(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, self.ctx.now(),
                                         self.ctx.model(), self.ctx.keep)
         if used:
-            self.browse.refresh()
+            # The browse window drawn again only when it's showing, else marked to be (release 5.304, decision 1486: a
+            # hidden one's refresh was 0.85 s); the work windows and the Today side panel are drawn again as before.
+            if self.browse.isVisible() and self.browse.view != "settings":
+                self.browse.refresh()
+            else:
+                self.browse.dirty = True
+                self.browse.redraw_work()
+                self.ctx.today_changed()
         return used
 
+    def daily_waits(self) -> bool:
+        """Whether the daily work is due but should wait a little (release 5.304, decision 1486): from the minute's tick it
+        runs once the computer has been idle ``intake.IDLE_SECONDS``, or after ``DAILY_WAIT_SECONDS`` of being due,
+        whichever comes first, so a morning's first minutes aren't frozen for it. False when it isn't due or may run now.
+        When it's due the wait's start is kept, in memory only."""
+        if db.get_state(self.ctx.conn, "daily") == self.ctx.now().date().isoformat():
+            self.daily_due_since = None
+            return False
+        moment = self.idle.clock()
+        if self.daily_due_since is None:
+            self.daily_due_since = moment
+        if self.idle.idle_for() >= intake.IDLE_SECONDS or moment - self.daily_due_since >= DAILY_WAIT_SECONDS:
+            return False
+        return True
+
     def tick(self) -> None:
-        """Every minute: the daily work after midnight, and reminders once it's past reminder_time."""
+        """Every minute: the daily work after midnight (once the computer is idle, or has waited 10 minutes), and reminders
+        once it's past reminder_time."""
         try:
-            self.daily()
+            if not self.daily_waits():
+                self.daily()
+                self.daily_due_since = None
             if self.ctx.now().time() >= _reminder_time(self.ctx.settings):
                 self.show_reminders()
                 self.reminders_to_today()
@@ -652,6 +703,68 @@ def ask_who_i_am(ctx: AppContext) -> None:
     log.info("first run: me is %s", ctx.settings.me)
 
 
+# ---- garbage collection off the owner's actions (release 5.309, decision 1492) ----
+#: Python's thresholds with the oldest generation's raised, so a full collection rarely starts on its own inside an action
+#: (a Model read makes some 200,000 objects, which under the default 10 set one off every read or two).
+GC_THRESHOLDS = (700, 10, 10_000)
+#: How often the idle collector looks, how long DocRepo must have been idle for it to collect, and the longest it waits.
+GC_EVERY_MS = 5_000
+GC_IDLE_SECONDS = 5.0
+GC_AT_MOST_SECONDS = 300.0
+_gc_frozen = [False]
+
+
+class IdleCollector:
+    """Runs a full garbage collection when DocRepo has been idle ``GC_IDLE_SECONDS`` or more (``idle_for``) and something
+    was made since the last one (``counts``, Python's own counts of objects made since each generation's collection), or
+    once ``GC_AT_MOST_SECONDS`` have gone by without one while anything waits. ``tick`` never raises."""
+
+    def __init__(self, idle_for: Callable[[], float], clock: Callable[[], float] = time_module.monotonic,
+                 collect: Callable[[], object] = gc.collect, counts: Callable[[], tuple[int, int, int]] = gc.get_count) -> None:
+        self.idle_for, self.clock, self.collect, self.counts = idle_for, clock, collect, counts
+        self.last = clock()
+        self.runs = 0
+        self.timer: QTimer | None = None  # the timer that runs ``tick``, when ``start_gc_policy`` made one
+
+    def tick(self) -> bool:
+        """One look: True if it collected."""
+        try:
+            if not any(self.counts()):
+                return False  # nothing made since the last collection
+            if self.idle_for() < GC_IDLE_SECONDS and self.clock() - self.last < GC_AT_MOST_SECONDS:
+                return False
+            self.collect()
+            self.last = self.clock()
+            self.runs += 1
+            return True
+        except Exception as e:  # noqa: BLE001 - a collection that fails never stops DocRepo
+            log.warning("idle garbage collection: %s", type(e).__name__)
+            return False
+
+
+def start_gc_policy(parent: QObject, idle_for: Callable[[], float]) -> IdleCollector | None:
+    """Once DocRepo has started: everything made so far collected, then frozen (``gc.freeze``, once, so no later collection
+    walks it), the oldest generation's threshold raised (``GC_THRESHOLDS``), and a timer on ``parent`` every
+    ``GC_EVERY_MS`` running ``IdleCollector.tick``. The real app's ``run`` only, so no test's application gets it. Never
+    raises: None if it couldn't start, and Python's own collections go on as before."""
+    try:
+        if not _gc_frozen[0]:
+            gc.collect()
+            gc.freeze()
+            _gc_frozen[0] = True
+        gc.set_threshold(*GC_THRESHOLDS)
+        collector = IdleCollector(idle_for)
+        timer = QTimer(parent)
+        timer.setInterval(GC_EVERY_MS)
+        timer.timeout.connect(collector.tick)
+        timer.start()
+        collector.timer = timer
+        return collector
+    except Exception as e:  # noqa: BLE001 - the policy is a speed-up only; DocRepo starts without it
+        log.warning("garbage collection policy not started: %s", type(e).__name__)
+        return None
+
+
 def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -> int:
     """Start the app, with the browse tool open if ``browse``. Returns the exit code."""
     qt = QApplication.instance() or QApplication(sys.argv)
@@ -698,8 +811,10 @@ def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -
     # The first follow sweep (release 5.274, decision 1348), once DocRepo could have been idle long enough; if it's in use
     # then, the minute's tick takes it up.
     QTimer.singleShot((intake.IDLE_SECONDS + 1) * 1000, app.tick_follow)
+    gc_policy = start_gc_policy(qt, app.idle.idle_for)  # full collections at idle, not in the owner's actions (release 5.309)
     log.info("capture app started")
     code = qt.exec()
+    del gc_policy
     conn.close()
     lock.unlock()
     log.info("capture app stopped")
