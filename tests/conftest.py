@@ -150,6 +150,15 @@ def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_system_idle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The whole computer's idle time (release 5.304) reads as no answer, so a test's made clock decides what's idle and the
+    machine's real keyboard never does. ``tests/test_background.py`` stands in for Windows' reader."""
+    from docrepo import system_idle
+
+    monkeypatch.setattr(system_idle, "seconds", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def no_copilot_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     """Copilot CLI isn't found (release 5.250), so no test ever starts the computer's own and nothing reaches the network.
     The tests that drive one start ``tests/fake_copilot.py``, the stand-in, in its place (``tests/test_acp.py``)."""

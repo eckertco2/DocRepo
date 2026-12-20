@@ -26,7 +26,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, intake, notes_page, people, prompts, reply_watch,
-                     search, sent_watch, tagged)
+                     search, sent_watch, system_idle, tagged)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp
 from docrepo.model import Model
@@ -55,6 +55,8 @@ SHOW_MESSAGE = "DocRepo.ShowCapture"
 SHOW_BROWSE_MESSAGE = "DocRepo.ShowBrowse"
 HOTKEY_ID = hotkey.HOTKEY_IDS["hotkey"]
 MAX_SINGLE_REMINDERS = 3
+#: The most the daily work waits for the computer to be idle, from the minute's tick that finds it due (release 5.304).
+DAILY_WAIT_SECONDS = 600
 APP_ID = "DocRepo"  # Windows shows this as the name on notifications
 
 
@@ -88,10 +90,13 @@ class IdleWatch(QObject):
 
     PRESSES = frozenset({QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick})
 
-    def __init__(self, clock=time_module.monotonic) -> None:
+    def __init__(self, clock=time_module.monotonic, system: Callable[[], float | None] | None = None) -> None:
         super().__init__()
         self.clock = clock
         self.last = clock()
+        #: Seconds since the last input anywhere on the computer, or None when Windows can't say (release 5.304,
+        #: decision 1486: ``system_idle.seconds``, which ``of`` gives it). None here: DocRepo's own measure alone.
+        self.system = system
 
     @classmethod
     def of(cls, qt: QApplication) -> IdleWatch:
@@ -99,7 +104,7 @@ class IdleWatch(QObject):
         application (the tests make many) shares it, rather than adding a filter every event passes through."""
         global _IDLE
         if _IDLE is None or _IDLE[0] is not qt:
-            watch = cls()
+            watch = cls(system=lambda: system_idle.seconds())  # looked up at each read, so a test can stand in for it
             qt.installEventFilter(watch)
             _IDLE = (qt, watch)
         return _IDLE[1]
@@ -108,8 +113,17 @@ class IdleWatch(QObject):
         self.last = self.clock()
 
     def idle_for(self) -> float:
-        """Seconds since the last key or mouse press in DocRepo."""
-        return self.clock() - self.last
+        """Seconds since the last key or mouse press in DocRepo or, when Windows says it's less, anywhere on the computer
+        (release 5.304, decision 1486): the owner typing in Outlook or Word is at work. A reader that fails or has no
+        answer leaves DocRepo's own measure alone."""
+        own = self.clock() - self.last
+        if self.system is None:
+            return own
+        try:
+            anywhere = self.system()
+        except Exception:  # noqa: BLE001 - a failing read of Windows never stops the idle measure
+            return own
+        return own if anywhere is None else min(own, anywhere)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         if event.type() in self.PRESSES:
@@ -166,6 +180,8 @@ class CaptureApp(QObject):
         ctx.settings_changed = self.settings_changed
         ctx.start_backup = self.start_backup
         self._backup_thread: threading.Thread | None = None
+        #: When the minute's tick first found the daily work due (``IdleWatch.clock``'s time), kept in memory only.
+        self.daily_due_since: float | None = None
         self.backup_finished.connect(self._backup_done)
         # Window 1, made at start-up and never deleted (release 5.253, decision 1157): every global hotkey is registered on
         # its handle, and its title is what a second copy finds. The others, up to four, are the host's to make on need.
@@ -421,7 +437,16 @@ class CaptureApp(QObject):
         """Show each open task's reminder that's due and hasn't been shown yet. Returns how many were shown."""
         conn, now = self.ctx.conn, self.ctx.now()
         today = now.date()
-        model = Model(conn)
+        # Most minutes nothing is due: one query says so, and no Model is read (release 5.304, decision 1486). It asks for
+        # a little more than ``is_work`` (a collection isn't left out), never less; the Model below decides.
+        if conn.execute(
+            "SELECT 1 FROM tasks t WHERE t.reminder IS NOT NULL AND t.reminder <= ? AND t.state IN ('Not started', 'In progress')"
+            " AND (t.discarded IS NULL OR t.discarded = '')"
+            " AND NOT EXISTS (SELECT 1 FROM reminders_shown s WHERE s.task = t.id AND s.reminder = t.reminder) LIMIT 1",
+            (today.isoformat(),),
+        ).fetchone() is None:
+            return 0
+        model = self.ctx.model()
         shown = {(r["task"], r["reminder"]) for r in conn.execute("SELECT task, reminder FROM reminders_shown")}
         due = [t for t in model.tasks.values() if is_work(t) and t.reminder and t.reminder <= today.isoformat() and (t.id, t.reminder) not in shown]
         if not due:
@@ -520,13 +545,38 @@ class CaptureApp(QObject):
         used = edits.reminders_to_today(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, self.ctx.now(),
                                         self.ctx.model(), self.ctx.keep)
         if used:
-            self.browse.refresh()
+            # The browse window drawn again only when it's showing, else marked to be (release 5.304, decision 1486: a
+            # hidden one's refresh was 0.85 s); the work windows and the Today side panel are drawn again as before.
+            if self.browse.isVisible() and self.browse.view != "settings":
+                self.browse.refresh()
+            else:
+                self.browse.dirty = True
+                self.browse.redraw_work()
+                self.ctx.today_changed()
         return used
 
+    def daily_waits(self) -> bool:
+        """Whether the daily work is due but should wait a little (release 5.304, decision 1486): from the minute's tick it
+        runs once the computer has been idle ``intake.IDLE_SECONDS``, or after ``DAILY_WAIT_SECONDS`` of being due,
+        whichever comes first, so a morning's first minutes aren't frozen for it. False when it isn't due or may run now.
+        When it's due the wait's start is kept, in memory only."""
+        if db.get_state(self.ctx.conn, "daily") == self.ctx.now().date().isoformat():
+            self.daily_due_since = None
+            return False
+        moment = self.idle.clock()
+        if self.daily_due_since is None:
+            self.daily_due_since = moment
+        if self.idle.idle_for() >= intake.IDLE_SECONDS or moment - self.daily_due_since >= DAILY_WAIT_SECONDS:
+            return False
+        return True
+
     def tick(self) -> None:
-        """Every minute: the daily work after midnight, and reminders once it's past reminder_time."""
+        """Every minute: the daily work after midnight (once the computer is idle, or has waited 10 minutes), and reminders
+        once it's past reminder_time."""
         try:
-            self.daily()
+            if not self.daily_waits():
+                self.daily()
+                self.daily_due_since = None
             if self.ctx.now().time() >= _reminder_time(self.ctx.settings):
                 self.show_reminders()
                 self.reminders_to_today()
