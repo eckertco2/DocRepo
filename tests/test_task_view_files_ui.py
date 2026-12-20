@@ -542,3 +542,17 @@ def test_overviews_show_all_opens_the_table(setup):
     assert view.list.rows[i].label == "Show all 6 files"
     view.act("open", i)
     assert view.kind == "file" and view.stack.currentWidget() is view.files and heads(view) == HEADS
+
+
+def test_closing_find_files_keeps_its_size_and_the_shared_model(setup):
+    """Its size and place are app_state only, kept with ``ctx.keep_state`` (release 5.309, decision 1492): closing it
+    reads nothing again at the next ``ctx.model()``."""
+    from docrepo import db
+    from docrepo.ui.task_view import GEOMETRY_KEY
+
+    browse, files = setup
+    view = find_files(browse, files.work.crane)
+    shared = browse.ctx.model()
+    view.close()
+    settle()
+    assert db.get_state(browse.conn, GEOMETRY_KEY) and browse.ctx.model() is shared

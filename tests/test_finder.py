@@ -242,6 +242,49 @@ def test_file_search_is_quick_on_the_large_project(large):
     assert times[int(len(times) * 0.95)] < 0.05, f"95th percentile {times[int(len(times) * 0.95)] * 1000:.1f} ms"
 
 
+def test_file_search_builds_its_records_once_a_model_and_only_its_kinds(large, monkeypatch):
+    """Release 5.309 (decision 1492): File search's records are those every kind's build gives, kept files and emails, each
+    once on its first task, in the same order with the same words; built with only files and emails asked for; and kept
+    with the Model, so opening it again with nothing changed builds nothing."""
+    conn, root = large
+    m = Model(conn)
+    texts = overview.capture_texts(conn, [c.id for c in m.live_captures()])
+    seen: set = set()
+    expected: list[overview.Record] = []
+    for top in Model(conn).top_level():  # every kind, on a Model of its own, as before release 5.309
+        if not top.discarded:
+            for r in overview.build(Model(conn), root, top.id, texts):
+                if r.kind in ("file", "email") and (r.kind, r.id) not in seen:
+                    seen.add((r.kind, r.id))
+                    expected.append(r)
+    expected.extend(r for r in overview.unfiled_files(m, root, texts) if ("file", r.id) not in seen)
+    expected.sort(key=lambda r: r.at, reverse=True)
+    asked: list = []
+    real = overview.build
+    monkeypatch.setattr(overview, "build", lambda *a, **k: (asked.append(k.get("kinds")), real(*a, **k))[1])
+    first = file_search.records(conn, m, root)
+    assert first == expected and [(r.n_title, r.n_desc, r.n_src, r.n_text, r.words) for r in first] == [
+        (r.n_title, r.n_desc, r.n_src, r.n_text, r.words) for r in expected]
+    assert asked and set(asked) == {("file", "email")}
+    asked.clear()
+    again = file_search.records(conn, m, root)
+    assert again == first and again is not first and asked == []  # nothing built again
+    assert file_search.records(conn, Model(conn), root) == first and asked  # a new Model: built again
+
+
+def test_a_build_of_some_kinds_is_every_kinds_build_with_the_rest_left_out(sample_root):
+    """``overview.build``'s ``kinds`` (release 5.309): the records of the kinds asked, the same and in the same order as
+    the default's, which is unchanged; asked again on the same Model, the same."""
+    conn, root, _ = sample_root
+    m = Model(conn)
+    texts = overview.capture_texts(conn, [c.id for c in m.live_captures()])
+    for top in m.top_level():
+        every = overview.build(Model(conn), root, top.id, texts)
+        assert overview.build(m, root, top.id, texts) == every == overview.build(m, root, top.id, texts)
+        for kinds in (("file", "email"), ("file",), ("email",), ("note",), ("task",), ("note", "task")):
+            assert overview.build(m, root, top.id, texts, kinds=kinds) == [r for r in every if r.kind in kinds]
+
+
 def test_the_records_of_the_large_project_are_quick_to_build(large):
     conn, root = large
     pid = project_id(conn)

@@ -173,7 +173,7 @@ class NotesPages:
     def apply_show_added(self, on: bool) -> None:
         """Show what DocRepo added turned on or off: kept, and every open notes page and All notes drawn again."""
         self._notes_show_added = on
-        db.set_state(self.conn, quiet_notes.SETTING, "1" if on else "0")
+        self.ctx.keep_state(quiet_notes.SETTING, "1" if on else "0")  # app_state only: the shared Model kept (release 5.309)
         for pane in self.note_panes():
             pane.added_action.setChecked(on)
             pane.old_days_action.setVisible(on)
@@ -223,8 +223,9 @@ class NotesPages:
             self.state.notes_folded, self.state.inner_open = set(), set()
         pages = self.pages()
         width = pane.page_width()
-        # A project's History reads In its work when its fold opens (release 5.222, the project plan's decision 987).
-        pane.header.work_log = lambda: pages.work_history(task_id, self.state)
+        # A project's History reads In its work when its fold opens (release 5.222, the project plan's decision 987), from
+        # the Model as it is then, so the page's header keeps no old Model alive (release 5.309, decision 1492).
+        pane.header.work_log = lambda: self.pages().work_history(task_id, self.state)
         pane.show_parts(pages.task_parts(task_id, self.state, width), self._page_folds(task_id), width >= WIDE_PAGE)
         self.load_notes(task_id)
         self._show_notes_mode(task_id, pages)
@@ -420,13 +421,14 @@ class NotesPages:
 
     def _added_of(self, task_id: str) -> Callable[[str], Iterable]:
         """For the quiet page (release 5.201, decision 894): an update-only capture's block on this task's page as DocRepo
-        added it, read from this model when first asked for."""
-        added: list[quiet_notes.Added] = []
+        added it, read from the Model as it is when asked. The blocks worked out are kept with that Model (``Model.memo``),
+        so they're worked out once for it and go with it, and the page keeps no old Model alive (release 5.309, decision
+        1492)."""
 
         def blocks(capture_id: str) -> list:
-            if not added:
-                added.append(quiet_notes.Added(self.model(), self.pages().stories))
-            return added[0].candidates(capture_id, task_id)
+            m, today = self.model(), self.today()
+            added = m.memo(f"ui.notes_pages.added {today.isoformat()}", lambda: quiet_notes.Added(m, self.pages().stories))
+            return added.candidates(capture_id, task_id)
         return blocks
 
     def _tile_of(self, task_id: str):
@@ -948,7 +950,7 @@ class NotesPages:
         elif which == "history":
             self.page_history(task_id, pane)
         elif which == "outline":
-            db.set_state(self.conn, "notes_outline", "1" if pane.outline_on else "0")
+            self.ctx.keep_state("notes_outline", "1" if pane.outline_on else "0")  # app_state only (release 5.309)
         elif which == "details":  # Task details (release 5.248, decision 1091)
             self._task_details(pane.details_action.isChecked(), pane)
 

@@ -1673,7 +1673,8 @@ class TaskView(QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         try:
-            db.set_state(self.conn, GEOMETRY_KEY, bytes(self.saveGeometry().toHex()).decode("ascii"))
+            self.ctx.keep_state(GEOMETRY_KEY, bytes(  # app_state only: the shared Model kept (release 5.309)
+                self.saveGeometry().toHex()).decode("ascii"))
         except Exception as e:  # noqa: BLE001 - a size that isn't kept never stops the window closing
             log.warning("find files: its size wasn't kept: %s", type(e).__name__)
         self.browse.task_view_closed(self.task_id)

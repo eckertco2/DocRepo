@@ -484,3 +484,38 @@ def test_show_the_format_bar_brings_both_back_and_is_kept(window, ctx):
     assert next(a for a in window.more_menu.actions() if a.text() == "Show the format bar").isChecked()
     window._set_format_bar(False)
     assert not window.format_bar.fixed and "format_bar" not in json.loads((ctx.data_root / SETTINGS_FILE).read_text(encoding="utf-8"))
+
+
+# ---- following the switch without keeping the follower alive (release 5.309, decision 1492) ----
+class _Follower(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.heard: list[bool] = []
+
+    def apply(self, on: bool) -> None:
+        self.heard.append(on)
+
+
+def test_a_follower_is_kept_alive_by_nothing_of_the_switchs_and_a_live_one_hears_it(qapp):
+    """``follow`` holds a bound method weakly: a window that has gone isn't kept by its own entry, nor called; one still
+    there is called as before; a function that isn't a bound method is held as it was."""
+    import gc
+    import weakref
+
+    gone, kept, plain_owner = _Follower(), _Follower(), QWidget()
+    plain: list[bool] = []
+    selection_bar.follow(gone, gone.apply)
+    selection_bar.follow(kept, kept.apply)
+    selection_bar.follow(plain_owner, plain.append)  # a builtin's bound method: held strongly, called while its owner lives
+    selection_bar.follow(plain_owner, lambda on: plain.append(on))
+    assert gone.heard == kept.heard == [False] and plain == [False, False]
+    ref = weakref.ref(gone)
+    gone.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    del gone
+    gc.collect()
+    assert ref() is None  # its entry didn't keep it
+    selection_bar.set_fixed_bars(True)
+    assert kept.heard == [False, True] and plain == [False, False, True]
+    selection_bar.set_fixed_bars(False)
+    assert kept.heard == [False, True, False]

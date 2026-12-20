@@ -259,3 +259,32 @@ def test_all_notes_draws_no_files_saved_to_the_task(setup):
     QApplication.processEvents()
     assert "the general arrangement" in pane.all_view.toPlainText()  # the owner's words name it over its title (release 5.270)
     pane.added_action.trigger()
+
+
+def test_the_page_keeps_no_model_of_its_own_and_its_switches_keep_the_shared_one(setup):
+    """Release 5.309 (decision 1492): the task page's History reader and the quiet page's blocks ask for the Model when
+    they're used, holding none of their own (the blocks worked out kept with that Model); Show what DocRepo added and the
+    outline switch are app_state only, kept without reading every table again."""
+    from docrepo.model import Model
+    from docrepo.pages import Pages
+
+    w, q = setup
+    w.go_task(q.ex.project)
+    QApplication.processEvents()
+    pane = w.task_pane
+
+    def held(fn) -> list:
+        return [c.cell_contents for c in (fn.__closure__ or ()) if isinstance(c.cell_contents, (Model, Pages))]
+
+    assert held(pane.header.work_log) == [] and held(pane.notes.added_of) == []
+    shared = w.ctx.model()
+    blocks = pane.notes.added_of("C999999")
+    assert list(blocks) == [] and "ui.notes_pages.added " + w.today().isoformat() in shared.__dict__["_memo"]
+    pane.added_action.trigger()
+    QApplication.processEvents()
+    assert db.get_state(w.conn, quiet_notes.SETTING) == "1" and w.ctx.model() is shared
+    pane.added_action.trigger()
+    QApplication.processEvents()
+    pane.outline_on = not pane.outline_on
+    w._notes_menu("outline", pane)
+    assert db.get_state(w.conn, "notes_outline") == ("1" if pane.outline_on else "0") and w.ctx.model() is shared

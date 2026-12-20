@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
+import gc
 import logging
 import os
 import sys
@@ -652,6 +653,68 @@ def ask_who_i_am(ctx: AppContext) -> None:
     log.info("first run: me is %s", ctx.settings.me)
 
 
+# ---- garbage collection off the owner's actions (release 5.309, decision 1492) ----
+#: Python's thresholds with the oldest generation's raised, so a full collection rarely starts on its own inside an action
+#: (a Model read makes some 200,000 objects, which under the default 10 set one off every read or two).
+GC_THRESHOLDS = (700, 10, 10_000)
+#: How often the idle collector looks, how long DocRepo must have been idle for it to collect, and the longest it waits.
+GC_EVERY_MS = 5_000
+GC_IDLE_SECONDS = 5.0
+GC_AT_MOST_SECONDS = 300.0
+_gc_frozen = [False]
+
+
+class IdleCollector:
+    """Runs a full garbage collection when DocRepo has been idle ``GC_IDLE_SECONDS`` or more (``idle_for``) and something
+    was made since the last one (``counts``, Python's own counts of objects made since each generation's collection), or
+    once ``GC_AT_MOST_SECONDS`` have gone by without one while anything waits. ``tick`` never raises."""
+
+    def __init__(self, idle_for: Callable[[], float], clock: Callable[[], float] = time_module.monotonic,
+                 collect: Callable[[], object] = gc.collect, counts: Callable[[], tuple[int, int, int]] = gc.get_count) -> None:
+        self.idle_for, self.clock, self.collect, self.counts = idle_for, clock, collect, counts
+        self.last = clock()
+        self.runs = 0
+        self.timer: QTimer | None = None  # the timer that runs ``tick``, when ``start_gc_policy`` made one
+
+    def tick(self) -> bool:
+        """One look: True if it collected."""
+        try:
+            if not any(self.counts()):
+                return False  # nothing made since the last collection
+            if self.idle_for() < GC_IDLE_SECONDS and self.clock() - self.last < GC_AT_MOST_SECONDS:
+                return False
+            self.collect()
+            self.last = self.clock()
+            self.runs += 1
+            return True
+        except Exception as e:  # noqa: BLE001 - a collection that fails never stops DocRepo
+            log.warning("idle garbage collection: %s", type(e).__name__)
+            return False
+
+
+def start_gc_policy(parent: QObject, idle_for: Callable[[], float]) -> IdleCollector | None:
+    """Once DocRepo has started: everything made so far collected, then frozen (``gc.freeze``, once, so no later collection
+    walks it), the oldest generation's threshold raised (``GC_THRESHOLDS``), and a timer on ``parent`` every
+    ``GC_EVERY_MS`` running ``IdleCollector.tick``. The real app's ``run`` only, so no test's application gets it. Never
+    raises: None if it couldn't start, and Python's own collections go on as before."""
+    try:
+        if not _gc_frozen[0]:
+            gc.collect()
+            gc.freeze()
+            _gc_frozen[0] = True
+        gc.set_threshold(*GC_THRESHOLDS)
+        collector = IdleCollector(idle_for)
+        timer = QTimer(parent)
+        timer.setInterval(GC_EVERY_MS)
+        timer.timeout.connect(collector.tick)
+        timer.start()
+        collector.timer = timer
+        return collector
+    except Exception as e:  # noqa: BLE001 - the policy is a speed-up only; DocRepo starts without it
+        log.warning("garbage collection policy not started: %s", type(e).__name__)
+        return None
+
+
 def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -> int:
     """Start the app, with the browse tool open if ``browse``. Returns the exit code."""
     qt = QApplication.instance() or QApplication(sys.argv)
@@ -698,8 +761,10 @@ def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -
     # The first follow sweep (release 5.274, decision 1348), once DocRepo could have been idle long enough; if it's in use
     # then, the minute's tick takes it up.
     QTimer.singleShot((intake.IDLE_SECONDS + 1) * 1000, app.tick_follow)
+    gc_policy = start_gc_policy(qt, app.idle.idle_for)  # full collections at idle, not in the owner's actions (release 5.309)
     log.info("capture app started")
     code = qt.exec()
+    del gc_policy
     conn.close()
     lock.unlock()
     log.info("capture app stopped")

@@ -49,7 +49,10 @@ _ARROWS = (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down, Qt
 
 # ---- Show the format bar (decision 1314): one switch for every window, from Settings as DocRepo starts ----
 _fixed = [False]
-_followers: weakref.WeakKeyDictionary[QObject, Callable[[bool], None]] = weakref.WeakKeyDictionary()
+#: Each window following the switch, to a reference to its ``apply``: a bound method held as a ``weakref.WeakMethod``, so
+#: the follower (whose method it usually is) isn't kept alive by its own entry (release 5.309, decision 1492: every closed
+#: work window had stayed in memory with its Model); anything else, a function or a lambda, held as it was.
+_followers: weakref.WeakKeyDictionary[QObject, Callable[[], Callable[[bool], None] | None]] = weakref.WeakKeyDictionary()
 
 
 def fixed_bars() -> bool:
@@ -60,8 +63,9 @@ def fixed_bars() -> bool:
 def set_fixed_bars(on: bool) -> None:
     """Show the format bar on or off, at once in every window that follows it."""
     _fixed[0] = on
-    for owner, apply in list(_followers.items()):
-        if isValid(owner):
+    for owner, ref in list(_followers.items()):
+        apply = ref()
+        if apply is not None and isValid(owner):
             apply(on)
 
 
@@ -77,8 +81,16 @@ def set_format_bar(ctx, on: bool) -> None:
 
 def follow(owner: QObject, apply: Callable[[bool], None]) -> None:
     """``apply(on)`` now, and whenever Show the format bar changes, while ``owner`` lives."""
-    _followers[owner] = apply
+    _followers[owner] = _held(apply)
     apply(_fixed[0])
+
+
+def _held(apply: Callable[[bool], None]) -> Callable[[], Callable[[bool], None] | None]:
+    """A reference to ``apply`` that gives it back while it lives: a bound method weakly (its object may go), anything else
+    strongly."""
+    if getattr(apply, "__self__", None) is not None and hasattr(apply, "__func__"):
+        return weakref.WeakMethod(apply)
+    return lambda: apply
 
 
 class SelectionBar(QFrame):
