@@ -847,3 +847,127 @@ def test_an_added_row_with_a_files_id_or_no_choice_is_refused_and_nothing_is_mad
     with pytest.raises(edits.EditError, match="O1"):  # accepted with no words: refused as any follow-up's would be
         settle(env, m, text, report, choose(report), added=[Choice("O1", accepted=True, text="")])
     assert settled_files(root) == []
+
+
+# ---- release 5.308 (settling a meeting, the design workspace's docs/mods/speed-plan.md): the same, sooner ----
+def _twin(env, tmp_path: Path):
+    """A copy of the data root as it is now, docs.db through sqlite's backup, with a connection of its own."""
+    import shutil
+    import sqlite3
+
+    from docrepo.safe_fs import SafeFS
+
+    conn, root, _ = env
+    other = tmp_path / "twin" / "DocRepoData"
+    shutil.copytree(root, other, ignore=shutil.ignore_patterns("docs.db", "docs.db-*"))
+    path = next(root.rglob("docs.db"))
+    copy = sqlite3.connect(other / path.relative_to(root))
+    conn.commit()
+    conn.backup(copy)
+    copy.close()
+    fs = SafeFS([other])
+    return db.connect(fs, other), other, fs
+
+
+def _state(env) -> tuple[dict[str, list], dict[str, bytes]]:
+    """Every table's rows (the glossary's version token aside: a new uuid at each change) and every file's bytes."""
+    conn, root, _ = env
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    virtual = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL%'")]
+    rows = {}
+    for n in names:
+        if n.startswith("sqlite_") or any(n.startswith(v + "_") for v in virtual):
+            continue
+        got = [tuple(r) for r in conn.execute(f'SELECT * FROM "{n}"')]  # noqa: S608 - the database's own table names
+        rows[n] = sorted((r for r in got if not (n == "app_state" and r[0] == tagged.VERSION_KEY)), key=repr)
+    files = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file() and not p.name.startswith("docs.db")}
+    return rows, files
+
+
+def test_decisions_made_at_once_are_what_one_save_each_made(env, tmp_path, monkeypatch):
+    """F5 (b): Settle's decisions in one pass store and write exactly what a whole Save each did; and F7: the tags'
+    new aliases matched again once, as each edit_label's own match left them."""
+    m, _ = kept_debrief(env)
+    tagged.add_label(env[0], "P-204A", AT, "Feed pump")
+    data = json.loads(PROPOSALS.replace(MEETING, m))
+    d = next(x for x in data["items"] if x["kind"] == "decision")
+    data["items"] += [dict(d, id="D3", text="Keep the spare seal kit in stores"), dict(d, id="D4", text="Trend the vibration weekly")]
+    text, report = proposals(env, m, json.dumps(data, indent=2))
+    choices = choose(report, V1={"also_written": ["V110", "VLV-110"]}, V2={"also_written": ["P204A-1"]})
+    twin = _twin(env, tmp_path)
+    try:
+        matched = []
+        real = tagged.rematch
+        monkeypatch.setattr(tagged, "rematch", lambda conn: matched.append(1) or real(conn))
+        fast = settle(env, m, text, report, choices)
+        assert len(matched) == 1 and len(fast.undo.decisions) == 4
+        monkeypatch.setattr(meeting_file, "_decisions_at_once", lambda *a, **k: None)  # one Save each, as before
+        monkeypatch.setattr(tagged, "edit_label_unmatched", tagged.edit_label)  # each alias matched on its own
+        slow = settle(twin, m, text, report, choices)
+        assert (fast.message, fast.problems, fast.undo.decisions) == (slow.message, slow.problems, slow.undo.decisions)
+        a, b = _state(env), _state(twin)
+        assert [n for n in a[0] if a[0][n] != b[0].get(n)] == []
+        assert sorted(a[1]) == sorted(b[1]) and [p for p in a[1] if a[1][p] != b[1][p]] == []
+        labels = {lb.label: lb.aliases for lb in tagged.read_labels(env[0])}
+        assert labels["V-110"] == ("V110", "VLV-110") and labels["P-204A"] == ("P204A-1",)
+    finally:
+        twin[0].close()
+
+
+def _discard_one_at_a_time(conn, data_root, settings, settled, at, problems):
+    """Undo's discards as they were before release 5.308: a whole discard each."""
+    from docrepo.safe_fs import SafeFS
+
+    fs = SafeFS([data_root])
+    decisions = follow_ups = 0
+    for cid in settled.decisions:
+        try:
+            edits.discard_capture(conn, data_root, fs, cid, meeting_file.UNDONE_REASON, at, all_pages=False)
+            decisions += 1
+        except edits.EditError as e:
+            problems.append(str(e))
+    for task_id, cid in reversed(settled.follow_ups):
+        try:
+            edits.discard_task(conn, data_root, fs, settings, task_id, meeting_file.UNDONE_REASON, at, all_pages=False)
+            follow_ups += 1
+        except (edits.EditError, tasks.TaskError) as e:
+            problems.append(str(e))
+        if tasks.get_task(conn, task_id).discarded:
+            try:
+                edits.discard_capture(conn, data_root, fs, cid, meeting_file.UNDONE_REASON, at, all_pages=False)
+            except edits.EditError as e:
+                problems.append(str(e))
+    return decisions, follow_ups
+
+
+def test_undo_over_one_read_takes_back_what_a_discard_each_did(env, tmp_path, monkeypatch):
+    """F4 and F6: Undo's discards in one pass, and only the pages it can reach written, store and write exactly what a
+    whole discard each and every page written did; a capture discarded since is said as before."""
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    out = settle(env, m, text, report, choose(report))
+    conn, root, fs = env
+    edits.write_all_pages(conn, root, fs, WHEN, [])  # every page as docs.db has it, so only what the undo changes differs
+    twin = _twin(env, tmp_path)
+    try:
+        done = out.undo
+        edits.discard_capture(conn, root, fs, done.decisions[0], "gone", LATER, all_pages=False)  # discarded since
+        edits.discard_capture(twin[0], twin[1], twin[2], done.decisions[0], "gone", LATER, all_pages=False)
+        fast = meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
+        monkeypatch.setattr(meeting_file, "_discard_made", _discard_one_at_a_time)
+        real = edits.write_touched_pages
+        monkeypatch.setattr(edits, "write_touched_pages", lambda c, r, f, at, problems, ids, before: (
+            edits.write_all_pages(c, r, f, at, problems), real(c, r, f, at, problems, [], before))[1])
+        slow = meeting_file.undo_settle(twin[0], twin[1], twin[2], SETTINGS, done, LATER)
+        assert (fast.message, fast.problems) == (slow.message, slow.problems)
+        assert any("already discarded" in p for p in fast.problems)
+        a, b = _state(env), _state(twin)
+        assert [n for n in a[0] if a[0][n] != b[0].get(n)] == []
+        # every file the same, but the record's card: written again now, as Settle writes it, with its description back
+        # (every page written leaves a card that's there already as it was, so it still said "reviewed")
+        card = str(Path("Documents") / done.record / "card.md")
+        assert sorted(a[1]) == sorted(b[1]) and [p for p in a[1] if a[1][p] != b[1][p]] == [card]
+        assert b"AI, reviewed" in b[1][card] and b"AI, reviewed" not in a[1][card]
+        assert b"AI, unreviewed" in a[1][card]
+    finally:
+        twin[0].close()
