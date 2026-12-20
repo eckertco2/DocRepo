@@ -369,10 +369,10 @@ class CaptureApp(QObject):
     def progress_logged(self, done, said: str, trouble: bool) -> None:
         """Log progress kept it (release 5.139): say so from the tray, and bring the lists up to date."""
         self.notify("Log progress" if not trouble else "Log progress: press Send in Outlook", said)
-        self.ctx.today_changed()
         if self.browse.isVisible():
-            self.browse.refresh()
+            self.browse.refresh()  # which draws the Today side panel too, once (release 5.306, decision 1488)
         else:
+            self.ctx.today_changed()
             self.browse.dirty = True
             self.browse.redraw_work()  # its work windows show it now, the browse window hidden or not (release 5.227)
         from docrepo.ui.meeting_guide import guide_of
@@ -392,10 +392,10 @@ class CaptureApp(QObject):
         self.reminder_task, self.reminder_many = None, False
         self.message_capture = captured.capture
         self.notify("T-mail captured", sent_watch.notice(self.ctx.model(), captured))
-        self.ctx.today_changed()
         if self.browse.isVisible():
-            self.browse.refresh()
+            self.browse.refresh()  # which draws the Today side panel too, once (release 5.306, decision 1488)
         else:
+            self.ctx.today_changed()
             self.browse.dirty = True
             self.browse.redraw_work()  # its work windows show it now (release 5.227)
 

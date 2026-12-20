@@ -12,8 +12,9 @@ to bottom on the right-click menu, while a file dropped on a task's row still op
 moves keep to a band, and a task's drag opens the bins (``ui/today_bins.py``), where a drop sets its priority."""
 from __future__ import annotations
 
-
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import contextmanager
 from datetime import date
 
 from PySide6.QtCore import QPoint, Qt
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty states (release 5.196)
-from docrepo import db, edits, key_dates, later, priorities, urgency, waits
+from docrepo import db, edits, key_dates, later, meeting_rows, priorities, urgency, waits
 from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
 from docrepo.ui import current_ui, today_bins, today_meetings
@@ -68,8 +69,110 @@ def show_menu(menu: QMenu, at: QPoint) -> None:
 #: The hairline's tooltip (release 5.176, the urgency plan's decision 821).
 RULE_TIP = "Above: urgent (ticked, overdue, or due within two workdays)"
 
+
+# ---- which work windows a Today change can reach (release 5.306, the design workspace's docs/mods/speed-plan.md, decision 1488) ----
+def _up(m: Model, ids: Iterable[str]) -> set[str]:
+    """Each task and every task above it, at any depth, through every parent."""
+    out: set[str] = set()
+    for x in ids:
+        if x in m.tasks and x not in out:
+            out.add(x)
+            out.update(m.ancestors_of(x))
+    return out
+
+
+def _mentioning(m: Model, ids: set[str]) -> set[str]:
+    """The pages that name any of ``ids``, and the pages that name those, and so on: every page whose notes can show one
+    of them, as a made tile (``task:T…``), a follow-up's line or a pointer to lines moved there all name its task."""
+    found: set[str] = set()
+    new = set(ids)
+    while new:
+        pattern = re.compile("(?<![A-Za-z0-9])(?:" + "|".join(re.escape(x) for x in sorted(new)) + r")(?![0-9])")
+        # a plain search first, which is fast, then the pattern, so an ID that only starts another isn't taken for it
+        new = {page for page, body in m.pages.items() if page not in found and page not in ids and body
+               and any(x in body for x in new) and pattern.search(body)}
+        found |= new
+    return found
+
+
+#: A task's ID wherever a page names one (``task:T…``, a pointer's ``T…/M…``).
+_TASK_ID = re.compile(r"(?<![A-Za-z0-9])T[0-9]{6,7}(?![0-9])")
+
+
+def _meeting_shown_on(m: Model, meetings: set[str]) -> set[str]:
+    """The tasks whose work windows show a meeting's notes: the meeting, the tasks its items made or were filed to, and the
+    tasks its page names (its pointers to lines moved there among them); the inverse of ``meeting_rows.rows``, which lists
+    a meeting in the window of any task at or above one of them (its Meetings page, a project's Meetings heading)."""
+    out = set(meetings)
+    for c in m.captures.values():
+        if c.discarded or not c.from_notes or c.item not in ("task", "note", "update", "decision"):
+            continue
+        if meeting_rows.meeting_of(m, c.from_notes) in meetings and (target := meeting_rows.item_task(c)):
+            out.add(target)
+    for x in meetings:
+        out.update(_TASK_ID.findall(m.pages.get(x, "")))
+    return out
+
+
+def work_reach(m: Model, touched: Collection[str]) -> set[str] | None:
+    """The tasks a change to ``touched`` can show on in a work window (``window_reached``), or None, when a touched task
+    isn't in the model, for every window to be drawn again.
+
+    A work window shows its task, the tasks above it (Up the chain, a project's All notes, Dates), every task under them
+    (Subtasks, with each one's Today, state and priority on its tile; All notes; Dates), the tiles and follow-up lines of
+    the tasks its pages name, and the notes of the meetings that touched any of them. So a change reaches it when the
+    window's task and a touched task, a page naming one or a task such a meeting's notes show on, have a task in common at
+    or above them (``_up``). A touched task's tile shows its state, priority, wait and whether it's on Today, so a change
+    of any of those reaches exactly the same windows; Today's order and notes on Today reach none (``touched`` empty)."""
+    ids = set(touched)
+    if not ids:
+        return set()
+    if any(x not in m.tasks for x in ids):
+        return None
+    pages = _mentioning(m, ids)
+    meetings = {x for x in ids | pages if x in m.tasks and m.tasks[x].meeting}
+    return _up(m, ids | pages | (_meeting_shown_on(m, meetings) if meetings else set()))
+
+
+def quick_touches(m: Model, result) -> Collection[str] | None:
+    """The tasks a quick task's save changed (``save.SaveResult``): the task it made, the task it went on and the tasks
+    whose agenda it went on, and each part's too; None (every work window drawn) when it made no task."""
+    if not getattr(result, "created_task", None):
+        return None
+    out: set[str] = set()
+    for r in [result, *getattr(result, "parts", [])]:
+        out.update(x for x in (r.created_task, r.updated_task, r.picked_task) if x)
+        out.update(x for x in r.agenda_targets if x in m.tasks)
+    return out
+
+
+def window_reached(m: Model, task_id: str, meeting: str, reach: set[str]) -> bool:
+    """Whether a work window on ``task_id``, with ``meeting`` read in it ("" for none), can show a change whose
+    ``work_reach`` is ``reach``. One whose task is gone or discarded is drawn, so it closes."""
+    t = m.tasks.get(task_id)
+    if t is None or t.discarded:
+        return True
+    return bool(_up(m, [task_id, *([meeting] if meeting else [])]) & reach)
+
 class TodayList:
     """Today: its items, its Reminders and Due in the next 7 days, and their actions."""
+
+    @contextmanager
+    def work_touches(self, task_ids: Collection[str] | None) -> Iterator[None]:
+        """While a Today change is made: the tasks it changes, so ``refresh`` draws again only the work windows it can reach
+        (release 5.306, decision 1488: ``work_reach``); none for Today's order or a note on Today. Outside it, every work
+        window is drawn again, as before, and so it is inside with ``task_ids`` None."""
+        was = getattr(self, "_work_touch", None)
+        self._work_touch = None if task_ids is None else frozenset(task_ids)
+        try:
+            yield
+        finally:
+            self._work_touch = was
+
+    def _item_touches(self, item_id: int) -> tuple[str, ...]:
+        """The task a Today item is about, which a change to the item reaches; none for a note."""
+        item = next((a for a in self.model().agenda if a.id == item_id), None)
+        return (item.subject,) if item is not None and item.subject else ()
 
 
     def _today_view(self) -> None:
@@ -261,9 +364,10 @@ class TodayList:
         m = self.model()
         a = next((x for x in m.today_items() if x.id == item_id), None)
         reach = priorities.reach(m, a.subject) if a is not None and a.subject else set()
-        out = self._do(lambda: edits.today_bin(self.conn, self.ctx.data_root, self.ctx.fs, item_id, band, self._now(), m, urgent=urgent,
-                                               settings=self.ctx.settings, workdays=self._workdays()),
-                       self.sel, counts=False, reach=reach)
+        with self.work_touches([a.subject] if a is not None and a.subject else []):  # release 5.306
+            out = self._do(lambda: edits.today_bin(self.conn, self.ctx.data_root, self.ctx.fs, item_id, band, self._now(), m, urgent=urgent,
+                                                   settings=self.ctx.settings, workdays=self._workdays()),
+                           self.sel, counts=False, reach=reach)
         if not out or not out.message:
             return False
         if follow:
@@ -276,10 +380,11 @@ class TodayList:
         return True
 
     def undo_bin_today(self, undo: edits.BinUndo) -> None:
-        """Undo a bin's drop (decision 822): the priority, the Urgent tick and Today's order as they were."""
-        self._do(lambda: edits.undo_today_bin(self.conn, self.ctx.data_root, self.ctx.fs, undo, self._now(), settings=self.ctx.settings,
-                                              model=self.model()), self.sel, counts=False, reach=priorities.reach(self.model(), undo.task))
-        self.ctx.today_changed()
+        """Undo a bin's drop (decision 822): the priority, the Urgent tick and Today's order as they were. ``_do`` draws the
+        Today side panel, once (release 5.306, decision 1488)."""
+        with self.work_touches([undo.task]):
+            self._do(lambda: edits.undo_today_bin(self.conn, self.ctx.data_root, self.ctx.fs, undo, self._now(), settings=self.ctx.settings,
+                                                  model=self.model()), self.sel, counts=False, reach=priorities.reach(self.model(), undo.task))
 
     def _keep_today_row(self, item_id: int) -> None:
         """The Today view's row of an item that moved stays the current one, so Alt+Up can go on (decisions 646 and 691)."""
@@ -308,9 +413,10 @@ class TodayList:
         It stays selected, so Alt+Up can go on. No Undo: it's moved back the same way. ``tell``: the Today side panel's line.
         True if it moved. Since release 5.159 a move, which changes no view's count and no Find files window, draws neither
         again, and ``follow`` False (the side panel's move) leaves the Today view's selection as it is."""
-        out = self._do(lambda: edits.move_today_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), to=to, beside=beside,
-                                                     model=self.model(), workdays=self._workdays()),
-                       self.sel, counts=False, reach=())
+        with self.work_touches(()):  # Today's order shows in no work window (release 5.306)
+            out = self._do(lambda: edits.move_today_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), to=to, beside=beside,
+                                                         model=self.model(), workdays=self._workdays()),
+                           self.sel, counts=False, reach=())
         if not out:
             return False
         if follow:
@@ -389,12 +495,14 @@ class TodayList:
         Undo, for ten seconds, puts back the reminder it had and its Today item."""
         old = self.model().task(task_id).reminder
         args = (self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id)
-        out = self._do(lambda: edits.later(*args, day, self._now(), item_id, self.model()))
+        with self.work_touches([task_id]):  # release 5.306
+            out = self._do(lambda: edits.later(*args, day, self._now(), item_id, self.model()))
         if not out:
             return
 
         def undo() -> None:
-            back = self._do(lambda: edits.undo_later(*args, old, self._now(), item_id, self.model()), self.sel)
+            with self.work_touches([task_id]):
+                back = self._do(lambda: edits.undo_later(*args, old, self._now(), item_id, self.model()), self.sel)
             if back and tell is not None:
                 tell(back.message, None)
 
@@ -424,7 +532,9 @@ class TodayList:
                 tell(words, None)
             self.say(words)
             return
-        out = self._do(lambda: edits.close_today_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, how, self._now(), self.model()))
+        touches = (item.subject,) if item.subject else ()  # a note's reaches no work window (release 5.306)
+        with self.work_touches(touches):
+            out = self._do(lambda: edits.close_today_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, how, self._now(), self.model()))
         if not out:
             return
         task = self.model().tasks.get(item.subject) if item.subject else None
@@ -437,7 +547,9 @@ class TodayList:
             words = out.message
 
         def undo() -> None:
-            if not self._do(lambda: edits.reopen_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model()), self.sel):
+            with self.work_touches(touches):
+                back = self._do(lambda: edits.reopen_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model()), self.sel)
+            if not back:
                 return
             kept = opened_in.drop_if_untouched(task.id, opened) if opened and task is not None and opened_in is not None else ""
             if tell is not None:
@@ -451,7 +563,8 @@ class TodayList:
     def put_back_today(self, item_id: int, tell: Callable[[str, Callable[[], None] | None], None] | None = None) -> None:
         """Back on Today, on a row of Done today (decision 420): the item is on Today again, at the bottom since release 5.148
         (decision 645), as a new item goes."""
-        out = self._do(lambda: edits.back_on_today(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model()), self.sel)
+        with self.work_touches(self._item_touches(item_id)):  # release 5.306
+            out = self._do(lambda: edits.back_on_today(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model()), self.sel)
         if out and tell is not None:
             tell(out.message, None)
 

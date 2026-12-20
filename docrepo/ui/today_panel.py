@@ -1026,6 +1026,29 @@ class TodayPanel(QWidget):
         self._previewed = None
         self._mark_drop(None)
         self._cover_target = None
+        # Rebuilt out of sight (release 5.306, decision 1488: the speed plan's fix H): every row made with the list hidden
+        # and its painting off, then shown once, rather than each row shown and laid out as it's added.
+        lw = self.list_widget
+        hide = not lw.isHidden()
+        if hide:
+            lw.setUpdatesEnabled(False)
+            lw.hide()
+        try:
+            self._build_rows(m, today)
+        finally:
+            if hide:
+                lw.show()
+                lw.setUpdatesEnabled(True)
+        self.cursor = next((i for i, r in enumerate(self.rows) if r.item_id == was), -1)
+        self._mark_cursor()
+        self._apply_wide()
+        if self._detail:
+            self._show_detail(keep_scroll=True)
+        self.place_window()
+
+    def _build_rows(self, m: Model, today: date) -> None:
+        """The list's rows made again from the model: the old ones taken away, then the meeting line, Now, the bands, Due
+        in the next 7 days and Done today (``refresh``'s, release 5.306)."""
         while self.list_lay.count():
             w = self.list_lay.takeAt(0).widget()
             if w is not None:
@@ -1106,12 +1129,6 @@ class TodayPanel(QWidget):
         self._add_due_section(m, today)
         self._add_done_section(m, today)
         self.list_lay.addStretch()
-        self.cursor = next((i for i, r in enumerate(self.rows) if r.item_id == was), -1)
-        self._mark_cursor()
-        self._apply_wide()
-        if self._detail:
-            self._show_detail(keep_scroll=True)
-        self.place_window()
 
     def _add(self, widget: QWidget) -> None:
         """A row in the list, shown at once, so the list's height counts it straight away."""
@@ -1288,7 +1305,11 @@ class TodayPanel(QWidget):
             at = row.tile.mapToGlobal(row.tile.circle_rect().bottomLeft() + QPoint(0, 2))
         self._menu_open = True
         try:
-            self.browse.popup_state_menu(row.task_id, at, after=self.refresh, tell=self.tell_state)
+            # Its ``after`` draws the panel, once, and only the work windows the task, or a branch under it, can reach are
+            # drawn again (release 5.306, decision 1488).
+            m = self._model()
+            with self._drawn_once(), self.browse.work_touches([row.task_id, *m.descendants_of(row.task_id)]):
+                self.browse.popup_state_menu(row.task_id, at, after=self.refresh, tell=self.tell_state)
         finally:
             self._menu_open = False
 
@@ -1423,7 +1444,8 @@ class TodayPanel(QWidget):
     def _close_item(self, item_id: int | None, how: str) -> None:
         if item_id is None:
             return
-        self.browse.close_today_item(item_id, how, tell=self.tell_state, log=how == "Done")  # a tick opens Log progress (5.166)
+        with self._drawn_once():  # drawn once, below (release 5.306, decision 1488)
+            self.browse.close_today_item(item_id, how, tell=self.tell_state, log=how == "Done")  # a tick opens Log progress (5.166)
         if self._detail and self._detail[1] == item_id:
             self.back()  # the detail before it, after a task's link was followed (release 5.230); else the list
         self.refresh()
@@ -1436,7 +1458,8 @@ class TodayPanel(QWidget):
             return
         self._menu_open = True
         try:
-            self.browse.later_menu(task_id, item_id, QCursor.pos(), tell=self.tell_state)
+            with self._drawn_once():  # drawn once, below (release 5.306, decision 1488)
+                self.browse.later_menu(task_id, item_id, QCursor.pos(), tell=self.tell_state)
         finally:
             self._menu_open = False
         self.refresh()
@@ -1444,7 +1467,8 @@ class TodayPanel(QWidget):
 
     def put_back(self, item_id: int) -> None:
         """Back on Today, on a row of Done today (decision 420), at the bottom since release 5.148 (decision 645)."""
-        self.browse.put_back_today(item_id, tell=self.tell_state)
+        with self._drawn_once():  # drawn once, below (release 5.306, decision 1488)
+            self.browse.put_back_today(item_id, tell=self.tell_state)
         self.refresh()
 
     # ================= the owner's order (release 5.148, decisions 643, 646 and 648) =================
@@ -1859,7 +1883,11 @@ class TodayPanel(QWidget):
 
     def add_from_box(self) -> None:
         text = self.box.text().strip()
-        if text and self.browse.add_today_text(self._note_kind, text):
+        if not text:
+            return
+        with self._drawn_once():  # drawn once, below (release 5.306, decision 1488)
+            added = self.browse.add_today_text(self._note_kind, text)
+        if added:
             self.box.clear()
             self.refresh()
 
@@ -2558,7 +2586,8 @@ class TodayPanel(QWidget):
         decision 1039): the browse tool's own (``TodayList.clear_finished``): closed tasks off Today, and today's done ones
         out of sight until tomorrow, in Done today here and in the Today view. What went is said under the list
         ("Cleared: 2 done, 1 closed." or "Nothing to clear.")."""
-        self.browse.clear_finished(tell=self.tell_state)
+        with self._drawn_once():  # drawn once, below (release 5.306, decision 1488)
+            self.browse.clear_finished(tell=self.tell_state)
         self.refresh()
         self._update_state()
 
