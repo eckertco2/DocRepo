@@ -39,6 +39,7 @@ import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 
 from docrepo import items, markup, page_lines
 from docrepo.config import Settings
@@ -492,10 +493,16 @@ def caption_text(c: Capture, label: str) -> str:
     return f"{day_title(saved.date())} · {clock(saved)} · {label}"
 
 
+# Each is a function of one line's words alone, and the capture window asks again for every line at every key (release 5.307).
+_plain = lru_cache(maxsize=8192)(markup.to_plain)
+_escaped = lru_cache(maxsize=8192)(markup.escape)
+_file_line = lru_cache(maxsize=8192)(is_file_line)
+
+
 def own_heading(line: str, task_id: str) -> bool:
     """Whether a line of a capture's stored text is a # heading naming only ``task_id``. On that task's own page it says
     nothing, so it's left out (the knowledge base's decision 28, release 5.32); capture.md keeps it."""
-    words = markup.to_plain(line).strip()
+    words = _plain(line).strip()
     return bool(_OWN_HEADING.fullmatch(words)) and set(_TASK_REF.findall(words)) == {task_id}
 
 
@@ -518,14 +525,14 @@ def note_markup(content: str | None, formatted: bool, title: str = "", own: str 
     rewrite = rewrite or {}
     raw = content.split("\n")
     unstored = items.unstore(content)
-    shown = (unstored if formatted else markup.escape(unstored)).split("\n")
+    shown = unstored.split("\n") if formatted else [_escaped(x) for x in unstored.split("\n")]
     kept: list[tuple[str, bool]] = []  # each line, and whether it's a page line already
     for i, line in enumerate(shown):
         if own and i < len(raw) and own_heading(raw[i], own):
             continue
         if i in rewrite:
             kept.append((rewrite[i], True))
-        elif not is_file_line(markup.to_plain(line).strip()):
+        elif not _file_line(_plain(line).strip()):
             kept.append((line, False))
     while kept and not kept[0][1] and not kept[0][0].strip():
         kept.pop(0)
@@ -737,15 +744,36 @@ def _trim_end(raw: list[str]) -> list[str]:
     return raw
 
 
+_read_cached = lru_cache(maxsize=16384)(read_line)  # a line's reading is a function of its words alone (Line is frozen)
+
+
+@dataclass(frozen=True)
+class _Parsed:
+    """A page's lines and what placing a block asks of them, read once per page's words (release 5.307, decision 1489):
+    the capture window asks again at every key typed, and the page doesn't change while the owner types."""
+
+    raw: tuple[str, ...]
+    read: tuple[Line, ...]
+    days: tuple[tuple[int, date], ...]  # each day heading's line and day
+    heads: tuple[int, ...]              # each heading's line
+
+
+@lru_cache(maxsize=8)
+def _parsed(page: str) -> _Parsed:
+    raw = tuple(page.split("\n")) if page else ()
+    read = tuple(_read_cached(x) for x in raw)
+    days = tuple((i, d) for i, x in enumerate(read) if x.kind == "heading" and (d := day_of(x.text)))
+    return _Parsed(raw, read, days, tuple(i for i, x in enumerate(read) if x.kind == "heading"))
+
+
 def add_block(page: str, new: list[str], day: date, day_headings: bool) -> str:
     """The page with a block added: at the end, or, with day headings, at the end of its day's lines, or under a new
     heading for its day put in date order among the day headings (decisions 97, 113 and 119). A day's lines run to the
     next day heading, whatever headings of the owner's or the captures' own come between (release 5.28, decision 132)."""
-    raw = page.split("\n") if page else []
     if not day_headings:
-        return "\n".join(_trim_end(raw) + new)
-    lines = [read_line(x) for x in raw]
-    days = [(i, d) for i, x in enumerate(lines) if x.kind == "heading" and (d := day_of(x.text))]
+        return "\n".join(_trim_end(page.split("\n") if page else []) + new)
+    parsed = _parsed(page)
+    raw, days = list(parsed.raw), parsed.days
     same = next((i for i, d in days if d == day), None)
     if same is not None:
         end = next((i for i, _ in days if i > same), len(raw))
@@ -813,9 +841,8 @@ def place_note_where(page: str, note: list[str], day: date) -> tuple[str, list[s
         under.append(day_title(day))
     for level, words, lines in sections:
         lines = trimmed(lines)
-        raw = out.split("\n") if out else []
-        read = [read_line(x) for x in raw]
-        heads = [i for i, x in enumerate(read) if x.kind == "heading"]
+        parsed = _parsed(out)
+        raw, read, heads = list(parsed.raw), parsed.read, parsed.heads
         last = heads[-1] if heads else None
         if last is not None and _same_words(read[last].text, words):  # the page's last heading: under it, at the page's end
             end = len(raw)

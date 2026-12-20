@@ -558,8 +558,18 @@ class NotesEdit(RichEdit):
 
     # ---- the heading list (release 5.156, the notes topics plan's decisions 704 to 708) ----
     def headings_markup(self) -> str:
-        """The page as typed so far: the heading list reads this page's headings from the editor, not docs.db."""
-        return self.page()
+        """The page as typed so far, as far as the heading list reads it (``topics.sections``, which reads only a page's
+        headings, captions and lead lines): just those blocks' lines, in order, as ``page`` writes them, so a key typed on a
+        heading doesn't serialise the whole page (release 5.307, decision 1489). Not docs.db."""
+        skip = self.extras.pending_lines()
+        out = []
+        for b in self.blocks():
+            if skip and b.blockNumber() in skip:
+                continue
+            kind = self.kind(b)
+            if kind in ("heading", "caption", "lead"):
+                out.append(self._line_out(b, kind))
+        return "\n".join(out)
 
     def ends_reach(self, block) -> bool:
         """A day heading, a caption or a lead line ends a topic heading's reach (decision 708); a day line doesn't, since
