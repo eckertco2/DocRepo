@@ -636,7 +636,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
 
     def refresh(self, render: bool = True, reach: Collection[str] | None = None) -> None:
         """Read docs.db again and show what's there now. ``reach``: the tasks a change can show on (release 5.159), so only
-        their open Find files windows read their records again; None for every one."""
+        their open Find files windows read their records again; None for every one.
+
+        Since release 5.306 (the design workspace's ``docs/mods/speed-plan.md``, decision 1488) a Today change made inside
+        ``work_touches`` draws again only the work windows it can reach (``redraw_work``); any other change, every one."""
         self.dirty = False
         if self.sel and not self._exists(self.sel):
             self.sel = None
@@ -645,7 +648,9 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         for view in list(self.task_views.values()):  # the open Task views read the data again too
             if reach is None or view.task_id in reach:
                 view.reload()
-        self.redraw_work()  # and every open work window, shown or not, the browse window too (release 5.227, decision 1008)
+        # and every open work window the change can reach, shown or not, the browse window too (release 5.227, decision 1008;
+        # since release 5.306 only those a Today change can reach)
+        self.redraw_work(getattr(self, "_work_touch", None))
         self.ctx.today_changed()  # and the Today side panel (release 5.43)
 
     def read_again(self) -> None:
@@ -899,10 +904,23 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         """The open work windows' workspaces, for the notes panes, saves and redraws (``workspace_ui.made``)."""
         return workspace_ui.made(self)
 
-    def redraw_work(self) -> None:
-        """Every open work window drawn again from the model; one whose task was discarded closes (decision 1008)."""
-        for win in list(self.work_windows.values()):
-            win.redraw()
+    def redraw_work(self, touched: Collection[str] | None = None) -> None:
+        """Every open work window drawn again from the model; one whose task was discarded closes (decision 1008).
+
+        ``touched`` (release 5.306, decision 1488): the tasks a Today change changed, so only the work windows it can reach
+        are drawn again (``lists.today.work_reach``), none for Today's order or a note on Today; None for every one."""
+        wins = list(self.work_windows.values())
+        if not wins:
+            return
+        reach = None
+        if touched is not None:
+            from docrepo.ui.lists.today import window_reached, work_reach
+
+            m = self.model()
+            reach = work_reach(m, touched)
+        for win in wins:
+            if reach is None or window_reached(m, win.task_id, win.workspace.meeting, reach):
+                win.redraw()
 
     def work_window_closed(self, task_id: str, window=None) -> None:
         """A work window closed (decision 1008): dropped, and deleted once Qt's done with it, as Find files' are."""
@@ -1619,7 +1637,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
     def add_today_text(self, kind: str, text: str) -> bool:
         """The Today side panel's box (release 5.43): a quick task, or a note, from text. True if it was added."""
         if kind == "note":
-            return bool(self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, None, text, self._now(), self.model()), self.sel))
+            with self.work_touches(()):  # a note on Today shows in no work window (release 5.306)
+                return bool(self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, None, text, self._now(), self.model()), self.sel))
         return self._save_quick(lambda: add_quick_task(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, text, self._now())) is not None
 
     def make_today_task(self, item_id: int) -> None:
@@ -1632,10 +1651,20 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         except (SaveError, TaskError, AgendaError, WriteRefused, OSError, sqlite3.Error, ValueError) as e:
             self.say(str(e), error=True)
             return None
+<<<<<<< HEAD
         self.ctx.keep(result.model)  # release 5.303: the Model the save read after, kept when docs.db is still as it read it
         self.refresh(render=False)
+=======
+        from docrepo.ui.lists.today import quick_touches
+
+        with self.work_touches(quick_touches(self.model(), result)):  # only the work windows it can reach (release 5.306)
+            self.refresh(render=False)
+>>>>>>> today-draws
         self.sel = ("task", result.created_task)
-        self.render_all()
+        if self.isVisible():
+            self.render_all()
+        else:  # hidden, it's drawn when it's shown, as after any other change (release 5.306, decision 1488)
+            self.dirty = True
         self.say(result.message + (" Problems: " + " ".join(result.problems) if result.problems else ""), bool(result.problems))
         return result
 
