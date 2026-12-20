@@ -385,11 +385,14 @@ def document_head(d) -> tuple[str, ...]:
     return d.id, d.own_name or "", d.name, d.description or "", d.original or ""
 
 
-def index_items(conn: sqlite3.Connection, data_root: Path, captures: list[str] = (), documents: list[str] = ()) -> None:
-    """Bring the index up to date for these captures and documents."""
+def index_items(conn: sqlite3.Connection, data_root: Path, captures: list[str] = (), documents: list[str] = (),
+                model: Model | None = None) -> None:
+    """Bring the index up to date for these captures and documents. ``model``: one that holds them as docs.db now has
+    them (release 5.303, the design workspace's ``docs/mods/speed-plan.md``, decision 1485: a save's or a filing's), so
+    docs.db isn't read again."""
     from docrepo import tagged
 
-    model = Model(conn)
+    model = model if model is not None else Model(conn)
     with transaction(conn), tagged.batch(conn):  # their tagged labels together (release 5.80)
         for c in captures:
             if c in model.captures:

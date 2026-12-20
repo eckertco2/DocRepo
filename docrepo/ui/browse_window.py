@@ -1632,6 +1632,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         except (SaveError, TaskError, AgendaError, WriteRefused, OSError, sqlite3.Error, ValueError) as e:
             self.say(str(e), error=True)
             return None
+        self.ctx.keep(result.model)  # release 5.303: the Model the save read after, kept when docs.db is still as it read it
         self.refresh(render=False)
         self.sel = ("task", result.created_task)
         self.render_all()

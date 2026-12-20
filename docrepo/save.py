@@ -365,6 +365,10 @@ class SaveResult:
     replaced: list[str] = field(default_factory=list)
     #: The tasks a chain made (release 5.268, decision 1305), top down: the capture's picked task is the last.
     chain_made: list[str] = field(default_factory=list)
+    #: The Model read once the save and its writes were done (release 5.303, the design workspace's
+    #: ``docs/mods/speed-plan.md``, decision 1485), for the window to keep as the shared one (``AppContext.keep``) rather
+    #: than read docs.db again, as an ``edits.Outcome``'s ``model`` is. None when it was read inside a transaction.
+    model: Model | None = field(default=None, repr=False, compare=False)
 
 
 #: The reason a capture undone after its save is discarded with (release 5.91).
@@ -684,8 +688,15 @@ def _save_split(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
     return out
 
 
-def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, draft: CaptureDraft, at: datetime) -> SaveResult:
-    """Save what's in the capture window. Raises SaveError, changing nothing, if something is missing."""
+def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, draft: CaptureDraft, at: datetime,
+                 model: Model | None = None) -> SaveResult:
+    """Save what's in the capture window. Raises SaveError, changing nothing, if something is missing.
+
+    Since release 5.303 (the design workspace's ``docs/mods/speed-plan.md``, decision 1485) docs.db is read once before
+    the save (none when ``model``, the caller's, is docs.db as it is: ``edits.model_now``) and once after its records,
+    inside the transaction, as capture.md needs; that Model serves every step after the commit, and is read again only
+    where a step wrote what it holds (a file's text read, a wait ended), each step brought up to date for what the steps
+    before it wrote (``edits.brought_up``). The last is the result's ``model``. A save read every table 5 to 10 times."""
     if draft.chain:
         return _save_chain(conn, data_root, fs, settings, draft, at)
     if draft.from_capture:
@@ -706,7 +717,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     t = draft.task
     task_row = conn.execute("SELECT title FROM tasks WHERE id = ?", (t,)).fetchone() if t else None
     _check(draft, task_row is not None, at.date())
-    model0 = Model(conn)
+    model0 = edits.model_now(conn, model)
     case = meeting_case(model0, t) if draft.meeting else ""
     meet_name = (draft.meeting_name.strip() or meeting_name(model0, t, at.date())) if draft.meeting else ""
     if draft.meeting and not meet_name:
@@ -748,7 +759,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     transcript = draft.transcript.strip("\n") + "\n" if draft.transcript.strip() else ""  # one line end at its close
     keep = bool(content or draft.files or summary or transcript) and not draft.from_capture and not page_note
     when, day = stamp(at), at.date().isoformat()
-    source_capture = Model(conn).captures.get(draft.from_capture) if draft.from_capture else None
+    source_capture = model0.captures.get(draft.from_capture) if draft.from_capture else None  # nothing's written since model0
     if draft.from_capture and source_capture is None:
         raise SaveError(f"There's no capture {draft.from_capture}.", "content")
     # Make it a task rewrites the capture's own capture.md, with its own content text, not the window's.
@@ -1033,7 +1044,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             said = page_lines.Said(reading, names, used, item_made, at.date(), formatted) if reading else None
             noted_under = edits.add_note(conn, t, items.store(content, names, formatted), formatted, at,
                                          made=[(made_tasks[cid], items.store(text, names, f), f) for cid, text, f in item_files if made_tasks.get(cid)],
-                                         said=said)
+                                         said=said, model=model0)
         # Meeting notes: the agenda items the notes worked through close as Discussed.
         discussed = 0
         if agenda_task and capture_id:
@@ -1043,8 +1054,10 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     discussed += 1
         # capture.md is written before the transaction commits (release 5.89, the review's F3): it's the only place the
         # content text is kept, so a write that fails rolls the whole save back, and the window keeps the capture.
+        saved_model, saved_mark = None, None
         if capture_id or item_files:
-            model = Model(conn)
+            model = saved_model = Model(conn)
+            saved_mark = edits.read_now(conn)  # nothing below writes to docs.db before the commit: it's the Model after it
             if names.people != (now := _parse_people(model, settings)):  # someone was added: their @ is kept with their ID too
                 names = items.names_of(model, now, draft.refs)
                 full_content = "\n\n".join([items.store(content, names, formatted)] * bool(content)
@@ -1068,33 +1081,42 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                         meeting=t if draft.meeting else None, items=[cid for cid, _, _ in item_files], made=made, discussed=discussed, unused=unused,
                         noted_on=t if page_note else None, noted_under=noted_under, replaced=[r.doc for r in replacing])
     result.problems += left_out + old_notes
+    final, final_mark = None, None  # the Model as docs.db is after the save's last write, when it's known without a read
     if capture_id or item_files:
-        model = Model(conn)
+        # The Model read inside the transaction is the one after it, when nothing has been written since (release 5.303).
+        model = saved_model if saved_mark is not None and edits.still(conn, saved_mark) else Model(conn)
         if capture_id:
-            _write_files(conn, data_root, fs, settings, capture_id, emails, documents, copies, created or t, result, places=places)
+            mark = edits.read_now(conn)
+            filed = model.capture_tasks(model.captures[capture_id])  # the task the capture's page is on, a new task first
+            _write_files(conn, data_root, fs, settings, capture_id, emails, documents, copies, created or t, result, places=places, model=model)
             if said_doc:
                 write_transcript(conn, data_root, fs, settings, created or t, said_doc, said, transcript, result.problems)
-            filed = model.capture_tasks(model.captures[capture_id])  # the task the capture's page is on, a new task first
+            if not edits.still(conn, mark):  # a file's text read, or a saved file that couldn't be: its records changed
+                model = Model(conn)
             result.filed_emails = [(e, filed[0]) for e in emails] if filed else []
         search.index_items(conn, data_root, captures=[*([capture_id] if capture_id else []), *result.items],
-                           documents=[d for d, _, _ in documents] + [said_doc] * bool(said_doc))
+                           documents=[d for d, _, _ in documents] + [said_doc] * bool(said_doc), model=model)
+        model = edits.brought_up(model, conn)  # the index wrote only its own tables and the tagged labels
         # The notes page (release 5.25): the capture's block on its tasks' pages, and each item's on its own task's. A
         # note that's no capture is on its page already (release 5.69).
         typed = items.store(content, names, formatted) if content else ""
         if not draft.page_made:
             edits.add_to_pages(conn, data_root, at, [*([(capture_id, typed)] if capture_id else []), *((cid, None) for cid in result.items)],
-                               result.problems, settings=settings)
+                               result.problems, settings=settings, model=model)
+            model = edits.brought_up(model, conn, pages=True)  # the blocks wrote the pages' text, the index and its labels
+        final, final_mark = model, edits.read_now(conn)
     if source_capture and created:
         edits.rewrite_capture_md(conn, data_root, fs, source_capture.id, source_content, result.problems)
         edits.copy_files(conn, data_root, fs, created, filed_copies, result.problems)
         search.index_items(conn, data_root, captures=[source_capture.id])
         edits.add_to_pages(conn, data_root, at, [(source_capture.id, None)], result.problems)
     if capture_id and emails:  # a reply ends the wait it answers, and the reminder it set (release 5.139, decision 581)
-        for task, back in waits.ended_by_captures(conn, [capture_id], at.strftime("%Y-%m-%d %H:%M:%S"), capture_id):
+        usable = final if final is not None and edits.still(conn, final_mark) else None
+        for task, back in waits.ended_by_captures(conn, [capture_id], at.strftime("%Y-%m-%d %H:%M:%S"), capture_id, model=usable):
             if back is not None:
                 tasks.update_task(conn, settings, task, at=at, via=capture_id, reminder=back or None)
     try:  # only the pages this save can reach (release 5.90, the review's F5); the daily work rewrites them all
-        after = Model(conn)
+        after = final if final is not None and edits.still(conn, final_mark) else Model(conn)
         touched = {x for x in (t, created, draft.task, *targets, *on_agendas, *places.values(), *(o.task for r in replacing for o in r.olds)) if x}
         for cid in [capture_id, *result.items]:
             if cid and cid in after.captures:
@@ -1104,7 +1126,10 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         write_pages(after, data_root, fs, at.date(), at, pages_touched(after, touched) | pages_touched(model0, touched))
     except OSError as e:
         result.problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
-    result.message = _message(conn, draft, result, targets, bool(draft.new_task.title.strip()))
+    # The generated pages write nothing a Model reads (the unfiled emails' batches, ``sort_batches``, at most), so the
+    # Model read before them is the one after them too, as it was for the message (release 5.303).
+    result.message = _message(conn, draft, result, targets, bool(draft.new_task.title.strip()), model=after)
+    result.model = after if after.read_at is not None else None
     for subject in dict.fromkeys(not_on_today):  # release 5.167 (decision 780): said, as the Today item wasn't made
         result.message += " " + agenda.COLLECTION_NOT_ON_TODAY.format(title=tasks.get_task(conn, subject).title)
     for r in replacing:  # release 5.206 (decision 917)
@@ -1360,16 +1385,18 @@ def add_quick_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settin
     under Quick tasks and puts it on Today."""
     if not line.strip():
         raise SaveError("Type the task first.", "content")
-    return save_capture(conn, data_root, fs, settings, quick_task_draft(Model(conn), settings, line, at.date()), at)
+    model = Model(conn)  # read once, for the line's reading and the save (release 5.303)
+    return save_capture(conn, data_root, fs, settings, quick_task_draft(model, settings, line, at.date()), at, model=model)
 
 
 def note_to_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, item_id: int, at: datetime) -> SaveResult:
     """Make it a task, on a note on Today (mods log round 2, M0040): the note's text makes a quick task, which takes the
     note's place on Today, so it still carries over from the day the note was added."""
-    a = next((x for x in Model(conn).agenda if x.id == item_id), None)
+    model = Model(conn)  # read once, for the note, the line's reading and the save (release 5.303)
+    a = next((x for x in model.agenda if x.id == item_id), None)
     if a is None or a.target != TODAY or a.subject or a.closed:
         raise SaveError("That isn't an open note on Today.", "content")
-    result = save_capture(conn, data_root, fs, settings, quick_task_draft(Model(conn), settings, a.note, at.date(), on_today=False), at)
+    result = save_capture(conn, data_root, fs, settings, quick_task_draft(model, settings, a.note, at.date(), on_today=False), at, model=model)
     agenda.make_task(conn, item_id, result.created_task)
     try:
         after = Model(conn)
@@ -1558,6 +1585,7 @@ def _write_files(
     conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, capture_id: str, emails: list[EmailItem],
     documents: list[tuple[str, FileRow, Attachment | None]], copies: list[tuple[str, str]], holder: str | None, result: SaveResult,
     places: dict[str, str] | None = None,
+    model: Model | None = None,
 ) -> None:
     """Write the capture's other files, after its capture.md and its commit: its emails, its saved files, its pictures,
     then each document's extracted text. Each step that fails is noted in ``result.problems`` and the log, and the rest go
@@ -1570,8 +1598,8 @@ def _write_files(
 
     Release 5.206 (decision 917): ``places`` names the task whose Files folder a replaced document's new saved file goes
     in, the one the old file was in. When the old text and the new both have words, a document version keeps what
-    changed."""
-    model = Model(conn)
+    changed. ``model``: docs.db as it is now, when the caller has it (release 5.303)."""
+    model = model if model is not None else Model(conn)
     folder = captures.capture_folder(data_root, capture_id, model.captures[capture_id].saved)
     saved_names = dict(copies)  # document -> its name in the task's Files folder
     files = data_root / "Tasks" / holder / "Files" if holder else None
@@ -1709,9 +1737,11 @@ def _unused_text(n: int) -> str:
     return "1 line wasn't used: it stays in the notes." if n == 1 else f"{n} lines weren't used: they stay in the notes."
 
 
-def _message(conn: sqlite3.Connection, draft: CaptureDraft, r: SaveResult, targets: list[str], typed_title: bool) -> str:
-    """What Save did, in a sentence or two, for the notification."""
-    model = Model(conn)
+def _message(conn: sqlite3.Connection, draft: CaptureDraft, r: SaveResult, targets: list[str], typed_title: bool,
+             model: Model | None = None) -> str:
+    """What Save did, in a sentence or two, for the notification. ``model``: docs.db as it is now, when the caller has it
+    (release 5.303)."""
+    model = model if model is not None else Model(conn)
     t = model.tasks.get(draft.task) if draft.task else None
     bits = []
     if r.created_task and r.filed_capture:
