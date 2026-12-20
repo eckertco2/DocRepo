@@ -199,10 +199,17 @@ def replied_by(m: Model, w: Wait, c: Capture) -> bool:
     return False
 
 
-def ended_by_captures(conn: sqlite3.Connection, capture_ids: list[str], at: str, via: str) -> list[tuple[str, str | None]]:
+def ended_by_captures(conn: sqlite3.Connection, capture_ids: list[str], at: str, via: str,
+                      model: Model | None = None) -> list[tuple[str, str | None]]:
     """After captures land (saved, or filed to a task): each open wait on their tasks that one of them answers ends, as a
-    reply. Returns (task, the Reminder it should have now: "" for none, None to leave it) for each wait ended."""
-    m = Model(conn)
+    reply. Returns (task, the Reminder it should have now: "" for none, None to leave it) for each wait ended.
+
+    Since release 5.303 (the design workspace's ``docs/mods/speed-plan.md``, decision 1485) docs.db is asked first whether
+    any wait is open on a task those captures could belong to, and nothing more is read when none is; ``model`` is the
+    caller's Model as docs.db is now, used for the first wait instead of reading every table."""
+    if not _may_end(conn, capture_ids):
+        return []
+    m = model if model is not None else Model(conn)
     out: list[tuple[str, str | None]] = []
     for cid in capture_ids:
         c = m.captures.get(cid)
@@ -215,6 +222,21 @@ def ended_by_captures(conn: sqlite3.Connection, capture_ids: list[str], at: str,
             out.append((task, end(conn, m, w, at, REPLY, via)))
             m = Model(conn)
     return out
+
+
+def _may_end(conn: sqlite3.Connection, capture_ids: list[str]) -> bool:
+    """Whether a wait not ended is on any task one of these captures may belong to (the task it made, picked or was filed
+    to: ``Model.capture_tasks`` picks among those), one of the captures holding an email. More than ``ended_by_captures``
+    ends, never less."""
+    ids = [c for c in dict.fromkeys(capture_ids) if c]
+    if not ids:
+        return False
+    marks = ",".join("?" * len(ids))
+    return conn.execute(
+        f"SELECT 1 FROM waits WHERE (ended IS NULL OR ended = '') AND task IN ("  # noqa: S608 - only placeholders
+        f"SELECT created_task FROM captures WHERE id IN ({marks}) UNION SELECT task FROM captures WHERE id IN ({marks}) "
+        f"UNION SELECT filed_to FROM captures WHERE id IN ({marks})) "
+        f"AND EXISTS (SELECT 1 FROM capture_emails WHERE capture IN ({marks})) LIMIT 1", ids * 4).fetchone() is not None
 
 
 # ---- the words (decision 580) ----

@@ -71,6 +71,33 @@ def model_now(conn: sqlite3.Connection, model: Model | None) -> Model:
     return Model(conn)
 
 
+def still(conn: sqlite3.Connection, mark: tuple[int, int, int]) -> bool:
+    """Whether docs.db is still as it was when ``mark`` (``read_now``) was taken (release 5.303, the design workspace's
+    ``docs/mods/speed-plan.md``, decision 1485): nothing written on this connection since, nor by another one, so a Model
+    read then is a whole read now, inside a transaction or not."""
+    return read_now(conn) == mark
+
+
+def brought_up(model: Model, conn: sqlite3.Connection, pages: bool = False) -> Model:
+    """``model`` as a whole read would give it after writes that touched only the search index, the tagged labels and, with
+    ``pages``, the notes pages' text as a capture's block adds it (release 5.303, decision 1485): its tagged labels read
+    again (two small queries, their mentions read lazily as ever), with ``pages`` every page's text read again in the
+    order a Model reads them, and docs.db's state now (``read_at``). A copy, without anything ``memo`` kept, which could
+    hold what changed; ``model`` stays as it was. A page edit by the owner (``page_edits``) isn't read: a block added by
+    ``notes_page.add_capture`` isn't the owner's."""
+    from copy import copy
+
+    from docrepo import tagged
+
+    after = copy(model)
+    after.__dict__.pop("_memo", None)
+    if pages:
+        after.pages = {r["task"]: r["body"] for r in conn.execute("SELECT task, body FROM task_pages")}
+    after.tagged = tagged.load(conn)
+    after.read_at = None if conn.in_transaction else read_now(conn)
+    return after
+
+
 def hand_back(out: Outcome, after: Model) -> Model:
     """Put the Model read after a change's writes in its outcome, for the browse tool to keep (release 5.163, decision
     747), unless it was read inside a transaction (its ``read_at`` is None). Returns it."""
@@ -86,14 +113,14 @@ def write_all_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: d
 
 
 def write_touched_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, problems: list[str],
-                        task_ids: Collection[str], before: Model | None) -> Model:
+                        task_ids: Collection[str], before: Model | None, after: Model | None = None) -> Model:
     """Write only the pages a change to these tasks can reach (release 5.90): ``pages.pages_touched`` of them, in the
     Model from before the change and after it, and Contents.md. ``before`` is None for a change that takes no link away,
     such as a priority (release 5.159): what it reaches is then the same before and after. Returns the Model read after
-    the change."""
+    the change: ``after`` when the caller has it as docs.db is now (release 5.303), else read here."""
     from docrepo.pages import pages_touched
 
-    after = Model(conn)
+    after = after if after is not None else Model(conn)
     try:
         touched = pages_touched(after, task_ids) | (pages_touched(before, task_ids) if before is not None else set())
         write_pages(after, data_root, fs, at.date(), at, touched)
@@ -114,24 +141,38 @@ def stories_for(conn: sqlite3.Connection, data_root: Path, at: datetime, model: 
 
 
 def add_to_pages(conn: sqlite3.Connection, data_root: Path, at: datetime, added: list[tuple[str, str | None]], problems: list[str],
-                 tasks_: list[str] | None = None, settings: Settings | None = None) -> list[str]:
+                 tasks_: list[str] | None = None, settings: Settings | None = None, model: Model | None = None) -> list[str]:
     """Put each capture's block on its tasks' notes pages (or ``tasks_``), given as (capture, its typed text, or None to
     read it), and index the pages for search. A page that can't be changed is a problem, not a failed change: the
-    capture is kept, and its task page's Captures tab offers to add it again. Returns the tasks whose pages changed."""
+    capture is kept, and its task page's Captures tab offers to add it again. Returns the tasks whose pages changed.
+    ``model``: docs.db as it is now, when the caller has it (release 5.303, decision 1485), so it isn't read here; the
+    pages are then indexed from it with their new text, the only thing the blocks changed that the index reads."""
     changed: list[str] = []
+    given = model is not None
     try:
-        model, stories = stories_for(conn, data_root, at, settings=settings)
+        model, stories = stories_for(conn, data_root, at, model=model, settings=settings)
         for capture_id, typed in added:
             if capture_id in model.captures:
                 changed += notes_page.add_capture(conn, model, stories, capture_id, at, typed, tasks_)
-        search.index_pages(conn, changed)
+        search.index_pages(conn, changed, _with_pages(model, conn, changed) if given and changed else None)
     except (sqlite3.Error, OSError, KeyError) as e:
         problems.append(f"The notes pages weren't all updated ({type(e).__name__}).")
     return changed
 
 
+def _with_pages(model: Model, conn: sqlite3.Connection, task_ids: Iterable[str]) -> Model:
+    """For the search index alone (release 5.303): ``model`` with these tasks' notes pages as docs.db has them now, a copy
+    for ``search.index_pages``, which reads only each page's text and its task's title."""
+    from copy import copy
+
+    out = copy(model)
+    out.__dict__.pop("_memo", None)
+    out.pages = {**model.pages, **{t: notes_page.get(conn, t) for t in dict.fromkeys(task_ids)}}
+    return out
+
+
 def add_note(conn: sqlite3.Connection, task_id: str, typed: str, formatted: bool, at: datetime,
-             made: Sequence[tuple] = (), said: page_lines.Said | None = None) -> list[str]:
+             made: Sequence[tuple] = (), said: page_lines.Said | None = None, model: Model | None = None) -> list[str]:
     """A note from the capture window on its task's page, as no capture (release 5.69, the notes workspace plan's
     decisions 341 and 345): under the page's headings with the same words as its own, or under the day's heading
     (``notes_page.place_note``). It's the owner's own edit, so the day's version counts in Activity's Notes edited, and
@@ -140,18 +181,28 @@ def add_note(conn: sqlite3.Connection, task_id: str, typed: str, formatted: bool
     5.83, R4b; since release 5.150 each item read as its own capture is, so a plain item in formatted notes is found too). ``said``
     is what the save's items did: each line whose operators did what they say is a change line (release 5.150,
     ``page_lines``). It joins the caller's transaction, so a save that fails keeps nothing and the window keeps the text.
-    Returns the headings it went under."""
-    rewrite = page_lines.said_rewrite(said, task_id, Model(conn)) if said is not None else None
+    Returns the headings it went under.
+
+    ``model`` (release 5.303, decision 1485): the caller's Model, used only when it's docs.db as it is now (``model_now``);
+    docs.db is read once at most here, where it was read three times."""
+    now: list[Model] = []
+
+    def current_model() -> Model:  # nothing is written between the reads it replaces, so one serves them all
+        if not now:
+            now.append(model_now(conn, model))
+        return now[0]
+
+    rewrite = page_lines.said_rewrite(said, task_id, current_model()) if said is not None else None
     lines = notes_page.note_markup(typed, formatted, own=task_id, rewrite=rewrite)
     if made and lines:
         lines = notes_page.task_lines(lines, [(x[0], notes_page.note_markup(x[1], x[2] if len(x) > 2 else formatted, "", task_id)) for x in made],
-                                      Model(conn), at.date())
+                                      current_model(), at.date())
     if not lines:
         return []
     with transaction(conn):
         page, under = notes_page.place_note(notes_page.get(conn, task_id), lines, at.date())
         notes_page.put(conn, task_id, page, at, by_owner=True)
-        search.index_pages(conn, [task_id])
+        search.index_pages(conn, [task_id], _with_pages(now[0], conn, [task_id]) if now else None)
     return under
 
 
@@ -644,12 +695,13 @@ def plan_copies(conn: sqlite3.Connection, task_id: str, documents: list[str], da
     return out
 
 
-def copy_files(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: str, copies: list[tuple[str, str]], problems: list[str]) -> None:
+def copy_files(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: str, copies: list[tuple[str, str]], problems: list[str],
+               model: Model | None = None) -> None:
     """Put each planned saved file into the task's Files folder, when an unfiled capture is filed (decisions 629 and 631).
     A file the capture kept in its own folder (an attachment, or a file dropped on Save) is moved there, so it stays
     one file of DocRepo's own; one it didn't keep there (from before release 5.145, when Save a copy waited for filing)
-    is copied from where it is."""
-    model = Model(conn)
+    is copied from where it is. ``model``: docs.db as it is now, when the caller has it (release 5.303)."""
+    model = model if model is not None else Model(conn)
     planned = {(task_id, name) for _, name in copies}
     for doc, name in copies:
         source = source_of(data_root, model, doc, skip=planned)
@@ -668,10 +720,10 @@ def copy_files(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: s
 
 # ---- filing a capture ----
 def file_capture_records(conn: sqlite3.Connection, capture_id: str, task_id: str, at: datetime,
-                         data_root: Path | None = None) -> list[tuple[str, str]]:
+                         data_root: Path | None = None, model: Model | None = None) -> list[tuple[str, str]]:
     """Link an unfiled capture to a task in docs.db, and plan its saved files. Returns the saved files to put in the
-    task's Files folder (``copy_files``)."""
-    model = Model(conn)
+    task's Files folder (``copy_files``). ``model``: the caller's, used when it's docs.db as it is now (release 5.303)."""
+    model = model_now(conn, model)
     c = model.captures.get(capture_id)
     if c is None:
         raise EditError(f"There's no capture {capture_id}.")
@@ -686,13 +738,15 @@ def file_capture_records(conn: sqlite3.Connection, capture_id: str, task_id: str
         return plan_copies(conn, task_id, wanted, at.date().isoformat(), capture_id, data_root)
 
 
-def rewrite_capture_md(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_id: str, content: str | None, problems: list[str]) -> None:
-    """Write a capture's capture.md again from docs.db, with its content text. Never with content it couldn't read."""
+def rewrite_capture_md(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_id: str, content: str | None, problems: list[str],
+                       model: Model | None = None) -> None:
+    """Write a capture's capture.md again from docs.db, with its content text. Never with content it couldn't read.
+    ``model``: docs.db as it is now, when the caller has it (release 5.303)."""
     if content is None:
         problems.append(f"{capture_id}'s capture.md couldn't be read, so it wasn't updated.")
         return
     try:
-        captures.write_capture_md(fs, data_root, Model(conn), capture_id, content)
+        captures.write_capture_md(fs, data_root, model if model is not None else Model(conn), capture_id, content)
     except OSError as e:
         problems.append(f"capture.md couldn't be written ({type(e).__name__}).")
 
@@ -700,17 +754,26 @@ def rewrite_capture_md(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, ca
 def file_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, capture_id: str, task_id: str, at: datetime,
                  model: Model | None = None) -> Outcome:
     """File an unfiled capture to a task. Its folder stays where it is; capture.md gets the task and the time it was filed.
-    ``model`` is the Model as docs.db is now, when the caller has one (``model_now``); the one read after is the outcome's."""
+    ``model`` is the Model as docs.db is now, when the caller has one (``model_now``); the one read after is the outcome's.
+
+    Since release 5.303 (the design workspace's ``docs/mods/speed-plan.md``, decision 1485) docs.db is read once before
+    (none when ``model`` is as docs.db is) and once after the filing's records, that one Model serving every step after:
+    its capture.md, its saved files, the search index, the notes pages and the generated pages, each brought up to date
+    only for what the steps between wrote (``brought_up``). It was read eight times."""
     before = model_now(conn, model)
     c = before.captures.get(capture_id)
     content = captures.read_content(data_root, c) if c else None  # read before anything changes
-    copies = file_capture_records(conn, capture_id, task_id, at, data_root)
+    copies = file_capture_records(conn, capture_id, task_id, at, data_root, model=before)
     out = Outcome("")
-    rewrite_capture_md(conn, data_root, fs, capture_id, content, out.problems)
-    copy_files(conn, data_root, fs, task_id, copies, out.problems)
-    search.index_items(conn, data_root, captures=[capture_id])
-    add_to_pages(conn, data_root, at, [(capture_id, None)], out.problems)  # decision 106: on the page when it's filed
-    after = hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id, *(before.capture_tasks(c) if c else [])], before))
+    filed = Model(conn)  # the one read after: capture.md and the saved files write only files
+    rewrite_capture_md(conn, data_root, fs, capture_id, content, out.problems, model=filed)
+    copy_files(conn, data_root, fs, task_id, copies, out.problems, model=filed)
+    search.index_items(conn, data_root, captures=[capture_id], model=filed)
+    indexed = brought_up(filed, conn)  # the index wrote only its own tables and the tagged labels
+    add_to_pages(conn, data_root, at, [(capture_id, None)], out.problems, model=indexed)  # decision 106: on the page when it's filed
+    paged = brought_up(indexed, conn, pages=True)
+    after = hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id, *(before.capture_tasks(c) if c else [])], before,
+                                               after=paged))
     title = after.task(task_id).title
     out.message = f"Filed {capture_id} to {title}." + (
         f" {len(copies)} saved file{'s' if len(copies) > 1 else ''} put in its Files folder." if copies else "")

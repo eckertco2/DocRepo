@@ -644,7 +644,7 @@ class Intake:
         task = sure_task(model, email) if model is not None else None
         draft = CaptureDraft(task=task, types={"note"}, files=email_rows(email, LinkRules.of(self.settings)))
         try:
-            result = save_capture(self.conn, self.data_root, self.fs, self.settings, draft, now)
+            result = save_capture(self.conn, self.data_root, self.fs, self.settings, draft, now, model=model)
         except (SaveError, OSError, sqlite3.Error) as e:
             self.failures[fe.entry_id] += 1
             if self.failures[fe.entry_id] < SAVE_TRIES:

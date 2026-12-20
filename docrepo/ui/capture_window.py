@@ -4570,6 +4570,7 @@ class CaptureWindow(QWidget):
             QGuiApplication.restoreOverrideCursor()
         finally:
             self._saving = False
+        self.ctx.keep(result.model)  # release 5.303: the Model the save read after, so what's drawn next doesn't read again
         found = list(result.problems)
         message = result.message
         if self.ctx.settings.outlook_categories and result.filed_emails:  # release 5.33
