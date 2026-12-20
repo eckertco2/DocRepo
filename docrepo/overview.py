@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -208,32 +208,53 @@ def _names_of(model: Model, document_ids: Iterable[str]) -> list[str]:
     return [x for x in out if x]
 
 
-def build(model: Model, data_root: Path, task_id: str, texts: dict[str, str]) -> list[Record]:
-    """Every record of the task and the tasks under it. ``texts`` is each capture's indexed text (``capture_texts``)."""
+def _capture_order(model: Model) -> tuple[list[Capture], list[list[str]], dict[str, list[int]]]:
+    """The live captures in the order ``build`` takes them (saved, then ID), each one's tasks (``capture_tasks``), and the
+    places in that order of each task's captures: worked out once for a Model (``Model.memo``), where ``build`` sorted
+    every capture and asked each one's tasks again for every task it was asked about (release 5.309, decision 1492)."""
+
+    def make() -> tuple[list[Capture], list[list[str]], dict[str, list[int]]]:
+        order = sorted(model.live_captures(), key=lambda c: (c.saved, c.id))
+        tasks = [model.capture_tasks(c) for c in order]
+        by_task: dict[str, list[int]] = {}
+        for i, ts in enumerate(tasks):
+            for t in ts:
+                by_task.setdefault(t, []).append(i)
+        return order, tasks, by_task
+
+    return model.memo("overview.capture_order", make)
+
+
+def build(model: Model, data_root: Path, task_id: str, texts: dict[str, str], kinds: Collection[str] = KINDS) -> list[Record]:
+    """Every record of the task and the tasks under it. ``texts`` is each capture's indexed text (``capture_texts``).
+    ``kinds``: only the records of these kinds are built (File search wants its files and emails only, release 5.309);
+    every kind by default, and those built are the same either way, in the same order. What's worked out over every
+    capture (their order and tasks, and the field changes each made) is kept with the Model (``Model.memo``)."""
     fam = family(model, task_id)
     in_fam = set(fam)
+    notes, files = "note" in kinds, "file" in kinds
+    order, tasks_of, by_task = _capture_order(model)
     caps: list[tuple[Capture, str]] = []
-    for c in sorted(model.live_captures(), key=lambda c: (c.saved, c.id)):
-        mine = [t for t in model.capture_tasks(c) if t in in_fam]
-        if mine:
-            caps.append((c, mine[0]))
-    changes = _changes(model)
-    on_pages = {t: page_texts(model.pages.get(t, "")) for t in fam}
-    copies = {f.document: f for f in model.copies if not f.old and f.task in in_fam}
+    for i in sorted({i for t in fam for i in by_task.get(t, ())}):
+        caps.append((order[i], next(t for t in tasks_of[i] if t in in_fam)))
+    changes = model.memo("overview.changes", lambda: _changes(model)) if notes else {}
+    on_pages = {t: page_texts(model.pages.get(t, "")) for t in fam} if notes else {}
+    copies = {f.document: f for f in model.copies if not f.old and f.task in in_fam} if files else {}
     out: list[Record] = []
     seen: set[str] = set()
     for c, tid in caps:
         text = texts.get(c.id, "")
         if c.source == "outlook_email":
-            sender = sender_of(text)
-            n = len(c.document_ids)
-            about = "; ".join(e.description for e in c.emails if e.description)  # the description typed on its row (round 7's item 93)
-            r = Record("email", c.id, tid, c.saved, c.title, f"From {sender or 'an unknown sender'}" + (f" · {about}" if about else "")
-                       + (f" · {n} attachment{'s' * (n != 1)}" if n else ""),
-                       _HEAD.sub("", text, count=1), "mail", sender=sender, capture=c.id, attachments=list(c.document_ids))
-            r.fold(" ".join([*_names_of(model, c.document_ids), about]))
-            out.append(r)
-        else:
+            if "email" in kinds:
+                sender = sender_of(text)
+                n = len(c.document_ids)
+                about = "; ".join(e.description for e in c.emails if e.description)  # the description typed on its row (round 7's item 93)
+                r = Record("email", c.id, tid, c.saved, c.title, f"From {sender or 'an unknown sender'}" + (f" · {about}" if about else "")
+                           + (f" · {n} attachment{'s' * (n != 1)}" if n else ""),
+                           _HEAD.sub("", text, count=1), "mail", sender=sender, capture=c.id, attachments=list(c.document_ids))
+                r.fold(" ".join([*_names_of(model, c.document_ids), about]))
+                out.append(r)
+        elif notes:
             body = on_pages[tid][0].get(c.id) if tid in on_pages else None
             body = without_paths(body if body is not None else text)
             said = changes.get(c.id, [])
@@ -242,6 +263,8 @@ def build(model: Model, data_root: Path, task_id: str, texts: dict[str, str]) ->
                 r = Record("note", c.id, tid, c.saved, c.title, "", "\n".join(x for x in (body, *said) if x), kind, capture=c.id)
                 r.fold()
                 out.append(r)
+        if not files:
+            continue
         for doc_id in c.document_ids:
             if doc_id in seen or doc_id not in model.documents:
                 continue
@@ -260,13 +283,13 @@ def build(model: Model, data_root: Path, task_id: str, texts: dict[str, str]) ->
             r.fold(model.tasks[f.task].title)
             out.append(r)
     # Text typed straight on a notes page, a record for each heading's section.
-    for tid in fam:
+    for tid in fam if notes else ():
         for n, (heading, text) in enumerate(on_pages[tid][1]):
             t = model.tasks[tid]
             r = Record("note", f"{tid}#{n}", tid, t.created, heading or f"Notes page of {t.title}", "On the notes page", text, "page")
             r.fold()
             out.append(r)
-    for tid in fam[1:]:
+    for tid in fam[1:] if "task" in kinds else ():
         t = model.tasks[tid]
         people = ", ".join(model.person_name(p) for p in dict.fromkeys([*t.leads, *t.assignees]))
         facts = " · ".join(x for x in (t.state, f"due {t.due}" if t.due else "", people) if x)

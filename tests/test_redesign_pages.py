@@ -311,3 +311,29 @@ def Qt_NUMBER():  # noqa: N802 - the outline's role for an entry's number
     from docrepo.ui.notes_outline import NUMBER
 
     return NUMBER
+
+
+def test_the_task_pages_bar_leaves_no_menus_behind_when_drawn_again(setup):
+    """Release 5.309 (decision 1492): the menus the bar's buttons open (More, Add to, Edit's and New T-mail's arrows) are
+    their buttons', so drawing the page again ten times leaves as many menus and actions as one draw; each still opens
+    from its button."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QMenu, QPushButton
+
+    w, work = setup
+
+    def count() -> tuple[int, int]:
+        for _ in range(3):
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            settle()
+        return len(w.findChildren(QMenu)), len(w.findChildren(QAction))
+
+    task_page(w, work.crane)
+    w.render_detail()
+    before = count()
+    for _ in range(10):
+        w.render_detail()
+    assert count() == before
+    menus = [b.menu() for b in w.actions.findChildren(QPushButton) if b.menu() is not None]
+    assert len(menus) >= 4 and all(m.parent() is not w and m.isWindow() for m in menus)

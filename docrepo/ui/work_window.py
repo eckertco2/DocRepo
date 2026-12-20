@@ -242,7 +242,8 @@ class WorkWindow(QWidget):
 
     def keep_geometry(self) -> None:
         try:
-            db.set_state(self.browse.conn, GEOMETRY_KEY, bytes(self.saveGeometry().toHex()).decode("ascii"))
+            # app_state only, which no Model reads: the shared Model is kept (release 5.309), so the next hotkey reads nothing
+            self.browse.ctx.keep_state(GEOMETRY_KEY, bytes(self.saveGeometry().toHex()).decode("ascii"))
         except Exception as e:  # noqa: BLE001 - a size that isn't kept never stops the window closing
             log.warning("work window: its size wasn't kept: %s", type(e).__name__)
 

@@ -11,7 +11,9 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QComboBox,
     QMenu,
+    QPushButton,
 )
+from shiboken6 import isValid
 
 from docrepo import edits, opener, progress_report, prompts, task_commands
 from docrepo.captures import capture_md_path
@@ -184,6 +186,16 @@ class PageCommands:
         b.setProperty("menu", False)
         b.style().unpolish(b)
         b.style().polish(b)
+        self._menus_to_buttons()
+
+    def _menus_to_buttons(self) -> None:
+        """Each menu the bar's buttons open, made on the window for this draw, given to its button instead, so it goes when
+        the bar is drawn again and its buttons are deleted (release 5.309, decision 1492: 6 menus and 135 actions were left
+        behind each draw). It still opens from its button, as a popup."""
+        for b in self.actions.findChildren(QPushButton):
+            menu = b.menu()
+            if menu is not None and menu.parent() is self:
+                menu.setParent(b, menu.windowFlags())
 
     def open_progress_report(self, task_id: str) -> None:
         """Progress report… on the task page's More (release 5.294, decision 1443)."""
@@ -450,5 +462,8 @@ class PageCommands:
                 act.setChecked(st.order == key)
         else:
             return
+        old = getattr(self, "_menu", None)
+        if isinstance(old, QMenu) and old is not menu and isValid(old) and not old.isVisible():
+            old.deleteLater()  # the last one, closed: not left on the window for good (release 5.309)
         self._menu = menu  # kept, so it stays open and tests can read it
         menu.popup(QCursor.pos())

@@ -2677,6 +2677,7 @@ class CaptureWindow(QWidget):
         (release 5.77, decision 334)."""
         self._close_pin()
         self._closed()
+        self.let_go_names()  # closed for good: no old Model kept while it waits (release 5.309)
 
     def show_mods(self, on: bool) -> None:
         self.pages.setCurrentIndex(1 if on else 0)
@@ -2698,6 +2699,15 @@ class CaptureWindow(QWidget):
         self.agenda_scope.cancel_ask()  # a question about an Outlook event never comes back over the next (release 5.231)
         if not event.spontaneous() and not self.pinned and not self._saving:
             self._closed()
+            self.let_go_names()
+
+    def let_go_names(self) -> None:
+        """The window closed: its people and tasks (``names``) and its item cards' let go, so no old Model is kept while it
+        waits (release 5.309, decision 1492); ``names`` reads them again when next asked, and the cards are given them at
+        the next reading."""
+        self._names = None
+        if hasattr(self, "item_cards"):
+            self.item_cards._names = None
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:

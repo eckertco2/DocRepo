@@ -308,3 +308,52 @@ def test_the_words_name_the_work_window(setup):
     assert "Work window" in win.workspace.findChild(QLabel, "wsKicker").text()
     html = keymap.key_map_html()
     assert "In a work window" in html and "workspace" not in html.lower()
+
+
+# ---- let go when closed (release 5.309, decision 1492) ----
+def test_closed_work_windows_are_let_go_with_their_models(setup):
+    """Five work windows opened and closed, Qt's deferred deletes run and a collection made: no WorkWindow is left, and no
+    more Models than before (each had stayed, with a Model of its own, through Show the format bar's followers)."""
+    import gc
+    import weakref
+
+    from PySide6.QtCore import QCoreApplication
+
+    from docrepo.model import Model
+
+    browse, work = setup
+    tasks = (work.crane, work.rig, work.survey, work.kickoff, work.weekly)
+    for task in tasks:  # each page as a first open saves it, so the Model counted is the one the windows see
+        open_(browse, task).close()
+        settle()
+
+    def alive() -> int:
+        for _ in range(3):
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            settle()
+        gc.collect()
+        return sum(isinstance(o, Model) for o in gc.get_objects())
+
+    shared = browse.model()
+    models = alive()
+    closed = []
+    for task in tasks:
+        win = open_(browse, task)
+        closed.append(weakref.ref(win))
+        win.close()
+        settle()
+    del win
+    assert browse.work_windows == {} and browse.model() is shared
+    assert alive() == models and [w() for w in closed] == [None] * len(tasks)  # every window this test closed has gone
+
+
+def test_closing_a_work_window_keeps_the_shared_model(setup):
+    """Its size and place are app_state only, kept with ``ctx.keep_state`` (release 5.309): the next ``ctx.model()`` reads
+    nothing again, and the size is still kept."""
+    browse, work = setup
+    win = open_(browse, work.crane)
+    before = browse.ctx.model()
+    win.close()
+    settle()
+    assert browse.ctx.model() is before
+    assert db.get_state(browse.conn, work_window.GEOMETRY_KEY)

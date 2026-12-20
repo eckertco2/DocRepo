@@ -752,3 +752,25 @@ def test_a_plant_event_s_start_counts_only_when_given(window):
     window.n_plant.setChecked(False)
     window.touched.discard("new.start")
     assert window.draft().new_task.start == NOW.date().isoformat()  # any other task keeps the field, as before
+
+
+def test_closing_the_window_lets_its_people_and_tasks_go(window, ctx):
+    """Release 5.309 (decision 1492): the people and tasks the window read (``names``), and its item cards', are let go
+    when it closes, so no old Model waits with it, and read again when next asked. Pinned, it keeps them, as its words
+    are still on screen; closing the pinned window lets them go too."""
+    window.content.setPlainText("Ask @Tom about the seal")
+    window.read_items()
+    first = window.names()
+    assert window._names is first and window.item_cards._names is first
+    window.hide()
+    assert window._names is None and window.item_cards._names is None
+    window.show_capture()
+    window.content.setPlainText("Ask @Tom about the seal")
+    window.read_items()
+    again = window.names()
+    assert again is not first and window.item_cards._names is again
+    window.pin()
+    QApplication.processEvents()
+    assert window._names is again and window.item_cards._names is again
+    window.hide_pinned()
+    assert window._names is None and window.item_cards._names is None
