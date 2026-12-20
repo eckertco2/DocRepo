@@ -136,6 +136,18 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def verify_model_carry(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every Model built from a carry (release 5.302, decision 1484) also reads docs.db whole and must equal it, order
+    included, so the whole suite checks the carry on every read it makes. Not in the scale run, which times the reads."""
+    from docrepo.model import VERIFY_SWITCH
+
+    if request.node.get_closest_marker("scale") is None:
+        monkeypatch.setenv(VERIFY_SWITCH, "1")
+    else:
+        monkeypatch.delenv(VERIFY_SWITCH, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
     """Today's meetings (release 5.127) and the week's (release 5.272) read as if Outlook weren't open, so no test asks the
     computer's own Outlook, and Today draws the same everywhere. ``tests/test_meetings.py`` and the windows' tests stand in

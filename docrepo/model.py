@@ -8,6 +8,8 @@ tasks), and keeps the rules in one place. The rules are ported from the mockup's
 """
 from __future__ import annotations
 
+import dataclasses
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Iterable
@@ -451,27 +453,254 @@ def load_tasks(conn: sqlite3.Connection, task_ids: Iterable[str] | None = None) 
         t.urgent, t.meeting, t.inherit_labels, t.plant_event = bool(t.urgent), bool(t.meeting), bool(t.inherit_labels), bool(t.plant_event)
         t.calendar_days, t.collection, t.project = bool(t.calendar_days), bool(t.collection), bool(t.project)
         t.day_headings = None if t.day_headings is None else bool(t.day_headings)
-    for r in conn.execute("SELECT * FROM task_ties"):
+    # Only the tasks asked for, when some are (release 5.302): ``capacity.rebuild_task`` read four whole tables for one task.
+    marks = (f" IN ({','.join('?' * len(params))})" if params else " IN (SELECT NULL WHERE 0)") if task_ids is not None else ""
+    ask = params if task_ids is not None else ()
+    some = (" WHERE task" + marks) if marks else ""
+    for r in conn.execute("SELECT * FROM task_ties" + some, ask):  # noqa: S608 - placeholders only; values are parameters
         if r["task"] in tasks:
             tasks[r["task"]].ties[r["field"]] = Tie(r["source"], r["point"], r["amount"], r["unit"], r["direction"], r["key_date"])
-    for r in conn.execute("SELECT task, person, role, involvement FROM task_people ORDER BY id"):
+    for r in conn.execute("SELECT task, person, role, involvement FROM task_people" + some + " ORDER BY id", ask):  # noqa: S608 - as above
         if r["task"] in tasks:
             (tasks[r["task"]].leads if r["role"] == "lead" else tasks[r["task"]].assignees).append(r["person"])
             if r["involvement"] != 100:
                 tasks[r["task"]].involvement[(r["role"], r["person"])] = r["involvement"]
-    for r in conn.execute("SELECT tl.task, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label ORDER BY tl.id"):
+    labels_where = (" WHERE tl.task" + marks) if marks else ""
+    for r in conn.execute("SELECT tl.task, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label" + labels_where  # noqa: S608 - as above
+                          + " ORDER BY tl.id", ask):
         if r["task"] in tasks:
             tasks[r["task"]].labels.append(r["name"])
-    for r in conn.execute("SELECT task, name, value FROM task_references ORDER BY task, rowid"):
+    for r in conn.execute("SELECT task, name, value FROM task_references" + some + " ORDER BY task, rowid", ask):  # noqa: S608 - as above
         if r["task"] in tasks:
             tasks[r["task"]].references[r["name"]] = r["value"]
     return tasks
+
+
+# ---- a Model carried over between reads (release 5.302, the design workspace's docs/mods/speed-plan.md) ----
+#: Set to 1 (``tests/conftest.py`` sets it for every test but the scale run's, decision 1484), a Model built from a carry
+#: also reads docs.db whole and raises ``AssertionError`` naming the first attribute that differs, order included.
+VERIFY_SWITCH = "DOCREPO_VERIFY_MODEL"
+#: A table with more rows changed than this since the carry is read whole: as quick by then, and simpler.
+CARRY_MOST = 2000
+#: Past this many rows in ``temp.model_changes``, the next read outside a transaction empties it and reads whole.
+CARRY_LOG_MOST = 200_000
+_IN_MOST = 500  # IDs named in one ``IN (...)``
+
+
+@dataclass(frozen=True)
+class _Carry:
+    """What a Model read outside a transaction leaves on its tracked connection (``db.Connection.model_carry``) for the
+    next: the change log's last ``seq`` and ``PRAGMA data_version`` as they were before it read the tables, and its own
+    containers of the carried rows (copies: a Model's containers are its own; the rows in them are shared, and never changed
+    after they're read)."""
+
+    seq: int
+    data_version: int
+    captures: dict[str, Capture]
+    documents: dict[str, Document]
+    status: tuple[StatusEntry, ...]
+    status_last: int
+
+
+@dataclass(frozen=True)
+class _Start:
+    """Where a read on a tracked connection starts: the log's last ``seq`` and ``data_version`` now, the carry it may use
+    (None when there's none, another connection wrote, or the triggers aren't all there), and the keys changed since it,
+    by table."""
+
+    seq: int
+    data_version: int
+    carry: _Carry | None
+    changed: dict[str, set[str | None]]
+
+
+class _ReadWhole(Exception):
+    """Something about a carried table isn't as expected: it's read whole instead."""
+
+
+def _carry_start(conn: sqlite3.Connection, read_at: tuple[int, int, int] | None) -> _Start | None:
+    """How a Model read on ``conn`` can use and leave a carry, or None on a connection that isn't tracked."""
+    from docrepo import db  # db's upgrades don't read a Model, but keep the import where it's used
+
+    if not isinstance(conn, db.Connection) or not conn.tracked:
+        return None
+    try:
+        version = read_at[2] if read_at is not None else conn.execute("PRAGMA data_version").fetchone()[0]
+        triggers, seq = conn.execute(
+            f"SELECT ({db.CARRY_TRIGGER_COUNT}), (SELECT max(seq) FROM temp.model_changes)").fetchone()  # noqa: S608 - DocRepo's own SQL
+    except sqlite3.OperationalError:  # the log's table gone: read whole, and stop carrying
+        conn.tracked, conn.model_carry = False, None
+        return None
+    seq = seq or 0
+    if triggers != len(db.CARRY_TRIGGERS):  # a table dropped took its triggers: what changed since can't be known
+        conn.model_carry = None
+        if conn.in_transaction:
+            return None
+        db.track_changes(conn)  # made again where they can be, so the next read carries
+        return _Start(seq, version, None, {}) if conn.tracked else None
+    if seq > CARRY_LOG_MOST and not conn.in_transaction:
+        db.reset_changes(conn)
+        return _Start(0, version, None, {})
+    carry = conn.model_carry
+    if not isinstance(carry, _Carry) or carry.data_version != version or seq < carry.seq:
+        return _Start(seq, version, None, {})
+    changed: dict[str, set[str | None]] = {}
+    if seq > carry.seq:
+        for tbl, key in conn.execute("SELECT tbl, key FROM temp.model_changes WHERE seq > ?", (carry.seq,)):
+            changed.setdefault(tbl, set()).add(key)
+    return _Start(seq, version, carry, changed)
+
+
+def _in_parts(column: str, ids: list[str] | None) -> Iterable[tuple[str, tuple]]:
+    """A WHERE clause and its parameters for each part of ``ids`` (all rows for None)."""
+    if ids is None:
+        yield "", ()
+        return
+    for i in range(0, len(ids), _IN_MOST):
+        part = tuple(ids[i:i + _IN_MOST])
+        yield f" WHERE {column} IN ({','.join('?' * len(part))})", part
+
+
+def _capture_rows(q: Callable[..., sqlite3.Cursor], ids: list[str] | None) -> dict[str, Capture]:
+    """Captures with their documents, attachments and emails: all of them in ID order, or only ``ids``."""
+    out: dict[str, Capture] = {}
+    for where, params in _in_parts("id", ids):
+        for r in q(f"SELECT * FROM captures{where} ORDER BY id", params):  # noqa: S608 - placeholders only; values are parameters
+            values = {k: r[k] for k in r.keys()}
+            values["types"] = values["types"].split(",") if values["types"] else []
+            values["formatted"] = bool(values.get("formatted"))
+            values["page_made"] = bool(values.get("page_made"))
+            out[r["id"]] = Capture(**values)
+    for where, params in _in_parts("capture", ids):
+        for r in q(f"SELECT * FROM capture_documents{where} ORDER BY capture, pos", params):  # noqa: S608 - as above
+            out[r["capture"]].documents.append(CaptureDocument(r["document"], bool(r["save_a_copy"]), bool(r["extract"])))
+        for r in q(f"SELECT capture, name FROM capture_attachments{where} ORDER BY capture, pos", params):  # noqa: S608 - as above
+            out[r["capture"]].attachments.append(r["name"])
+        for r in q(f"SELECT * FROM capture_emails{where} ORDER BY capture, pos", params):  # noqa: S608 - as above
+            if r["capture"] in out:
+                out[r["capture"]].emails.append(
+                    CaptureEmail(r["pos"], r["file"], r["subject"], r["sender"], r["sent"], r["description"],
+                                 *(r[k] or "" for k in ("conversation", "conversation_index", "message_id", "entry_id", "store_id",
+                                                        "in_reply_to", "refs"))))
+    return out
+
+
+def _document_rows(q: Callable[..., sqlite3.Cursor], ids: list[str] | None) -> dict[str, Document]:
+    """Documents: all of them in ID order, or only ``ids``."""
+    out: dict[str, Document] = {}
+    for where, params in _in_parts("id", ids):
+        for r in q(f"SELECT * FROM documents{where} ORDER BY id", params):  # noqa: S608 - placeholders only; values are parameters
+            out[r["id"]] = Document(**{k: ("" if k == "own_name" and r[k] is None else r[k]) for k in r.keys()})
+    return out
+
+
+def _carried(q: Callable[..., sqlite3.Cursor], table: str, carried: dict[str, Any] | None, start: _Start | None,
+             read: Callable[[Callable[..., sqlite3.Cursor], list[str] | None], dict[str, Any]]) -> dict[str, Any]:
+    """A carried table's rows by ID, in ID order: the carry's when nothing in it changed; the carry's with the changed rows
+    read again (new ones in, deleted ones out) for up to ``CARRY_MOST`` changed; else read whole."""
+    if carried is not None and start is not None:
+        keys = start.changed.get(table, set())
+        if not keys:
+            return dict(carried)
+        if len(keys) <= CARRY_MOST:
+            try:
+                return _patched(q, table, carried, keys, read)
+            except _ReadWhole:
+                pass
+    return read(q, None)
+
+
+def _patched(q: Callable[..., sqlite3.Cursor], table: str, carried: dict[str, Any], keys: set[str | None],
+             read: Callable[[Callable[..., sqlite3.Cursor], list[str] | None], dict[str, Any]]) -> dict[str, Any]:
+    """The carry's rows with ``keys``' read again, put in the whole read's order (its IDs, read in its ORDER BY)."""
+    if None in keys:
+        raise _ReadWhole
+    fresh = read(q, sorted(keys))  # type: ignore[arg-type]
+    out: dict[str, Any] = {}
+    for (row_id,) in q(f"SELECT id FROM {table} ORDER BY id"):  # noqa: S608 - one of CARRIED_TABLES
+        if row_id in fresh:
+            out[row_id] = fresh[row_id]
+        elif row_id in keys or row_id not in carried:  # changed but not read again, or never seen: not as expected
+            raise _ReadWhole
+        else:
+            out[row_id] = carried[row_id]
+    return out
+
+
+def _status_entry(r: sqlite3.Row) -> StatusEntry:
+    return StatusEntry(r["task"], r["at"], r["field"], r["from_value"], r["to_value"], r["via"])
+
+
+def _carried_status(q: Callable[..., sqlite3.Cursor], carry: _Carry | None, start: _Start | None) -> tuple[list[StatusEntry], int]:
+    """The status log in ID order, and its last ID: the carry's with the lines appended since, when none was changed,
+    deleted or put below the last (the triggers' flag) and the count fits; else read whole."""
+    if carry is not None and start is not None and "status_log" not in start.changed:
+        new = q("SELECT * FROM status_log WHERE id > ? ORDER BY id", (carry.status_last,)).fetchall()
+        if q("SELECT count(*) FROM status_log").fetchone()[0] == len(carry.status) + len(new):
+            return [*carry.status, *map(_status_entry, new)], (new[-1]["id"] if new else carry.status_last)
+    out = [_status_entry(r) for r in q("SELECT * FROM status_log ORDER BY id")]
+    return out, q("SELECT max(id) FROM status_log").fetchone()[0] or 0
+
+
+def read_whole(conn: sqlite3.Connection) -> Model:
+    """A Model read whole, carrying nothing over and leaving the connection's carry as it was (``VERIFY_SWITCH``'s check).
+    It doesn't go through ``Model.__init__``, so what counts the reads a change makes doesn't count the check's."""
+    m = Model.__new__(Model)
+    m._read(conn, carry=False)
+    return m
+
+
+def verify_against_whole(carried: Model, whole: Model) -> None:
+    """Raise ``AssertionError`` naming the first attribute where a Model built from a carry differs from a whole read of
+    the same docs.db, order included (decision 1484)."""
+    where = _differs(vars(carried), vars(whole), "Model")
+    if where:
+        raise AssertionError(f"A Model carried over from the last read differs from a whole read at {where}.")
+
+
+def _differs(a: Any, b: Any, path: str) -> str | None:
+    """Where two values first differ, comparing dicts' keys in order, lists item by item and dataclasses field by field."""
+    if a is b:
+        return None
+    if type(a) is not type(b):
+        return f"{path} (a {type(a).__name__} against a {type(b).__name__})"
+    if isinstance(a, dict):
+        if list(a) != list(b):
+            return f"{path} (its keys, or their order)"
+        for k, v in a.items():
+            found = _differs(v, b[k], f"{path}[{k!r}]")
+            if found:
+                return found
+        return None
+    if isinstance(a, (list, tuple)):
+        if len(a) != len(b):
+            return f"{path} (its length, {len(a)} against {len(b)})"
+        for i, (x, y) in enumerate(zip(a, b)):
+            found = _differs(x, y, f"{path}[{i}]")
+            if found:
+                return found
+        return None
+    if dataclasses.is_dataclass(a) and not isinstance(a, type):
+        for f in dataclasses.fields(a):
+            found = _differs(getattr(a, f.name), getattr(b, f.name), f"{path}.{f.name}")
+            if found:
+                return found
+        return None
+    if isinstance(a, (str, int, float, bytes, frozenset, set, sqlite3.Connection)) or not hasattr(a, "__dict__"):
+        return None if a == b else path
+    return _differs(vars(a), vars(b), path)
 
 
 class Model:
     """Everything in docs.db, as of one moment."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
+        """Read docs.db. On a tracked connection (``db.Connection``, release 5.302, decision 1483) the captures, documents
+        and status log are carried over from the last Model read there, with only the rows changed since read again, when
+        no other connection has written since. ``read_whole`` reads everything."""
+        self._read(conn, carry=True)
+
+    def _read(self, conn: sqlite3.Connection, carry: bool) -> None:
         q = conn.execute
         #: The connection it was read from (release 5.171), kept only so the generated pages can ask docs.db for what the
         #: Model never reads itself: the glossaries' names for Contents.md (``glossaries.summaries``).
@@ -481,6 +710,8 @@ class Model:
         #: inside a transaction, as what's read there could still be rolled back.
         self.read_at: tuple[int, int, int] | None = (None if conn.in_transaction
                                                      else (id(conn), conn.total_changes, q("PRAGMA data_version").fetchone()[0]))
+        start = _carry_start(conn, self.read_at) if carry else None
+        old = start.carry if start is not None else None
         self.tasks = load_tasks(conn)
         self.people: dict[str, Person] = {
             r["id"]: Person(r["id"], r["name"], r["hours_per_week"], r["status"], r["added_note"], email=r["email"], group=r["person_group"],
@@ -504,23 +735,7 @@ class Model:
         for child, parent in self.links:
             self._parents.setdefault(child, []).append(parent)
             self._children.setdefault(parent, []).append(child)
-        self.captures: dict[str, Capture] = {}
-        for r in q("SELECT * FROM captures ORDER BY id"):
-            values = {k: r[k] for k in r.keys()}
-            values["types"] = values["types"].split(",") if values["types"] else []
-            values["formatted"] = bool(values.get("formatted"))
-            values["page_made"] = bool(values.get("page_made"))
-            self.captures[r["id"]] = Capture(**values)
-        for r in q("SELECT * FROM capture_documents ORDER BY capture, pos"):
-            self.captures[r["capture"]].documents.append(CaptureDocument(r["document"], bool(r["save_a_copy"]), bool(r["extract"])))
-        for r in q("SELECT capture, name FROM capture_attachments ORDER BY capture, pos"):
-            self.captures[r["capture"]].attachments.append(r["name"])
-        for r in q("SELECT * FROM capture_emails ORDER BY capture, pos"):
-            if r["capture"] in self.captures:
-                self.captures[r["capture"]].emails.append(
-                    CaptureEmail(r["pos"], r["file"], r["subject"], r["sender"], r["sent"], r["description"],
-                                 *(r[k] or "" for k in ("conversation", "conversation_index", "message_id", "entry_id", "store_id",
-                                                        "in_reply_to", "refs"))))
+        self.captures: dict[str, Capture] = _carried(q, "captures", old.captures if old else None, start, _capture_rows)
         self.t_mails: list[TMail] = [
             TMail(r["id"], r["task"], r["kind"], r["reply_capture"], r["reply_pos"], r["opened"], r["conversation"] or "",
                   r["conversation_index"] or "", r["capture"])
@@ -535,8 +750,7 @@ class Model:
                  r["reminder_before"], r["ended"], r["ended_by"])
             for r in q("SELECT * FROM waits ORDER BY id")
         ]
-        self.documents: dict[str, Document] = {r["id"]: Document(**{k: ("" if k == "own_name" and r[k] is None else r[k]) for k in r.keys()})
-                                                for r in q("SELECT * FROM documents ORDER BY id")}
+        self.documents: dict[str, Document] = _carried(q, "documents", old.documents if old else None, start, _document_rows)
         self.versions: list[Version] = [Version(**{k: r[k] for k in r.keys()}) for r in q("SELECT * FROM document_versions ORDER BY id")]
         copies = [
             SavedCopy(r["id"], r["task"], r["name"], r["document"], r["from_capture"], r["replaced"], bool(r["old"]))
@@ -567,10 +781,8 @@ class Model:
         self._discarded_only: frozenset[str] | None = None
         self._agenda_adders: frozenset[str | None] | None = None
         self._pulled: dict[str, tuple[str, str | None, str | None]] | None = None  # release 5.265: read when first asked
-        self.status: list[StatusEntry] = [
-            StatusEntry(r["task"], r["at"], r["field"], r["from_value"], r["to_value"], r["via"])
-            for r in q("SELECT * FROM status_log ORDER BY id")
-        ]
+        self.status: list[StatusEntry]
+        self.status, status_last = _carried_status(q, old, start)
         #: Each task's notes page (release 5.25; ``docrepo.notes_page``), and the days the owner edited it, with the time
         #: of the day's last edit.
         self.pages: dict[str, str] = {r["task"]: r["body"] for r in q("SELECT task, body FROM task_pages")}
@@ -586,6 +798,13 @@ class Model:
         #: 5.160 (decision 733) the mentions are read from ``conn`` when something first asks for them, all or a few items'
         #: (``tagged.Tagged``), not here: three years of work hold 132,000, two thirds of this read.
         self.tagged = tagged_load(conn)
+        self._tied: dict[str, list[Task]] | None = None  # release 5.302: each task's tied tasks, worked out when first asked
+        if start is not None:
+            if not conn.in_transaction:  # what's read inside one could still be rolled back, and its log rows with it
+                conn.model_carry = _Carry(start.seq, start.data_version, dict(self.captures), dict(self.documents),
+                                          tuple(self.status), status_last)
+            if old is not None and os.environ.get(VERIFY_SWITCH) == "1":
+                verify_against_whole(self, read_whole(conn))
 
     # ---- names ----
     def _left_by_discard(self, rows: list[SavedCopy]) -> set[int]:
@@ -687,7 +906,14 @@ class Model:
 
     def tied_to(self, task_id: str) -> list[Task]:
         """The tasks with a date tied to this one's dates or key dates (release 5.50), but not discarded ones."""
-        return [t for t in self.tasks.values() if not t.discarded and any(x.source == task_id for x in t.ties.values())]
+        if self._tied is None:  # release 5.302: one pass over every task, where each call made its own
+            index: dict[str, list[Task]] = {}
+            for t in self.tasks.values():
+                if not t.discarded:
+                    for source in dict.fromkeys(x.source for x in t.ties.values()):
+                        index.setdefault(source, []).append(t)
+            self._tied = index
+        return list(self._tied.get(task_id, ()))
 
     def key_dates_of(self, task_id: str) -> list[KeyDate]:
         """A task's key dates (release 5.31), in its own order."""
