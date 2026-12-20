@@ -4,6 +4,7 @@ and a page read in place drawn quiet, the hover text of a capture's files and li
 the stored page doesn't change. ``test_quiet_notes_ui.py`` has the editor and the switch. Made up."""
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import date, datetime
 
@@ -104,7 +105,9 @@ def test_emails_aren_t_drawn_in_all_notes_while_it_s_quiet(sample_root):
     conn, root, fs = sample_root
     q = make(conn, root, fs)
     m = Model(conn)
-    m.captures[q.note_update].source = "outlook_email"  # as an email's capture is: All notes reads its block as one line (606)
+    # As an email's capture is: All notes reads its block as one line (606). A copy, as a Model's rows are shared with the
+    # next Model read on this connection (release 5.302) and never changed.
+    m.captures[q.note_update] = dataclasses.replace(m.captures[q.note_update], source="outlook_email")
     blocks = all_notes.blocks_of(m, q.ex.project)
     p = pages_of(conn, root)
     kept = quiet_notes.quiet_blocks(m, blocks, quiet_notes.Added(m, p.stories))

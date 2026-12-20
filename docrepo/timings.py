@@ -192,10 +192,11 @@ def open_read_only(data_root: Path) -> sqlite3.Connection:
 
 def copy_in_memory(conn: sqlite3.Connection) -> sqlite3.Connection:
     """A copy of a docs.db in memory, which what writes is timed on."""
-    mem = sqlite3.connect(":memory:", isolation_level=None)
+    mem = sqlite3.connect(":memory:", isolation_level=None, factory=db.Connection)
     conn.backup(mem)
     mem.row_factory = sqlite3.Row
     mem.execute("PRAGMA foreign_keys = ON")
+    db.track_changes(mem)  # a Model carried over between reads, as the app's own connection has (release 5.302)
     return mem
 
 
