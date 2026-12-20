@@ -829,6 +829,16 @@ class Model:
                 if f.task in self.capture_tasks(self.captures[f.from_capture])
                 and (f.task, f.document) not in listed and (f.task, f.document) not in olds}
 
+    def __copy__(self) -> Model:
+        """A copy to change (``edits.model_after``, ``whatif``): everything this Model read, without what was worked out
+        from it as a whole (``memo``'s indexes and the tied tasks' index, release 5.302), which the changed copy works out
+        again when asked. The other lazy indexes are the copier's to reset, as before."""
+        new = type(self).__new__(type(self))
+        new.__dict__.update(self.__dict__)
+        new.__dict__.pop("_memo", None)
+        new._tied = None
+        return new
+
     def memo(self, key: str, build: Callable[[], Any]) -> Any:
         """Something worked out from this Model, built once and kept with it (release 5.302, the design workspace's
         ``docs/mods/speed-plan.md``): an index another module needs over every capture, document or task, which it would
