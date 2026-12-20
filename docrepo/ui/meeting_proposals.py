@@ -52,7 +52,7 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QScrollArea, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
-from docrepo import agent_pack, edits, items, meeting_file, meeting_pack, meeting_record, meeting_settle, meeting_steps, tagged
+from docrepo import agent_pack, db, edits, items, meeting_file, meeting_pack, meeting_record, meeting_settle, meeting_steps, tagged
 from docrepo import page_tasks as pt
 from docrepo.due_words import read_due
 from docrepo.meeting_check import fold
@@ -236,6 +236,15 @@ class SettleWindow(QWidget):
         self.unread: dict[str, tuple[str, str]] = {}  # the opened row's Owner or Due that can't be read: (typed, why)
         self.popup: QFrame | None = None
         self._drawing = False  # a widget losing focus as the window is drawn again commits nothing
+        # Since release 5.308 (decision 1490): while rows are drawn, one Model and one table of the rows' proposals serve
+        # them all; the opened row's editors are known by the row they were drawn in, so drawing that row again (and only
+        # it) starts them afresh; the turns a citation may link, worked out once per reading; and a spelling's words, kept
+        # while the Model they were worked out from is the shared one.
+        self._draw_model = None
+        self._draw_by_id: dict[str, Proposal] | None = None
+        self._editors_of: str | None = None
+        self._turns: tuple[ProposalsRun, set[str]] | None = None
+        self._spelt: tuple[object, dict[tuple[str, str], list[str]]] | None = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -247,9 +256,10 @@ class SettleWindow(QWidget):
         the window as it was is kept first, with the file it was typed for (never onto a row of the file read now)."""
         self._commit_typed()
         self.frames, self.editors, self.filled, self.unread = {}, {}, {}, {}
+        self._editors_of, self._spelt = None, None
         self.meeting, self.settled = meeting_id, None
         self.picked, self.anchor, self.opened, self.just_made, self.current_row = [], None, None, None, None
-        ctx, model = self.browse.ctx, self.browse.model()
+        ctx, model = self.browse.ctx, self._model()
         t = model.tasks.get(meeting_id)
         self.title = t.title if t is not None else meeting_id
         self.setWindowTitle(f"Settle proposals · {self.title} · DocRepo")
@@ -311,6 +321,7 @@ class SettleWindow(QWidget):
     def _show_empty(self, title: str, why: str, codes: tuple[str, ...]) -> None:
         self.empty = page = QWidget(objectName="mcEmpty")
         self.frames, self.editors, self.filled, self.unread = {}, {}, {}, {}
+        self._editors_of = None
         outer = QHBoxLayout(page)
         column = QWidget()
         column.setMaximumWidth(520)
@@ -362,7 +373,13 @@ class SettleWindow(QWidget):
         """Every row's proposal by its ID: the file's offered, and since release 5.299 the owner's added ones (PO7)."""
         if self.run is None:
             return {}
+        if self._draw_by_id is not None:  # rows being drawn (release 5.308): worked out once for them all
+            return self._draw_by_id
         return {**{p.id: p for p in self.run.report.offered()}, **{c.id: meeting_file.added_proposal(c) for c in self.added}}
+
+    def _model(self):
+        """The shared Model; while rows are drawn, the one read when the drawing began (release 5.308, F8)."""
+        return self._draw_model if self._draw_model is not None else self.browse.model()
 
     def added_of(self, row_id: str) -> Choice | None:
         """An owner's follow-up's choice (PO7), by its ID."""
@@ -380,7 +397,7 @@ class SettleWindow(QWidget):
     def values(self, row_id: str, edits_too: bool = True) -> tuple[meeting_file._Row, list[str]]:
         """A row's values as Settle would make them (``meeting_file._row``, ``_merged``), and what Settle would refuse in
         it; without ``edits_too``, as proposed (what an edit is compared with)."""
-        model, by_id = self.browse.model(), self._by_id()
+        model, by_id = self._model(), self._by_id()
         g = self.merge_of(row_id)
         if g is not None:
             return meeting_file._merged(model, self.meeting, g if edits_too else replace(g, choice=Choice(g.id, g.choice.accepted)),
@@ -417,14 +434,62 @@ class SettleWindow(QWidget):
             getattr(self, "scroll", None) is not None and self.settled is None else 0
         self.empty = None
         self._drawing = True
+        self._drawn_from()
         try:
             self._build(run, keep)
         finally:
             self._drawing = False
+            self._draw_model = self._draw_by_id = None
+        self.setFocus()
+
+    def _drawn_from(self) -> None:
+        """One Model and one table of the rows' proposals for the rows about to be drawn (release 5.308, F8)."""
+        self._draw_by_id = None
+        self._draw_model = self.browse.model()
+        self._draw_by_id = self._by_id()
+
+    def _redraw_rows(self, ids: list[str | None]) -> None:
+        """Only these rows drawn again (release 5.308, decision 1490), each where its card was, then the counts, the row
+        with focus and the picks shown again: what a choice, a row opened or closed, or a row's people, Under or person
+        changes is the row's own (the parts, their order and their heads don't depend on any of them). The whole window
+        is drawn when it isn't showing the rows, or a row isn't drawn yet. A Why not? typed and not yet kept is kept
+        first, as ``_draw`` does; the opened row's editors start afresh when the row they were drawn in is drawn again."""
+        rows = [x for x in dict.fromkeys(ids) if x]
+        if self.run is None or self.settled is not None or self.empty is not None or self.content is None \
+                or any(x not in self.frames for x in rows):
+            self._draw()
+            return
+        self._commit_why()
+        self._drawn_from()
+        try:
+            self._drawing = True
+            try:
+                if self._editors_of in rows:
+                    self.editors, self._editors_of = {}, None
+                    self.filled = {k: v for k, v in self.filled.items() if k.startswith("why:")}
+                for row_id in rows:
+                    self.filled.pop(f"why:{row_id}", None)
+                    old = self.frames[row_id]
+                    lay = old.parentWidget().layout()
+                    at = lay.indexOf(old)
+                    new = self._row(row_id)
+                    lay.insertWidget(at, new)
+                    new.show()  # at once, not at Qt's queued show, so what's asked of it right after is so
+                    lay.removeWidget(old)
+                    old.hide()
+                    old.deleteLater()
+            finally:
+                self._drawing = False
+            self._counts()
+            self._show_current()
+            self._show_picks()
+        finally:
+            self._draw_model = self._draw_by_id = None
         self.setFocus()
 
     def _build(self, run: ProposalsRun, keep: int) -> None:
         self.frames, self.editors, self.filled = {}, {}, {}
+        self._editors_of = None
         page = QWidget(objectName="mcPage")
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
@@ -554,7 +619,13 @@ class SettleWindow(QWidget):
         return " ".join(out)
 
     def _turn_ids(self) -> set[str]:
-        return {t.id.upper() for t in self.run.turn_list()} if self.run is not None else set()
+        """The turns a citation links, worked out once per reading of the file (release 5.308, F8)."""
+        run = self.run
+        if run is None:
+            return set()
+        if self._turns is None or self._turns[0] is not run:
+            self._turns = (run, {t.id.upper() for t in run.turn_list()})
+        return self._turns[1]
 
     def turn_tip(self, turn_id: str) -> str:
         """A cited turn's words for its hover, from the clean transcript when there is one (1273)."""
@@ -639,13 +710,14 @@ class SettleWindow(QWidget):
         top.addWidget(self._switch(frame, row_id), 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(top)
         if self.opened == row_id:
+            self._editors_of = row_id
             lay.addWidget(self._opened(row_id, kind, p, r, g))
         else:
             if kind == "follow-up" and r.background:
                 lay.addWidget(self._background(r.background))
             lay.addLayout(self._facts(row_id, kind, p, r, g))
             if kind == "spelling":
-                for line in meeting_settle.spelling_goes(p, c, self.browse.model().people, self.labels):
+                for line in self._spelling_goes(row_id, p, c):
                     said = QLabel(line, objectName="mcGrey")
                     said.setTextFormat(Qt.TextFormat.PlainText)
                     said.setWordWrap(True)
@@ -654,6 +726,19 @@ class SettleWindow(QWidget):
         if c.accepted is False:
             lay.addLayout(self._why_not(frame, row_id, c))
         return frame
+
+    def _spelling_goes(self, row_id: str, p: Proposal, c: Choice) -> list[str]:
+        """``meeting_settle.spelling_goes`` for a spelling's row, kept while the shared Model it was worked out with is the
+        same one and the row's choice is as it was (release 5.308, F8: it reads every glossary label's spellings). The
+        labels are the ones read when the file was."""
+        model = self._model()
+        if self._spelt is None or self._spelt[0] is not model:
+            self._spelt = (model, {})
+        key = (row_id, repr(c))
+        found = self._spelt[1].get(key)
+        if found is None:
+            found = self._spelt[1][key] = meeting_settle.spelling_goes(p, c, model.people, self.labels)
+        return list(found)
 
     def _words_of(self, row_id: str, p: Proposal, r: meeting_file._Row) -> str:
         if p.kind == "spelling":
@@ -671,7 +756,7 @@ class SettleWindow(QWidget):
     def _facts(self, row_id: str, kind: str, p: Proposal, r: meeting_file._Row, g: Merge | None) -> QHBoxLayout:
         """The row's line of facts: a follow-up's owner, due, badge, citations and where it goes; a decision's label; a
         question's person; a spelling's badge and citations."""
-        model = self.browse.model()
+        model = self._model()
         line = QHBoxLayout()
         line.setSpacing(8)
         if kind == "follow-up":
@@ -720,7 +805,7 @@ class SettleWindow(QWidget):
             return iso
 
     def _where(self, kind: str, r: meeting_file._Row) -> str:
-        model = self.browse.model()
+        model = self._model()
         if kind == "follow-up":
             t = model.tasks.get(r.under)
             return f"under {t.title}" if t is not None else ""
@@ -797,7 +882,7 @@ class SettleWindow(QWidget):
         grid.setContentsMargins(0, 4, 0, 0)
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
-        model = self.browse.model()
+        model = self._model()
         n = 0
 
         def field(label: str, widget: QWidget) -> None:
@@ -936,7 +1021,7 @@ class SettleWindow(QWidget):
         lay = QVBoxLayout(box)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
-        model, by_id = self.browse.model(), self._by_id()
+        model, by_id = self._model(), self._by_id()
         for x in g.rows:
             r = meeting_file._row(model, self.meeting, by_id[x], g.before.get(x) or Choice(x))[0]
             who = " · ".join(y for y in (model.person_name(r.owner) if r.owner in model.people else "",
@@ -950,7 +1035,7 @@ class SettleWindow(QWidget):
     def _names(self) -> items.Names:
         from docrepo.save import item_names
 
-        return item_names(self.browse.model(), self.browse.ctx.settings)
+        return item_names(self._model(), self.browse.ctx.settings)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt's name
         if event.type() == QEvent.Type.FocusOut and watched in (self.editors.get("background"), self.editors.get("more")):
@@ -963,20 +1048,20 @@ class SettleWindow(QWidget):
             return True
         return super().eventFilter(watched, event)
 
-    def _commit_open(self) -> None:
-        """What's typed in the opened row kept as its edits. Only a field edited since it was filled is read (one as it
+    def _commit_open(self) -> bool:
+        """What's typed in the opened row kept as its edits (True when an edit was kept: release 5.308). Only a field edited since it was filled is read (one as it
         was keeps its stored value), each compared with the row as proposed (an edit back to that is no edit). Owner is
         one name in People (blank for no one), Due in words; one of them that can't be read isn't kept, and stays in its
         box, marked, with a line saying why (``unread``), so the row stays open and Settle waits until it's fixed or put
         back."""
         row_id = self.opened
         if row_id is None or not self.editors or self.run is None or self.settled is not None or self._drawing:
-            return
+            return False
         try:
             kind = self.kind_of(row_id)
             base = self.values(row_id, edits_too=False)[0]
         except KeyError:
-            return
+            return False
         change: dict[str, object] = {}
         read: list[str] = []
 
@@ -1049,11 +1134,12 @@ class SettleWindow(QWidget):
         if unread != self.unread:
             self.unread = unread
             self._mark_unread()
-        self._edit(row_id, **change)
+        kept = self._edit(row_id, **change)
         for name in read:  # kept now: its text is the stored value's
             w = self.editors.get(name)
             self.filled[name] = w.toPlainText() if isinstance(w, QPlainTextEdit) else w.text() if isinstance(w, QLineEdit) \
                 else self.filled.get(name, "")
+        return kept
 
     def _read_owner(self, text: str) -> tuple[str, str]:
         """An Owner typed: one person in People ("" for no one), or why it can't be read."""
@@ -1091,10 +1177,20 @@ class SettleWindow(QWidget):
 
     # ---- changes ----
     def _save(self) -> None:
+        """The choices, merges and added follow-ups kept, as one change (release 5.308, decision 1490). They're in
+        ``app_state``, which no Model reads, so the shared Model is kept as it is (``AppContext.rolled_back``, as
+        ``keep_state`` keeps a window's own state)."""
         assert self.run is not None
-        meeting_file.save_choices(self.browse.conn, self.run.digest, self.choices)
-        meeting_file.save_merges(self.browse.conn, self.run.digest, self.merges)
-        meeting_file.save_added(self.browse.conn, self.run.digest, self.added)
+        conn, key = self.browse.conn, self.run.digest
+        choices, merges, added = self.choices, self.merges, self.added
+
+        def keep() -> None:
+            with db.transaction(conn):
+                meeting_file.save_choices(conn, key, choices)
+                meeting_file.save_merges(conn, key, merges)
+                meeting_file.save_added(conn, key, added)
+
+        self.browse.ctx.rolled_back(keep)
 
     def _commit_why(self) -> None:
         """Every rejected row's Why not? kept as it's typed now: Settle and drawing again take no focus from it, so its
@@ -1113,18 +1209,20 @@ class SettleWindow(QWidget):
         self._commit_open()
         self._commit_why()
 
-    def _edit(self, row_id: str, redraw: bool = False, digest: str | None = None, **change: object) -> None:
+    def _edit(self, row_id: str, redraw: bool = False, digest: str | None = None, **change: object) -> bool:
         """A row's edit kept at once (1279): its choice, or a merge's own. Nothing while the window is being drawn (a box
-        losing focus as it goes), and nothing from a box made for another reading of the file (``digest``)."""
+        losing focus as it goes), and nothing from a box made for another reading of the file (``digest``). Since release
+        5.308 nothing either, whole drawing included, when it changes nothing (A on a row already accepted: the row
+        shows that already). True when it was kept."""
         if self.run is None or self.settled is not None or self._drawing:
-            return
+            return False
         if digest is not None and digest != self.run.digest:
-            return
+            return False
         g = self.merge_of(row_id)
         before = self.choice(row_id)
         after = replace(before, **change)  # type: ignore[arg-type]
-        if after == before and not redraw:
-            return
+        if after == before:
+            return False
         if g is not None:
             g.choice = after
         elif meeting_file.is_added(row_id):
@@ -1137,21 +1235,39 @@ class SettleWindow(QWidget):
             self._draw()
         else:
             self._counts()
+        return True
+
+    def _show_choice(self, row_id: str) -> None:
+        """A row's switch as its choice is: a click on a switch already down lets Qt's checkable button go up, and when
+        that changes nothing the row isn't drawn again (release 5.308)."""
+        frame = self.frames.get(row_id)
+        accepted = self.choice(row_id).accepted
+        for b, on in ((frame.accept, accepted is True), (frame.reject, accepted is False)) if frame is not None else ():
+            if b is not None and b.isChecked() != on:
+                b.setChecked(on)
 
     def set_choice(self, row_id: str, accepted: bool | None) -> bool:
         """Accept or Reject a row (1284, 1296); a question with no one in People to ask can't be accepted (1291). A row
-        picked and rejected is unpicked (1384)."""
+        picked and rejected is unpicked (1384). Since release 5.308 (decision 1490) only the row is drawn again, and
+        nothing when the choice is as it was."""
         if self.run is None or row_id not in self.order():
             return False
-        self._commit_open()
-        if accepted and self.kind_of(row_id) == "question" and self.values(row_id)[0].person not in self.browse.model().people:
+        typed = self._commit_open()
+        if accepted and self.kind_of(row_id) == "question" and self.values(row_id)[0].person not in self._model().people:
             self.toast.say(NEEDS_PERSON, error=True)
             self._draw()
             return False
         if accepted is False and row_id in self.picked:
             self.picked.remove(row_id)
         self.current_row = row_id
-        self._edit(row_id, redraw=True, accepted=accepted)
+        if self._edit(row_id, accepted=accepted):
+            self._redraw_rows([row_id, self.opened if typed else None])
+        elif typed:  # what was typed in the opened row is kept: that row drawn again, as its words may show elsewhere
+            self._redraw_rows([self.opened])
+            self._show_choice(row_id)
+        else:
+            self._show_choice(row_id)
+            self._show_current()
         if accepted is False:
             frame = self.frames.get(row_id)
             if frame is not None and frame.why is not None:
@@ -1161,8 +1277,9 @@ class SettleWindow(QWidget):
 
     def set_people(self, row_id: str, people: list[str]) -> None:
         base = self.values(row_id, edits_too=False)[0].people
-        self._commit_open()
-        self._edit(row_id, redraw=True, people=None if people == base else people)
+        typed = self._commit_open()
+        if self._edit(row_id, people=None if people == base else people) or typed:
+            self._redraw_rows([row_id, self.opened if typed else None])
 
     def pick_under(self, row_id: str) -> TaskPicker:
         """Under (the # list): the open task it goes under."""
@@ -1180,10 +1297,11 @@ class SettleWindow(QWidget):
         if not task_id:
             return
         base = self.values(row_id, edits_too=False)[0].under
-        self._edit(row_id, redraw=True, task=None if task_id == base else task_id)
+        if self._edit(row_id, task=None if task_id == base else task_id):
+            self._redraw_rows([row_id])
 
     def person_rows(self) -> list[tuple[str, str, str]]:
-        m = self.browse.model()
+        m = self._model()
         found = sorted((p for p in m.people.values() if p.status == "active"), key=lambda p: fold(p.name))
         return [(p.id, p.name, " ".join(fold(x) for x in (p.name, *p.aliases))) for p in found]
 
@@ -1203,9 +1321,10 @@ class SettleWindow(QWidget):
 
     def set_person(self, row_id: str, person_id: str) -> None:
         p = self._by_id().get(row_id)
-        if p is None or person_id not in self.browse.model().people:
+        if p is None or person_id not in self._model().people:
             return
-        self._edit(row_id, redraw=True, person=None if person_id == p.person_id else person_id)
+        if self._edit(row_id, person=None if person_id == p.person_id else person_id):
+            self._redraw_rows([row_id])
 
     # ---- the row with focus, and opening it ----
     def row_pressed(self, row_id: str, modifiers, on_words: bool) -> None:
@@ -1233,10 +1352,10 @@ class SettleWindow(QWidget):
             return
         if row_id != self.just_made:
             self.just_made = None
-        self.opened = row_id
+        was, self.opened = self.opened, row_id
         if row_id is not None:
             self.current_row = row_id
-        self._draw()
+        self._redraw_rows([was, row_id])  # release 5.308: the row closed and the row opened, the rest as they are
         frame = self.frames.get(row_id or "")
         if frame is not None:
             self.reveal(row_id)
@@ -1427,7 +1546,7 @@ class SettleWindow(QWidget):
             return
         picking = len(self.picked) >= 2
         self.footer.setText(meeting_settle.footer_words(run.report, self.choices, self.merges,
-                                                        self.picked_in_order() if picking else (), self.browse.model().people,
+                                                        self.picked_in_order() if picking else (), self._model().people,
                                                         self.added))
         for b in (self.clear_button, self.make_button):
             b.setVisible(picking)
@@ -1455,7 +1574,7 @@ class SettleWindow(QWidget):
             return None
         ctx = self.browse.ctx
         try:
-            now = meeting_steps.read_proposals(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting)
+            now = meeting_steps.read_proposals(self.browse.conn, ctx.data_root, ctx.settings, self._model(), self.meeting)
         except PackError:
             now = None
         if now is None or now.digest != run.digest:
@@ -1483,6 +1602,7 @@ class SettleWindow(QWidget):
         message = out.message + "".join(f" Problem: {p}" for p in out.problems)
         self.settled = (out.undo, message, at)
         self.picked, self.opened, self.just_made = [], None, None
+        ctx.keep(out.model)  # release 5.308: the Model Settle read after its writes, so the window doesn't read docs.db again
         changed(self.browse)
         self._draw()
         return out
@@ -1494,7 +1614,7 @@ class SettleWindow(QWidget):
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(20, 16, 20, 16)
         lay.setSpacing(6)
-        words = meeting_settle.settled_words(settled, message, self.browse.model(), self.browse.ctx.settings.me, at)
+        words = meeting_settle.settled_words(settled, message, self._model(), self.browse.ctx.settings.me, at)
         for i, line in enumerate(words):
             label = QLabel(line, objectName="mcTitle" if i == 0 else "mcLine")
             label.setTextFormat(Qt.TextFormat.PlainText)
@@ -1534,6 +1654,7 @@ class SettleWindow(QWidget):
         except edits.EditError as e:
             self.toast.say(str(e), error=True)
             return None
+        ctx.keep(out.model)  # release 5.308: the Model the undo read after its writes
         changed(self.browse)
         self.load(self.meeting)
         self.toast.say(out.message + "".join(f" Problem: {p}" for p in out.problems), error=bool(out.problems))

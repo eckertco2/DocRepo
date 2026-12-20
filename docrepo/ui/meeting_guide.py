@@ -120,7 +120,7 @@ def keep(browse: BrowseWindow, meeting_id: str, say: Callable[[str, bool], None]
     kept (``meeting_steps.use_abstract``), never Copilot's file read again. What it did is said by ``say`` (the guide's
     line), else on the browse window."""
     ctx = browse.ctx
-    out = meeting_steps.keep_record(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, ctx.now())
+    out = meeting_steps.keep_record(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, ctx.now(), model=browse.model())
     words, error = out.words, out.error
     if out.kept is not None and not out.kept.already and out.kept.summary == "left":
         if ASK(parent or browse, SUMMARY_TITLE, SUMMARY_TEXT, SUMMARY_YES, SUMMARY_NO):

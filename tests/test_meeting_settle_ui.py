@@ -531,3 +531,153 @@ def test_the_transcript_view_says_when_theres_no_transcript_or_turn(w):
     assert "no turn T999" in w.browse.status.text()
     assert transcript_view.open_transcript(w.browse, task, "T010") is None
     assert "no transcript" in w.browse.status.text()
+
+
+# ---- one row at a time (release 5.308, the design workspace's docs/mods/speed-plan.md, F1, F2 and F8) ----
+class Costs:
+    """What the window costs while it's counted: commits, whole reads of docs.db (``Model.__init__``) and rows built."""
+
+    def __init__(self, w, win, monkeypatch) -> None:
+        self.commits = self.reads = self.rows = 0
+        self.on = False
+        real_init, real_row = Model.__init__, win._row
+
+        def init(model, conn):
+            self.reads += self.on
+            real_init(model, conn)
+
+        def row(row_id):
+            self.rows += self.on
+            return real_row(row_id)
+
+        def trace(sql):
+            self.commits += self.on and sql.lstrip().upper().startswith("COMMIT")
+
+        monkeypatch.setattr(Model, "__init__", init)
+        monkeypatch.setattr(win, "_row", row)
+        w.conn.set_trace_callback(trace)
+
+    def __call__(self, work) -> tuple[int, int, int]:
+        self.commits = self.reads = self.rows = 0
+        self.on = True
+        try:
+            work()
+            QApplication.processEvents()
+        finally:
+            self.on = False
+        return self.commits, self.reads, self.rows
+
+
+def same_as_kept(w, win) -> None:
+    """The choices, merges and added rows docs.db keeps are the window's, row for row."""
+    digest = win.run.digest
+    assert meeting_file.load_choices(w.conn, digest) == win.choices
+    assert meeting_file.load_merges(w.conn, digest) == win.merges
+    assert meeting_file.load_added(w.conn, digest) == win.added
+
+
+def test_a_choice_makes_one_commit_reads_nothing_whole_and_builds_one_row(w, monkeypatch):
+    kept(w)
+    win = opened(w)
+    costs = Costs(w, win, monkeypatch)
+    try:
+        win.current_row = "A9"
+        win.setFocus()
+        assert costs(lambda: key(win, Qt.Key.Key_A)) == (1, 0, 1)
+        assert win.choice("A9").accepted is True and win.frames["A9"].property("current") is True
+        # A on a row accepted already does nothing: no commit, no row built
+        assert costs(lambda: key(win, Qt.Key.Key_A)) == (0, 0, 0)
+        assert win.choice("A9").accepted is True and win.frames["A9"].accept.isChecked()
+        # a click on Accept when it's accepted keeps its button checked
+        assert costs(lambda: win.frames["A9"].accept.click()) == (0, 0, 0)
+        assert win.frames["A9"].accept.isChecked() and not win.frames["A9"].reject.isChecked()
+        # Reject: one row, and its Why not? box is the new row's, with the focus
+        old = win.frames["A1"]
+        assert costs(lambda: win.set_choice("A1", False)) == (1, 0, 1)
+        assert win.frames["A1"] is not old and win.frames["A1"].why is not None
+        assert win.focusWidget() is win.frames["A1"].why and win.frames["A1"].isVisibleTo(win)
+        assert win.frames["A1"].parent() is not None and old.isHidden()
+        # opening a row builds it and the row that was open, and nothing else
+        assert costs(lambda: win.open_row("A2")) == (0, 0, 1)
+        assert win.opened == "A2" and isinstance(win.editors["words"], QLineEdit)
+        assert win.editors["words"].isVisibleTo(win)
+        assert costs(lambda: win.open_row("A3")) == (0, 0, 2)
+        assert win.opened == "A3" and win.editors["words"].isVisibleTo(win)
+        assert "A2" in win.frames and win.frames["A2"].isVisibleTo(win)
+        same_as_kept(w, win)
+    finally:
+        w.conn.set_trace_callback(None)
+
+
+def test_the_choices_kept_are_the_windows_after_every_kind_of_change(w):
+    kept(w)
+    win = opened(w)
+    win.current_row = "A9"
+    win.setFocus()
+    key(win, Qt.Key.Key_A)  # accept
+    same_as_kept(w, win)
+    assert win.set_choice("A1", False)  # reject, with a reason
+    QTest.keyClicks(win.frames["A1"].why, "Pulled already")
+    key(win.frames["A1"].why, Qt.Key.Key_Return)
+    assert win.choice("A1").reason == "Pulled already"
+    same_as_kept(w, win)
+    win.setFocus()
+    win.current_row = "A2"  # a row's words
+    key(win, Qt.Key.Key_F2)
+    QTest.keyClicks(win.editors["words"], " soon")
+    key(win.editors["words"], Qt.Key.Key_Escape)
+    assert win.choice("A2").text.endswith(" soon")
+    same_as_kept(w, win)
+    win.set_people("A2", ["P004"])  # people
+    same_as_kept(w, win)
+    t = next(x for x in Model(w.conn).tasks.values() if not x.discarded and not x.closed and not x.meeting and x.id != w.meeting)
+    win.set_under("A3", t.id)  # Under
+    assert win.choice("A3").task == t.id
+    same_as_kept(w, win)
+    for x in ("A5", "A6"):  # make one task, then split it back
+        win.set_picked(x, True)
+    g = win.make_one()
+    same_as_kept(w, win)
+    win.split(g.id)
+    assert win.merges == []
+    same_as_kept(w, win)
+    row = win.add_follow_up()  # a follow-up of the owner's
+    win.editors["words"].setText("Order spare seals")
+    win.open_row(None)
+    assert win.added_of(row).text == "Order spare seals"
+    same_as_kept(w, win)
+    choices, added = dict(win.choices), list(win.added)
+    win.close()  # closed and opened again: as they were
+    win = opened(w)
+    assert win.choices == choices and win.added == added
+    same_as_kept(w, win)
+
+
+def test_settle_reads_docs_db_whole_only_a_few_times_with_several_decisions(w, monkeypatch):
+    data = json.loads(PROPOSALS)
+    d = next(x for x in data["items"] if x["kind"] == "decision")
+    data["items"] += [dict(d, id=f"D{n}", text=f"{d['text']} ({n})") for n in range(3, 7)]
+    kept(w, json.dumps(data, indent=2))
+    win = opened(w)
+    for x in win.undecided():
+        win.set_choice(x, True)
+    for x in win.order():
+        if x.startswith("D"):
+            win.set_choice(x, True)
+    from docrepo import edits, save
+
+    costs = Costs(w, win, monkeypatch)
+    writes = []
+    for module, name in ((save, "write_pages"), (edits, "write_touched_pages"), (edits, "write_all_pages")):
+        real = getattr(module, name)
+        monkeypatch.setattr(module, name, lambda *a, _real=real, _name=name, **k: writes.append(_name) or _real(*a, **k))
+    try:
+        _, reads, _ = costs(win.do_settle)
+    finally:
+        w.conn.set_trace_callback(None)
+    assert win.settled is not None and len(win.settled[0].decisions) == 6
+    # Settle's own eight and the window's one after; each decision's Save read it whole five times and wrote its pages
+    assert reads <= 9 and writes == ["write_touched_pages"]
+    assert list(win.settled[0].pages) == [w.meeting]
+    notes = notes_page.get(w.conn, w.meeting)
+    assert all(f"({n})" in notes for n in range(3, 7))

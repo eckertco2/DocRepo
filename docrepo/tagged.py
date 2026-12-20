@@ -1287,3 +1287,18 @@ def try_everything(conn: sqlite3.Connection, model: Model, patterns: Iterable[ma
     for _, text in task_texts(conn):
         items += bool(note(f.find_all(text)))
     return sorted(out.values(), key=lambda t: (-t.items, natural(t.label))), items
+
+
+def edit_label_unmatched(conn: sqlite3.Connection, label_id: int, description: str, aliases: Iterable[str]) -> None:
+    """``edit_label`` without its matching everything again (release 5.308, settling a meeting, decision 1491): for a change that edits
+    several labels and then calls ``rematch`` once, which is what each ``edit_label`` would have left. The same checks;
+    ``TaggedError`` names what's wrong, and nothing is changed."""
+    aliases = list(dict.fromkeys(a.strip() for a in aliases if a.strip()))
+    problems = check_aliases(read_labels(conn), label_id, aliases)
+    if problems:
+        raise TaggedError(" ".join(problems))
+    with transaction(conn):
+        conn.execute("UPDATE tagged_labels SET description = ? WHERE id = ?", (description.strip(), label_id))
+        conn.execute("DELETE FROM tagged_aliases WHERE label = ?", (label_id,))
+        conn.executemany("INSERT INTO tagged_aliases (label, alias, pos) VALUES (?, ?, ?)", [(label_id, a, i) for i, a in enumerate(aliases)])
+        glossary_changed(conn)
