@@ -37,16 +37,11 @@ MISSED: dict[str, str] = {
     "model": "0.6 to 0.8 s on 2026-11-17 (1.5 s before release 5.160 read the 132,000 mentions when asked): the status log's 90,000 rows "
              "(0.26 s) and the 15,000 captures (0.11 s)",
     "search": "314 ms on 2026-11-11: LIKE over 91 MB of documents' text (row 8, ranked search, is its fix)",
-    "save": "7.6 s on 2026-11-11: save_capture reads the model about five times",
-    # Release 5.159 (decision 728), built and measured on 2026-11-17 after its fixes: what's left is the model.
-    "bin": "3.6 s on 2026-11-17: the one read of the model after the change (see model); its four pages about 0.3 s",
-    "board": "3.4 s on 2026-11-17: the one read of the model after the change (see model); its four pages about 0.3 s",
-    # Release 5.163 (decision 748), built and measured on 2026-11-17 after its fix: the three reads of the model are one.
-    "state": "0.86 to 1.2 s on 2026-11-17 and 18: the one read of the model after the change (about 0.7 s, see model); "
-             "its four pages 0.15 to 0.4 s",
+    # Releases 5.302 to 5.309 (the design workspace's ``docs/mods/speed-plan.md``, decisions 1483 to 1492) brought five
+    # missed budgets within: on 2026-12-20 a save 340 to 426 ms (2.9 s before them), a Today bin drop 226 ms (819 ms), a
+    # Priorities move 257 ms (836 ms), a state change 253 ms (845 ms) and the daily work 3.9 s (14.2 s). What's left
+    # is the whole read itself, which model and tree time with nothing to carry over.
     "tree": "0.6 to 0.9 s on 2026-11-17 (1.5 s before release 5.160): the model read again (see model)",
-    "daily": "17.1 s on 2026-11-11: tagged.task_tags per page (8 s), capacity.rebuild_task reading every task for each (4.4 s), "
-             "Model.tied_to per task (2.5 s)",
 }
 
 
