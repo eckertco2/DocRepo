@@ -319,9 +319,26 @@ def test_closed_work_windows_are_let_go_with_their_models(setup):
 
     from PySide6.QtCore import QCoreApplication
 
+    import shiboken6
+    from PySide6.QtCore import QTimer
+
     from docrepo.model import Model
 
     browse, work = setup
+
+    def ours(timer) -> bool:
+        at = timer
+        while at is not None:
+            if at is browse or at is browse.capture:
+                return True
+            at = at.parent()
+        return False
+
+    # Timers that earlier tests' windows left running raise on their closed databases inside this test's event loop, and each
+    # logged traceback holds the frame that ran the loop (``open_``), with its window in it. Stopped, so only this test's run.
+    for o in gc.get_objects():
+        if isinstance(o, QTimer) and shiboken6.isValid(o) and o.isActive() and not ours(o):
+            o.stop()
     tasks = (work.crane, work.rig, work.survey, work.kickoff, work.weekly)
     for task in tasks:  # each page as a first open saves it, so the Model counted is the one the windows see
         open_(browse, task).close()

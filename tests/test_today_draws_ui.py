@@ -12,7 +12,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QEvent  # noqa: E402
+import shiboken6  # noqa: E402
+from PySide6.QtCore import QEvent, QObject  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QSystemTrayIcon, QTextEdit  # noqa: E402
 
 from docrepo import capacity, db, edits, hotkey, prompts, tasks  # noqa: E402
@@ -122,7 +123,9 @@ class Counts:
 def shown(win) -> tuple:
     """What a work window shows, as words and switches: every label's text, every text box's words, every button's words,
     shown or not and enabled or not; widgets Qt hasn't deleted yet, and the message line, left out."""
-    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    for child in win.findChildren(QObject):  # this window's own deferred deletes only: flushing every window's deletes
+        if shiboken6.isValid(child):  # other tests' leftovers too, which has aborted Qt mid-suite
+            QApplication.sendPostedEvents(child, QEvent.Type.DeferredDelete)
     def drawn(w) -> bool:  # its message line comes and goes by the clock, not by what's drawn
         return w.isVisibleTo(win) and not (w is win.toast or win.toast.isAncestorOf(w))
 

@@ -3115,9 +3115,9 @@ class CaptureWindow(QWidget):
         self.n_repeat_field.setVisible(self.n_recurrence.currentIndex() > 0)
         for routine, rows, length, showing in ((self.n_recurrence.currentIndex() > 0, (self.n_lead_row, self.n_asg_row), self.n_length, new),
                                                (self.u_recurrence.currentIndex() > 0, (self.u_lead_row, self.u_asg_row), self.u_length, upd and bool(t))):
-            if showing:  # a group that's hidden isn't read: it's brought up to date when it shows, which is a refresh (release 5.307)
-                for row in rows:  # a routine task has no Duration or rate (release 5.46)
-                    row.set_routine(routine)
+            for row in rows:  # a routine task has no Duration or rate (release 5.46)
+                if showing or row.routine != routine:  # a hidden group's rows are told only of a change: their lines are
+                    row.set_routine(routine)  # brought up to date when the group shows, which is a refresh (release 5.307)
             length.setVisible(not routine)
         self.upd_group.setVisible(upd and bool(t))
         if t:
