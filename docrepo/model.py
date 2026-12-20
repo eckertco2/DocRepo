@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Any
 
 from docrepo.dates import long_date, to_date
 from docrepo.links import is_folder, is_link
@@ -608,6 +609,17 @@ class Model:
         return {f.id for f in candidates
                 if f.task in self.capture_tasks(self.captures[f.from_capture])
                 and (f.task, f.document) not in listed and (f.task, f.document) not in olds}
+
+    def memo(self, key: str, build: Callable[[], Any]) -> Any:
+        """Something worked out from this Model, built once and kept with it (release 5.302, the design workspace's
+        ``docs/mods/speed-plan.md``): an index another module needs over every capture, document or task, which it would
+        otherwise work out again for each task it's asked about. A Model is a read-only snapshot of docs.db, so what's
+        kept can't go stale; ``build`` must read only this Model (and, for what a Model reads lazily, its connection), and
+        whoever gets the result must not change it. ``key`` names the index, by its module: ``"decisions.by_task"``."""
+        kept = self.__dict__.setdefault("_memo", {})
+        if key not in kept:
+            kept[key] = build()
+        return kept[key]
 
     def uses_day_headings(self, task_id: str) -> bool:
         """Whether the task's new captures go under a heading for their day: always, since release 5.69 (the notes
