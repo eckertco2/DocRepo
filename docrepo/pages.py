@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -455,7 +456,8 @@ class Pages:
                f"{_GENERATED}{self.generated}. Don't edit: DocRepo rewrites this page. In VS Code, press Ctrl+Shift+V to preview it and follow the links.",
                ""]
         if m.tagged:  # release 5.153 (decision 674): where to look a tag up
-            out += [f"Tagged labels: {tagged_counts(m.tagged)}. Look a tag up in [Views\\Tagged labels.md]({rel_link([], list(TAGGED_PAGE))}).", ""]
+            # its counts worked out once per version of the glossary (release 5.305), as the tagged labels page's body is
+            out += [f"Tagged labels: {m.tagged.once('counts', lambda: tagged_counts(m.tagged))}. Look a tag up in [Views\\Tagged labels.md]({rel_link([], list(TAGGED_PAGE))}).", ""]
         if self.stock:  # release 5.169 (decision 792): what a task's stock headings are meant to hold
             names = [_text(h.name) for h in self.stock]
             listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
@@ -528,13 +530,13 @@ def _same_apart_from_date(old: str, new: str) -> bool:
 
 
 def _write(fs: SafeFS, path: Path, text: str) -> bool:
-    """Write a page unless only its generated date would change. Returns True if it was written."""
-    if path.exists():
-        try:
-            if _same_apart_from_date(path.read_text(encoding="utf-8"), text):
-                return False
-        except (OSError, UnicodeDecodeError):
-            pass
+    """Write a page unless only its generated date would change. Returns True if it was written. A page that isn't there
+    yet can't be read (``OSError``), so it's written; asked by the read alone, with no look first (release 5.305)."""
+    try:
+        if _same_apart_from_date(path.read_text(encoding="utf-8"), text):
+            return False
+    except (OSError, UnicodeDecodeError):
+        pass
     fs.write_text(path, text)
     return True
 
@@ -805,9 +807,36 @@ def write_gone_page(data_root: Path, fs: SafeFS, file_name: str, name: str, why:
     return _write(fs, path, gone_page(name, why))
 
 
+@dataclass(frozen=True)
+class Reach:
+    """What a change can reach of the pages every write makes (release 5.305, the design workspace's
+    ``docs/mods/speed-plan.md``, decision 1487), so a change builds only those: making their text cost 0.35 to 0.45 s a
+    change at three years, though each is written only when its text changed. ``write_pages`` with none builds them all.
+
+    - ``projects``: ``Views\\Projects.md``, which is made of the projects and the work under them, so of nothing a change
+      reaches unless a task it reaches (``pages_touched``, before the change or after) is a project. Every task it reaches
+      has its ancestors among them, so a change to work under a project reaches the project too, as its ``Project.md``,
+      written with it, says the same things.
+    - ``today_only``: a change to Today alone (an item added, moved, closed or opened again, its note, a bin's drop,
+      Later, a reminder putting a task there), which reaches no unfiled email, file, glossary or setting: the unfiled
+      emails' list and its batches, the files' cards (which say nothing of Today, a priority or a reminder), the tagged
+      labels page and the stock headings page are left as they are, and with no task
+      reached nor is ``Views\\Meetings.md``, which shows no Today item. ``Contents.md``, which lists Today, is always made."""
+
+    projects: bool = True
+    today_only: bool = False
+
+
+def reach_of(task_ids: Iterable[str], *models: Model | None, today_only: bool = False) -> Reach:
+    """The pages every write makes that a change reaching ``task_ids`` can reach, in each Model given (before the change
+    and after it)."""
+    ids = list(task_ids)
+    return Reach(projects=any(m is not None and any(m.is_project(t) for t in ids) for m in models), today_only=today_only)
+
+
 def write_pages(
     model: Model, data_root: Path, fs: SafeFS, today: date, generated_at: datetime, task_ids: Iterable[str] | None = None,
-    all_cards: bool = False,
+    all_cards: bool = False, reach: Reach | None = None,
 ) -> int:
     """Write Task.md for every task (or only ``task_ids``) and Contents.md. Returns how many files were written. Contents.md
     is one page listing every task: it's made each time, and written only when its text changed, as every page is. So are
@@ -828,9 +857,13 @@ def write_pages(
     The cards on a whole write (amended at the build, under decision 1187's fallback): with ``all_cards`` (``rebuild`` and
     Settings' Rebuild everything) every card, those whose file has no place any more retired; without it (the daily work)
     only the cards that aren't there yet, by a check that the file exists, so a first start writes them all once and the
-    daily work after that leaves them alone."""
+    daily work after that leaves them alone.
+
+    ``reach`` (release 5.305, ``Reach``), given only with ``task_ids``, says which of the pages every write makes the change
+    can reach; the others aren't made at all. None, as every caller but ``edits.write_touched_pages`` has it, makes them all."""
     from docrepo import agent_files, agent_guide, file_cards, meeting_page, project_page, unfiled_page
 
+    reach = reach if task_ids is not None and reach is not None else Reach()
     stock = stock_of_root(data_root)
     pages = Pages(model, today, generated_at, reference_links_of(data_root), _reader(model, data_root), stock,
                   glossaries.summaries(getattr(model, "conn", None)))
@@ -842,12 +875,16 @@ def write_pages(
     for task_id in ids:
         written += _write_task_files(pages, data_root, fs, model.task(task_id))[1]
     written += _write(fs, data_root / CONTENTS_FILE, pages.contents_page())
-    written += _write(fs, data_root.joinpath(*project_page.PROJECTS_PAGE), project_page.projects_page(pages))
-    written += unfiled_page.write(pages, data_root, fs)  # the sorter's list (release 5.263) and its batches (5.281)
-    written += meeting_page.write_more(pages, data_root, fs, None if task_ids is None else ids)
-    written += file_cards.write_cards(pages, data_root, fs, None if task_ids is None else ids, all_cards)
-    written += write_tagged_page(model, data_root, fs, generated_at)
-    written += write_stock_page(data_root, fs, stock)
+    if reach.projects:
+        written += _write(fs, data_root.joinpath(*project_page.PROJECTS_PAGE), project_page.projects_page(pages))
+    if not reach.today_only:
+        written += unfiled_page.write(pages, data_root, fs)  # the sorter's list (release 5.263) and its batches (5.281)
+    if ids or not reach.today_only:
+        written += meeting_page.write_more(pages, data_root, fs, None if task_ids is None else ids)
+    if not reach.today_only:
+        written += file_cards.write_cards(pages, data_root, fs, None if task_ids is None else ids, all_cards)
+        written += write_tagged_page(model, data_root, fs, generated_at)
+        written += write_stock_page(data_root, fs, stock)
     if task_ids is None:
         written += agent_guide.write(fs, data_root)
         # The workspace, the reader and sorter agents and their skills (releases 5.261 and 5.263), the workspace with

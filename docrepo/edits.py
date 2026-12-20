@@ -113,17 +113,22 @@ def write_all_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: d
 
 
 def write_touched_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, problems: list[str],
-                        task_ids: Collection[str], before: Model | None, after: Model | None = None) -> Model:
+                        task_ids: Collection[str], before: Model | None, after: Model | None = None,
+                        today: bool = False) -> Model:
     """Write only the pages a change to these tasks can reach (release 5.90): ``pages.pages_touched`` of them, in the
     Model from before the change and after it, and Contents.md. ``before`` is None for a change that takes no link away,
     such as a priority (release 5.159): what it reaches is then the same before and after. Returns the Model read after
-    the change: ``after`` when the caller has it as docs.db is now (release 5.303), else read here."""
-    from docrepo.pages import pages_touched
+    the change: ``after`` when the caller has it as docs.db is now (release 5.303), else read here.
+
+    Since release 5.305 (decision 1487) of the pages every write makes only those the change can reach are made
+    (``pages.Reach``): ``Views\\Projects.md`` when a task it reaches is a project, and with ``today`` (a change to Today
+    alone, which the Today edits say) none that can't show Today."""
+    from docrepo.pages import pages_touched, reach_of
 
     after = after if after is not None else Model(conn)
     try:
         touched = pages_touched(after, task_ids) | (pages_touched(before, task_ids) if before is not None else set())
-        write_pages(after, data_root, fs, at.date(), at, touched)
+        write_pages(after, data_root, fs, at.date(), at, touched, reach=reach_of(touched, after, before, today_only=today))
     except OSError as e:
         problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
     return after
@@ -248,6 +253,7 @@ def model_after(before: Model, conn: sqlite3.Connection, *, pages: dict[str, str
     from docrepo.model import load_tasks
 
     after = copy(before)
+    after.__dict__.pop("_memo", None)  # what was worked out from ``before`` (``Model.memo``) isn't this one's (release 5.305)
     if pages:
         after.pages = {**before.pages, **pages}
         if at is not None:
@@ -939,7 +945,7 @@ def reopen_agenda_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, it
     a = next((x for x in before.agenda if x.id == item_id), None)
     agenda.reopen_item(conn, item_id)
     out = Outcome("Back on Today." if a and a.target == TODAY else "Back on the agenda.")
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [x for x in ((a.subject, a.target) if a else ()) if x], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [x for x in ((a.subject, a.target) if a else ()) if x], before, today=bool(a and a.target == TODAY)))
     log.info("agenda item %d opened again", item_id)
     return out
 
@@ -952,7 +958,7 @@ def back_on_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_id
     a = next((x for x in before.agenda if x.id == item_id), None)
     agenda.reopen_item(conn, item_id, at_end=True)
     out = Outcome("Back on Today, at the bottom.")
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject] if a and a.subject else [], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject] if a and a.subject else [], before, today=True))
     log.info("Today item %d back on Today", item_id)
     return out
 
@@ -1017,7 +1023,7 @@ def move_today_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_
     agenda.move_beside(conn, item_id, place[0], place[1])
     what = before.task(a.subject).title if a.subject and a.subject in before.tasks else "The note"
     out = Outcome(f"{what}: {done}." if agenda.order_of(conn) != order else "")  # dropped where it was: nothing to say (940)
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [], before, today=True))
     log.info("Today item %d %s", item_id, done)
     return out
 
@@ -1104,7 +1110,7 @@ def today_bin(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_id: in
     else:
         words = f"{name}, not urgent."
     out = Outcome(f"{t.title}: {words}", undo=undo)
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject], before, today=True))
     log.info("Today item %d: task %s priority %s, urgent %s, from a bin", item_id, a.subject, bucket or "not ranked", tick)
     return out
 
@@ -1125,7 +1131,7 @@ def undo_today_bin(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, undo: 
         open_ids = {a.id for a in before.today_items()}
         agenda.place_items(conn, [x for x in undo.order if x in open_ids])
     out = Outcome("Set back. The history keeps both changes.")
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [undo.task], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [undo.task], before, today=True))
     log.info("Today item %d: bin drop undone", undo.item_id)
     return out
 
@@ -1173,7 +1179,7 @@ def add_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, subject:
         return Outcome(f"{m.task(subject).title} is on Today already.")
     agenda.add_item(conn, subject=subject, target=TODAY, note=" ".join(note.split()), added=stamp(at), added_by=BROWSE)
     out = Outcome(f"{m.task(subject).title} is on Today. Its history says so." if subject else "Note added to Today.")
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [subject] if subject else [], m))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [subject] if subject else [], m, today=True))
     log.info("added to Today: %s", subject or "a note")
     return out
 
@@ -1187,7 +1193,7 @@ def close_today_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item
     a = next(x for x in before.agenda if x.id == item_id)
     what = before.task(a.subject).title if a.subject else "The note"
     out = Outcome(f"{what}: {'done' if how == 'Done' else 'taken off Today'}." + (" Its history says so." if a.subject else ""))
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject] if a.subject else [], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject] if a.subject else [], before, today=True))
     log.info("Today item %d closed as %s", item_id, how)
     return out
 
@@ -1238,7 +1244,7 @@ def tidy_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: dateti
             agenda.close_item(conn, a.id, how="Done", closed=stamp(at), closed_by=tasks.TODAY_BY)
         for a in gone:
             agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=tasks.TODAY_BY)
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject for a in (*closed, *gone) if a.subject], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject for a in (*closed, *gone) if a.subject], before, today=True))
     return out
 
 
@@ -1327,7 +1333,7 @@ def reminders_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
             tasks.update_task(conn, settings, t.id, at=at, via=REPEATS, reminder=nxt)
     problems: list[str] = []
     out = Outcome("", problems)
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, problems, [t.id for t in (*due, *waiting)], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, problems, [t.id for t in (*due, *waiting)], before, today=True))
     if keep is not None and out.model is not None:
         keep(out.model)
     log.info("reminders put on Today: %s", ", ".join(put) or "none new")
@@ -1348,7 +1354,7 @@ def later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Setti
     tasks.update_task(conn, settings, task_id, at=at, via=LATER, reminder=day.isoformat())
     off = "off Today" if item_id is not None else "off Due in the next 7 days"
     out = Outcome(f"{t.title}: {off} until {long_date(day, at.date())}, when its reminder puts it back on Today.")
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before, today=True))
     log.info("later: %s until %s", task_id, day.isoformat())
     return out
 
@@ -1361,7 +1367,7 @@ def undo_later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
         agenda.reopen_item(conn, item_id)
     tasks.update_task(conn, settings, task_id, at=at, via="Undo", reminder=reminder)
     out = Outcome("Back on Today, as it was." if item_id is not None else "Back as it was.")
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before, today=True))
     return out
 
 
@@ -1372,7 +1378,7 @@ def edit_today_note(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_
     agenda.set_note(conn, item_id, note)
     out = Outcome("Note changed.")
     subject = next((a.subject for a in before.agenda if a.id == item_id), None)
-    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [subject] if subject else [], before))
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [subject] if subject else [], before, today=True))
     log.info("Today note %d edited", item_id)
     return out
 

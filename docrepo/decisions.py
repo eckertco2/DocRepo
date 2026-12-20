@@ -128,24 +128,35 @@ def of_tasks(model: Model, task_ids: Iterable[str], content_of: Callable[[str], 
     """The decisions on any of these tasks, newest first (decision 477), each named by the first of its tasks among them.
     A discarded task's are left out, as its other captures are."""
     order = {t: i for i, t in enumerate(dict.fromkeys(task_ids)) if t in model.tasks and not model.tasks[t].discarded}
+    found, by_task = _index(model)
     out = []
-    for c in model.captures.values():
-        if is_decision(c):
-            here = sorted((t for t in _live_tasks(model, c) if t in order), key=order.__getitem__)
-            if here:
-                out.append(decision(model, c, here[0], content_of))
+    for n in sorted({n for t in order for n in by_task.get(t, ())}):  # in the Model's order of captures, as a pass over them
+        c, tasks = found[n]
+        here = sorted((t for t in tasks if t in order), key=order.__getitem__)
+        out.append(decision(model, c, here[0], content_of))
     return _newest_first(out)
+
+
+def _index(model: Model) -> tuple[list[tuple[Capture, list[str]]], dict[str, list[int]]]:
+    """Every decision with its live tasks, in the Model's order of captures, and for each task the places in that list of
+    its decisions: one pass over the captures, built once per Model (release 5.305), rather than one for each task's page."""
+    def build() -> tuple[list[tuple[Capture, list[str]]], dict[str, list[int]]]:
+        found: list[tuple[Capture, list[str]]] = []
+        by_task: dict[str, list[int]] = {}
+        for c in model.captures.values():
+            if is_decision(c):
+                tasks = _live_tasks(model, c)
+                for t in dict.fromkeys(tasks):
+                    by_task.setdefault(t, []).append(len(found))
+                found.append((c, tasks))
+        return found, by_task
+
+    return model.memo("decisions.by_task", build)
 
 
 def every(model: Model, content_of: Callable[[str], str | None] | None = None) -> list[Decision]:
     """Every decision on a live task, newest first."""
-    out = []
-    for c in model.captures.values():
-        if is_decision(c):
-            tasks = _live_tasks(model, c)
-            if tasks:
-                out.append(decision(model, c, tasks[0], content_of))
-    return _newest_first(out)
+    return _newest_first(decision(model, c, tasks[0], content_of) for c, tasks in _index(model)[0] if tasks)
 
 
 # ---- the register (decision 479) ----

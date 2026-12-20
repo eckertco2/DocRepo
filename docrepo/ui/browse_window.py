@@ -1651,15 +1651,11 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         except (SaveError, TaskError, AgendaError, WriteRefused, OSError, sqlite3.Error, ValueError) as e:
             self.say(str(e), error=True)
             return None
-<<<<<<< HEAD
         self.ctx.keep(result.model)  # release 5.303: the Model the save read after, kept when docs.db is still as it read it
-        self.refresh(render=False)
-=======
         from docrepo.ui.lists.today import quick_touches
 
         with self.work_touches(quick_touches(self.model(), result)):  # only the work windows it can reach (release 5.306)
             self.refresh(render=False)
->>>>>>> today-draws
         self.sel = ("task", result.created_task)
         if self.isVisible():
             self.render_all()
