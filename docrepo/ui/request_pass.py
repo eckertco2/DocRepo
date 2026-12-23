@@ -12,7 +12,7 @@
   logged (Log progress…); Set aside on each. Draft the next N and Leave the rest once the pass reaches the last asked.
   Its done line lists what waits on whom, what was closed, what was logged, set aside, and what's the owner's own.
 - **Draft the request…** (RQ11) on New T-mail's arrow and the task page's More, for an open task a settled file made:
-  the guide on step 7, Ask again… ready with only that task ticked; with its draft in, **Read the request draft**.
+  the guide on step 7, the ask ready again with only that task ticked; with its draft in, **Read the request draft**.
 
 No People field takes the focus when anything here is drawn (after the pictures of 5.299): the default button does.
 """
@@ -374,7 +374,7 @@ def open_request(browse: BrowseWindow, meeting_id: str, task_id: str, parent: QW
 
 # ---- Draft the request… (RQ11) ----
 def draft_request(browse: BrowseWindow, meeting_id: str, task_id: str) -> None:
-    """The guide on step 7 with Ask again… ready, only this task ticked and the summary not."""
+    """The guide on step 7 with the ask ready again, only this task ticked and the summary not."""
     from docrepo.ui.meeting_guide import open_guide
 
     guide = open_guide(browse, meeting_id, browse)

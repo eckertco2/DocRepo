@@ -310,3 +310,26 @@ def test_the_summary_question_acts_on_the_record_just_kept(w, monkeypatch):
     assert [d.name for d in meeting_record.records_of(model, w.meeting)] == ["record.md"]
     said = [s for _, s in transcripts.summaries(model, w.meeting)]
     assert any("is left as a conflict" in s for s in said) and not any("settled as psig" in s for s in said)
+
+
+# ---- on what was confirmed last (release 5.313, decision 1505) ----
+def test_confirming_again_starts_on_what_was_confirmed_last_and_another_file_on_its_own_starts(w):
+    w.drop("normalize.json", NORMALIZE)
+    win = opened(w)
+    assert win.started == ""
+    win.set_pick("Speaker 4", Named("P005", "Tyler Nguyen"))
+    win.set_tick(0, False)
+    offered = win.spellings()
+    chosen, off = win.choices, {offered[0].index} if offered else set()
+    for i in off:
+        win.set_spelling(i, False)
+    win.do_confirm()
+    win = opened(w)
+    assert "It starts on what was confirmed last." in texts(win) and win.choices == chosen
+    assert win.spelled_off == {s.index for s in win.spellings()} and off <= win.spelled_off  # left out then: not added now
+    win.close()
+    w.browse.meeting_confirm_picks.clear()
+    w.drop("normalize.json", edited(lambda d: d["speakers"][0].update(basis="Written again")))
+    win = opened(w)
+    assert win.started.startswith("The speaker map confirmed last wasn't made from this file") and win.started in texts(win)
+    assert win.choices == meeting_clean.starting(win.run.report) and win.spelled_off == set()

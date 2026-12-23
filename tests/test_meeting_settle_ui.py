@@ -19,14 +19,14 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit  # noqa: E402
 
-from docrepo import meeting_file, meeting_settle, meeting_steps, notes_page, tagged, tree_files  # noqa: E402
+from docrepo import meeting_file, meeting_settle, meeting_steps, notes_page, tagged, tasks, tree_files  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo import meeting_prepare as mp  # noqa: E402
 from docrepo.meeting_settle import DECISIONS, IN_NOTES, QUESTIONS, SPELLINGS, TO_JUDGE  # noqa: E402
 from docrepo.model import Model  # noqa: E402
-from docrepo.ui import meeting_guide, meeting_proposals  # noqa: E402
+from docrepo.ui import confirm, meeting_guide, meeting_proposals  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -300,7 +300,7 @@ def test_an_owner_or_due_that_cant_be_read_keeps_the_row_open_and_settle_waits(w
     assert win.do_settle() is not None and len(settled_files(w)) == 1
 
 
-def test_a_why_not_typed_is_kept_by_settle_and_a_box_from_another_reading_writes_nothing(w):
+def test_a_why_not_typed_is_kept_by_settle_and_a_box_from_another_reading_writes_nothing(w, monkeypatch):
     kept(w)
     win = opened(w)
     for x in win.undecided():
@@ -311,6 +311,7 @@ def test_a_why_not_typed_is_kept_by_settle_and_a_box_from_another_reading_writes
     QTest.keyClicks(why, "Pulled already")  # no Enter, nothing else clicked: its box never finishes editing
     win.settle_button.click()  # Settle takes no focus
     assert win.settled is not None and "Pulled already" in settled_files(w)[0].read_text(encoding="utf-8")
+    monkeypatch.setattr(confirm, "run", lambda d: QDialog.DialogCode.Accepted)
     win.undo_button.click()
     # a late edit from a box made for the file as it was, or one made while the window's being drawn, writes nothing
     old = win.run.digest
@@ -399,7 +400,7 @@ def test_picking_and_make_one_task_and_split_back(w):
     assert win.picked == ["A5"]
 
 
-def test_settle_makes_it_all_then_undo(w):
+def test_settle_makes_it_all_then_undo(w, monkeypatch):
     kept(w)
     win = opened(w)
     win.set_choice("D2", False)
@@ -418,10 +419,34 @@ def test_settle_makes_it_all_then_undo(w):
     p = progress(w)
     assert p.current.kind == mg.PACK_OUT and not p.finished  # since release 5.299 (PO9) Pack out follows Settle
     assert win.pack_out_button.isVisibleTo(win) and win.pack_out_button.text() == "Pack out…"
+    asked = []
+    monkeypatch.setattr(confirm, "run", lambda d: asked.append(d) or QDialog.DialogCode.Rejected)
+    win.undo_button.click()  # asked first since release 5.313, on Keep it
+    assert win.settled is not None and asked[0].stay.isDefault() and asked[0].stay.text() == "Keep it"
+    assert asked[0].text_label.text() == ("8 follow-ups, 1 decision and 1 agenda item will be taken back, and the proposals "
+                                          "offered again with your choices.")
+    monkeypatch.setattr(confirm, "run", lambda d: QDialog.DialogCode.Accepted)
     win.undo_button.click()
+    assert win.toast.label.text().startswith("Undid the settle: 8 follow-ups")
     assert win.settled is None and win.empty is None and not meeting_file.is_settled(w.conn, w.root, win.run.digest)
     assert not [t for t in Model(w.conn).tasks.values() if t.title == "Replace the V-110 packing at the next outage" and not t.discarded]
     assert win.merges and win.merges[0].rows == g.rows  # the choices and merges offered again
+
+
+def test_the_settled_panels_undo_is_refused_naming_the_task_worked_on_since(w, monkeypatch):
+    kept(w)
+    win = opened(w)
+    for x in win.undecided():
+        win.set_choice(x, True)
+    win.do_settle()
+    assert win.undo_button.text() == "Undo…" and win.undo_button.toolTip() == mg.UNDO_TIP
+    t = win.settled[0].follow_ups[0][0]
+    tasks.update_task(w.conn, w.settings, t, at=NOW, via="test", state="In progress")
+    monkeypatch.setattr(confirm, "run", lambda d: pytest.fail("Asked about an Undo that can't be done."))
+    win.undo_button.click()
+    title = Model(w.conn).task(t).title
+    assert win.toast.label.text() == f"Nothing was taken back, because of work done since. {title} ({t}): its state changed."
+    assert win.settled is not None and not Model(w.conn).task(t).discarded
 
 
 def test_settle_reads_the_file_again_first(w):

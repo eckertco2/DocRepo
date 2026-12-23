@@ -97,6 +97,28 @@ def test_a_settle_undone_goes_back_to_in_progress(w):
     assert in_step(w) == ms.State(ms.IN_PROGRESS, meeting_guide.REVIEW)
 
 
+@pytest.mark.parametrize("kind", meeting_guide.CAN_MARK)
+def test_a_step_being_done_again_on_a_settled_meeting_is_said_until_its_file_is_in_or_cancel(w, kind):
+    """Release 5.313's Do again…: the list says the step the guide is on, and Cancel puts it back."""
+    te.to_settled(w)
+    assert in_step(w).key == ms.PROCESSED
+    now = datetime.now() + timedelta(minutes=1)
+    meeting_guide.mark_again(w.conn, w.settings, w.meeting, kind, now)
+    assert in_step(w) == ms.State(ms.IN_PROGRESS, kind)
+    meeting_guide.clear_again(w.conn, w.meeting)
+    assert in_step(w).key == ms.PROCESSED
+
+
+def test_a_newer_file_on_a_settled_meeting_moves_it_on_to_the_step_after(w):
+    te.to_settled(w)
+    now = datetime.now() + timedelta(minutes=1)
+    meeting_guide.mark_again(w.conn, w.settings, w.meeting, meeting_guide.EXTRACT, now)
+    g.drop(w, "extract.md", "# Extraction again\n", now + timedelta(minutes=1))
+    assert in_step(w) == ms.State(ms.IN_PROGRESS, meeting_guide.RECONCILE)  # the mark answered, and not cleared yet
+    g.drop(w, "record.md", RECORD.replace("its flush line partly blocked", "its flush line half blocked"), now + timedelta(minutes=2))
+    assert in_step(w) == ms.State(ms.IN_PROGRESS, meeting_guide.REVIEW)
+
+
 def test_no_transcript_and_a_run_of_the_notes_alone(w):
     m = meeting(w, "2026-12-11 Seal kit check", "The seal kit is on site.")
     assert ms.states(w.conn, w.root, w.settings, w.model(), [m])[m] == ms.State(ms.NO_TRANSCRIPT)

@@ -568,7 +568,7 @@ def write_ask(conn: sqlite3.Connection, data_root: Path, fs: Any, model: Model, 
     ask.asked_ns = asked_ns
     ask.rounds = [Round(tasks, ask.digest, when, asked_ns)] if tasks else []
     save_ask(conn, ask)
-    # An ask is the owner's word that they want an email after all: No email this time no longer stands (Ask again…).
+    # An ask is the owner's word that they want an email after all: No email this time no longer stands (Pack out's Do again…).
     with transaction(conn):
         conn.execute("DELETE FROM app_state WHERE key = ?", (SKIP_KEY + meeting_id,))
     log.info("meeting email for %s asked: %d emails, %d To, %d Cc, %d requests (%d ticked)", meeting_id, len(ask.emails()),

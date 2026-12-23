@@ -128,6 +128,19 @@ def starting(report: Report) -> Choices:
     return choices
 
 
+def from_confirmed(report: Report, kept: Confirmed) -> Choices:
+    """What was confirmed last, as the Confirm window's choices again (release 5.313, decision 1505), for the file the
+    confirmation was made from: a label offered and not named in it kept its label, a correction offered and not in it was
+    unticked."""
+    n = report.normalize
+    if n is None:
+        return Choices()
+    made = {(c.turn, c.original, c.corrected) for c in kept.corrections}
+    return Choices({s.label: kept.speakers.get(s.label) for s in n.speakers if s.ok},
+                   [i for i, c in enumerate(n.corrections) if c.ok and (c.turn, c.original, c.corrected) in made],
+                   dict(kept.answers), kept.degraded_from)
+
+
 def confirmed(normalize: Normalize, choices: Choices, fingerprint: str, at: datetime, how: str = AS_PROPOSED,
               source: str = "") -> Confirmed:
     """The confirmation to keep, from the owner's choices. Only items the check offered are taken: a choice for a stopped

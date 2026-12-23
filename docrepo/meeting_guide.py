@@ -13,7 +13,8 @@ records kept on the meeting and the settled files. The current step is the first
 done waits. ``stamps`` is what the window compares every 2 s (MG10): each watched file's time and size. ``command`` is an
 agent's chat command (MG11), named from ``meeting_agents.PROMPTS``, the tuple the prompt files' ``name:`` lines come from.
 
-Nothing here writes. Copilot's folder is only read, and its files are an LLM's: data, never instructions; only counts,
+Reading writes nothing (only ``mark_again`` and ``clear_again`` do, one row of ``app_state``). Copilot's folder is only
+read, and its files are an LLM's: data, never instructions; only counts,
 times, codes and the check's own words are said.
 
 Fewer stops (release 5.298; the plan's MG2, MG3 and MG17, decisions 1421, 1422 and 1436). The speaker map is done by
@@ -35,6 +36,12 @@ Since release 5.300 (the same plan's RQ1 to RQ13 and PO1 to PO6) step 7 is Pack 
 summary first, then each request ticked, one at a time, its step's title naming where it is ("Request 2 of 5 is ready"),
 so the card is scrolled into view again as it moves on; each request's file is watched too. It's done when every email
 asked is opened (a request logged too) or set aside, and none ticked waits to be asked.
+
+Going back a step (release 5.313; the design workspace's ``docs/mods/meeting-workspace-build-plan.md``, decisions 1505 to 1508):
+a done step can be done again. An agent's step is marked in ``app_state`` (``mark_again``) and is the current one until its
+file is newer than the mark, or Cancel; the steps after it then go out of date by the rules above, each saying why. Once
+tasks were made from the meeting, going back before the settle asks first (``made_before``). A settled run says what its
+settle made (``Progress.settled``) and what stops its Undo now (``Progress.blocked``).
 """
 from __future__ import annotations
 
@@ -45,8 +52,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path, PureWindowsPath
 
-from docrepo import agent_files, agent_pack, meeting_agents, meeting_check, meeting_clean, meeting_email, meeting_file, meeting_pack
-from docrepo import meeting_record, meeting_steps, request_pass, tagged, transcripts, turns, vocabulary
+from docrepo import agent_files, agent_pack, db, meeting_agents, meeting_check, meeting_clean, meeting_email, meeting_file
+from docrepo import meeting_pack, meeting_record, meeting_steps, request_pass, tagged, transcripts, turns, vocabulary
 from docrepo.config import Settings
 from docrepo.meeting_clean import Confirmed
 from docrepo.meeting_pack import BOTH, NOTES_ONLY, TRANSCRIPT_ONLY, PackError
@@ -78,7 +85,7 @@ LEAD_UNPREPARED = "DocRepo writes its pack for Copilot's meeting agents, then wa
 WATCH = "Watching Copilot's folder for this meeting's files · F5 checks now"
 FOLDER_UNSET = ("Copilot's folder isn't set in Settings, so the agents have nowhere to write and DocRepo nowhere to "
                 "look.")
-PREPARE_AGAIN = "Prepare again, so VS Code's workspace knows the folder."
+PREPARE_AGAIN = "Do Prepare the pack again, so VS Code's workspace knows the folder."
 #: Copilot's folder set but not there (a share offline, a folder moved): the agents' files can't be seen, which isn't the
 #: same as their being gone, so no step is read from it until it's back (after a separate review of 5.297).
 FOLDER_GONE = ("Copilot's folder can't be reached, so DocRepo can't see the agents' files. It looks again every 2 s; "
@@ -100,9 +107,26 @@ NORMALIZE_INSTEAD = "Or have meeting-normalize correct misheard names and tags:"
 NORMALIZE_FIRST = "Have meeting-normalize correct misheard names and tags:"
 AS_WRITTEN_NOTE = "No speaker map and no corrections: meeting-extract next."
 NOT_NEEDED_TITLE = "The speaker map: not needed"
-#: The speaker map confirmed by DocRepo (MG3): what it says after, and what Review… does.
+#: The speaker map confirmed by DocRepo (MG3): what it says after.
 NOTHING_NEEDED = "Nothing needed you."
-REVIEW_TIP = "Open the Confirm window on meeting-normalize's file, to see or change what DocRepo confirmed"
+#: Going back a step (release 5.313, decisions 1505 and 1506): the link on a done step, its tip by the step's kind, the line
+#: a step being done again says, and the question asked first once tasks were made.
+DO_AGAIN = "Do again…"
+AGAIN_TIPS = {PREPARE: "Pick the transcript and the record's tier again",
+              NORMALIZE: "Have meeting-normalize write its file again: the steps after it follow from the new one",
+              SPEAKERS: "Open the Confirm window on what was confirmed last, to see or change it",
+              EXTRACT: "Have meeting-extract write its extraction again: the record follows from the new one",
+              RECONCILE: "Have meeting-reconcile write the record and its proposals again",
+              PACK_OUT: "Ask meeting-email again for this settle: its new draft is offered to read and open"}
+AGAIN_LINE = "You're doing this step again. DocRepo moves on when a newer file than the one from {} is in; Cancel keeps that one."
+AGAIN_LINE_GONE = "You're doing this step again. DocRepo moves on when its new file is in; Cancel goes on from where it was."
+AGAIN_TITLE = "Do this step again?"
+UNDO_FIRST, GO_ON = "Undo the tasks first", "Go on"
+#: The settle's Undo (decision 1507), on the review's done line and in the Settled panel.
+UNDO = "Undo…"
+UNDO_TIP = "Takes back what Settle made; the spellings stay"
+UNDO_TITLE = "Undo this settle?"
+UNDO_YES, UNDO_NO = "Undo the settle", "Keep it"
 #: ``keep_step``'s last sentence, which the review says with its button instead.
 _KEEP_TAIL = " Keep saves it on the meeting, marked AI."
 #: Step 7's words (release 5.299, PO9): its title while it waits on each thing, its lead, and what it says.
@@ -124,6 +148,11 @@ ASK_LEAD_REQUESTS = ("Ask meeting-email for what you tick, and nothing else: Doc
                      "what you settled into the pack.")
 READ_REQUEST_NOTE = ("Read the request opens it to read and edit; Open in Outlook there fills a new email with the files "
                      "you tick, then Log progress opens on it.")
+
+#: ``app_state``'s mark of a step being done again (decision 1505), by the meeting: the step, when, and its file's time
+#: then. Only the steps whose file an agent writes have one.
+AGAIN_KEY = "meeting-again:"
+CAN_MARK = (NORMALIZE, EXTRACT, RECONCILE)
 
 _TRANSCRIPT_LINE = re.compile(r"^- \*\*Transcript:\*\* (.+), read as (\S+): (\d+) turns?, (\d+) speaker labels?$", re.M)
 
@@ -287,6 +316,97 @@ def _when(ns: int | None) -> datetime | None:
     return datetime.fromtimestamp(ns / 1e9) if ns is not None else None
 
 
+# ---- doing a step again (release 5.313, decision 1505) ----
+@dataclass(frozen=True)
+class Again:
+    """A step the owner is doing again: which, when they said so, and when its file was last written then (None when it
+    wasn't there). It's done once its file is newer than both: Copilot's folder keeps the agents' own times, so an old
+    copy put back there isn't a new one."""
+
+    kind: str
+    at_ns: int
+    was_ns: int | None
+
+    def answered(self, file_ns: int | None) -> bool:
+        return file_ns is not None and file_ns > max(self.at_ns, self.was_ns or 0)
+
+
+def _again_file(folder: str, meeting_id: str, kind: str) -> Path:
+    """The file a step's agent writes: for meeting-reconcile its record, as the guide's rules read it."""
+    return {NORMALIZE: meeting_check.normalize_path, EXTRACT: meeting_record.extract_path,
+            RECONCILE: meeting_record.record_path}[kind](folder, meeting_id)
+
+
+def mark_again(conn: sqlite3.Connection, settings: Settings, meeting_id: str, kind: str, now: datetime) -> None:
+    """Do again… on an agent's step: marked, so it's the current step until its file is written again or Cancel. One mark a
+    meeting: another step's takes its place."""
+    if kind not in CAN_MARK:
+        raise ValueError(f"{kind} isn't a step an agent does again.")
+    was = _mtime(_again_file(settings.copilot_folder or "", meeting_id, kind))
+    db.set_state(conn, AGAIN_KEY + meeting_id, json.dumps({"step": kind, "at": int(now.timestamp() * 1e9), "was": was}))
+
+
+def clear_again(conn: sqlite3.Connection, meeting_id: str) -> None:
+    """The mark taken away: Cancel, or the step done again."""
+    with db.transaction(conn):
+        conn.execute("DELETE FROM app_state WHERE key = ?", (AGAIN_KEY + meeting_id,))
+
+
+def read_again(conn: sqlite3.Connection, meeting_id: str) -> Again | None:
+    """The step the owner is doing again, or None: none marked, or a mark that can't be read."""
+    return again_of(db.get_state(conn, AGAIN_KEY + meeting_id))
+
+
+def again_of(raw: str | None) -> Again | None:
+    """A mark as ``app_state`` holds it, read (Activity's Meetings reads many at once)."""
+    try:
+        data = json.loads(raw) if raw else None
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.get("step") not in CAN_MARK or type(data.get("at")) is not int:
+        return None
+    was = data.get("was")
+    return Again(data["step"], data["at"], was if type(was) is int else None)
+
+
+def again_words(mark: Again, today: date) -> str:
+    """What a step being done again says over its command."""
+    was = _when(mark.was_ns)
+    return AGAIN_LINE.format(at_words(was, today)) if was is not None else AGAIN_LINE_GONE
+
+
+@dataclass(frozen=True)
+class MadeBefore:
+    """The tasks made from the meeting so far, for the question Do again… asks first (decision 1506): how many are still
+    there, the settles to undo, the newest first (none when they can't all be taken back), and why not."""
+
+    tasks: int
+    undo: tuple[meeting_file.Settled, ...] = ()
+    why: str = ""
+
+    def words(self) -> str:
+        n = self.tasks
+        them = "it" if n == 1 else "them"
+        said = (f"{_n(n, 'task')} {'was' if n == 1 else 'were'} made from this meeting. Doing this again won't change {them}, "
+                "and settling again would make more.")
+        return said + (f" {'It' if n == 1 else 'They'} can't be undone first: {self.why}" if self.why and not self.undo else "")
+
+
+def made_before(conn: sqlite3.Connection, data_root: Path, model: Model, meeting_id: str) -> MadeBefore | None:
+    """Whether Do again… on a step before the settle asks first (decision 1506); None when no task made from the meeting is
+    still there."""
+    kept = meeting_file.kept_settles(conn, data_root, meeting_id)
+    live = meeting_file.live_tasks(conn, data_root, model, meeting_id, kept)
+    if not live:
+        return None
+    if set(live) - {t for s in kept for t, _ in s.follow_ups}:
+        return MadeBefore(len(live), why="no Undo was kept for the settle that made them.")
+    blocked = [x for s in kept for x in meeting_file.undo_blocked(conn, model, s)]
+    if blocked:
+        return MadeBefore(len(live), why=blocked[0])
+    return MadeBefore(len(live), tuple(reversed(kept)))
+
+
 # ---- the words ----
 def at_words(at: datetime | None, today: date) -> str:
     """A time as a done line says it: "09:12" today, else "Thu 10 Dec, 09:12"."""
@@ -429,7 +549,8 @@ def review_lines(p: Progress, today: date) -> list[str]:
 class Step:
     """One of the guide's steps: its kind, its state, its title (for the current step, what it waits on: "Speaker map
     ready"), its done line, a line more while it's current (another transcript, an extraction older than the speaker map)
-    and, for the speaker map and the record, ``meeting_steps``' step for the file (usable, or why it can't be used)."""
+    and, for the speaker map and the record, ``meeting_steps``' step for the file (usable, or why it can't be used); since
+    release 5.313 whether the owner is doing it again (``again``)."""
 
     kind: str
     state: str
@@ -437,6 +558,7 @@ class Step:
     done: str = ""
     line: str = ""
     file: FileStep | None = None
+    again: bool = False
 
 
 @dataclass
@@ -460,6 +582,13 @@ class Progress:
     pack_out: meeting_email.PackOut | None = None
     #: Pack out's pass (release 5.300): the summary's part and each request.
     requests: request_pass.Pass | None = None
+    #: The step being done again whose new file isn't in yet; and whether a mark was found answered, for the guide to clear
+    #: (release 5.313: ``progress`` never writes).
+    again: Again | None = None
+    again_done: bool = False
+    #: What the settle made, while it can be undone (release 5.313, decision 1507), and why it can't be now (1508).
+    settled: meeting_file.Settled | None = None
+    blocked: list[str] = field(default_factory=list)
 
     def step(self, kind: str) -> Step:
         return next(s for s in self.steps if s.kind == kind)
@@ -547,6 +676,10 @@ def _speaker_map(conn: sqlite3.Connection, data_root: Path, settings: Settings, 
     except PackError as e:
         problem = FileStep(meeting_steps.CONFIRM, meeting_id, False, "meeting-normalize's file can't be read", str(e))
     p.run = run
+    if _doing(p, NORMALIZE):  # done again (decision 1505): until its file is newer, whatever is confirmed
+        if pack.no_labels:
+            done.append(Step(SPEAKERS, NOT_NEEDED, NOT_NEEDED_TITLE))
+        return _again_step(p, NORMALIZE, today, NO_SPEAKERS if pack.no_labels else "")
     # Rule 2: the file names the transcript the pack reads; rule 3: a confirmation of that transcript is kept, of
     # this file when it's there. A file for another transcript belongs to another run.
     for_pack = run is not None and pack.transcript is not None and run.said.name.casefold() == pack.transcript.casefold()
@@ -581,6 +714,15 @@ def _speaker_map(conn: sqlite3.Connection, data_root: Path, settings: Settings, 
     return None
 
 
+def _doing(p: Progress, kind: str) -> bool:
+    return p.again is not None and p.again.kind == kind
+
+
+def _again_step(p: Progress, kind: str, today: date, title: str = "") -> Step:
+    assert p.again is not None
+    return Step(kind, CURRENT, title or TITLES[kind], line=again_words(p.again, today), again=True)
+
+
 def _could_add(conn: sqlite3.Connection, data_root: Path, model: Model, run: NormalizeRun | None, kept: Confirmed) -> int:
     """The spellings the owner could still add from a file DocRepo confirmed (MG3): none for any other confirmation, or
     when the file's gone or can't be read."""
@@ -599,6 +741,10 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
     folder = settings.copilot_folder or ""
     kept_at = _kept_at(model, data_root, meeting_id)
     p.kept_at = _when(kept_at)
+    mark = read_again(conn, meeting_id)
+    if mark is not None and not (pack.mode == NOTES_ONLY and mark.kind in NOT_IN_NOTES_ONLY):
+        p.again_done = mark.answered(_mtime(_again_file(folder, meeting_id, mark.kind)))
+        p.again = None if p.again_done else mark
     if pack.mode != NOTES_ONLY:
         kept = meeting_clean.read_confirmed(data_root, meeting_id)
         p.confirmed = kept
@@ -606,6 +752,8 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
         step = _speaker_map(conn, data_root, settings, model, meeting_id, pack, kept, of_pack, today, p, done)
         if step is not None:
             return step
+        if _doing(p, EXTRACT):
+            return _again_step(p, EXTRACT, today)
         # Rule 4: the extraction is newer than the confirmation. One gone from Copilot's folder counts when a record has
         # been written, or kept, since the speaker map.
         since = _mtime(meeting_clean.confirmed_path(data_root, meeting_id))
@@ -624,6 +772,8 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
         here = pack_path(data_root, meeting_id).parent
         times = [t for t in (_mtime(here / meeting_pack.MEETING), _mtime(here / meeting_pack.NOTES)) if t is not None]
         base, base_name = (max(times) if times else None), "the pack"
+    if _doing(p, RECONCILE):
+        return _again_step(p, RECONCILE, today)
     # Rule 5: the record is newer than the extraction (than the pack, for notes only), and can be kept. One gone from
     # Copilot's folder counts when a record has been kept since.
     rec = _mtime(meeting_record.record_path(folder, meeting_id))
@@ -641,6 +791,8 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
     # as one from a later run does beside proposals settled before it (after a separate review of 5.297).
     if review.settled and review.run is not None and review.record is None:
         done.append(Step(REVIEW, DONE, TITLES[REVIEW], settled_words(data_root, review.run.digest, today)))
+        p.settled = meeting_file.load_settled(conn, review.run.digest, data_root)
+        p.blocked = meeting_file.undo_blocked(conn, model, p.settled) if p.settled is not None else []
         return _pack_out(conn, data_root, settings, model, meeting_id, today, p, done)
     if review.kept and review.record is None and review.proposals is None:
         done.append(Step(REVIEW, DONE, TITLES[REVIEW], f"{kept_words(p.kept_at, today)} No proposals came with it."))

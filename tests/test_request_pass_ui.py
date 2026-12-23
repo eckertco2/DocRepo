@@ -398,11 +398,11 @@ def test_log_progress_on_the_card_never_reuses_a_stale_request(w, fake_outlook, 
 def test_a_request_found_from_the_hotkey_never_sends_however_old_or_asked_again_and_a_reply_does(w, fake_outlook,
                                                                                                     progress_window):
     """After a separate review of 5.300: every request opened is kept for good, so the hotkey never sends one, opened
-    twice (Ask again) or 15 days on; a reply in its conversation sends as any reply does."""
+    twice (Do again…) or 15 days on; a reply in its conversation sends as any reply does."""
     lr = opened_request(w, fake_outlook)
     lp = progress_window
     a1 = follow(w, "A1")
-    again = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], NOW, [a1.task])  # Ask again…
+    again = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], NOW, [a1.task])  # Do again…
     drop_request(w, a1.task, again.rounds[0].digest)
     guide = meeting_guide.guide_of(w.browse)
     guide.reread()

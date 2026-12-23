@@ -10,7 +10,7 @@ not read, 4a). Then the steps (``docrepo/meeting_guide.py``'s ``progress``, read
 each down a thin rail, a done step a line, the current one a card, a later one its title in grey.
 
 - **Prepare** is the first step's card: Prepare's picks (``ui/meeting_prepare.py``'s ``Picks``), then, once done, its
-  line with Prepare again…, Copy pack path and What's in it.
+  line with Do again… (Prepare again… until release 5.313), Copy pack path and What's in it.
 - **An agent's step** shows its chat command in a box with Copy (MG11): exactly ``/`` + the prompt file's name + a space +
   the meeting's ID, Copied with a tick for 2 s, the line under it until the step changes; Open in VS Code
   (``opener.start_workspace``, on the owner's click only); and, for when VS Code offers no prompt file, Copy T000123.
@@ -22,7 +22,8 @@ each down a thin rail, a done step a line, the current one a card, a later one i
 
 - **Fewer stops** (release 5.298; MG2, MG3 and MG17): when the guide reads a normalize file in which nothing needs the
   owner (``Progress.clears``), it confirms it as proposed itself (``meeting_steps.confirm_by_docrepo``) and reads again;
-  the speaker map's done line then says so, with Review…, which opens the Confirm window on the file. When something needs
+  the speaker map's done line then says so, with Do again…, which opens the Confirm window on what was confirmed. When
+  something needs
   the owner, the card says what before Confirm…. A transcript with no speaker labels has Use it as written
   (``meeting_steps.skip_normalize``) and meeting-normalize's command, Use it as written first for a text that reads like
   a summary, the command first for a recording; its speaker map is drawn not needed, a dash on a dashed edge.
@@ -51,7 +52,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from docrepo import agent_files, meeting_clean, meeting_record, meeting_steps, opener, request_pass
+from docrepo import agent_files, meeting_record, meeting_steps, opener, request_pass
 from docrepo import meeting_guide as mg
 from docrepo import meeting_prepare as mp
 from docrepo.meeting_pack import PackError
@@ -227,7 +228,7 @@ class GuideWindow(QWidget):
         self.last: tuple | None = None
         #: What Prepare did, while the guide is on the meeting (the done line's What's in it).
         self.prepared: mp.Prepared | None = None
-        #: Prepare again… opened the picks; What's in it opened the rows; the step Copy was pressed on.
+        #: Prepare's Do again… opened the picks; What's in it opened the rows; the step Copy was pressed on.
         self.again = False
         self.whats_in = False
         self.copied_kind: str | None = None
@@ -326,6 +327,8 @@ class GuideWindow(QWidget):
                 self.drawn = self.last = self._stamps()
                 found = mg.progress(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting,
                                     ctx.now().date())
+            if found.again_done:  # the step done again (release 5.313): its new file is in, so its mark goes
+                mg.clear_again(self.browse.conn, self.meeting)
         except Exception as e:  # noqa: BLE001 - a run that can't be read is the guide's caution line, never a crash
             if self.failing != type(e).__name__:  # logged once, not at every check while it lasts
                 log.exception("Process with Copilot: %s's run couldn't be read", self.meeting)
@@ -547,12 +550,12 @@ class GuideWindow(QWidget):
         title.setProperty("state", step.state)
         right.addWidget(title)
         if step.state == mg.DONE:
-            p = self.progress
-            if step.kind == mg.SPEAKERS and p is not None and p.confirmed is not None and p.confirmed.how == meeting_clean.BY_DOCREPO:
-                line = QHBoxLayout()  # MG3: confirmed by DocRepo, and Review… beside it
+            link = self._back_link(step)
+            if link is not None:
+                line = QHBoxLayout()
                 line.setSpacing(10)
                 line.addWidget(_label(step.done, "mgDone"), 1)
-                line.addWidget(_link("Review…", self.open_confirm, mg.REVIEW_TIP), 0, Qt.AlignmentFlag.AlignTop)
+                line.addWidget(link, 0, Qt.AlignmentFlag.AlignTop)
                 right.addLayout(line)
             else:
                 right.addWidget(_label(step.done, "mgDone"))
@@ -566,9 +569,71 @@ class GuideWindow(QWidget):
         h.addLayout(right, 1)
         return row
 
+    # ---- going back a step (release 5.313, decisions 1505 to 1508) ----
+    def _back_link(self, step: Step) -> QPushButton | None:
+        """The link beside a done step's line: Do again… on the agents' steps and the speaker map (Prepare's and Pack out's
+        sit with their own links), and Undo… on a review that's settled, while what it made is kept."""
+        if step.kind in (*mg.CAN_MARK, mg.SPEAKERS):
+            return _link(mg.DO_AGAIN, lambda k=step.kind: self.do_again(k), mg.AGAIN_TIPS[step.kind])
+        p = self.progress
+        if step.kind == mg.REVIEW and p is not None and p.settled is not None:
+            return _link(mg.UNDO, self.undo_settle, f"Can't be undone: {p.blocked[0]}" if p.blocked else mg.UNDO_TIP)
+        return None
+
+    def do_again(self, kind: str) -> None:
+        """Do again… (1505): Prepare's picks, the Confirm window on what was confirmed last, or an agent's step made the
+        current one until its file is written again. Once tasks were made from the meeting, the owner is asked first."""
+        ctx = self.browse.ctx
+        go, said = self._ask_first()
+        if not go:
+            return
+        if kind == mg.PREPARE:
+            self.prepare_again()
+        elif kind == mg.SPEAKERS:
+            self.open_confirm()
+        else:
+            mg.mark_again(self.browse.conn, ctx.settings, self.meeting, kind, ctx.now())
+            self.reread()
+        if said is not None:
+            self.say_in_view(*said)  # the Undo's words, after moving back
+
+    def _ask_first(self) -> tuple[bool, tuple[str, bool] | None]:
+        """Going back once tasks were made (1506): Undo the tasks first, Go on or Cancel, on Cancel. Whether to go back,
+        and what an Undo said."""
+        from docrepo.ui import meeting_proposals
+
+        made = mg.made_before(self.browse.conn, self.browse.ctx.data_root, self.browse.model(), self.meeting)
+        if made is None:
+            return True, None
+        answer = confirm.choose(self, mg.AGAIN_TITLE, made.words(),
+                                confirm.Verbs(mg.GO_ON, "Cancel", other=mg.UNDO_FIRST if made.undo else ""), confirm.NO)
+        if answer == confirm.YES:
+            return True, None
+        if answer != confirm.OTHER:
+            return False, None
+        said: list[tuple[str, bool]] = []
+        for settled in made.undo:
+            if meeting_proposals.undo_settled(self.browse, settled, self, lambda w, e: said.append((w, e)), sure=True) is None:
+                self.say_in_view(*said[-1])
+                return False, None
+        return True, (" ".join(w for w, _ in said), any(e for _, e in said))
+
+    def cancel_step(self) -> None:
+        """Cancel on a step being done again: the file it had stands, and the run goes on from where it was."""
+        mg.clear_again(self.browse.conn, self.meeting)
+        self.reread()
+
+    def undo_settle(self) -> None:
+        """Undo… on the settled line (1507), by the Settled panel's own path."""
+        from docrepo.ui import meeting_proposals
+
+        p = self.progress
+        if p is not None and p.settled is not None:
+            meeting_proposals.undo_settled(self.browse, p.settled, self, self.say_in_view)
+
     # ---- step 1: Prepare ----
     def _prepared(self, into: QVBoxLayout) -> None:
-        """Prepare's done line's links (MG18): Prepare again…, Copy pack path, What's in it; the notes-only line; the
+        """Prepare's done line's links (MG18): Do again…, Copy pack path, What's in it; the notes-only line; the
         pack's remarks; and the picks again, or the rows, when opened."""
         p = self.progress
         assert p is not None and p.pack is not None
@@ -584,7 +649,7 @@ class GuideWindow(QWidget):
             return
         row = QHBoxLayout()
         row.setSpacing(10)
-        row.addWidget(_link("Prepare again…", self.prepare_again, "Pick the transcript and the record's tier again"))
+        row.addWidget(_link(mg.DO_AGAIN, lambda: self.do_again(mg.PREPARE), mg.AGAIN_TIPS[mg.PREPARE]))
         row.addWidget(_link("Copy pack path", self.copy_path, "Copy the pack's folder"))
         row.addWidget(_link("What's in it", self.toggle_whats_in, "What the pack holds, counts only"))
         row.addStretch(1)
@@ -669,6 +734,11 @@ class GuideWindow(QWidget):
             self._review(card, lay)
         elif step.kind == mg.PACK_OUT:
             self._pack_out(card, lay, step)
+        if step.again:
+            row = QHBoxLayout()
+            row.addWidget(_link("Cancel", self.cancel_step, "Keep the file this step had, and go on from where the run was"))
+            row.addStretch(1)
+            lay.addLayout(row)
         return card
 
     def _no_speakers(self, lay: QVBoxLayout, step: Step) -> None:
@@ -698,7 +768,7 @@ class GuideWindow(QWidget):
             row.addWidget(_label(mg.AS_WRITTEN_NOTE, "mgNote"), 1)
         row.addStretch(1)
         lay.addLayout(row)
-        if first and self.default_button is None:  # Prepare again…'s picks, open above, keep Enter
+        if first and self.default_button is None:  # Prepare's picks, open above, keep Enter
             self.default_button = go
 
     def _command(self, lay: QVBoxLayout, kind: str, lead: str, waiting: bool = False, brief: bool = False) -> None:
@@ -780,7 +850,7 @@ class GuideWindow(QWidget):
             row.addWidget(go)
             row.addStretch(1)
             lay.addLayout(row)
-            if self.default_button is None:  # Prepare again…'s picks, open above, keep Enter (after a separate review)
+            if self.default_button is None:  # Prepare's picks, open above, keep Enter (after a separate review)
                 self.default_button = go
             return
         self._cant_use(card, lay, file, "meeting-normalize",
@@ -826,7 +896,7 @@ class GuideWindow(QWidget):
         row.addStretch(1)
         row.addWidget(go)
         lay.addLayout(row)
-        if self.default_button is None:  # Prepare again…'s picks, open above, keep Enter (after a separate review)
+        if self.default_button is None:  # Prepare's picks, open above, keep Enter (after a separate review)
             self.default_button = go
         if r.record is not None and usable:
             lay.addWidget(_label(mg.KEEP_NOTE, "mgNote"))
@@ -900,7 +970,7 @@ class GuideWindow(QWidget):
         self._change_ask(lay)
 
     def _packed(self, into: QVBoxLayout) -> None:
-        """Step 7's done line's link (after a separate review of 5.299): Ask again…, as step 1's Prepare again…, the ask
+        """Step 7's done line's link (after a separate review of 5.299): Do again…, as step 1's, the ask
         opened under it for the same settle, as asked before; Ask writes it again, and a new draft is offered as usual.
         Since release 5.300 the pass's last panel over it (PO3): what waits on whom, closed, logged, set aside, yours."""
         p = self.progress
@@ -911,8 +981,7 @@ class GuideWindow(QWidget):
             request_ui.done_panel(self, into, p.requests)
         row = QHBoxLayout()
         row.setSpacing(10)
-        row.addWidget(_link("Ask again…", self.change_ask,
-                            "Ask meeting-email again for this settle: its new draft is offered to read and open"))
+        row.addWidget(_link(mg.DO_AGAIN, self.change_ask, mg.AGAIN_TIPS[mg.PACK_OUT]))
         row.addStretch(1)
         into.addLayout(row)
 
@@ -1075,6 +1144,7 @@ class GuideWindow(QWidget):
         except OSError as e:
             self.say(f"The confirmation couldn't be written ({type(e).__name__}).", True)
             return
+        mg.clear_again(self.browse.conn, self.meeting)  # step 2 done again, this way (release 5.313)
         changed(self.browse)
         if out.problems:
             self.say(" ".join(out.problems), True)
@@ -1116,6 +1186,15 @@ class GuideWindow(QWidget):
         self.said_words = (words, error)
         self._show_said(words, error)
         self.fit()
+
+    def say_in_view(self, words: str, error: bool = False) -> None:
+        """``say``, the line scrolled into view: for a link high in the steps, whose line may be under a tall card (Undo…'s
+        refusal under Pack out's, in the pictures of 5.313)."""
+        self.say(words, error)
+        QTimer.singleShot(0, self, lambda: self._show_line())
+
+    def _show_line(self) -> None:
+        self.scroll.ensureWidgetVisible(self.said, 0, SCROLL_MARGIN)
 
     def _show_said(self, words: str, error: bool) -> None:
         self.said.setText(words)

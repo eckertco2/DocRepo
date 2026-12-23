@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
@@ -13,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from docrepo import agenda, captures, db, decisions, edits, meeting_check, meeting_clean, meeting_file, meeting_pack
-from docrepo import meeting_page, meeting_record, meeting_rows, meeting_settle, notes_page, tagged, tasks, transcripts, tree_files
-from docrepo import save, turns, vocabulary
+from docrepo import agenda, capacity, captures, conversations, db, decisions, edits, meeting_check, meeting_clean, meeting_file
+from docrepo import meeting_pack, meeting_page, meeting_record, meeting_rows, meeting_settle, notes_page, tagged, tasks, transcripts, tree_files
+from docrepo import priorities, save, turns, vocabulary, waits
 from docrepo.config import Settings
 from docrepo.detail import Pages, PageState
 from docrepo.meeting_file import Choice
@@ -443,23 +445,209 @@ def test_undo_says_what_it_cant_take_back_and_takes_back_the_rest(env):
     assert all(Model(conn).tasks[x].discarded for x, _ in done.follow_ups)
 
 
-def test_undo_takes_nothing_back_while_a_follow_up_has_a_subtask_so_nothing_is_made_twice(env):
+def everything(env) -> tuple[str, str, meeting_record.ProposalsReport, dict[str, Choice], dict[str, Any]]:
+    """A settle with every kind of row: owners and dues, a background, a merge, a follow-up of the owner's, a question to
+    someone, decisions, spellings and a rejected row. The meeting, the file, its check, the choices and the rest."""
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m, edited((0, {"background": "The seal has leaked twice. [T010]"})))
+    choices = choose(report, A2={"owner": "P004", "due": "2026-12-18", "people": ["P005"], "more_info": "Two lines\nof it"},
+                     A3={"task": "T000012"}, A4={"accepted": False, "reason": "Done at the meeting"},
+                     V1={"also_written": ["V110", "VLV-110"]})
+    before = {x: choices[x] for x in ("A5", "A6")}
+    rest = {"merges": [meeting_file.Merge("M1", ["A5", "A6"], before)],
+            "added": [Choice("O1", True, text="Order spare seals", owner="P002", due="2026-12-21")]}
+    return m, text, report, choices, rest
+
+
+def reopened(env) -> sqlite3.Connection:
+    """docs.db on a connection of its own, as DocRepo opens it at its next start."""
+    return db.connect(env[2], env[1])
+
+
+def test_undo_at_once_counts_nothing_settle_wrote_as_the_owners_work_and_works_after_a_restart(env):
+    conn, root, fs = env
+    m, text, report, choices, rest = everything(env)
+    key, page_before = meeting_file.digest(text), notes_page.get(conn, m)
+    done = settle(env, m, text, report, choices, **rest).undo
+    assert len(done.follow_ups) == 8 and done.decisions and done.agenda and done.spellings and done.pages and done.file
+    assert meeting_file.undo_blocked(conn, Model(conn), done) == []
+    again = reopened(env)
+    try:
+        kept = meeting_file.load_settled(again, key)
+        assert kept == done  # all of it, read back from docs.db alone
+        later = datetime(2026, 12, 17, 8, 0)
+        # DocRepo's own daily work, two days on: every page and the calendar written again
+        edits.tidy_today(again, root, fs, later, Model(again))
+        capacity.rebuild_all(again, later.date(), SETTINGS)
+        edits.write_all_pages(again, root, fs, later, [])
+        assert meeting_file.undo_blocked(again, Model(again), kept) == []
+        back = meeting_file.undo_settle(again, root, fs, SETTINGS, kept, later)
+        assert back.problems == []
+        model = Model(again)
+        assert all(model.tasks[t].discarded and model.captures[c].discarded for t, c in done.follow_ups)
+        assert all(model.captures[c].discarded for c in done.decisions) and notes_page.get(again, m) == page_before
+        assert meeting_file.load_choices(again, key) == choices and meeting_file.load_added(again, key) == rest["added"]
+        assert meeting_file.load_merges(again, key) == rest["merges"]
+        # undone, there's no Undo of it any more, and the one held from before takes nothing back
+        assert meeting_file.load_settled(again, key) is None and db.get_state(again, meeting_file.UNDO_KEY + key) is None
+        with pytest.raises(edits.EditError, match="undone already"):
+            meeting_file.undo_settle(again, root, fs, SETTINGS, done, later)
+        assert meeting_file.kept_settles(again, root, m) == [] and meeting_file.live_tasks(again, root, model, m) == []
+    finally:
+        again.close()
+
+
+def _wait(conn, t: str) -> None:
+    waits.start(conn, Model(conn), t, at="2026-12-15 09:04:00", line="Asked", on=["P003"], follow_up=None, via="test")
+
+
+def _file(conn, t: str) -> None:
+    d = conn.execute("SELECT id FROM documents LIMIT 1").fetchone()[0]
+    conn.execute("INSERT INTO saved_copies (task, name, document) VALUES (?, 'curve.pdf', ?)", (t, d))
+
+
+def _change(**changes: Any) -> Callable[[tuple, str], object]:
+    return lambda env, t: tasks.update_task(env[0], SETTINGS, t, at=LATER, via="test", **changes)
+
+
+WORK: dict[str, Callable[[Any, str], object]] = {
+    "something was captured on it": lambda env, t: save_capture(*env, SETTINGS, CaptureDraft(
+        content="Rang the vendor", task=t, types={"update"}), LATER),
+    "its title changed": _change(title="Another title"),
+    "its state changed": _change(state="In progress"),
+    "its owner changed": _change(assignees=["P005"]),
+    "its dates changed": _change(due="2027-01-08"),
+    "its priority changed": lambda env, t: priorities.place(env[0], t, next(iter(priorities.ORDER)), at=LATER, via="test"),
+    "its other fields changed": _change(description="What the vendor said"),
+    "it was moved": lambda env, t: tasks.set_parents(env[0], t, ["T000001"], at=LATER, via="test"),
+    "its notes changed": lambda env, t: notes_page.put(env[0], t, notes_page.get(env[0], t) + "\nA line of mine", LATER, True),
+    "an email was opened from it": lambda env, t: conversations.record_t_mail(env[0], t, "ask", "2026-12-15 09:04", "", untagged=True),
+    "a wait was logged on it": lambda env, t: _wait(env[0], t),
+    "a file was saved to it": lambda env, t: _file(env[0], t),
+    "a date was added to it": lambda env, t: env[0].execute(
+        "INSERT INTO task_dates (task, start_day, description, pos) VALUES (?, '2027-01-04', 'Vendor visit', 1)", (t,)),
+    "it has subtasks": lambda env, t: tasks.create_task(env[0], SETTINGS, title="A step of its own", at=LATER, created_by="P001",
+                                                        parents=[t]),
+    "its agenda has open items": lambda env, t: agenda.add_item(env[0], subject=None, target=t, note="Ask", added="2026-12-15 09:04:00",
+                                                                added_by="P001"),
+}
+
+
+@pytest.mark.parametrize("why", list(WORK))
+def test_undo_is_refused_naming_the_task_that_had_work_since_and_nothing_changes(env, why):
     conn, root, fs = env
     m, _ = kept_debrief(env)
     text, report = proposals(env, m)
-    key = meeting_file.digest(text)
     done = settle(env, m, text, report, choose(report)).undo
     t, _ = done.follow_ups[1]
-    title = Model(conn).task(t).title
-    tasks.create_task(conn, SETTINGS, title="A step of its own", at=LATER, created_by="P001", parents=[t])
+    WORK[why](env, t)
+    model = Model(conn)
+    blocked = meeting_file.undo_blocked(conn, model, meeting_file.load_settled(conn, done.digest))
+    assert len(blocked) == 1 and blocked[0].startswith(f"{model.task(t).title} ({t}): ") and why in blocked[0]
+    before = _state(env)
     with pytest.raises(edits.EditError) as e:
         meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
-    assert str(e.value) == (f"Nothing was taken back: {title} ({t}) has subtasks or open agenda items now. "
-                            "Move or discard them first, then Undo again.")
-    model = Model(conn)
-    assert not any(model.tasks[x].discarded or model.captures[c].discarded for x, c in done.follow_ups)
-    assert not any(model.captures[c].discarded for c in done.decisions)
-    assert meeting_file.is_settled(conn, root, key) and meeting_file.load_choices(conn, key) == {}
+    assert str(e.value) == f"Nothing was taken back, because of work done since. {blocked[0]}"
+    assert _state(env) == before
+    assert meeting_file.is_settled(conn, root, done.digest) and meeting_file.load_settled(conn, done.digest) == done
+
+
+def test_a_refusal_names_five_tasks_and_counts_the_rest(env):
+    conn, root, fs = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    done = settle(env, m, text, report, choose(report)).undo
+    for t, _ in done.follow_ups[:7]:
+        tasks.update_task(conn, SETTINGS, t, at=LATER, via="test", state="In progress")
+    with pytest.raises(edits.EditError) as e:
+        meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
+    assert str(e.value).count("its state changed") == 5 and str(e.value).endswith(" And 2 more tasks.")
+
+
+def test_a_kept_settle_that_cant_be_read_or_is_another_settles_offers_no_undo(env):
+    conn, root, _ = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    done = settle(env, m, text, report, choose(report)).undo
+    key = meeting_file.UNDO_KEY + done.digest
+    good = json.loads(db.get_state(conn, key))
+    bad = ["not json", "[]", "{}", "[" * 100_000, json.dumps(good | {"format": "docrepo-settle-undo-9"}),
+           json.dumps(good | {"at": "2026-12-14 09:00:00"}), json.dumps(good | {"left": {}}), json.dumps(good | {"follow_ups": [["T1"]]}),
+           json.dumps(good | {"choices": [7]}), json.dumps(good | {"agenda": ["1"]}), json.dumps(good | {"pages": {m: [1, 2]}}),
+           json.dumps({k: v for k, v in good.items() if k != "decisions"})]
+    for raw in bad:
+        db.set_state(conn, key, raw)
+        assert meeting_file.load_settled(conn, done.digest, root) is None, raw[:60]
+        assert meeting_file.kept_settles(conn, root, m) == []
+    db.set_state(conn, key, json.dumps(good | {"parents": [], "blocks": {}}))  # a later release's keys are let be
+    assert meeting_file.load_settled(conn, done.digest, root) == done
+    conn.execute("DELETE FROM app_state WHERE key = ?", (key,))  # settled before release 5.313: none kept
+    assert meeting_file.load_settled(conn, done.digest, root) is None
+    assert len(meeting_file.live_tasks(conn, root, Model(conn), m)) == 9  # its tasks are still counted, from the settled file
+
+
+@pytest.mark.parametrize(("stop", "one_at_a_time"), [
+    (stop, slow) for stop in ("_decisions_at_once", "write_capture_md", "save_record", "write_touched_pages")
+    for slow in (False, True) if not (slow and stop == "write_touched_pages")])  # each decision's own save writes pages
+def test_a_settle_that_stops_partway_can_still_be_undone(env, monkeypatch, stop, one_at_a_time):
+    """DocRepo stopped after the settle's transaction: before its decisions, after them, before its settled file, and after
+    it. What was made by then is taken back from a new connection, and nothing is left behind."""
+    conn, root, fs = env
+    m, text, report, choices, rest = everything(env)
+    page_before = notes_page.get(conn, m)
+
+    class Stopped(BaseException):
+        pass
+
+    def stopped(*a: Any, **k: Any) -> Any:
+        raise Stopped
+
+    with monkeypatch.context() as mp:
+        if one_at_a_time:
+            mp.setattr(meeting_file, "_decisions_at_once", lambda *a, **k: None)
+        if stop == "_decisions_at_once":
+            mp.setattr(meeting_file, stop, stopped)
+        elif stop == "write_capture_md":
+            real = captures.write_capture_md
+
+            def follow_ups_only(fs_, root_, model, cid, body, **kw):
+                if model.captures[cid].created_task:
+                    raise Stopped
+                return real(fs_, root_, model, cid, body, **kw)
+            mp.setattr(captures, stop, follow_ups_only)
+        else:
+            mp.setattr(tree_files if stop == "save_record" else edits, stop, stopped)
+        with pytest.raises(Stopped):
+            settle(env, m, text, report, choices, **rest)
+    again = reopened(env)
+    try:
+        kept = meeting_file.load_settled(again, meeting_file.digest(text), root)
+        assert kept is not None and len(kept.follow_ups) == 8
+        assert len(kept.decisions) == (0 if stop == "_decisions_at_once" else 2)
+        assert bool(kept.file) == (stop == "write_touched_pages")
+        assert meeting_file.undo_blocked(again, Model(again), kept) == []
+        back = meeting_file.undo_settle(again, root, fs, SETTINGS, kept, LATER)
+        assert back.problems == []
+        model = Model(again)
+        assert [t for t in model.tasks.values() if t.created == "2026-12-15 09:00:00" and not t.discarded] == []
+        assert [c for c in model.live_captures() if c.saved == "2026-12-15 09:00:00" and c.source == "typed"] == []
+        assert decisions.of_tasks(model, [m]) == [] and notes_page.get(again, m) == page_before
+        assert not meeting_file.is_settled(again, root, kept.digest)
+    finally:
+        again.close()
+
+
+def test_an_undo_that_stops_partway_took_nothing_back_and_can_be_pressed_again(env, monkeypatch):
+    conn, root, fs = env
+    m, text, report, choices, rest = everything(env)
+    done = settle(env, m, text, report, choices, **rest).undo
+    before = _state(env)
+    with monkeypatch.context() as mp:
+        mp.setattr(agenda, "close_item", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Made up.")))
+        with pytest.raises(RuntimeError):
+            meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
+    assert _state(env) == before
+    assert meeting_file.undo_settle(conn, root, fs, SETTINGS, meeting_file.load_settled(conn, done.digest), LATER).problems == []
 
 
 def test_a_due_not_written_as_yyyy_mm_dd_is_refused_before_anything_is_made(env):

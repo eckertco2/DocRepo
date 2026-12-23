@@ -13,6 +13,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from dataclasses import replace  # noqa: E402
 from datetime import datetime, timedelta  # noqa: E402
 
 import pytest  # noqa: E402
@@ -20,14 +21,15 @@ from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSystemTrayIcon, QWidget  # noqa: E402
 
-from docrepo import capacity, edits, hotkey, meeting_clean, meeting_record, meeting_steps, prompts, tagged, transcripts  # noqa: E402
+from docrepo import capacity, edits, hotkey, meeting_clean, meeting_file, meeting_record, meeting_steps, prompts, tagged  # noqa: E402
+from docrepo import tasks, transcripts  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo import meeting_prepare as mp  # noqa: E402
 from docrepo.app import CaptureApp  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import meeting_confirm, meeting_guide, meeting_proposals, task_open, today_panel, work_window  # noqa: E402
+from docrepo.ui import confirm, meeting_confirm, meeting_guide, meeting_proposals, task_open, today_panel, work_window  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -107,6 +109,16 @@ def texts(widget) -> list[str]:
 
 def button(guide, words: str) -> QPushButton:
     return next(b for b in guide.findChildren(QPushButton) if b.text() == words and b.isVisibleTo(guide))
+
+
+def rows(guide) -> dict[str, QWidget]:
+    """The guide's step rows, by kind."""
+    return {r.property("kind"): r for r in guide.findChildren(QWidget) if r.objectName() == "mgStep" and r.isVisibleTo(guide)}
+
+
+def again(guide, step_kind: str) -> QPushButton:
+    """A done step's Do again…: every one has the same words (release 5.313)."""
+    return button(rows(guide)[step_kind], mg.DO_AGAIN)
 
 
 def come_back(window: QWidget) -> None:
@@ -226,7 +238,7 @@ def test_a_meetings_picks_arent_carried_to_the_next_meeting(w):
 
 
 def test_with_prepare_again_open_enter_prepares_never_keeps(w, monkeypatch):
-    """Prepare again… opened above the review: Enter is Prepare's, not Keep and settle… (after a separate review)."""
+    """Prepare's Do again… opened above the review: Enter is Prepare's, not Keep and settle… (after a separate review)."""
     prepared(w)
     w.drop("normalize.json", NORMALIZE)
     w.confirm()
@@ -234,7 +246,7 @@ def test_with_prepare_again_open_enter_prepares_never_keeps(w, monkeypatch):
     w.drop("proposals.json", PROPOSALS)
     guide = opened(w)
     assert kind(guide) == mg.REVIEW and guide.default_button.text() == "Keep and settle…"
-    button(guide, "Prepare again…").click()
+    again(guide, mg.PREPARE).click()
     settle()
     assert guide.picks is not None and guide.default_button is guide.picks.go
     kept: list[str] = []
@@ -423,9 +435,9 @@ def test_nothing_needing_you_is_confirmed_by_docrepo_on_the_guides_read_and_revi
     done = guide.progress.step(mg.SPEAKERS).done
     assert done.startswith("Confirmed by DocRepo as proposed: 5 speakers named, 2 corrections. Nothing needed you.")
     assert done in texts(guide) and guide.default_button is guide.copy_button  # extract's Copy
-    button(guide, "Review…").click()
+    again(guide, mg.SPEAKERS).click()
     win = meeting_confirm.confirm_of(w.browse)
-    assert win is not None and win.isVisible()
+    assert win is not None and win.isVisible() and win.started == "It starts on what was confirmed by DocRepo last."
     assert win.do_confirm() is not None  # confirming again in the window: the owner's
     assert guide.progress.step(mg.SPEAKERS).done.startswith("Confirmed in the Confirm window, ")
 
@@ -586,3 +598,136 @@ def test_a_recording_with_no_labels_offers_normalize_first_and_use_it_as_written
     use.click()
     settle()
     assert kind(guide) == mg.EXTRACT
+
+
+# ---- going back a step (release 5.313, decisions 1505 to 1508) ----
+def run_to_review(w) -> None:
+    prepared(w)
+    w.drop("normalize.json", NORMALIZE)
+    w.confirm()
+    w.drop("extract.md", "# Extraction\n")
+    w.drop("record.md", RECORD)
+    w.drop("proposals.json", PROPOSALS)
+
+
+def run_to_settled(w) -> None:
+    run_to_review(w)
+    assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, NOW).error
+    run = meeting_steps.read_proposals(w.conn, w.root, w.settings, w.model(), w.meeting)
+    choices = {k: replace(c, accepted=True if c.accepted is None else c.accepted)
+               for k, c in meeting_file.starting(run.report, run.mode).items()}
+    meeting_file.settle(w.conn, w.root, w.fs, w.settings, w.meeting, run.report, run.text, choices, NOW, [], run.known_turns())
+
+
+def answer(monkeypatch, which: str) -> list[confirm.Confirm]:
+    """Every question answered so, and those asked."""
+    asked: list[confirm.Confirm] = []
+
+    def run(d):
+        asked.append(d)
+        d._answer(which)
+        return d.result()
+    monkeypatch.setattr(confirm, "run", run)
+    return asked
+
+
+def later(path, minutes: int = 5) -> None:
+    """A file written later than it was, as an agent writing it again leaves it."""
+    ns = path.stat().st_mtime_ns + minutes * 60 * 10**9
+    os.utime(path, ns=(ns, ns))
+
+
+def test_every_done_step_has_do_again_and_an_agents_puts_its_command_back_with_cancel(w, monkeypatch):
+    run_to_review(w)
+    guide = opened(w)
+    assert kind(guide) == mg.REVIEW
+    monkeypatch.setattr(confirm, "run", lambda d: pytest.fail("Asked before any task was made."))
+    for k in (mg.PREPARE, mg.NORMALIZE, mg.SPEAKERS, mg.EXTRACT, mg.RECONCILE):
+        assert again(guide, k).toolTip() == mg.AGAIN_TIPS[k]
+    again(guide, mg.EXTRACT).click()
+    settle()
+    assert kind(guide) == mg.EXTRACT and guide.command_label.text() == f"/meeting-extract {w.meeting}"
+    assert guide.default_button is guide.copy_button
+    assert any(t.startswith("You're doing this step again.") for t in texts(guide))
+    guide.close()  # kept across closing
+    guide = opened(w)
+    assert kind(guide) == mg.EXTRACT
+    button(guide, "Cancel").click()
+    settle()
+    assert kind(guide) == mg.REVIEW and mg.read_again(w.conn, w.meeting) is None
+    again(guide, mg.EXTRACT).click()
+    later(w.drop("extract.md", "# Extraction, again\n"))
+    guide.tick()
+    guide.tick()
+    assert kind(guide) == mg.RECONCILE and mg.read_again(w.conn, w.meeting) is None  # answered, so its mark went
+
+
+def test_do_again_after_a_settle_asks_first_on_cancel(w, monkeypatch):
+    run_to_settled(w)
+    guide = opened(w)
+    asked = answer(monkeypatch, confirm.NO)
+    again(guide, mg.EXTRACT).click()
+    settle()
+    q = asked[0]
+    assert q.stay.isDefault() and [b.text() for b in (q.stay, q.other, q.go)] == ["Cancel", "Undo the tasks first", "Go on"]
+    assert q.text_label.text() == ("9 tasks were made from this meeting. Doing this again won't change them, and settling again "
+                                   "would make more.")
+    assert mg.read_again(w.conn, w.meeting) is None and guide.progress.settled is not None
+
+    answer(monkeypatch, confirm.YES)  # Go on: the tasks stay
+    again(guide, mg.EXTRACT).click()
+    settle()
+    assert kind(guide) == mg.EXTRACT and len(meeting_file.live_tasks(w.conn, w.root, w.model(), w.meeting)) == 9
+    button(guide, "Cancel").click()
+    settle()
+
+    asked = answer(monkeypatch, confirm.OTHER)  # Undo the tasks first, and no second question
+    again(guide, mg.EXTRACT).click()
+    settle()
+    assert len(asked) == 1 and kind(guide) == mg.EXTRACT
+    assert meeting_file.live_tasks(w.conn, w.root, w.model(), w.meeting) == []
+
+
+def test_do_again_offers_no_undo_first_when_a_task_had_work_since(w, monkeypatch):
+    run_to_settled(w)
+    guide = opened(w)
+    t = guide.progress.settled.follow_ups[0][0]
+    tasks.update_task(w.conn, w.settings, t, at=NOW, via="test", state="In progress")
+    asked = answer(monkeypatch, confirm.NO)
+    again(guide, mg.PREPARE).click()
+    assert asked[0].other is None and asked[0].stay.isDefault() and "They can't be undone first: " in asked[0].text_label.text()
+    assert guide.picks is None
+
+
+def test_the_settled_line_has_undo_which_asks_and_puts_the_proposals_back(w, monkeypatch):
+    run_to_settled(w)
+    guide = opened(w)
+    asked = answer(monkeypatch, confirm.NO)
+    button(rows(guide)[mg.REVIEW], "Undo…").click()
+    assert asked[0].stay.isDefault() and asked[0].go.text() == "Undo the settle" and guide.progress.settled is not None
+    answer(monkeypatch, confirm.YES)
+    button(rows(guide)[mg.REVIEW], "Undo…").click()
+    settle()
+    assert kind(guide) == mg.REVIEW and guide.default_button.text() == "Settle…"
+    assert any(t.startswith("Undid the settle: 9 follow-ups") for t in texts(guide))
+
+
+def test_the_settled_lines_undo_is_refused_by_name_and_there_is_none_for_a_settle_before_5_313(w, monkeypatch):
+    run_to_settled(w)
+    guide = opened(w)
+    settled = guide.progress.settled
+    t = settled.follow_ups[0][0]
+    tasks.update_task(w.conn, w.settings, t, at=NOW, via="test", state="In progress")
+    guide.reread()
+    link = button(rows(guide)[mg.REVIEW], "Undo…")
+    title = w.model().task(t).title
+    assert link.toolTip() == f"Can't be undone: {title} ({t}): its state changed."
+    monkeypatch.setattr(confirm, "run", lambda d: pytest.fail("Asked about an Undo that can't be done."))
+    link.click()
+    assert f"Nothing was taken back, because of work done since. {title} ({t}): its state changed." in texts(guide)
+    settle()
+    line = guide.said.mapTo(guide.scroll.viewport(), QPoint(0, 0)).y()
+    assert 0 <= line < guide.scroll.viewport().height()  # in view, under Pack out's tall card
+    w.conn.execute("DELETE FROM app_state WHERE key = ?", (meeting_file.UNDO_KEY + settled.digest,))
+    guide.reread()
+    assert not [b for b in rows(guide)[mg.REVIEW].findChildren(QPushButton) if b.text() == "Undo…"]
