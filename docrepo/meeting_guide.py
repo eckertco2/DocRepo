@@ -96,7 +96,7 @@ LEADS = {NORMALIZE: "In VS Code, in a new chat, send this:",
          EXTRACT: "In VS Code, in a new chat (it mustn't see your notes), send this:",
          RECONCILE: "In VS Code, in a new chat, send this:"}
 AGAIN = {NORMALIZE: "Have meeting-normalize write it again:", RECONCILE: "Have meeting-reconcile write it again:"}
-KEEP_NOTE = "Keep and settle keeps the record on the meeting, marked AI, then opens Settle proposals."
+KEEP_NOTE = "Keep and settle keeps the record on the meeting, marked AI, then opens the meeting workspace."
 ERROR_LINE = "DocRepo's log says why."
 #: A transcript with no speaker labels (MG2, MG17; board 7 of the mock): step 2's title and words, and step 3's.
 NO_SPEAKERS = "No speaker map to make"
@@ -122,7 +122,7 @@ AGAIN_LINE = "You're doing this step again. DocRepo moves on when a newer file t
 AGAIN_LINE_GONE = "You're doing this step again. DocRepo moves on when its new file is in; Cancel goes on from where it was."
 AGAIN_TITLE = "Do this step again?"
 UNDO_FIRST, GO_ON = "Undo the tasks first", "Go on"
-#: The settle's Undo (decision 1507), on the review's done line and in the Settled panel.
+#: The settle's Undo (decision 1507), on the review's done line and in the meeting workspace.
 UNDO = "Undo…"
 UNDO_TIP = "Takes back what Settle made; the spellings stay"
 UNDO_TITLE = "Undo this settle?"

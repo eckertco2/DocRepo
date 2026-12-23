@@ -280,6 +280,105 @@ def test_a_years_meeting_states_within_their_budget(scale_root: Path, tmp_path: 
     assert seconds <= MEETING_STATES_SECONDS, f"a year's meeting states took {timings.duration(seconds)}"
 
 
+#: Release 5.314 (the design workspace's docs/mods/meeting-workspace-build-plan.md, section 6, Speed): with 70 follow-ups, an
+#: Enter in the meeting workspace's Screen or a drop in its Group, what it redraws included; and Make tasks, no slower than
+#: the Settle proposals window's Settle was at three years (release 5.308).
+WORKSPACE_CHANGE_SECONDS = 0.05
+WORKSPACE_MAKE_SECONDS = 11.0
+
+
+def test_the_meeting_workspace_with_70_follow_ups_within_its_budgets(scale_root: Path, tmp_path: Path):
+    """On a whole copy of the scale root, as Make tasks writes to it: Enter through 40 rows, 30 drops one at a time, then
+    70 follow-ups made as 70 tasks. Timed alone (``-k workspace_with_70``)."""
+    import json
+    from statistics import median
+
+    from test_meeting_steps import World, debrief
+    from test_meeting_workspace_ui import CTRL, NEW, NOW, OUT, PROPOSALS, K, drop, kept, key
+
+    from PySide6.QtWidgets import QApplication
+
+    from docrepo.safe_fs import SafeFS
+    from docrepo.ui import meeting_workspace
+    from docrepo.ui.browse_window import BrowseWindow
+    from docrepo.ui.capture_window import CaptureWindow
+    from docrepo.ui.context import AppContext
+
+    app = QApplication.instance() or QApplication([])
+    root, copilot = tmp_path / "DocRepoData", tmp_path / "Copilot"
+    shutil.copytree(scale_root, root)
+    copilot.mkdir()
+    fs = SafeFS([root])
+    conn = db.connect(fs, root)
+    browse = capture = None
+    try:
+        w = World(conn, root, fs, copilot)
+        w.meeting = debrief(w)
+        data = json.loads(PROPOSALS)
+        follow = [x for x in data["items"] if x["kind"] == "follow-up"]
+        rest = [x for x in data["items"] if x["kind"] != "follow-up"]
+        data["items"] = [dict(follow[n % len(follow)], id=f"A{n + 1}", text=f"{follow[n % len(follow)]['text']} ({n + 1})")
+                         for n in range(70)] + rest
+        kept(w, json.dumps(data))
+        ctx = AppContext(conn, root, fs, w.settings, notify=lambda t, m: None, now=lambda: NOW)
+        capture = CaptureWindow(ctx)
+        browse = BrowseWindow(ctx, capture)
+        browse.show_browse()
+        win = meeting_workspace.open_workspace(browse, w.meeting)
+        win.resize(1440, 860)
+        app.processEvents()
+        assert win.empty is None and len(win.screen_view.rows) >= 75
+
+        def each(acts) -> list[float]:
+            took = []
+            for act in acts:
+                clock = time.perf_counter()
+                act()
+                app.processEvents()
+                took.append(time.perf_counter() - clock)
+            return took
+
+        for x in win.groups.follow_ups:
+            win.approve(x, False)
+        app.processEvents()
+        enters = each([lambda: key(win, K.Key_Return)] * 40)
+        assert sum(map(win.groups.approved, win.groups.follow_ups)) == 40
+        for x in win.groups.follow_ups:
+            win.approve(x, True)
+        win.open_column(meeting_workspace.GROUP)
+        for n in range(1, 31, 3):  # ten tasks of three
+            win.move([f"A{n}", f"A{n + 1}", f"A{n + 2}"], NEW)
+        app.processEvents()
+        places = [b.id for b in win.groups.ws.blocks]
+        drops = each([lambda n=n: drop(win, [f"A{31 + n}"], places[n % 10] if n % 3 else NEW) for n in range(30)])
+        assert not [x for x in win.groups.loose() if 31 <= int(x[1:]) <= 60]
+        drop(win, ["A31"], OUT)
+        assert "A31" in win.groups.loose()
+        win.ungroup()
+        app.processEvents()
+        clock = time.perf_counter()
+        key(win, K.Key_Return, CTRL)
+        make = time.perf_counter() - clock
+        assert win.still() and len(win.made_lines()[2]) == 70
+    finally:
+        for x in (getattr(browse, "meeting_workspace", None), capture, browse):
+            if x is not None:
+                x.close()
+                x.deleteLater()
+        if browse is not None:
+            browse.meetings_timer.stop()
+        if capture is not None:
+            capture._draft_timer.stop()
+        app.processEvents()
+        conn.close()
+    said = (f"the meeting workspace with 70 follow-ups: an Enter {timings.duration(median(enters))} (the longest "
+            f"{timings.duration(max(enters))}), a drop {timings.duration(median(drops))} (the longest {timings.duration(max(drops))}), "
+            f"Make tasks {timings.duration(make)} for 70 tasks")
+    print(said)
+    assert median(enters) <= WORKSPACE_CHANGE_SECONDS and median(drops) <= WORKSPACE_CHANGE_SECONDS, said
+    assert make <= WORKSPACE_MAKE_SECONDS, said
+
+
 def _budget_params() -> list:
     return [pytest.param(b.key, id=b.key, marks=[pytest.mark.xfail(reason=MISSED[b.key], strict=False)] if b.key in MISSED else [])
             for b in timings.BUDGETS]

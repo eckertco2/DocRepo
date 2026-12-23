@@ -16,11 +16,11 @@ from typing import Any
 import pytest
 
 from docrepo import agenda, capacity, captures, conversations, db, decisions, edits, meeting_check, meeting_clean, meeting_file
-from docrepo import meeting_pack, meeting_page, meeting_record, meeting_rows, meeting_settle, notes_page, tagged, tasks, transcripts, tree_files
+from docrepo import meeting_pack, meeting_page, meeting_record, meeting_rows, notes_page, tagged, tasks, transcripts, tree_files
 from docrepo import priorities, save, turns, vocabulary, waits
 from docrepo.config import Settings
 from docrepo.detail import Pages, PageState
-from docrepo.meeting_file import Choice
+from docrepo.meeting_file import TOP, Choice, Merge, Parent
 from docrepo.meeting_record import Context, check_proposals
 from docrepo.model import Model, Person
 from docrepo.sample import load_sample
@@ -66,24 +66,29 @@ def edited(*edits_: tuple[int, dict[str, Any]], text: str = PROPOSALS, add: list
     return json.dumps(data, ensure_ascii=False)
 
 
-def test_starting_accepts_notes_backed_rows_and_leaves_transcript_only_ones_not_yet():
+def test_starting_approves_what_the_notes_have_and_leaves_out_what_only_the_transcript_has():
     choices = meeting_file.starting(report_of(), meeting_pack.BOTH)
     assert list(choices) == [*(f"A{n}" for n in range(1, 10)), "D1", "D2", "Q1", "V1", "V2"]
     accepted = {k for k, c in choices.items() if c.accepted}
     assert accepted == {*(f"A{n}" for n in range(1, 9)), "D1", "V1", "V2"}
-    assert all(c.accepted is None for k, c in choices.items() if k not in accepted)  # A9, D2 and Q1: transcript only
+    assert all(c.accepted is False for k, c in choices.items() if k not in accepted)  # A9, D2 and Q1: transcript only
     assert all(c.changes() == {} and c.reason == "" for c in choices.values())
 
 
-def test_with_a_transcript_only_every_row_starts_not_yet():
-    assert {c.accepted for c in meeting_file.starting(report_of(), meeting_pack.TRANSCRIPT_ONLY).values()} == {None}
+def test_with_a_transcript_only_every_row_starts_left_out():
+    assert {c.accepted for c in meeting_file.starting(report_of(), meeting_pack.TRANSCRIPT_ONLY).values()} == {False}
 
 
-def test_a_stopped_row_isnt_offered_and_a_conflict_or_a_question_for_no_one_starts_not_yet():
-    text = edited((1, {"cites": ["T999"]}), (2, {"source": "conflict"}), (11, {"source": "both", "person": "Someone Else"}))
+def test_each_source_starts_as_the_owners_notes_have_it():
+    """Decision 1510: a conflict is in the owner's notes, so it starts approved; a question for no one in People can't be."""
+    text = edited((1, {"cites": ["T999"]}), (2, {"source": "conflict"}), (3, {"source": "notes only", "cites": ["N"]}),
+                  (4, {"source": "conflict", "cites": ["T021"], "notes_backed": False}), (5, {"cites": ["T036"]}),
+                  (6, {"notes_backed": False}), (9, {"source": "conflict"}), (10, {"source": "notes only", "cites": ["N"]}),
+                  (11, {"source": "both", "person": "Someone Else"}))
     choices = meeting_file.starting(report_of(text), meeting_pack.BOTH)
     assert "A2" not in choices  # no-such-turn stops it
-    assert choices["A3"].accepted is None and choices["Q1"].accepted is None
+    assert {k: c.accepted for k, c in choices.items() if k in ("A3", "A4", "A5", "A6", "A7", "D1", "D2", "Q1")} == {
+        "A3": True, "A4": True, "A5": False, "A6": True, "A7": True, "D1": False, "D2": True, "Q1": False}
     assert meeting_file.starting(report_of(edited((11, {"source": "both"}))), meeting_pack.BOTH)["Q1"].accepted is True
 
 
@@ -141,8 +146,8 @@ def proposals(env, m: str, text: str = PROPOSALS) -> tuple[str, meeting_record.P
 
 
 def choose(report: meeting_record.ProposalsReport, mode: str = meeting_pack.BOTH, **rows: dict[str, Any]) -> dict[str, Choice]:
-    """The starting choices, every row not yet decided accepted, then each row named changed."""
-    choices = {k: replace(c, accepted=True if c.accepted is None else c.accepted)
+    """Every row accepted, then each row named changed."""
+    choices = {k: replace(c, accepted=True)
                for k, c in meeting_file.starting(report, mode).items()}
     for k, change in rows.items():
         choices[k] = replace(choices[k], **change)
@@ -150,9 +155,16 @@ def choose(report: meeting_record.ProposalsReport, mode: str = meeting_pack.BOTH
 
 
 def settle(env, m: str, text: str, report: meeting_record.ProposalsReport, choices: dict[str, Choice],
-           at: datetime = WHEN, merges: list[meeting_file.Merge] | None = None, added: list[Choice] | None = None) -> edits.Outcome:
+           at: datetime = WHEN, merges: list[meeting_file.Merge] | None = None, added: list[Choice] | None = None,
+           parents: list[Parent] | None = None) -> edits.Outcome:
     conn, root, fs = env
-    return meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, at, merges or [], added=added or [])
+    return meeting_file.settle(conn, root, fs, SETTINGS, m, report, text, choices, at, merges or [], added=added or [], parents=parents or [])
+
+
+def make_one(rows: list[str], choices: dict[str, Choice], report: meeting_record.ProposalsReport, number: int = 1) -> meeting_file.Merge:
+    """Several follow-ups as one task, as the meeting workspace hands a block over."""
+    assert set(rows) <= {p.id for p in report.offered("follow-up")}
+    return meeting_file.Merge(f"M{number}", rows, {x: replace(choices[x]) for x in rows}, Choice(f"M{number}", True))
 
 
 def content(env, capture_id: str) -> str:
@@ -195,7 +207,7 @@ def test_settle_makes_each_kind_where_it_belongs(env):
                      A3={"owner": "P005", "due": "2026-12-19"}, A4={"accepted": False, "reason": "Done at the meeting"},
                      D2={"accepted": False, "reason": "Not a decision"}, V1={"accepted": False})
     out = settle(env, m, text, report, choices)
-    assert out.message == "Made 8 follow-ups, 1 decision and 1 agenda item, and added 1 spelling. Rejected 3."
+    assert out.message == "Made 8 follow-ups, 1 decision and 1 agenda item, and added 1 spelling. Left out 3."
     assert out.problems == []
     done = out.undo
     assert isinstance(done, meeting_file.Settled) and len(done.follow_ups) == 8 and done.record == record
@@ -258,7 +270,7 @@ def test_the_settled_file_keeps_every_row_its_choice_and_what_it_made(env):
     assert path.name == f"2026-12-15 0900 {m} proposals settled.json" and path.name == out.undo.file
     data = json.loads(path.read_text(encoding="utf-8"))
     assert (data["format"], data["meeting"], data["digest"], data["settled"], data["record"], data["merges"]) == (
-        "docrepo-meeting-settled-2", m, key, "2026-12-15 09:00:00", record, [])  # the second format since 5.289
+        "docrepo-meeting-settled-3", m, key, "2026-12-15 09:00:00", record, [])  # the third format since 5.314
     rows = {r["id"]: r for r in data["rows"]}
     assert [r["id"] for r in data["rows"]] == [*(f"A{n}" for n in range(1, 10)), "D1", "D2", "Q1", "V1", "V2"]
     assert rows["A2"] == {"id": "A2", "kind": "follow-up", "item": json.loads(text)["items"][1], "choice": "not offered"}
@@ -290,7 +302,7 @@ def test_spellings_go_where_each_belongs_and_heard_as_never_becomes_an_alias(env
     choices.update(V1=Choice("V1", True, also_written=["V110", "VLV-110", "110"]), V2=Choice("V2", True), V3=Choice("V3", True),
                    V4=Choice("V4", True), V5=Choice("V5", True))
     out = settle(env, m, text, report, choices)
-    assert out.message == "Added 5 spellings. Rejected 12." and out.problems == []
+    assert out.message == "Added 5 spellings. Left out 12." and out.problems == []
     model = Model(conn)
     # a person's other spelling as their alias; someone else's name and their own left out of their aliases
     assert model.people["P005"].aliases == [*tyler, "Ty N."]
@@ -363,8 +375,8 @@ def test_settle_refuses_and_makes_nothing(env):
         assert str(e.value) == why
         assert db.db_path(root).read_bytes() == data and settled_files(root) == []
 
-    starting = meeting_file.starting(report, meeting_pack.BOTH)
-    refused(starting, "3 rows have no choice yet: A9, D2, Q1.")
+    undecided = {k: replace(c, accepted=c.accepted or None) for k, c in meeting_file.starting(report, meeting_pack.BOTH).items()}
+    refused(undecided, "3 rows have no choice yet: A9, D2, Q1.")
     refused({k: c for k, c in choose(report).items() if k != "A4"}, "1 row has no choice yet: A4.")
     refused(choose(report, A1={"task": "T000005"}), "A1 can't go under T000005: it isn't an open task.")  # Closed
     refused(choose(report, Q1={"person": ""}), "Q1 needs someone in People to ask.")
@@ -377,7 +389,7 @@ def test_settle_refuses_and_makes_nothing(env):
         meeting_file.settle(conn, root, env[2], SETTINGS, "T000999", report, text, choose(report), WHEN)
     # a rejected row needs nothing of that, and makes nothing
     out = settle(env, m, text, report, {k: replace(c, accepted=False, reason="No") for k, c in choose(report, Q1={"person": ""}).items()})
-    assert out.message == "Made nothing. Rejected 14." and out.undo.follow_ups == []
+    assert out.message == "Made nothing. Left out 14." and out.undo.follow_ups == []
 
 
 def test_a_task_the_proposal_names_is_used_while_its_open_else_the_home_task(env):
@@ -422,7 +434,7 @@ def test_undo_takes_back_what_was_made_and_the_file_is_offered_again_with_its_ch
     assert meeting_file.load_choices(conn, key) == choices
     again = settle(env, m, text, report, meeting_file.load_choices(conn, key), LATER)
     # the spellings' rows are in the vocabulary already, so this settle adds none, and says none
-    assert again.message == "Made 8 follow-ups, 2 decisions and 1 agenda item. Rejected 1." and again.undo.spellings == 0
+    assert again.message == "Made 8 follow-ups, 2 decisions and 1 agenda item. Left out 1." and again.undo.spellings == 0
     assert meeting_file.is_settled(conn, root, key)
     assert Model(conn).documents[record].description == "Meeting record (AI, reviewed Tue 15 Dec)"
     assert len(settled_files(root)) == 2
@@ -714,7 +726,7 @@ def test_a_meeting_with_only_a_transcript_settles_and_lists_its_follow_ups(env):
     m = transcript_only(env)
     text, report = proposals(env, m, PROPOSALS.replace(', "N"]', "]"))
     assert len(report.offered()) == 14
-    assert {c.accepted for c in meeting_file.starting(report, meeting_pack.TRANSCRIPT_ONLY).values()} == {None}
+    assert {c.accepted for c in meeting_file.starting(report, meeting_pack.TRANSCRIPT_ONLY).values()} == {False}
     out = settle(env, m, text, report, choose(report, meeting_pack.TRANSCRIPT_ONLY, A1={"task": "T000012"}))
     assert out.message == "Made 9 follow-ups, 2 decisions and 1 agenda item, and added 2 spellings."
     model = Model(conn)
@@ -787,7 +799,7 @@ def test_several_follow_ups_are_made_one_task_with_their_words_as_its_checklist(
     text, report = proposals(env, m)
     key = meeting_file.digest(text)
     choices = choose(report, A4={"owner": "P005", "due": "2026-12-18", "people": ["P005"]}, A5={"people": ["P004"]})
-    merge = meeting_settle.make_one(["A4", "A5", "A8"], choices, report)
+    merge = make_one(["A4", "A5", "A8"], choices, report)
     meeting_file.save_merges(conn, key, [merge])
     out = settle(env, m, text, report, choices, merges=meeting_file.load_merges(conn, key))
     assert out.message == "Made 7 follow-ups, 2 decisions and 1 agenda item, and added 2 spellings."  # a merge is one (1391)
@@ -835,7 +847,7 @@ def test_a_merges_own_edits_win_and_a_rejected_merge_makes_nothing(env):
     m, _ = kept_debrief(env)
     text, report = proposals(env, m)
     choices = choose(report)
-    merge = meeting_settle.make_one(["A1", "A2"], choices, report)
+    merge = make_one(["A1", "A2"], choices, report)
     for x in ("A1", "A2"):
         del choices[x]
     merge.choice = replace(merge.choice, text="Pull the history and ask the vendor", owner="", due="", task="T000012",
@@ -849,10 +861,10 @@ def test_a_merges_own_edits_win_and_a_rejected_merge_makes_nothing(env):
     # rejected: nothing made of its rows, its reason kept
     m2, _ = kept_debrief(env)
     text2, report2 = proposals(env, m2)
-    rejected = meeting_settle.make_one(["A1", "A2"], choose(report2), report2)
+    rejected = make_one(["A1", "A2"], choose(report2), report2)
     rejected.choice = replace(rejected.choice, accepted=False, reason="Done already")
     out = settle(env, m2, text2, report2, choose(report2), merges=[rejected])
-    assert out.message == "Made 7 follow-ups, 2 decisions and 1 agenda item. Rejected 1."
+    assert out.message == "Made 7 follow-ups, 2 decisions and 1 agenda item. Left out 1."
     data = json.loads(settled_files(root)[-1].read_text(encoding="utf-8"))
     assert data["merges"] == [{"id": "M1", "rows": ["A1", "A2"], "choice": "rejected", "reason": "Done already", "changes": {},
                                "made": {}}]  # nothing made, said so (a separate review of 5.289)
@@ -870,7 +882,7 @@ def test_a_merge_whose_first_row_cant_go_under_its_task_is_refused_as_that_row_a
     said = "A4 can't go under T000012: it isn't an open task."
     with pytest.raises(edits.EditError, match=said):
         settle(env, m, text, report, choices)
-    merge = meeting_settle.make_one(["A4", "A5"], choices, report)
+    merge = make_one(["A4", "A5"], choices, report)
     with pytest.raises(edits.EditError, match=said):
         settle(env, m, text, report, choices, merges=[merge])
     assert not meeting_file.is_settled(conn, env[1], meeting_file.digest(text))
@@ -919,7 +931,7 @@ def test_a_merge_that_cant_be_one_task_is_refused_and_nothing_is_made(env, merge
 def test_merges_round_trip_through_app_state_and_a_malformed_one_is_dropped(env):
     conn = env[0]
     report = report_of()
-    merge = meeting_settle.make_one(["A3", "A1"], meeting_file.starting(report, meeting_pack.BOTH), report)
+    merge = make_one(["A3", "A1"], meeting_file.starting(report, meeting_pack.BOTH), report)
     meeting_file.save_merges(conn, "abc", [merge])
     assert meeting_file.load_merges(conn, "abc") == [merge] and merge.rows == ["A3", "A1"]
     # a merge with a choice that can't be read is dropped, so its rows stand alone (a separate review of 5.289: read as
@@ -1004,7 +1016,7 @@ def test_the_owners_own_follow_up_is_made_kept_in_the_settled_file_and_comes_bac
     meeting_file.save_added(conn, key, [o1, o2])
     assert meeting_file.load_added(conn, key) == [o1, o2]
     out = settle(env, m, text, report, choose(report), added=[o1, o2])
-    assert out.message.startswith("Made 10 follow-ups") and "Rejected 1." in out.message
+    assert out.message.startswith("Made 10 follow-ups") and "Left out 1." in out.message
     assert meeting_file.load_added(conn, key) == []  # settled: no longer kept as typed
     model = Model(conn)
     t, c = out.undo.follow_ups[-1]
@@ -1125,7 +1137,7 @@ def _discard_one_at_a_time(conn, data_root, settings, settled, at, problems):
                 edits.discard_capture(conn, data_root, fs, cid, meeting_file.UNDONE_REASON, at, all_pages=False)
             except edits.EditError as e:
                 problems.append(str(e))
-    return decisions, follow_ups
+    return decisions, follow_ups, 0
 
 
 def test_undo_over_one_read_takes_back_what_a_discard_each_did(env, tmp_path, monkeypatch):
@@ -1159,3 +1171,189 @@ def test_undo_over_one_read_takes_back_what_a_discard_each_did(env, tmp_path, mo
         assert b"AI, unreviewed" in a[1][card]
     finally:
         twin[0].close()
+
+
+# ---- parents, notes and the third format (release 5.314, decisions 1519 and 1520) ----
+def parented(env) -> tuple[str, str, meeting_record.ProposalsReport, dict[str, Choice], dict[str, Any]]:
+    """A settle with a chain of two parents under an open task, one shared by two rows, one nothing uses, a row at the top
+    level, and a merge taking in a follow-up of the owner's own, its notes edited."""
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    choices = choose(report, A1={"task": "N1"}, A2={"task": "N1"}, A3={"task": TOP}, A9={"accepted": False})
+    added = [Choice("O1", True, text="Order **spare seals", owner="P002")]
+    notes = "- Order the seals\n  - two of each, @today\n- [ ] ask *Tom*\nA line\n\n"
+    merge = Merge("M1", ["O1", "A4"], {"O1": replace(added[0]), "A4": replace(choices["A4"])},
+                  Choice("M1", True, text="Seals and packing", owner="P004", due="", task="N2", notes=notes))
+    parents = [Parent("N1", "Outage work", "N2"), Parent("N2", "January #outage", "T000012"), Parent("N3", "Never used")]
+    return m, text, report, choices, {"merges": [merge], "added": added, "parents": parents}
+
+
+def test_parents_are_made_top_down_once_each_and_only_those_used(env):
+    conn, root, _ = env
+    m, text, report, choices, rest = parented(env)
+    conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?)", (meeting_file.WORKSPACE_KEY + meeting_file.digest(text), "kept"))
+    out = settle(env, m, text, report, choices, **rest)
+    done, model = out.undo, Model(conn)
+    assert out.problems == [] and out.message.startswith("Made 2 parent tasks, 8 follow-ups, 2 decisions and 1 agenda item")
+    made = dict(done.parents)
+    assert list(made) == ["N2", "N1"] and model.parents_of(made["N1"]) == [made["N2"]] and model.parents_of(made["N2"]) == ["T000012"]
+    assert model.tasks[made["N1"]].title == "Outage work" and model.tasks[made["N2"]].title == "January \u2060#outage"  # inert
+    assert "Never used" not in {t.title for t in model.tasks.values()}
+    by_title = {model.tasks[t].title: t for t, _ in done.follow_ups}
+    assert model.parents_of(by_title["Pull the pump's work order history"]) == model.parents_of(
+        by_title["Ask the vendor about the seal kit's elastomer grade"]) == [made["N1"]]
+    assert model.parents_of(by_title["Replace the strainer's torn basket gasket"]) == []  # no parent at all
+    one = by_title["Seals and packing"]
+    assert model.parents_of(one) == [made["N2"]] and model.tasks[one].assignees == ["P004"] and model.tasks[one].due is None
+    # the third format, its parents and what each made; the workspace's key gone, kept for the Undo
+    data = json.loads(settled_files(root)[0].read_text(encoding="utf-8"))
+    assert data["format"] == "docrepo-meeting-settled-3" and data["parents"] == [
+        {"id": "N2", "name": "January #outage", "under": "T000012", "made": {"task": made["N2"]}},
+        {"id": "N1", "name": "Outage work", "under": "N2", "made": {"task": made["N1"]}}]
+    [mine] = [r for r in data["rows"] if r["id"] == "O1"]
+    assert (mine["choice"], mine["into"], mine["added"]) == ("merged", "M1", "owner")
+    assert db.get_state(conn, meeting_file.WORKSPACE_KEY + done.digest) is None and done.blocks == "kept"
+    assert (root / "Tasks" / made["N1"]).exists() or any(root.rglob(f"*{made['N1']}*"))  # its page is written too
+
+
+def test_edited_notes_stand_in_the_block_for_its_why_and_checklist_and_are_inert(env):
+    m, text, report, choices, rest = parented(env)
+    done = settle(env, m, text, report, choices, **rest).undo
+    [one] = [t for t in done.follow_ups if Model(env[0]).tasks[t[0]].title == "Seals and packing"]
+    lead, *lines = page_of(env, one[0])
+    assert "2 follow-ups in one" in lead
+    assert lines == ["Asked: Seals and packing.", "Said in: T021 T022 T023 T025 Notes", "- Order the seals",
+                     "  - two of each, \u2060@today", "- [ ] ask \\*Tom\\*", "A line"]
+    # with none, Why and the checklist as before
+    [first] = [t for t in done.follow_ups if Model(env[0]).tasks[t[0]].title.startswith("Pull")]
+    assert any(x.startswith("Why: ") for x in page_of(env, first[0]))
+
+
+def test_undo_discards_the_tasks_then_the_parents_and_gives_the_blocks_back(env):
+    conn, root, fs = env
+    m, text, report, choices, rest = parented(env)
+    key = meeting_file.digest(text)
+    db.set_state(conn, meeting_file.WORKSPACE_KEY + key, "the blocks as kept")
+    done = settle(env, m, text, report, choices, **rest).undo
+    kept = meeting_file.load_settled(reopened(env), key, root)  # after a restart
+    assert kept == done and meeting_file.undo_blocked(conn, Model(conn), kept) == []
+    assert set(meeting_file.live_tasks(conn, root, Model(conn), m)) == {t for t, _ in done.follow_ups} | {t for _, t in done.parents}
+    assert meeting_file.made_words(done).startswith("2 parent tasks, 8 follow-ups")
+    back = meeting_file.undo_settle(conn, root, fs, SETTINGS, kept, LATER)
+    assert back.problems == [] and back.message.startswith("Undid the settle: 2 parent tasks, 8 follow-ups, 2 decisions")
+    model = Model(conn)
+    assert all(model.tasks[t].discarded for t in [*(t for t, _ in done.follow_ups), *(t for _, t in done.parents)])
+    assert not model.tasks["T000012"].discarded and db.get_state(conn, meeting_file.WORKSPACE_KEY + key) == "the blocks as kept"
+    again = settle(env, m, text, report, choices, LATER, **rest)  # and it can be made again
+    assert again.problems == [] and len(again.undo.parents) == 2
+
+
+@pytest.mark.parametrize(("work", "said"), [
+    ("child", "another task was put under it"), ("renamed", "its title changed"), ("moved", "it was moved"), ("notes", "its notes changed")])
+def test_undo_is_refused_when_a_parent_had_work_since_and_nothing_changes(env, work, said):
+    conn, root, fs = env
+    m, text, report, choices, rest = parented(env)
+    done = settle(env, m, text, report, choices, **rest).undo
+    parent = dict(done.parents)["N1"]
+    if work == "child":
+        tasks.create_task(conn, SETTINGS, title="Of the owner's own", at=LATER, created_by="Browse tool", parents=[parent])
+    elif work == "renamed":
+        conn.execute("UPDATE tasks SET title = 'Another name' WHERE id = ?", (parent,))
+    elif work == "moved":
+        conn.execute("UPDATE task_parents SET parent = 'T000011' WHERE child = ?", (parent,))
+    else:
+        notes_page.put(conn, parent, "A line of the owner's.", LATER, by_owner=True)
+    data = db.db_path(root).read_bytes()
+    title = Model(conn).tasks[parent].title
+    with pytest.raises(edits.EditError) as e:
+        meeting_file.undo_settle(conn, root, fs, SETTINGS, done, LATER)
+    assert f"{title} ({parent}): {said}." in str(e.value) and str(e.value).startswith("Nothing was taken back")
+    assert db.db_path(root).read_bytes() == data
+
+
+@pytest.mark.parametrize("stop", ["third task", "agenda"])
+def test_a_failure_partway_leaves_no_parent_behind(env, monkeypatch, stop):
+    """A failure on the third task, or after every task, rolls back the parents with them: nothing is made or marked."""
+    conn, root, _ = env
+    m, text, report, choices, rest = parented(env)
+    db.set_state(conn, meeting_file.WORKSPACE_KEY + meeting_file.digest(text), "kept")
+    data, files = db.db_path(root).read_bytes(), sorted(p for p in root.rglob("*") if p.is_file())
+    real, calls = tasks.create_task, []
+
+    def create(*args: Any, **kwargs: Any) -> str:
+        calls.append(kwargs["title"])
+        if len(calls) == 5:  # two parents, then the third follow-up
+            raise RuntimeError("Made up.")
+        return real(*args, **kwargs)
+
+    def broken(*args: Any, **kwargs: Any) -> int:
+        raise RuntimeError("Made up.")
+
+    monkeypatch.setattr(*((tasks, "create_task", create) if stop == "third task" else (agenda, "add_item", broken)))
+    with pytest.raises(RuntimeError):
+        settle(env, m, text, report, choices, **rest)
+    assert stop != "third task" or calls[:2] == ["January \u2060#outage", "Outage work"]
+    assert db.db_path(root).read_bytes() == data and sorted(p for p in root.rglob("*") if p.is_file()) == files
+    assert db.get_state(conn, meeting_file.WORKSPACE_KEY + meeting_file.digest(text)) == "kept"
+    assert meeting_file.load_settled(conn, meeting_file.digest(text), root) is None
+
+
+@pytest.mark.parametrize(("parents", "said"), [
+    ([Parent("N1", "Outage work", "T000005")], "Outage work can't go under T000005: it isn't an open task."),  # closed since
+    ([Parent("N1", "Outage work", "N2"), Parent("N2", "January", "N1")], "Outage work would be under itself."),
+    ([Parent("N1", "  ", "T000012")], "N1, a parent task to make, needs a name."),
+    ([Parent("N1", "Outage work", "N9")], "Outage work can't go under N9: it isn't an open task."),
+    ([], "A1 can't go under N1: it isn't an open task."),
+    ([Parent("X1", "Outage work")], "X1 isn't a parent's own ID. Nothing was made."),
+    ([Parent("N1", "One"), Parent("N1", "Two")], "N1 isn't a parent's own ID. N1 isn't a parent's own ID. Nothing was made."),
+])
+def test_a_parent_that_cant_be_made_is_refused_before_anything_is(env, parents, said):
+    conn, root, _ = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    data = db.db_path(root).read_bytes()
+    with pytest.raises(edits.EditError) as e:
+        settle(env, m, text, report, choose(report, A1={"task": "N1"}), parents=parents)
+    assert str(e.value) == said and db.db_path(root).read_bytes() == data
+
+
+def test_a_settle_kept_by_release_5_313_is_read_without_parents_or_blocks(env):
+    conn, root, fs = env
+    m, _ = kept_debrief(env)
+    text, report = proposals(env, m)
+    done = settle(env, m, text, report, choose(report)).undo
+    key = meeting_file.UNDO_KEY + done.digest
+    data = json.loads(db.get_state(conn, key))
+    del data["parents"], data["blocks"]
+    for c in data["choices"]:
+        del c["notes"]
+    db.set_state(conn, key, json.dumps(data))
+    kept = meeting_file.load_settled(conn, done.digest, root)
+    assert kept == done and kept.parents == [] and kept.blocks == ""
+    assert meeting_file.undo_settle(conn, root, fs, SETTINGS, kept, LATER).problems == []
+    for bad in ({"parents": [["N1"]]}, {"parents": [["N1", "T999999"]]}, {"parents": "N1"}):
+        db.set_state(conn, key, json.dumps(data | bad))
+        with pytest.raises(ValueError):
+            meeting_file._settled_of(json.loads(db.get_state(conn, key)), done.digest)
+
+
+def test_every_format_of_the_settled_file_is_read(env):
+    """Formats 1 to 3, by ``settled_records`` and Pack out's ``request_pass.follow_ups``."""
+    from docrepo import request_pass
+
+    conn, root, fs = env
+    m, text, report, choices, rest = parented(env)
+    done = settle(env, m, text, report, choices, **rest).undo
+    path = root / tree_files.IMPORTS / done.file
+    third = json.loads(path.read_text(encoding="utf-8"))
+    second = {k: v for k, v in third.items() if k != "parents"} | {"format": "docrepo-meeting-settled-2"}
+    first = {k: v for k, v in second.items() if k != "merges"} | {"format": "docrepo-meeting-settled-1"}
+    model = Model(conn)
+    for data, count in ((third, 8), (second, 8), (first, 7)):  # the first had no merges
+        fs.write_text(path, json.dumps(data))
+        [(_, read)] = meeting_file.settled_records(root)
+        assert read["format"] == data["format"] and meeting_file.is_settled(conn, root, done.digest)
+        found = request_pass.follow_ups(model, read, "P001")
+        assert len(found) == count
+    one = next(f for f in request_pass.follow_ups(model, third, "P001") if f.title == "Seals and packing")
+    assert one.rows == ("O1", "A4") and one.under == dict(done.parents)["N2"]

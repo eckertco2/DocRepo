@@ -126,6 +126,20 @@ SIZE = {
     "report_width": 680,
     "report_height": 720,
     "report_min_width": 480,
+    # lane D, release 5.314: the meeting workspace (the design workspace's meeting-workspace-build-plan.md, decisions 1509 to
+    # 1521): a column as a strip and as a list, the list inside Group while the window's narrow, a column's head, a head's round
+    # number, a row's tick, a block's least width, the speakers' column at its least and most, and the heights and gaps between
+    "mw_strip": 54,
+    "mw_list": 286,
+    "mw_tray": 230,
+    "mw_head": 48,
+    "mw_badge": 24,
+    "mw_tick": 20,
+    "mw_block": 280,
+    "mw_speaker": 52,
+    "mw_speaker_max": 96,
+    "mw_gap": 14,
+    "mw_new": 120,
 }
 
 
@@ -857,37 +871,44 @@ QPushButton#mcOption:hover { background: $hover; }
 QPushButton#mcOption:checked { background: $selected; border-color: $accent; color: $accent; }
 QFrame#mcFoot { background: $content; border: none; border-top: 1px solid $stroke; }
 QWidget#mcEmpty { background: $content; }
-/* release 5.290 (stage H's part 2, the design workspace's meeting-settle-plan.md, decisions 1283 to 1296 and 1380 to
-   1400, boards 6, 7 and 9), lane D: the Settle proposals window on the Confirm window's frame. The row with focus edged in
-   the accent, a picked row on the selected ground; Accept and Reject as one switch, Accept down on the success ground,
-   Reject down on the critical's; a follow-up's background in the second grey; the source's badge grey, the transcript
-   only's caution and a conflict's critical; a decision's label in the success colour; no one yet in the third grey; the
-   merged row's count; an opened row's fields. The transcript view's words on the content's white. */
-QFrame#mcRow[current="true"] { border: 1px solid $accent; }
-QFrame#mcRow[picked="true"] { background: $selected; border-color: $accent; }
+/* release 5.290 (stage H's part 2, the design workspace's meeting-settle-plan.md), lane D: the transcript view's words on
+   the content's white. The Settle proposals window's own styles went with it (release 5.314), but for a card's labels, which the Confirm window has. */
 QFrame#mcRow QLabel, QFrame#mcRow QCheckBox { background: transparent; }
-QLabel#msWords { color: $text; }
-QLabel#msBackground { color: $text2; font-size: ${caption}pt; }
-QFrame#msSwitch { background: transparent; border: none; }
-QPushButton#msAccept, QPushButton#msReject { background: $content; color: $text2; border: 1px solid $stroke_strong; padding: 2px 10px; min-height: 22px; }
-QPushButton#msAccept { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
-QPushButton#msReject { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-QPushButton#msAccept:hover, QPushButton#msReject:hover { background: $hover; color: $text; }
-QPushButton#msAccept:checked { background: $success_bg; color: $success; border-color: $success; border-right: none; font-weight: 600; }
-QPushButton#msReject:checked { background: $critical_bg; color: $critical; border-color: $critical; font-weight: 600; }
-QLabel#msBadge { background: $sunken; color: $text2; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
-QLabel#msBadge[tone="caution"] { background: $caution_bg; color: $caution; border: 1px solid $caution_line; }
-QLabel#msBadge[tone="critical"] { background: $critical_bg; color: $critical; }
-QLabel#msBadge[tone="label"] { background: $success_bg; color: $success; font-weight: 600; }
-QLabel#msWho { color: $text; font-size: ${caption}pt; font-weight: 600; }
-QLabel#msWho[tone="none"] { color: $text3; font-weight: 400; }
-QLabel#msMerged { background: $info_bg; color: $accent; border: 1px solid $info_line; border-radius: ${radius_s}px; padding: 1px 8px; font-size: ${caption}pt; }
-QLabel#msField { color: $text3; font-size: ${label}pt; font-weight: 600; padding-top: 6px; }
-QWidget#msOpened { background: transparent; }
-QWidget#msOpened QLineEdit[unread="true"], QWidget#msOpened QLineEdit[unread="true"]:focus { border: 2px solid $critical; padding: 5px 7px; }
-QLabel#msUnread { color: $critical; font-size: ${caption}pt; }
 QWidget#mcPage { background: $base; }
 QTextBrowser#transcriptView { background: $content; border: 1px solid $stroke; border-radius: ${radius_l}px; padding: 8px; }
+/* release 5.314 (the design workspace's meeting-workspace-build-plan.md, decisions 1509 to 1521, and its mock), lane D: the
+   meeting workspace. Its title on the base; three columns with a hairline between, the open one the content's white, a list
+   or a strip the base; a foot on the base with its keys; Group's blocks as cards, edged in the accent, dashed, while a
+   follow-up is over one; a block's number, its name as a heading that shows its field under the pointer, its fields' names,
+   and its notes. The rows, the cards and the heads are painted (ui/meeting_workspace_parts.py), from the same tokens. */
+QWidget#mwTop { background: $base; border-bottom: 1px solid $stroke; }
+QLabel#mwTitle { color: $text; font-size: ${view_title}pt; font-weight: 600; }
+QLabel#mwWho { color: $text2; }
+QFrame#mwColumn { background: $content; border: none; border-right: 1px solid $stroke; }
+QFrame#mwColumn[mode="list"], QFrame#mwColumn[mode="strip"] { background: $base; }
+QFrame#mwColumn[last="true"] { border-right: none; }
+QScrollArea#mwScroll, QWidget#mwStack { background: transparent; border: none; }
+QFrame#mwTray { background: $base; border: none; border-right: 1px solid $stroke; }
+QFrame#mwFoot { background: $base; border: none; border-top: 1px solid $stroke; }
+QLabel#mwKeys { color: $text2; font-size: ${caption}pt; }
+QFrame#mwBlock { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }
+QFrame#mwBlock[over="true"] { background: $selected; border: 2px dashed $accent; }
+QFrame#mwBlock QLabel { background: transparent; }
+QLabel#mwNumber { background: $sunken; color: $text; border-radius: ${radius_s}px; padding: 1px 8px; font-weight: 600; }
+QFrame#mwBlock QLabel#mwNumber { background: $sunken; }
+QLineEdit#mwName { background: transparent; border: 1px solid transparent; padding: 2px 6px; min-height: 24px; font-size: ${body}pt; font-weight: 600; }
+QLineEdit#mwName:hover { border-color: $stroke_strong; }
+QLineEdit#mwName:focus { background: $content; border: 2px solid $accent; padding: 1px 5px; }
+QLabel#mwField, QLabel#mwSuggested { color: $text2; font-size: ${caption}pt; }
+QLabel#mwSuggested { color: $accent; }
+QPushButton#mwText { background: transparent; border: none; color: $accent; padding: 4px 8px; min-height: 20px; }
+QPushButton#mwText:hover { background: $hover; }
+QPushButton#mwText:disabled { color: $disabled; }
+QPushButton#mwFold { background: transparent; border: none; color: $text2; padding: 2px 0; min-height: 20px; text-align: left; font-size: ${caption}pt; }
+QPushButton#mwFold:hover { color: $text; }
+QPlainTextEdit#mwNotes { font-size: ${caption}pt; }
+QLineEdit#mwAdd { background: transparent; border: 1px dashed $stroke_strong; }
+QLineEdit#mwAdd:focus { background: $content; border: 2px solid $accent; }
 /* release 5.294 (the design workspace's reports-handover-plan.md, decisions 1443 to 1446), lane D: the progress report's
    window. Its head on the content's white with its title and Show; the report on the base, as a page reads, its words in the
    text colour; the footer's line, red when the report couldn't be kept; Copy the one primary, Email to come beside it. */

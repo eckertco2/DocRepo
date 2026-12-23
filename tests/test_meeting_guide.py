@@ -77,7 +77,7 @@ def confirm(w, when: datetime) -> None:
 
 def settle(w) -> None:
     run = meeting_steps.read_proposals(w.conn, w.root, w.settings, w.model(), w.meeting)
-    choices = {k: replace(c, accepted=True if c.accepted is None else c.accepted)
+    choices = {k: replace(c, accepted=True)
                for k, c in meeting_file.starting(run.report, run.mode).items()}
     meeting_file.settle(w.conn, w.root, w.fs, w.settings, w.meeting, run.report, run.text, choices, WHEN, [], run.known_turns())
 
@@ -118,7 +118,7 @@ def test_a_run_from_nothing_to_settled(w):
     assert mg.review_lines(p, TODAY) == [
         "Full, 9 sections, every item cited. The check found no problems.",
         "14 proposals: " + p.review.proposals.line.split(": ", 1)[1]]
-    assert p.review.proposals.line.endswith(". Follow-ups your notes back start accepted.")
+    assert p.review.proposals.line.endswith(". Follow-ups your notes back start approved.")
 
     assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, WHEN).error
     p = progress(w)

@@ -24,7 +24,7 @@ from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD  # noqa: E402
 from docrepo import conversations, mail_words, meeting_email, meeting_file, meeting_steps, outlook, people  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo.model import Model  # noqa: E402
-from docrepo.ui import meeting_guide, meeting_proposals  # noqa: E402
+from docrepo.ui import meeting_guide, meeting_workspace  # noqa: E402
 from docrepo.ui import meeting_email as email_ui  # noqa: E402
 
 qapp, w = gu.qapp, gu.w  # the guide's fixtures: the debrief on the sample root, the browse window, Copilot's folder
@@ -47,7 +47,7 @@ def kept_and_settled(w) -> None:
     w.drop("proposals.json", PROPOSALS)
     assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, NOW).error
     run = meeting_steps.read_proposals(w.conn, w.root, w.settings, w.model(), w.meeting)
-    choices = {k: replace(c, accepted=True if c.accepted is None else c.accepted)
+    choices = {k: replace(c, accepted=True)
                for k, c in meeting_file.starting(run.report, run.mode).items()}
     meeting_file.settle(w.conn, w.root, w.fs, w.settings, w.meeting, run.report, run.text, choices, NOW, [], run.known_turns())
 
@@ -349,8 +349,8 @@ def test_the_current_steps_card_is_scrolled_into_view_but_not_while_the_owner_ty
     in_view("Read the draft")
 
 
-# ---- Settle's Pack out… and the owner's own follow-up (JE7, PO7) ----
-def settle_window(w) -> meeting_proposals.SettleWindow:
+# ---- the meeting workspace's Pack out… and the owner's own follow-up (JE7, PO7) ----
+def workspace(w) -> meeting_workspace.MeetingWorkspace:
     prepared(w)
     w.drop("normalize.json", NORMALIZE)
     w.confirm()
@@ -358,27 +358,24 @@ def settle_window(w) -> meeting_proposals.SettleWindow:
     w.drop("record.md", RECORD)
     w.drop("proposals.json", PROPOSALS)
     assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, NOW).error
-    win = meeting_proposals.open_settle(w.browse, w.meeting)
+    win = meeting_workspace.open_workspace(w.browse, w.meeting)
     settle()
     return win
 
 
 def test_an_added_follow_up_is_settled_and_pack_out_brings_the_guide_to_step_7(w):
-    win = settle_window(w)
-    added = win.add_follow_up()
+    win = workspace(w)
+    added = win.add_follow_up("Order a spare seal kit")
     settle()
-    assert added == "O1" and [c.id for c in win.added] == ["O1"] and win.added[0].accepted is True
-    assert win.opened == "O1"
-    win.editors["words"].setText("Order a spare seal kit")
-    for k, c in list(win.choices.items()):
-        if c.accepted is None:
-            win.choices[k] = replace(c, accepted=True)
-    win.do_settle()
+    assert added == "O1" and [c.id for c in win.groups.ws.added] == ["O1"] and win.groups.approved("O1")
+    win.open_column(meeting_workspace.GROUP)
+    win.do_make()
     settle()
     model = Model(w.conn)
     assert any(t.title == "Order a spare seal kit" for t in model.tasks.values())
-    assert win.pack_out_button.isVisible()
-    win.pack_out_button.click()
+    win.open_column(meeting_workspace.EXECUTE)
+    assert win.execute_view.pack_out_button.isVisible()
+    win.execute_view.pack_out_button.click()
     settle()
     guide = meeting_guide.guide_of(w.browse)
     assert guide is not None and guide.isVisible() and kind(guide) == mg.PACK_OUT

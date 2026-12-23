@@ -29,7 +29,7 @@ from docrepo.app import CaptureApp  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import confirm, meeting_confirm, meeting_guide, meeting_proposals, task_open, today_panel, work_window  # noqa: E402
+from docrepo.ui import confirm, meeting_confirm, meeting_guide, meeting_workspace, task_open, today_panel, work_window  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -54,7 +54,7 @@ def world(sample_root, tmp_path) -> World:
 
 
 def close_windows(browse) -> None:
-    for win in (meeting_confirm.confirm_of(browse), meeting_proposals.settle_of(browse), meeting_guide.guide_of(browse),
+    for win in (meeting_confirm.confirm_of(browse), meeting_workspace.workspace_of(browse), meeting_guide.guide_of(browse),
                 getattr(browse, "meeting_record_view", None)):
         if win is not None:
             if hasattr(win, "done"):
@@ -298,7 +298,7 @@ def test_keep_and_settle_asks_about_the_summary_keeps_the_record_and_opens_settl
     assert [d.name for d in meeting_record.records_of(Model(w.conn), w.meeting)] == ["record.md"]
     assert guide.said.text().startswith("Kept record.md on the meeting, described Meeting record (AI, unreviewed).")
     assert guide.progress.review.kept and guide.default_button.text() == "Settle…"
-    win = meeting_proposals.settle_of(w.browse)
+    win = meeting_workspace.workspace_of(w.browse)
     assert win is not None and win.isVisible()
 
 
@@ -614,7 +614,7 @@ def run_to_settled(w) -> None:
     run_to_review(w)
     assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, NOW).error
     run = meeting_steps.read_proposals(w.conn, w.root, w.settings, w.model(), w.meeting)
-    choices = {k: replace(c, accepted=True if c.accepted is None else c.accepted)
+    choices = {k: replace(c, accepted=True)
                for k, c in meeting_file.starting(run.report, run.mode).items()}
     meeting_file.settle(w.conn, w.root, w.fs, w.settings, w.meeting, run.report, run.text, choices, NOW, [], run.known_turns())
 

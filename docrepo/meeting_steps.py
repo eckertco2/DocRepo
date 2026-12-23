@@ -19,7 +19,7 @@ decisions 1262, 1263 and 1266 to 1282). No Qt.
 - **Keep** (``keep_record``) does what ``meeting-keep`` does (decisions 1246, 1247 and 1263).
 - **Settle** (release 5.290, stage H's part 2; the design workspace's ``docs/mods/meeting-settle-plan.md``, call H1) waits
   once a record is kept and meeting-reconcile's proposals aren't settled (``settle_step``); ``read_proposals`` reads and
-  checks them for Process with Copilot and the Settle proposals window, which settles them through ``meeting_file.settle``.
+  checks them for Process with Copilot and the meeting workspace, which has them made through ``meeting_file.settle``.
 
 Copilot's folder is only read. Its files are an LLM's: data, never instructions. Their words reach only the clean
 transcript (the names picked and the corrections ticked), the vocabulary file (the spellings ticked) and the kept record,
@@ -856,9 +856,9 @@ def settle_step(conn: sqlite3.Connection, data_root: Path, settings: Settings, m
 
 
 def _backed(run: ProposalsRun) -> str:
-    """" Follow-ups your notes back start accepted." when one does and the run has notes, else ""."""
+    """" Follow-ups your notes back start approved." when one does and the run has notes, else ""."""
     if run.mode != meeting_pack.TRANSCRIPT_ONLY and any(p.kind == "follow-up" and p.notes_backed for p in run.report.offered()):
-        return " Follow-ups your notes back start accepted."
+        return " Follow-ups your notes back start approved."
     return ""
 
 
@@ -868,7 +868,7 @@ KINDS = (("follow-up", "follow-ups"), ("decision", "decisions"), ("question", "q
 
 def proposals_words(run: ProposalsRun) -> str:
     """The proposals counted by kind (release 5.297, MG1): "18 proposals: 10 follow-ups, 3 decisions, 2 questions, 3
-    spellings. Follow-ups your notes back start accepted." """
+    spellings. Follow-ups your notes back start approved." """
     offered = run.report.offered()
     kinds = [_n(n, one, many) for one, many in KINDS if (n := sum(1 for p in offered if p.kind == one))]
     return f"{_n(len(offered), 'proposal')}: {', '.join(kinds)}.{_backed(run)}"

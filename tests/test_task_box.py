@@ -402,3 +402,31 @@ def test_the_lowest_crumb_is_cut_only_when_its_the_only_one_left(window):
         if shown and shown[-1].text() != shown[-1].property("whole"):  # the lowest cut, to "…" or to fewer words
             assert [bool(c.property("fold")) for c in shown] in ([True, False], [False]), (w, [c.text() for c in shown])
     assert seen_folded
+
+
+def test_the_meeting_workspaces_hooks_give_rows_of_its_own_and_its_words(window):
+    """Release 5.314 (decision 1519): Under's own rows come before the tasks, a pick of one sends its ref, and a task to make
+    says what makes it; without them, the capture window's box is as it was."""
+    from docrepo import items
+    from docrepo.ui import task_box
+
+    box = window.task_box
+    box.edit.setText("Outage work")
+    assert next(o for o in box.rows() if getattr(o, "add", False)).sub == "A new task, made when you save"
+    box = task_box.TaskBox(window, window.ctx.model)
+    asked: list[str] = []
+    mine = items.Option("+1", "+ January outage", "New, in another task here", "+1")
+    box.extra_rows = lambda q: asked.append(q) or ([mine] if "january" in q.casefold() or not q else [])
+    box.made_words = "made by Make tasks"
+    assert box.rows()[1] is mine and asked == [""]
+    box.edit.setText("january")
+    rows = box.rows()
+    assert rows[0] is mine and rows[-1].label == "+ Make “january”" and rows[-1].sub == "A new task, made by Make tasks"
+    picked: list = []
+    box.picked.connect(picked.append)
+    box._choose(rows[-1])
+    box.edit.setText("Outage")
+    assert box.rows()[-1].sub == "A new task over “january”, made by Make tasks"
+    box._choose(mine)
+    assert picked == ["+1"] and box.makes == ["january"]
+    box.deleteLater()
