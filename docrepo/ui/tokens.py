@@ -512,6 +512,8 @@ QFrame#prRow[sel="true"] { background: $selected; border-color: $accent; }
 QPushButton#prOpener { border: none; background: transparent; color: $text2; padding: 0; border-radius: ${radius_s}px; }
 QPushButton#prOpener:hover { background: $hover; color: $text; }
 QTextBrowser { border: none; background: $content; }
+QTextBrowser#meWords { border: 1px solid $stroke; }  /* a drafted email's words, read only (release 5.311) */
+QTextBrowser#meWords:focus { border: 2px solid $accent; }
 QWidget#settingsCard { background: $content; border: 1px solid $stroke; border-radius: ${radius_l}px; }
 QDialog#palette { background: $content; border: 1px solid $stroke_strong; }
 

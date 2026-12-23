@@ -374,8 +374,8 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"6. Pack out: the owner asks for the summary email in DocRepo, at Pack out in Process with Copilot, which "
             f"writes `email.md` (what to draft), `record.md` (the record kept) and `settled.md` (what was settled) here. "
             f"**meeting-email** (`/meeting-email {meeting_id}` in a new chat) reads them, with `{MEETING}` and "
-            f"`{PEOPLE}`, and writes `{meeting_id}-email.json` in Copilot's folder. The owner reads and edits it in "
-            "DocRepo's email window, and opens it in Outlook from there; nothing is sent but by the owner.", "",
+            f"`{PEOPLE}`, and writes `{meeting_id}-email.json` in Copilot's folder. The owner reads it in "
+            "DocRepo's email window and opens it in Outlook from there, to change its words and send it; nothing is sent but by the owner.", "",
             "Steps 1 to 3 are skipped when the meeting has no transcript."]
     return "\n".join(out) + "\n"
 

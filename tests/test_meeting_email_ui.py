@@ -1,7 +1,7 @@
 """The meeting email window and Pack out in Process with Copilot, offscreen (release 5.299, stage J of meeting processing;
 the design workspace's ``docs/mods/meeting-emails-plan.md``, JE2 to JE7, and PO7 and PO9): step 7's ask in the guide's
 card, Ask writing the pack's three files and showing ``/meeting-email``, the draft read after two ticks and Read the draft;
-the email window's words as edited being what ``outlook.ask_t_mail`` gets, a T-mail of kind ``new`` on the meeting and no
+the email as edited being what ``outlook.ask_t_mail`` gets (its words formatted, and Outlook's to edit, since release 5.311), a T-mail of kind ``new`` on the meeting and no
 wait; Set aside and Close; edits kept while the file is the same; No email this time; and Settle's Pack out… and the
 owner's own follow-up. Outlook is faked: nothing is opened or sent. The made-up debrief and made-up words only."""
 from __future__ import annotations
@@ -15,13 +15,13 @@ from dataclasses import replace  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QPoint  # noqa: E402
-from PySide6.QtWidgets import QApplication, QComboBox, QPlainTextEdit, QPushButton  # noqa: E402
+from PySide6.QtCore import QPoint, QUrl  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QPushButton  # noqa: E402
 import test_meeting_guide_ui as gu  # noqa: E402
 from test_meeting_guide_ui import NOW, again, button, close_windows, kind, opened, prepared, settle, texts  # noqa: E402
 from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD  # noqa: E402
 
-from docrepo import conversations, meeting_email, meeting_file, meeting_steps, outlook, people  # noqa: E402
+from docrepo import conversations, mail_words, meeting_email, meeting_file, meeting_steps, outlook, people  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.ui import meeting_guide, meeting_proposals  # noqa: E402
@@ -29,7 +29,8 @@ from docrepo.ui import meeting_email as email_ui  # noqa: E402
 
 qapp, w = gu.qapp, gu.w  # the guide's fixtures: the debrief on the sample root, the browse window, Copilot's folder
 GUID = bytes(range(16))
-EMAIL = (Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief" / "email-good.json").read_text(encoding="utf-8")
+EMAIL_GOOD = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief" / "email-good.json"
+EMAIL = EMAIL_GOOD.read_text(encoding="utf-8")
 
 
 def email_good() -> str:
@@ -66,9 +67,10 @@ def draft(w, asked: str, change=None) -> None:
 def fake_outlook(monkeypatch):
     calls: list[dict] = []
 
-    def ask(now, to, subject, words, what="Ask for an update", cc=()):
-        calls.append(dict(to=list(to), cc=list(cc), subject=subject, words=words, what=what))
-        return outlook.AskOpened(outlook.Opened(conversations.new_index(now, GUID), "saved"), bool(to), "editor", bool(cc))
+    def ask(now, to, subject, words, what="Ask for an update", cc=(), attach=(), html="", page=None):
+        calls.append(dict(to=list(to), cc=list(cc), subject=subject, words=words, what=what, html=html, page=page))
+        return outlook.AskOpened(outlook.Opened(conversations.new_index(now, GUID), "saved"), bool(to),
+                                 "html" if html else "editor", bool(cc), formatted=bool(html))
 
     monkeypatch.setattr(outlook, "ask_t_mail", ask)
     return calls
@@ -137,7 +139,7 @@ def test_no_email_this_time_finishes_the_run(w):
 
 
 # ---- the email window (JE5, JE6) ----
-def test_the_words_as_edited_are_what_outlook_gets_and_a_new_t_mail_is_kept_on_the_meeting(w, fake_outlook):
+def test_the_email_as_edited_is_what_outlook_gets_and_a_new_t_mail_is_kept_on_the_meeting(w, fake_outlook):
     guide = asked_in_guide(w)  # asked To Priya Shah, Tom Becker and Tyler Nguyen, as the attendees start it
     people.update_person(w.conn, "P005", email=None)  # Tyler Nguyen has no address in People now
     draft(w, meeting_email.load_ask(w.conn, w.meeting).digest, lambda d: d["emails"][0].update(to=["P002", "P003", "P005"]))
@@ -150,13 +152,14 @@ def test_the_words_as_edited_are_what_outlook_gets_and_a_new_t_mail_is_kept_on_t
     assert win.subject.text() == "Pump trip debrief: what we found and what's next"
     assert win.to.values() == ["P002", "P003", "P005"] and win.cc.values() == []
     assert meeting_email.code_words("no-address") in texts(win)
-    win.words.setPlainText(win.words.toPlainText().replace("Thanks for the time", "Thank you all for the time"))
+    assert win.words.isReadOnly()  # since release 5.311 its words are changed in Outlook (decision 1499)
     win.subject.setText("Pump trip debrief: what we agreed")
     waits_before = len(Model(w.conn).waits)
     win.open_button.click()
     settle()
     [call] = fake_outlook
-    assert call["subject"] == "Pump trip debrief: what we agreed" and "Thank you all for the time" in call["words"]
+    assert call["subject"] == "Pump trip debrief: what we agreed" and call["words"] == json.loads(EMAIL)["emails"][0]["words"]
+    assert call["html"] == ""  # a format 1 draft: plain text, in as it always was
     m = Model(w.conn)
     assert call["what"] == meeting_email.WHAT and call["cc"] == []
     assert call["to"] == [m.people["P002"].email, m.people["P003"].email] and all(call["to"])  # People's addresses only
@@ -180,12 +183,12 @@ def test_set_aside_closes_the_window_and_finishes_step_7_and_close_keeps_the_edi
     guide.reread()
     win = email_ui.open_email(w.browse, w.meeting, guide)
     settle()
-    win.words.setPlainText("Hi all,\n\nShort and made up.\n\nThanks,")
+    win.subject.setText("Short and made up")
     win.close()  # Close keeps the edits while the file is the same
     settle()
     again = email_ui.open_email(w.browse, w.meeting, guide)
     settle()
-    assert again.words.toPlainText() == "Hi all,\n\nShort and made up.\n\nThanks,"
+    assert again.subject.text() == "Short and made up"
     next(b for b in again.findChildren(QPushButton) if b.text() == "Set aside").click()
     settle()
     assert not again.isVisible() and fake_outlook == []
@@ -199,7 +202,7 @@ def test_a_new_draft_drops_the_edits_on_the_old_one(w):
     draft(w, digest)
     win = email_ui.open_email(w.browse, w.meeting, guide)
     settle()
-    win.words.setPlainText("An edit on the first draft.")
+    win.subject.setText("An edit on the first draft")
     win.close()
     draft(w, digest, lambda d: d["emails"][0].update(subject="Pump trip debrief: the second draft"))
     again = email_ui.open_email(w.browse, w.meeting, guide)
@@ -207,7 +210,7 @@ def test_a_new_draft_drops_the_edits_on_the_old_one(w):
     assert again.subject.text() == "Pump trip debrief: the second draft"
     assert again.words.toPlainText() == json.loads(EMAIL)["emails"][0]["words"]  # as the second draft wrote it
     # The first draw's rows are hidden as they go, never left to paint under the second's (after the pictures of 5.300).
-    assert [x for x in again.findChildren(QPlainTextEdit) if x.isVisibleTo(again)] == [again.words]
+    assert [x for x in again.findChildren(email_ui.WordsView) if x.isVisibleTo(again)] == [again.words]
     again.close()
 
 
@@ -385,3 +388,100 @@ def test_an_added_follow_up_is_settled_and_pack_out_brings_the_guide_to_step_7(w
     assert rows["O1"]["added"] == "owner" and rows["O1"]["item"]["text"] == "Order a spare seal kit"
     close_windows(w.browse)
     QApplication.processEvents()
+
+
+# ---- the words as they'll look (release 5.311, decisions 1498 to 1500) ----
+FORMATTED = EMAIL_GOOD.with_name("email-formatted.json").read_text(encoding="utf-8")
+MARKED = json.loads(FORMATTED)["emails"][0]["words"]
+
+
+def marked(data) -> None:
+    data.update(format=meeting_email.FORMAT)
+    data["emails"][0]["words"] = MARKED
+
+
+def shown(w, change=marked) -> email_ui.MeetingEmail:
+    guide = asked_in_guide(w)
+    draft(w, meeting_email.load_ask(w.conn, w.meeting).digest, change)
+    guide.reread()
+    win = email_ui.open_email(w.browse, w.meeting, guide)
+    settle()
+    return win
+
+
+def test_the_words_are_shown_formatted_read_only_with_edit_it_in_outlook_beside_them(w, fake_outlook):
+    win = shown(w)
+    view = win.words
+    assert view.isReadOnly() and not view.openLinks() and not view.openExternalLinks()
+    assert "**" not in view.toPlainText() and "seal weeping at the gland" in view.toPlainText()
+    cursor = view.document().find("seal weeping at the gland")
+    assert cursor.charFormat().fontWeight() > 400 and view.document().find("Replace the V-110").currentList() is not None
+    assert view.document().find("Pull the pump").currentList().format().indent() == 2
+    assert view.loadResource(2, QUrl("file:///made-up.png")) is None
+    win.edit_link.click()  # there's one draft to edit: Outlook's
+    settle()
+    [call] = fake_outlook
+    assert call["html"] == mail_words.outlook_html(MARKED) and call["words"] == mail_words.plain(MARKED) and call["page"] is not None
+    assert "formatting" not in win.said.text() and "clipboard" not in win.said.text()
+    [kept] = sorted((w.root / "Imports").glob(f"* {w.meeting} email opened.json"))
+    data = json.loads(kept.read_text(encoding="utf-8"))
+    assert data["changed"] is False and data["as_opened"]["words"] == MARKED
+    win.close()
+
+
+def test_a_drafts_tags_and_addresses_are_only_words_in_the_view(w, fake_outlook):
+    words = "Hi,\n\n<b>not bold</b> <img src='file:///made-up.png'>\n\nThanks,"
+
+    def change(data):
+        marked(data)
+        data["emails"][0]["words"] = words
+
+    win = shown(w, change)
+    if win.words is None:  # an address in it: stopped, and none of it shown
+        assert "made-up.png" not in " ".join(texts(win))
+    else:
+        assert win.words.toPlainText() == words
+    win.close()
+    draft(w, meeting_email.load_ask(w.conn, w.meeting).digest, lambda d: (marked(d), d["emails"][0].update(words="<b>not bold</b>")))
+    win = email_ui.open_email(w.browse, w.meeting)
+    settle()
+    assert win.words.toPlainText() == "<b>not bold</b>" and meeting_email.code_words("markup") in texts(win)
+    win.close()
+
+
+def test_words_typed_over_this_very_draft_before_the_release_are_shown_and_used_as_plain_text(w, fake_outlook):
+    guide = asked_in_guide(w)
+    draft(w, meeting_email.load_ask(w.conn, w.meeting).digest, marked)
+    guide.reread()
+    digest = meeting_email.pack_out(w.conn, w.root, w.settings, w.model(), w.meeting).digest
+    old = meeting_email.Written(("P002",), (), "My subject", "Typed **by me**\n- as text")
+    meeting_email.save_edits(w.conn, w.meeting, digest, {0: old})
+    win = email_ui.open_email(w.browse, w.meeting)
+    settle()
+    assert win.words.toPlainText() == old.words and win.subject.text() == "My subject"
+    assert "These are the words you typed over this draft, as plain text." in texts(win)
+    win.close()  # and closing keeps them, whatever else changed
+    assert meeting_email.load_edits(w.conn, w.meeting, digest)[0] == old
+    win = email_ui.open_email(w.browse, w.meeting)
+    settle()
+    win.open_button.click()
+    settle()
+    assert (fake_outlook[0]["words"], fake_outlook[0]["html"]) == (old.words, "")
+    win.close()
+    assert meeting_email.load_edits(w.conn, w.meeting, "another draft") == {}  # a new draft drops them
+
+
+@pytest.mark.parametrize("taken", ["plain", "nothing"])
+def test_formatting_that_didnt_go_in_is_said_and_words_not_taken_are_on_the_clipboard_both_ways(w, monkeypatch, taken):
+    put: list = []
+    monkeypatch.setattr(email_ui.clip, "put", lambda html, text: put.append((html, text)))
+    monkeypatch.setattr(outlook, "ask_t_mail", lambda now, to, *a, **k: outlook.AskOpened(
+        outlook.Opened(conversations.new_index(now, GUID), "saved"), bool(to), "editor" if taken == "plain" else "", False))
+    win = shown(w)
+    win.open_button.click()
+    settle()
+    if taken == "plain":
+        assert email_ui.PLAIN_WORDS in win.said.text() and put == []
+    else:
+        assert email_ui.PASTE_WORDS in win.said.text() and put == [(mail_words.clip(MARKED), mail_words.plain(MARKED))]
+    win.close()

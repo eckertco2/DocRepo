@@ -5,8 +5,13 @@ tree, as ``test_no_network.py`` does for networking modules, so the rule holds b
 from __future__ import annotations
 
 import ast
+import json
 import re
 from pathlib import Path
+
+import pytest
+
+from docrepo.safe_fs import SafeFS
 
 PACKAGE = Path(__file__).resolve().parent.parent / "docrepo"
 
@@ -254,6 +259,8 @@ def test_only_log_progress_sends_and_only_two_outlook_functions_attach():
     rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
     assert '"yes, Enter may send requests"' in rules and '"DocRepo may attach the files I tick"' in rules
     assert "decision 1033, for requests only" in rules
+    assert '"if I edit a request in Outlook, yes, enter in log progress still should send it"' in rules  # release 5.311
+    assert "however old, never sends" not in rules
 
 
 def test_a_request_is_sent_only_when_every_one_of_rq8_as_conditions_holds():
@@ -297,3 +304,66 @@ def test_a_request_is_sent_only_when_every_one_of_rq8_as_conditions_holds():
     assert "request_pass.may_send(" in sends and "self.email.to" not in sends  # never DocRepo's own To
     after = source[source.index("    def _after(self"):source.index("    def _not_as_written")]
     assert after.index("_not_as_written(") < after.index("outlook.send_draft(")
+
+
+@pytest.fixture
+def found(tmp_path):
+    """The Log progress hotkey on a request's email: ``send(copy, **kept)`` is whether Enter would send it, ``kept``
+    changing what was kept of it when it was opened. Made-up people only."""
+    from types import SimpleNamespace
+
+    from docrepo import db, progress, request_pass
+
+    conn = db.connect(SafeFS([tmp_path]), tmp_path)
+    people = {p: SimpleNamespace(id=p, name=n, email=e) for p, n, e in (
+        ("P002", "Priya Shah", "priya@example.com"), ("P003", "Tom Becker", "tom@example.com"))}
+    model = SimpleNamespace(people=people, person_name=lambda p: people[p].name)
+    index = "01" + "0A" * 21
+
+    def send(copy, by: str = "index", **kept) -> bool:
+        db.set_state(conn, request_pass.MAILS_KEY, json.dumps([{
+            "meeting": "T000123", "task": "T000460", "t_mail": 1, "index": index if by == "index" else "", "entry_id": "",
+            "store_id": "", "subject": "Pump history", "to": ["P003"], "cc": ["P002"], **kept}]))
+        draft = SimpleNamespace(item=object())
+        email = progress.Email("Pump history", index, "", "", False)
+        assert request_pass.is_request_email(conn, email)  # known, whether or not it's sent
+        request = request_pass.found_request(conn, model, draft, email)
+        return request_pass.may_send(True, request, draft, copy)
+
+    yield send
+    conn.close()
+
+
+def _held(to=("tom@example.com",), cc=("priya@example.com",), bcc=(), unread=0):
+    from types import SimpleNamespace
+
+    from docrepo.save import Recipient
+
+    return SimpleNamespace(recipients_unread=unread, recipients=[Recipient("", k, a, "smtp") for k, xs in (
+        ("to", to), ("cc", cc), ("bcc", bcc)) for a in xs])
+
+
+def test_a_request_edited_in_outlook_is_sent_from_the_hotkey(found):
+    """Release 5.311 (decision 1501), a rule change in the owner's words of 2026-12-23. Its words aren't looked at: only
+    who it goes to, as Outlook holds it, against People's addresses for whom it was opened to."""
+    assert found(_held()) and found(_held(("TOM@example.com",)))
+
+
+@pytest.mark.parametrize("held", [_held(("someone@example.com",)), _held(("tom@example.com", "someone@example.com")), _held(cc=()),
+                                  _held(cc=("priya@example.com", "someone@example.com")), _held(bcc=("someone@example.com",)), _held(())])
+def test_a_request_whose_recipients_changed_is_never_sent_from_the_hotkey(found, held):
+    assert not found(held)
+
+
+@pytest.mark.parametrize("held", [None, _held(unread=1)])
+def test_a_request_whose_recipients_cant_be_read_is_never_sent_from_the_hotkey(found, held):
+    assert not found(held)
+
+
+@pytest.mark.parametrize("kept", [{"to": None}, {"cc": None}, {"to": []}, {"to": "P003"}, {"to": ["P999"]}])
+def test_a_request_with_no_recipients_kept_is_never_sent_from_the_hotkey(found, kept):
+    assert not found(_held(), **kept)
+
+
+def test_a_request_known_only_by_its_subject_is_never_sent_from_the_hotkey(found):
+    assert not found(_held(), by="subject")

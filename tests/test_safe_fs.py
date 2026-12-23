@@ -288,3 +288,21 @@ def test_saving_a_file_qt_is_watching_never_fails(tmp_path):
         fs.write_text(target, "x" * 20000 + str(i))
     assert target.read_text(encoding="utf-8").endswith("399") and not _leftovers(tmp_path)
     del watcher
+
+
+def test_the_one_html_file_is_replaced_and_no_other_is_ever_written(tmp_path):
+    """Release 5.311 (decision 1500): an email's words for Word to put in, ``System\\outlook-words.htm`` only."""
+    root = tmp_path / "data"
+    fs = SafeFS([root])
+    target = root / "System" / "outlook-words.htm"
+    assert fs.write_words_page(target, "<p>one</p>").read_bytes() == b"<p>one</p>"
+    fs.write_words_page(target, "<p>two</p>")
+    assert [x.name for x in target.parent.iterdir()] == ["outlook-words.htm"] and target.read_bytes() == b"<p>two</p>"
+    for bad in (root / "System" / "other.htm", root / "outlook-words.htm", root / "Tasks" / "outlook-words.htm"):
+        with pytest.raises(WriteRefused):
+            fs.write_words_page(bad, "<p>x</p>")
+    with pytest.raises(WriteRefused):
+        fs.write_words_page(tmp_path / "System" / "outlook-words.htm", "<p>x</p>")
+    with pytest.raises(UnicodeEncodeError):
+        fs.write_words_page(target, "<p>é</p>")
+    assert target.read_bytes() == b"<p>two</p>" and len(list(target.parent.iterdir())) == 1

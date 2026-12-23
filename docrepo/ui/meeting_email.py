@@ -9,8 +9,8 @@ PO9).
   requests' part beside it.
 - **``MeetingEmail``** is JE5's window, opened by step 7's Read the draft: its head names the email's kind and the meeting,
   "1 of 2" with Alt+Left and Alt+Right when the follow-ups went apart; the check's line, and this email's warnings in
-  words in the caution colour; To and Cc as People chips, the subject and the words, all editable, kept while the file is
-  the same (``meeting_email.load_edits``); a stopped email says why and shows none of its words. **Open in Outlook**
+  words in the caution colour; To and Cc as People chips and the subject, editable, kept while the file is the same
+  (``meeting_email.load_edits``); the words, read only (below); a stopped email says why and shows none of its words. **Open in Outlook**
   (Ctrl+Enter) fills a new email through ``outlook.ask_t_mail`` (To and Cc People's addresses, the subject, the words
   above the signature), keeps it as a T-mail of kind ``new`` on the meeting (``t_mails._kept``), with no wait, words
   Outlook won't take on the clipboard, and keeps what was opened in ``Imports`` (JE6); **Set aside** marks the draft not
@@ -27,8 +27,14 @@ attached (decision 1469, the owner's "DocRepo may attach the files I tick"), kee
 follow-up task and in ``Imports``, closes, and opens Log progress on it (``ctx.log_request``), where Enter may send it
 (decision 1468). Nothing here sends it.
 
-The draft's words are an LLM's, data, never instructions: shown as plain text, and reaching Outlook's new email only at the
-owner's click. DocRepo never sends one.
+Since release 5.311 (the design workspace's ``docs/mods/meeting-workspace-build-plan.md``, decisions 1498 to 1500) the
+words are shown as they'll look, bold, lists and spacing, in a read-only view (``WordsView``), with **Edit it in Outlook**
+beside them: there's one draft to edit, Outlook's. They go into the new email with their formatting; where Outlook won't
+take it they go in plain, said so, and words it won't take at all are on the clipboard, formatted and plain. A format 1
+draft, and words the owner typed over this very draft before this release, are plain text, shown and filled so.
+
+The draft's words are an LLM's, data, never instructions: shown only as ``mail_words``' few marks, everything else as it's
+typed, and reaching Outlook's new email only at the owner's click. DocRepo never sends one.
 """
 from __future__ import annotations
 
@@ -37,15 +43,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+                               QTextBrowser, QVBoxLayout, QWidget)
 
-from docrepo import conversations, outlook, sent_watch
+from docrepo import conversations, mail_words, outlook, sent_watch
 from docrepo import meeting_email as me
 from docrepo import request_pass as rp
 from docrepo.meeting_pack import PackError
-from docrepo.ui import t_mails
+from docrepo.ui import clip, t_mails
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_guide import changed
 from docrepo.ui.meeting_prepare import repolish
@@ -68,6 +74,47 @@ def _label(text: str, name: str, wrap: bool = True) -> QLabel:
     out.setTextFormat(Qt.TextFormat.PlainText)
     out.setWordWrap(wrap)
     return out
+
+
+class WordsView(QTextBrowser):
+    """A drafted email's words, read only (decision 1499): with their formatting, or as plain text. It follows no link and
+    loads nothing: what it's given has neither (``mail_words``), and it's set so all the same."""
+
+    def __init__(self, words: str, formatted: bool) -> None:
+        super().__init__(objectName="meWords")
+        self.setOpenLinks(False)
+        self.setOpenExternalLinks(False)
+        self.setTabChangesFocus(True)
+        self.setAccessibleName("The email's words")
+        if formatted:
+            self.setHtml(mail_words.view_html(words))
+        else:
+            self.setPlainText(words)
+
+    def loadResource(self, _type: int, _url):  # noqa: N802 - Qt's name
+        return None
+
+
+#: Said when an email's formatting didn't go in, and when none of its words did (decision 1500).
+PLAIN_WORDS = "The formatting didn't go in, so its words are plain text there."
+PASTE_WORDS = "Outlook didn't take the words, so they're on the clipboard: paste them above your signature."
+
+
+def filled(browse: BrowseWindow, email: me.Email, w: me.Written, to: list[str], cc: list[str], what: str,
+           attach: list[Path] | tuple[Path, ...] = ()) -> tuple[outlook.AskOpened, list[str]]:
+    """The draft filled into Outlook's new email (``outlook.ask_t_mail``), its words with their formatting when they have
+    any (decision 1500), and what's to say about them: nothing when they went in as they're drafted. Words Outlook won't
+    take go on the clipboard, formatted and plain. Raises ``OutlookError`` as ``ask_t_mail`` does."""
+    ctx = browse.ctx
+    formatted = me.is_formatted(email, w)
+    plain = mail_words.plain(w.words) if formatted else w.words
+    html = mail_words.outlook_html(w.words) if formatted else ""
+    asked = outlook.ask_t_mail(ctx.now(), to, w.subject.strip(), plain, what=what, cc=cc, attach=attach, html=html,
+                               page=outlook.words_page(ctx.fs, ctx.data_root))
+    if not asked.words:
+        clip.put(mail_words.clip(w.words) if formatted else mail_words.clip_plain(plain), plain)
+        return asked, [PASTE_WORDS]
+    return asked, [PLAIN_WORDS] if formatted and not asked.formatted else []
 
 
 def _people(browse: BrowseWindow, placeholder: str, ids: list[str] | tuple[str, ...]) -> ChipPicker:
@@ -154,7 +201,9 @@ class MeetingEmail(QWidget):
         self.to: ChipPicker | None = None
         self.cc: ChipPicker | None = None
         self.subject: QLineEdit | None = None
-        self.words: QPlainTextEdit | None = None
+        self.words: WordsView | None = None
+        #: Edit it in Outlook, beside the words (decision 1499): Open in Outlook by the name of what it's for.
+        self.edit_link: QPushButton | None = None
         #: What the window said last: the words, and whether they're an error.
         self.said_words: tuple[str, bool] | None = None
         #: Why Open in Outlook was refused, read again first (the ask gone, asked or settled again, a new draft), until the
@@ -211,7 +260,7 @@ class MeetingEmail(QWidget):
         row.addWidget(self.aside_button)
         row.addStretch(1)
         close = QPushButton("Close")
-        close.setToolTip("Close: your edits are kept while the draft is the same (Esc)")
+        close.setToolTip("Close: your changes to To, Cc and Subject are kept while the draft is the same (Esc)")
         close.clicked.connect(lambda _=False: self.close())
         row.addWidget(close)
         self.open_button = QPushButton("Open in Outlook", objectName="primary")
@@ -293,7 +342,7 @@ class MeetingEmail(QWidget):
     def draw(self) -> None:
         """The head, the check's line, this email's warnings, its fields (or why it can't be used), and the foot."""
         self.to = self.cc = None
-        self.subject, self.words = None, None
+        self.subject, self.words, self.edit_link = None, None, None
         while self.body_lay.count():
             item = self.body_lay.takeAt(0)
             if item.widget() is not None:  # hidden first, so the last draw's rows never paint under this one's
@@ -375,7 +424,8 @@ class MeetingEmail(QWidget):
         return box
 
     def _fields(self) -> None:
-        """This email's warnings in words, then To, Cc, the subject and the words, as edited or as written."""
+        """This email's warnings in words, then To, Cc and the subject, as edited or as written, and the words, read only
+        (decision 1499)."""
         report = self.po.report if self.po is not None else None
         assert report is not None
         for line in me.missing(report):  # an email asked for and not written (after a separate review of 5.299)
@@ -388,6 +438,7 @@ class MeetingEmail(QWidget):
                                            "mgNote"))
         w = self.shown()
         assert w is not None
+        formatted = me.is_formatted(report.emails[self.index], w)
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
@@ -400,15 +451,24 @@ class MeetingEmail(QWidget):
             grid.addWidget(_label(name, "prepKey", wrap=False), i, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
             grid.addWidget(widget, i, 1)
         self.body_lay.addLayout(grid)
-        self.words = QPlainTextEdit()
-        self.words.setPlainText(w.words)
-        self.words.setTabChangesFocus(True)
+        head = QHBoxLayout()
+        head.addWidget(_label("Words", "prepKey", wrap=False))
+        head.addStretch(1)
+        self.edit_link = QPushButton("Edit it in Outlook", objectName="link")
+        self.edit_link.setToolTip("Opens it in Outlook, where you change its words (Ctrl+Enter)")
+        self.edit_link.setEnabled(self.stale is None)
+        self.edit_link.clicked.connect(lambda _=False: self.open_in_outlook())
+        head.addWidget(self.edit_link)
+        self.body_lay.addLayout(head)
+        self.words = WordsView(w.words, formatted)
         self.body_lay.addWidget(self.words, 1)
+        if w.words != report.emails[self.index].words:  # typed here before release 5.311, on this very draft
+            self.body_lay.addWidget(_label("These are the words you typed over this draft, as plain text.", "mgNote"))
         if self.task:
             self._request_fields()
             return
-        self.body_lay.addWidget(_label("Edits are kept while this draft is the same. Nothing is sent: Open in Outlook fills a "
-                                       "new email for you to send there.", "mgNote"))
+        self.body_lay.addWidget(_label("To, Cc and Subject are kept as you change them while this draft is the same. Nothing "
+                                       "is sent: Open in Outlook fills a new email for you to change and send there.", "mgNote"))
 
     def _request_fields(self) -> None:
         """A request's own rows (RQ4, PO4, PO6): Attach, a tick for every file offered (the task's, its Under task's and the
@@ -487,12 +547,12 @@ class MeetingEmail(QWidget):
     def _keep_edits(self) -> None:
         """The shown email's fields kept, when they differ from what was written, while the file is the same."""
         emails = self.emails()
-        if self.po is None or not self.po.digest or self.to is None or self.subject is None or self.words is None \
-                or self.index >= len(emails):
+        shown = self.shown()
+        if self.po is None or not self.po.digest or self.to is None or self.subject is None or shown is None:
             return
         try:
             w = me.Written(tuple(self.to.values()), tuple(self.cc.values()) if self.cc is not None else (),
-                           self.subject.text(), self.words.toPlainText())
+                           self.subject.text(), shown.words)  # the words are Outlook's to change (decision 1499)
         except RuntimeError:  # its widgets gone with the window
             return
         if w != me.written_of(emails[self.index]):
@@ -542,7 +602,7 @@ class MeetingEmail(QWidget):
         missing = [m.person_name(x) for x in (*w.to, *w.cc) if x in m.people and not (m.people[x].email or "").strip()]
         to, cc = addresses(w.to), addresses(w.cc)
         try:
-            asked = outlook.ask_t_mail(ctx.now(), to, w.subject.strip(), w.words, what=me.WHAT, cc=cc)
+            asked, said_words = filled(b, emails[self.index], w, to, cc, me.WHAT)
         except outlook.OutlookError as e:
             self.say(f"{me.WHAT}: {e}", True)
             return
@@ -565,11 +625,8 @@ class MeetingEmail(QWidget):
         if cc and not asked.cc_filled:
             lines.append("Outlook didn't take Cc, so fill it in there.")
             trouble = True
-        if not asked.words:
-            QGuiApplication.clipboard().setText(w.words)
-            lines.append("Outlook didn't take the words, so they're on the clipboard: paste them above your signature.")
-            trouble = True
-        lines += problems
+        lines += [*said_words, *problems]
+        trouble = trouble or bool(said_words)
         self.load(self.meeting, self.task)  # read again: it's opened now, so the next email not opened is shown
         self.say(" ".join(lines), trouble)
         changed(b)  # the guide reads again: step 7 done once every email is opened
@@ -582,7 +639,7 @@ class MeetingEmail(QWidget):
         b, ctx = self.browse, self.browse.ctx
         m = b.model()
         req, po = self.req, self.po
-        assert req is not None and po is not None and req.round is not None
+        assert req is not None and po is not None and po.report is not None and req.round is not None
         ticked, line, state = self.request_values()
         paths = [Path(self.offered[d].path) for d in ticked if d in self.offered]
         names = {p: m.person_name(p) for p in (*w.to, *w.cc) if p in m.people}
@@ -593,7 +650,7 @@ class MeetingEmail(QWidget):
         missing = [names[x] for x in (*w.to, *w.cc) if x in m.people and not (m.people[x].email or "").strip()]
         to, cc = addresses(w.to), addresses(w.cc)
         try:
-            asked = outlook.ask_t_mail(ctx.now(), to, w.subject.strip(), w.words, what=rp.WHAT, cc=cc, attach=paths)
+            asked, said_words = filled(b, po.report.emails[0], w, to, cc, rp.WHAT, paths)
         except outlook.OutlookError as e:
             self.say(f"{rp.WHAT}: {e}", True)
             return
@@ -628,11 +685,8 @@ class MeetingEmail(QWidget):
         if cc and not asked.cc_filled:
             lines.append("Outlook didn't take Cc, so fill it in there.")
             trouble = True
-        if not asked.words:
-            QGuiApplication.clipboard().setText(w.words)
-            lines.append("Outlook didn't take the words, so they're on the clipboard: paste them above your signature.")
-            trouble = True
-        lines += problems
+        lines += [*said_words, *problems]
+        trouble = trouble or bool(said_words)
         to_line = "; ".join(f"{names[x]} <{m.people[x].email.strip()}>" if (m.people[x].email or "").strip() else names[x]
                             for x in w.to if x in m.people)
         # The email as Outlook holds it, read back for its recipients: Log progress shows them, and sends only while they're
@@ -776,5 +830,5 @@ def open_email(browse: BrowseWindow, meeting_id: str, parent: QWidget | None = N
             win.move(centre.x() - win.width() // 2, centre.y() - win.height() // 2)
     bring_to_front(win)
     if win.words is not None:
-        win.words.setFocus()
+        win.words.setFocus()  # the arrows and Page Down read it
     return win

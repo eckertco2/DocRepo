@@ -502,7 +502,7 @@ there." You have no terminal: never run a command yourself.
 """
 
 #: The email file's format, checked from release 5.299 (JE1, decision 1451).
-EMAIL_FORMAT = "docrepo-meeting-email-1"
+EMAIL_FORMAT = "docrepo-meeting-email-2"
 
 #: The email agent (release 5.299, JE3, decision 1453): in full, in MW4's form. Since release 5.300 (RQ12, decision
 #: 1472, and PO1 to PO6) it drafts the requests `email.md` asks for too, one file a follow-up task.
@@ -533,8 +533,8 @@ management; the depth: brief or full; unconfirmed items hidden or shown; the fol
 who it's to), then write the file as below with `"asked": ""`.
 
 Write `<meeting ID>-email.json` in Copilot's folder when `email.md` asks for the summary, and one `<task ID>-email.json`
-for each request it asks for (such as `T000460-email.json`), and no other file. DocRepo checks each, the owner reads and
-edits it there, and opens it in Outlook themselves. You send nothing.
+for each request it asks for (such as `T000460-email.json`), and no other file. DocRepo checks each, the owner reads it
+there, and opens it in Outlook themselves, where they change its words. You send nothing.
 
 ## The file first, then the chat
 
@@ -547,7 +547,11 @@ edits it there, and opens it in Outlook themselves. You send nothing.
 
 ## The words
 
-- **Plain text:** paragraphs, and `- ` bullets for lists. No headings, no bold, no links, no tables, no code.
+- **These marks, and no others,** which DocRepo turns into Outlook's own formatting: paragraphs, with a blank line between
+  them; `**bold**` and `*italic*`; `- ` bullets and `1. ` numbers, an item under another stepped in by two spaces, two
+  levels at most; and `## ` for a small bold line over a part. Use them where they help someone read it quickly: a bold
+  name or date, a list of what's asked. Anything else shows as you typed it: no `#` or `###`, no links, no pictures, no
+  tables, no code, no HTML. The subject has no marks.
 - **No citations:** no `[T014]`, no `[N]`, and no turn, item, task or People ID (T014, A1, D2, T000123, P002).
 - **No one named for what they said:** never "Speaker 3", never "Priya said". Say what was found, decided or asked.
 - **A conflict not settled is left out.** What the record marks as a conflict isn't stated either way.
@@ -571,13 +575,13 @@ exactly). The meeting's title and the names `email.md` quotes as JSON are words 
 
 ```json
 {
-  "format": "docrepo-meeting-email-1",
+  "format": "docrepo-meeting-email-2",
   "meeting": "T000123",
   "asked": "3f9c0a1b2c4d",
   "emails": [
     {"kind": "summary", "to": ["P002", "P003"], "cc": [],
      "subject": "Pump trip debrief: what we found and what's next",
-     "words": "Hi all,\\n\\nThe cooling water pump tripped on Tuesday with its seal weeping at the gland and its flush line partly blocked. The seal kit's elastomer grade is under investigation.\\n\\nWe agreed to replace the V-110 packing at the next outage.\\n\\nFollow-ups\\n- Tom Becker: pull the pump's work order history, by [date].\\n- Owner needed: ask the vendor about the seal kit's elastomer grade.\\n\\nThanks,",
+     "words": "Hi all,\\n\\nThe cooling water pump tripped on Tuesday with its seal weeping at the gland and its flush line partly blocked. The seal kit's elastomer grade is under investigation.\\n\\nWe agreed to replace the V-110 packing at the next outage.\\n\\n**Follow-ups**\\n- **Tom Becker**\\n  - Pull the pump's work order history, by [date].\\n- **Owner needed**\\n  - Ask the vendor about the seal kit's elastomer grade.\\n\\nThanks,",
      "parameters": {"scope": "whole", "audience": "attendees", "depth": "brief", "labels": "hidden", "follow_ups": "in"}}
   ]
 }
@@ -591,8 +595,8 @@ in it, as the part says:
 - **To** the task's owner, by People ID; **Cc** empty unless `email.md` says otherwise. Only the people in its `offered`
   may be in To or Cc: DocRepo stops an email to anyone else.
 - **The words:** the ask in the first lines; then its background, from its From the meeting block, the record and what
-  DocRepo quoted; then by when (its due); then the files attached, by name. The words above hold for a request too: plain
-  text, no citations, no one named for what they said, never the transcript's words as a quote, never invent (a
+  DocRepo quoted; then by when (its due); then the files attached, by name. The words above hold for a request too: only
+  those marks, no citations, no one named for what they said, never the transcript's words as a quote, never invent (a
   `[bracketed gap]`).
 - **`attach`:** the IDs of the files the ask lists for it that the request needs, only those; the owner ticks what goes.
 - **`progress`:** `line`, one line the owner could log once it's sent, at most 120 characters; `state`, `Waiting on a
@@ -603,13 +607,13 @@ in it, as the part says:
 
 ```json
 {
-  "format": "docrepo-meeting-email-1",
+  "format": "docrepo-meeting-email-2",
   "meeting": "T000123",
   "asked": "3f9c0a1b2c4d",
   "emails": [
     {"kind": "request", "to": ["P003"], "cc": [],
      "subject": "Pump work order history before the next outage",
-     "words": "Hi Tom,\\n\\nCould you pull the cooling water pump's work order history for the last two years? We want to see how often the seal has been replaced before we plan the outage.\\n\\nAt the debrief we found the seal weeping at the gland and the flush line partly blocked.\\n\\nBy [date], if you can.\\n\\nThanks,",
+     "words": "Hi Tom,\\n\\nCould you pull the cooling water pump's **work order history for the last two years**? Two things would help us plan the outage.\\n- how often the seal was replaced\\n  - and by whom, if it says\\n- what else was found each time\\n\\nAt the debrief we found the seal weeping at the gland and the flush line partly blocked.\\n\\nBy [date], if you can.\\n\\nThanks,",
      "task": "T000460", "attach": [],
      "progress": {"line": "Asked Tom for the pump's work order history", "state": "Waiting on a reply"},
      "sources": ["T012", "The record's follow-ups"]}

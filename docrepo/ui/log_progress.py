@@ -63,7 +63,10 @@ its To. The email line shows To and Cc as Outlook holds them, read back from the
 To, everyone had an address, and the recipients Outlook holds are exactly People's addresses for To and Cc; they're read
 again at Enter, just before the send (after a separate review of 5.300). Else Enter logs and brings the email to the
 front, saying why. A request found from the hotkey (its whole index or its place one kept by
-``request_pass.remember_mail``, however old) never sends; a reply in its conversation sends as any reply does. The log
+``request_pass.remember_mail``, however old) sends since release 5.311 under the same test (``request_pass.found_request``,
+decision 1501, the owner's "if I edit a request in Outlook, yes, enter in log progress still should send it"): its To and Cc
+are the People it was opened to, its line and state the ones kept with it. One whose To and Cc weren't kept, or known only
+by its subject, never sends, as before; a reply in its conversation sends as any reply does. The log
 takes the T-mail it was opened as over (``t_mail``, release 5.296), which is how the pass reads it back as logged.
 """
 from __future__ import annotations
@@ -151,8 +154,8 @@ class LogProgress(QWidget):
         self.then_next = False
         self.own_problems: dict[str, QLabel] = {}  # the Task row's and the foot's; the form has its rows' (decision 753)
         self.kept: str | None = None  # the Update an Enter kept when the rest wasn't (decision 754)
-        #: The request the pass opened it on (release 5.300, RQ6); and whether the email is a request found otherwise,
-        #: which never sends (RQ8 (a)).
+        #: The request the pass opened it on (release 5.300, RQ6), or since release 5.311 one the hotkey found with who it
+        #: goes to kept (decision 1501); and whether the email is a request found with too little kept, which never sends.
         self.request: request_pass.LogRequest | None = None
         self.no_send = False
         self.busy = False  # while Enter runs (decision 753)
@@ -333,10 +336,14 @@ class LogProgress(QWidget):
         self.request, self.no_send = request, False
         self.draft, self.email, self.attached = draft, email_of(draft), None
         if request is None and self.email is not None:
-            try:  # a request found from the hotkey never sends (RQ8 (a))
-                self.no_send = request_pass.is_request_email(self.ctx.conn, self.email)
+            try:  # a request found from the hotkey: sent only to whom it was opened to (decision 1501), else never
+                request = self.request = request_pass.found_request(self.ctx.conn, m, draft, self.email)
+                self.no_send = request is None and request_pass.is_request_email(self.ctx.conn, self.email)
             except sqlite3.Error:
+                request = self.request = None
                 self.no_send = True
+            if request is not None:
+                state = state or request.state or None
         found, self.task_how = None, ""
         if task in m.tasks:
             found = task
@@ -346,6 +353,8 @@ class LogProgress(QWidget):
                 mine = progress.draft_t_mail(self.ctx.conn, m, self.email, self.ctx.now())
                 if mine is not None and m.tasks[mine.task].state != "Closed":
                     found, self.task_how = mine.task, T_MAIL_HOW
+                elif request is not None and (t := m.tasks.get(request.task)) is not None and not t.discarded and t.state != "Closed":
+                    found, self.task_how = request.task, T_MAIL_HOW  # the request's own (release 5.311)
         if found is None:  # no conversation to go by: the task you're working on (release 5.177, decision 830)
             now = current.get(self.ctx.conn, m)
             if now is not None:
@@ -458,7 +467,7 @@ class LogProgress(QWidget):
         elif self.request is not None and self.ctx.settings.progress_sends:  # RQ8 (a): why the pass's request isn't sent
             why = request_pass.send_note(self.request, getattr(self.draft, "copy", None))
             self.after.setText(f"Logged here, it comes to the front. {why}")
-        elif self.no_send:  # RQ8 (a): a request DocRepo opened, found here rather than from the pass
+        elif self.no_send:  # a request DocRepo opened, found here with no To and Cc kept to check (decision 1501)
             self.after.setText("A request DocRepo opened: logged here, it comes to the front for you to send.")
         else:
             self.after.setText("Then the email comes to the front: press Send.")
@@ -466,8 +475,8 @@ class LogProgress(QWidget):
     def sends(self) -> bool:
         """Whether Enter sends (decision 590 A): the draft, in its own window or (since release 5.198, decision 878) in the
         reading pane, with Settings' Log progress sends on. Since release 5.300 (RQ8 (a), decision 1468) a request DocRepo
-        opened sends only from the pass, and only as ``request_pass.may_send`` says, by what Outlook holds; one found
-        otherwise never."""
+        opened sends only as ``request_pass.may_send`` says, by what Outlook holds: the pass's, and since release 5.311 one
+        the hotkey found with who it goes to kept (decision 1501); any other request never."""
         if self.email is None or not self.ctx.settings.progress_sends or self.next_step:
             return False
         r = self.request

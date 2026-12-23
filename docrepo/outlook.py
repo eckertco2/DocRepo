@@ -679,7 +679,8 @@ class AskOpened:
     """An ask Outlook opened: the T-mail (its conversation index and how it was had), whether To was filled, and how the
     words went in before the signature: "editor" (through Word, the email's editor), "html", "text", or "" when they
     couldn't be, for the owner to paste; since release 5.299 whether Cc was filled; since release 5.300 (RQ5) the names of
-    the files attached and of those Outlook refused, and the new email itself (``item``), for Log progress to name."""
+    the files attached and of those Outlook refused, and the new email itself (``item``), for Log progress to name; since
+    release 5.311 whether the words went in with their formatting (``formatted``: False too for words given none)."""
 
     opened: Opened
     to_filled: bool
@@ -688,6 +689,7 @@ class AskOpened:
     attached: tuple[str, ...] = ()
     not_attached: tuple[str, ...] = ()
     item: object = field(default=None, compare=False, repr=False)
+    formatted: bool = False
 
 
 def words_first_html(html: str, words: str) -> str:
@@ -727,8 +729,71 @@ def put_words_first(item: object, words: str) -> str:
     return ""
 
 
+#: The ways formatted words go into a new email, tried in this order (release 5.311, decision 1500); the plain words
+#: (``put_words_first``) are always last. To have Word's editor try first, swap these two.
+FORMATTED_ROUTES = ("HTMLBody", "InsertFile")
+
+
+def words_page(fs: SafeFS, data_root: Path) -> Callable[[str], Path]:
+    """What ``InsertFile`` needs: a writer of formatted words as the one HTML file DocRepo keeps for Word to read
+    (``SafeFS.write_words_page``), in the data root's ``System`` folder, replaced each time."""
+    from docrepo.safe_fs import WORDS_PAGE
+
+    return lambda html: fs.write_words_page(data_root.joinpath(*WORDS_PAGE), html_page(html))
+
+
+def html_page(html: str) -> str:
+    """Formatted words as a page of their own."""
+    return f'<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body>{html}</body></html>\n'
+
+
+def _through_html_body(item: object, html: str, _page: Callable[[str], Path] | None) -> None:
+    """Formatted words through ``HTMLBody``, just inside the body, before the signature (``html_first``). What Outlook wrote
+    is read first and kept whole; when it can't be read as a page with a body, nothing is written, since writing would put
+    the words in the signature's place."""
+    before = item.HTMLBody or ""  # type: ignore[attr-defined]
+    if not _BODY_TAG.search(before):
+        raise ValueError("the new email's HTML had no body to put the words in")
+    item.HTMLBody = html_first(before, html)  # type: ignore[attr-defined]
+
+
+def _through_file(item: object, html: str, page: Callable[[str], Path] | None) -> None:
+    """Formatted words as a small HTML file Word, the email's editor, puts in at the very start (``InsertFile``)."""
+    if page is None:
+        raise ValueError("no place was given for the words' file")
+    path = page(html)
+    try:
+        item.GetInspector.WordEditor.Range(0, 0).InsertFile(str(path))  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001 - Word names the file it couldn't put in, and its path has the owner's name in it
+        raise OutlookError(describe(e).replace(str(path), "<the words' file>")) from None
+
+
+_FORMATTED = {"HTMLBody": _through_html_body, "InsertFile": _through_file}
+
+
+def put_formatted_first(item: object, html: str, plain: str, page: Callable[[str], Path] | None = None) -> tuple[str, bool]:
+    """Put formatted words before what Outlook wrote in a new email it's showing, its signature (release 5.311, decision
+    1500): by each of ``FORMATTED_ROUTES`` in turn, then as ``plain`` words (``put_words_first``). ``html`` is
+    ``mail_words.outlook_html``'s, never anything else; ``page`` writes the file ``InsertFile`` reads (``words_page``). A
+    plain-text email, the owner's own default, stays one: it takes the plain words. Returns how the words went in
+    ("html", "editor", "text", or "" when nothing worked) and whether with their formatting; each failure is kept for the
+    troubleshooting report. The email is only changed, never sent."""
+    try:
+        is_plain = item.BodyFormat == OL_FORMAT_PLAIN  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - only a detail: each way says for itself
+        is_plain = False
+    for name in () if is_plain else FORMATTED_ROUTES:
+        try:
+            _FORMATTED[name](item, html, page)
+            return ("html" if name == "HTMLBody" else "editor"), True
+        except Exception as e:  # noqa: BLE001 - COM raises its own errors; the next way is tried
+            record_problem(f"putting the formatted words in ({name})", e)
+    return put_words_first(item, plain), False
+
+
 def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what: str = "Ask for an update",
-               cc: Sequence[str] = (), attach: Sequence[Path] = ()) -> AskOpened:
+               cc: Sequence[str] = (), attach: Sequence[Path] = (), html: str = "",
+               page: Callable[[str], Path] | None = None) -> AskOpened:
     """Ask for an update: a new email with To, Subject and the words filled in, opened for the owner to change and send
     (decisions 482 to 486). Outlook writes the owner's signature when it shows a new email, so DocRepo shows it first and
     then puts the words before what Outlook wrote. Then it's tagged by its conversation as New T-mail's is: the index
@@ -744,7 +809,11 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
     words: "DocRepo may attach the files I tick") each path in ``attach`` is attached, by value, after Subject, To and Cc and
     before ``Display()``, so the signature still lands below the words: each in its own try, one Outlook refuses kept for the
     troubleshooting report and named in ``not_attached``. The paths are the files the owner ticked in the request window,
-    each absolute and there; Outlook reads them, DocRepo reads nothing of them. With none, ``Attachments`` isn't touched."""
+    each absolute and there; Outlook reads them, DocRepo reads nothing of them. With none, ``Attachments`` isn't touched.
+
+    Since release 5.311 (decision 1500) ``html`` is a meeting email's words with their formatting (``mail_words``), put in
+    by ``put_formatted_first``, and ``words`` the same words plain, for when it won't go in; ``page`` is ``words_page``'s.
+    With no ``html``, as for every other email, the words go in as they always have."""
     from docrepo import conversations
 
     app, _how = connect()
@@ -780,7 +849,7 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
         detail = record_problem("opening the new email (Display)", e)
         _close_unsaved(item)
         raise OutlookError(f"Outlook didn't open the new email ({detail}).", "opening the new email", detail) from e
-    placed = put_words_first(item, words)
+    placed, formatted = put_formatted_first(item, html, words, page) if html else (put_words_first(item, words), False)
     index, how = index_of(item), "made"
     if not conversations.key(index):
         try:
@@ -796,11 +865,11 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
             index, how = "", "none"
     to_front(lambda: item.GetInspector, what)  # after the words and the save: the owner lands in the finished email
     log.info("Outlook: opened %s, To %s, Cc %s, the words %s, its conversation index %s%s", what,
-             "filled" if to_filled else "empty", "filled" if cc_filled else "empty", f"in by the {placed}" if placed else "not in",
+             "filled" if to_filled else "empty", "filled" if cc_filled else "empty", f"in by the {placed}{', formatted' if formatted else ''}" if placed else "not in",
              how, f", {len(attached)} files attached, {len(refused)} refused" if attach else "")
     entry_id, store_id = where_kept(item) if how != "made" else ("", "")  # its place in Drafts (release 5.141)
     return AskOpened(Opened(index if conversations.key(index) else "", how, entry_id, store_id), to_filled, placed, cc_filled,
-                     tuple(attached), tuple(refused), item)
+                     tuple(attached), tuple(refused), item, formatted)
 
 
 def reply_all(entry_id: str, store_id: str, saved: Path | None) -> Opened:

@@ -1,0 +1,15 @@
+{
+  "format": "docrepo-meeting-email-2",
+  "meeting": "T000123",
+  "asked": "000000000000",
+  "emails": [
+    {
+      "kind": "summary",
+      "to": ["P002", "P003"],
+      "cc": [],
+      "subject": "Pump trip debrief: what we found and what's next",
+      "words": "Hi all,\n\nThanks for the time on the pump trip today. The cooling water pump tripped with its **seal weeping at the gland** and its flush line *partly* blocked. Whether the seal kit's elastomer grade suits the service is under investigation.\n\n## What we agreed\n1. Replace the V-110 packing at the next outage.\n2. Run the pump at the lower pressure until then.\n\n**Follow-ups**\n- **Tom Becker**\n  - Pull the pump's work order history, by Thursday 17 December.\n  - Check the flush line's strainer.\n- **Priya Shah**\n  - Run the pipe rating calculation at the new temperature and share it.\n\nThanks,",
+      "parameters": {"scope": "whole", "audience": "attendees", "depth": "brief", "labels": "hidden", "follow_ups": "in"}
+    }
+  ]
+}

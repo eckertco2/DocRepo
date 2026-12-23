@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import ask_update, capacity, captures, conversations, db, outlook, people, tasks
+from docrepo import ask_update, capacity, captures, conversations, db, mail_words, outlook, people, tasks
 from docrepo.config import Settings
 from docrepo.model import Model
 from docrepo.safe_fs import SafeFS
@@ -196,6 +196,12 @@ class Doc:
         self.item.events.append("words")
         self.item.text = text + self.item.text
 
+    def InsertFile(self, path):  # noqa: N802
+        if self.item.file_fails:
+            raise RuntimeError(f"Word couldn't open {path}")
+        self.item.events.append("file")
+        self.item.page = Path(path).read_text(encoding="ascii")
+
 
 class Inspector:
     def __init__(self, item: Item) -> None:
@@ -236,6 +242,7 @@ class Item:
         self._html, self._body, self._to, self.Subject = "", "", "", ""  # noqa: N815
         self.PropertyAccessor = Accessor(self)  # noqa: N815
         self.closed: list[int] = []
+        self.file_fails, self.signature, self.page = False, SIGNATURE, ""
 
     @property
     def To(self):  # noqa: N802
@@ -285,7 +292,7 @@ class Item:
         if self.display_fails:
             raise RuntimeError("no window")
         self.events.append("display")
-        self._html, self._body, self.text = SIGNATURE, "\r\nMe\r\nLead engineer", "\rMe\rLead engineer"
+        self._html, self._body, self.text = self.signature, "\r\nMe\r\nLead engineer", "\rMe\rLead engineer"
 
     def Save(self):  # noqa: N802
         self.events.append("save")
@@ -441,3 +448,88 @@ def test_only_log_progress_sends_and_only_the_owners_draft():
     assert inside == ["try_out"]
     for name in ("ask_update.py", "ui/t_mails.py"):
         assert "send_draft" not in (root / name).read_text(encoding="utf-8"), name
+
+
+# ================= formatted words (release 5.311, decision 1500) =================
+MARKED = "Hi Mike,\n\nWhere does the **rigging plan** stand?\n- the reach\n  - and the date"
+
+
+@pytest.fixture
+def page(tmp_path):
+    root = tmp_path / "root"
+    return outlook.words_page(SafeFS([root]), root)
+
+
+def formatted(page, **kw) -> outlook.AskOpened:
+    return outlook.ask_t_mail(NOW, ["mike.ortiz@example.com"], "Rigging plan", mail_words.plain(MARKED), what="Meeting email",
+                              html=mail_words.outlook_html(MARKED), page=page, **kw)
+
+
+def test_formatted_words_go_into_the_html_above_the_signature_which_stays_whole(made, page, tmp_path):
+    item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
+    asked = formatted(page)
+    assert item.events == ["to", "display", "html", "save"] and (asked.words, asked.formatted) == ("html", True)
+    head, rest = SIGNATURE.split("<div class=WordSection1>")
+    assert item._html == head + "<div class=WordSection1>" + mail_words.outlook_html(MARKED) + rest
+    assert item._html.endswith("Me<br>Lead engineer</p></div></body></html>")  # the signature last, untouched
+    assert not (tmp_path / "root" / "System").exists()  # no file is written when none is needed
+
+
+@pytest.mark.parametrize("signature", ["", "Me, with no page round it"])
+def test_html_that_cant_be_read_as_a_page_is_never_written_over(made, page, signature):
+    """Writing HTMLBody when what was there couldn't be read would put the words in the signature's place."""
+    item = made["item"] = Item()
+    item.signature = signature
+    asked = formatted(page)
+    assert "html" not in item.events and item._html == signature
+    assert "file" in item.events and (asked.words, asked.formatted) == ("editor", True)
+
+
+def test_html_refused_the_words_go_in_as_a_file_by_word(made, page, tmp_path):
+    item = made["item"] = Item(html_fails=True)
+    asked = formatted(page)
+    assert item.events[:3] == ["to", "display", "file"] and (asked.words, asked.formatted) == ("editor", True)
+    assert mail_words.outlook_html(MARKED) in item.page and item.text == "\rMe\rLead engineer"
+    [kept] = (tmp_path / "root" / "System").iterdir()
+    assert kept.name == "outlook-words.htm"
+    made["item"] = Item(html_fails=True)
+    formatted(page)  # the next email's words replace it: one file, never a pile of them
+    assert [x.name for x in (tmp_path / "root" / "System").iterdir()] == ["outlook-words.htm"]
+
+
+def test_neither_taken_the_words_go_in_plain_and_it_says_so(made, page, tmp_path):
+    item = made["item"] = Item(html_fails=True)
+    item.file_fails = True
+    before = len(outlook.PROBLEMS)
+    asked = formatted(page)
+    assert (asked.words, asked.formatted) == ("editor", False)
+    assert item.text.startswith("Hi Mike,\r\rWhere does the rigging plan stand?\r- the reach\r  - and the date\r")
+    assert item.text.endswith("Me\rLead engineer")
+    said = [p for p in list(outlook.PROBLEMS)[before:]] or list(outlook.PROBLEMS)[-2:]
+    assert any("InsertFile" in p.step for p in said) and not any(str(tmp_path) in p.detail for p in said)  # no path kept
+
+
+def test_nothing_taken_leaves_the_email_open_to_paste_into(made, page):
+    item = made["item"] = Item(html_fails=True, editor_fails=True)
+    item.file_fails = True
+    asked = formatted(page)
+    assert (asked.words, asked.formatted) == ("", False) and item._html == SIGNATURE and item.closed == []
+
+
+def test_a_plain_text_email_stays_one_and_takes_the_plain_words(made, page):
+    item = made["item"] = Item(plain=True)
+    asked = formatted(page)
+    assert "html" not in item.events and "file" not in item.events
+    assert not asked.formatted and item.text.startswith("Hi Mike,\r")
+
+
+def test_the_order_of_the_two_ways_is_one_line(made, page, monkeypatch):
+    monkeypatch.setattr(outlook, "FORMATTED_ROUTES", ("InsertFile", "HTMLBody"))
+    item = made["item"] = Item()
+    assert formatted(page).formatted and "file" in item.events and "html" not in item.events
+
+
+def test_every_other_email_goes_in_as_it_did(made):
+    item = made["item"] = Item()
+    asked = outlook.ask_t_mail(NOW, [], "Rigging plan", "Hi **Mike**")
+    assert item.text.startswith("Hi **Mike**\r") and "html" not in item.events and not asked.formatted
