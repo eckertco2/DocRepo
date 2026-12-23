@@ -6,7 +6,7 @@ A release goes to GitHub as soon as it's finished, tested, committed and merged 
 
 ## Second train of 2026-12-23
 
-@@TRAIN2@@
+Releases 5.311 and 5.314, pushed to GitHub on Wednesday 2026-12-23 at the owner's word ("Go ahead and commit and push anything that becomes available. No need to wait for my approval this time"), after the train of 2026-12-23: a meeting's emails keep their formatting in Outlook and are edited there only, and the meeting workspace takes the Settle proposals window's place, with its Screen and Group columns. No schema change (37), no new setting or package. 5.315 fills its Execute column.
 
 | Release | Date | What |
 |---|---|---|
