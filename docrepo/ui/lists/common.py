@@ -39,7 +39,8 @@ ROW_DENSITY = {"tasks": (tokens.TREE_ROW, False), **{v: (tokens.TREE_ROW, False)
 #: columns say what they hold (decision L6).
 HEADINGS = ("people", "tagged", "glossaries")
 #: Activity's kinds as icons (release 5.78), in place of their chips.
-ACT_ICONS = {"task": "task", "update": "update", "note": "note", "email": "type-mail", "change": "edit", "doc": "file", "agenda": "agenda"}
+ACT_ICONS = {"task": "task", "update": "update", "note": "note", "email": "type-mail", "change": "edit", "doc": "file", "agenda": "agenda",
+             "meeting": "people"}
 #: Unfiled's sources as icons (release 5.78), in place of a Source column.
 SOURCE_ICONS = {"Email": ("type-mail", "type_mail"), "File path": ("file", "text2"), "Typed": ("note", "text2")}
 UNFILED_NOTE = ("Unfiled captures: saved without a task. Their folders are already in Captures. Filing one links it in docs.db and sets "
