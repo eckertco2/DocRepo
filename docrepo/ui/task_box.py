@@ -20,6 +20,10 @@ nothing to make. Nothing is made until Save (``save.save_capture``, ``CaptureDra
 
 The existing task at the chain's top is the capture window's picked task (``CaptureWindow.task``), which the window shows
 here (``show_task``); the tasks to make are the box's (``makes``, the lowest first).
+
+The meeting workspace's Under is this box too (release 5.314, decision 1519), by two hooks: ``extra_rows`` gives rows of its
+own for what's typed, before the tasks (the parents its other blocks are making), a pick of one sending its ``ref``; and
+``made_words`` says what makes a task to make, there not a save.
 """
 from __future__ import annotations
 
@@ -40,6 +44,8 @@ UNDER = "Under which task?"
 #: Update's words with nothing picked, and its list's line when nothing matches (an update needs a task that's there).
 UPDATE_NONE = "Which task? Type to find it"
 NO_TASK_MATCHES = "No task matches"
+#: What makes a task to make, as its row says it: saving the capture; the meeting workspace says Make tasks (release 5.314).
+MADE = "made when you save"
 PATH_SUB = "The whole chain: + marks a task to make"
 #: Between the crumbs, as the box's words say them.
 SEP = " › "
@@ -96,6 +102,10 @@ class TaskBox(QFrame):
         self.none_words = ""
         self.ghost: str | None = None
         self.make = True  # whether + Make is offered: not in meeting notes, nor for Make it a task
+        #: The meeting workspace's hooks (release 5.314): rows of its own for the words typed, and what makes a task to make.
+        self.extra_rows: Callable[[str], list[items.Option]] | None = None
+        self.made_words = MADE
+        self.list_above = False  # its list goes over the box, not over its words, where there's no room under it
         self.tip = ""  # the tooltip the window gives it (a conversation's), else its words
         self._laid_width = -1
         self._laying = False  # while the parts are laid out or folded: a resize then is the layout's own
@@ -404,15 +414,17 @@ class TaskBox(QFrame):
             if path is not None:
                 return out + [path]
             q = " ".join(q.replace(">", " ").split())
+        extra: list[Row] = list(self.extra_rows(q)) if self.extra_rows is not None else []
         if not q:
             lead = self._lead_row()
-            return out + ([lead] if lead is not None else []) + task_rows(m, "", first=self.first)
+            return out + ([lead] if lead is not None else []) + extra + task_rows(m, "", first=self.first)
         found = task_rows(m, q)
         if found == [Words(NO_MATCH, heading=False)]:
             found = []
+        found = extra + found
         if self.kind == "update" or not self.make:
             return out + (found or [Words(NO_TASK_MATCHES, heading=False)])
-        sub = f"A new task over “{self.makes[-1]}”, made when you save" if self.makes else "A new task, made when you save"
+        sub = f"A new task over “{self.makes[-1]}”, {self.made_words}" if self.makes else f"A new task, {self.made_words}"
         make = items.Option(q, f"+ Make “{q}”", sub, add=True)
         self._special[make] = ("make", q)
         return out + found + [make]
@@ -469,7 +481,7 @@ class TaskBox(QFrame):
         self._moved = False
         was = self.popup.isVisible()
         at = self.mapTo(self.window_, QPoint(0, self.height() + 4))
-        self.popup.show_options(rows, at)
+        self.popup.show_options(rows, at, self.mapTo(self.window_, QPoint(0, -4)).y() if self.list_above else None)
         if not was:
             x, y = self.popup.x(), self.popup.y()
             motion.animate(self.popup, "rise", float(motion.POPUP_RISE), 0.0, motion.POPUP_MS,

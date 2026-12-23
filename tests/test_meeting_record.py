@@ -57,7 +57,7 @@ CODES = {"not-a-record", "wrong-format", "wrong-meeting", "missing-field", "unkn
          "unknown-section", "out-of-order", "duplicate", "not-in-tier", "long-abstract", "bad-item", "bad-id", "bad-label",
          "no-citation", "no-such-turn", "no-notes", "quote-not-found", "address", "unknown-tag", "not-json",
          "many-findings", "many-hypotheses", "many-decisions", "many-conflicts", "many-background", "many-citations",
-         "owner-not-in-people", "person-not-in-people", "unknown-task", "not-in-record", "already-known"}
+         "owner-not-in-people", "person-not-in-people", "unknown-task", "not-in-record", "already-known", "note-not-found"}
 WHERE = re.compile(r"front matter|file|[a-z_]+|(?:attendees|people_mentioned|tags|items)\[\d+\]|[A-Z]\d+|line \d+|"
                    + "|".join(s.name for s in meeting_record.SECTIONS))
 #: Words of the made-up meeting's files, never to be printed or logged.
@@ -447,6 +447,22 @@ def test_a_follow_ups_background_is_optional_and_read_as_one_line():
 
 
 # ---- the proposals' warnings ----
+def test_a_note_is_the_owners_line_found_in_the_notes_word_for_word_or_dropped_with_a_warning():
+    """Decision 1512: found with case, spacing and a list's marks aside; not found, too long or holding an address, it's
+    dropped and the item is as good without it."""
+    notes = NOTES + "\n- [ ] Ask  Priya\n  about the rating\n1. See \\\\server\\records\\pump\n" + "x" * 400
+    good = {"Tom: work order history for the pump, by Thursday": "", "- tom:  work order\nHISTORY for the pump": "tom: work order HISTORY for the pump",
+            "Ask Priya about the rating": "", "[ ] Ask Priya": "Ask Priya", "work order history": ""}
+    for value, kept in good.items():
+        p = changed(item(0, note=value), notes=notes)
+        assert p.warnings == [] and p.problems == [] and p.offered()[0].note == (kept or value), value
+    for value in ("Tom: pull the work order history", "x" * 301, "See \\\\server\\records\\pump", "- "):
+        p = changed(item(0, note=value), notes=notes)
+        assert [(f.kind, f.where) for f in p.warnings] == [("note-not-found", "A1")] and p.problems == [] and p.offered()[0].note == "", value
+    assert changed(item(0, note=None), notes=notes).warnings == [] and changed(item(9, note="")).warnings == []
+    assert found(changed(item(0, note=7), notes=notes)) == [("bad-field", "items[0]")]
+
+
 def test_an_owner_or_person_people_hasnt_got_once_is_a_warning_and_offered():
     report = changed(item(0, owner="Sam"))
     assert warned(report) == [("owner-not-in-people", "A1")] and len(report.offered()) == 14
@@ -527,9 +543,12 @@ def test_the_reconcile_agents_examples_pass_the_checks():
     found_blind = record(front + "## Abstract\n\nThe pump tripped. [T001]\n" + body, **AGENT_CTX)
     assert found_blind.problems == [] and len(found_blind.record.items) == 15
     (data,) = _blocks(meeting_agents.RECONCILE, "json")
-    p = proposals(data, report.record.ids(), **AGENT_CTX)
+    notes = "Actions:\n- Tom: work order history, by Thurs\n- V-110 repack at next outage"
+    p = proposals(data, report.record.ids(), notes=notes, **AGENT_CTX)
     assert p.problems == [] and p.warnings == [] and len(p.offered()) == p.count() == 5
     assert p.offered()[0].background.startswith("The pump has tripped twice") and p.offered()[1].background == ""  # 1380
+    assert [x.note for x in p.offered()] == ["Tom: work order history, by Thurs", "", "V-110 repack at next outage", "",
+                                             "V-110 repack at next outage"]  # 1512
     assert f"`{meeting_record.RECORD_FORMAT}`" in meeting_agents.RECONCILE
     assert f'"format": "{meeting_record.PROPOSALS_FORMAT}"' in meeting_agents.RECONCILE
 

@@ -107,8 +107,11 @@ MAX_CITED, MAX_CITED_BACKGROUND = 3, 5
 COMMON_FIELDS = ("kind", "id", "text", "source", "cites")
 KIND_FIELDS = {"follow-up": ("owner", "due", "explicit", "notes_backed", "task"), "decision": ("label",),
                "question": ("person",), "spelling": ("term", "term_kind", "also_written", "heard_as")}
-#: The fields a kind may have and needn't (release 5.289, decision 1380: a follow-up's background).
-OPTIONAL_FIELDS = {"follow-up": ("background",)}
+#: The fields a kind may have and needn't (release 5.289, decision 1380: a follow-up's background; release 5.314, decision
+#: 1512: on any kind, ``note``, the owner's line in the notes that backs it, word for word).
+OPTIONAL_FIELDS = {"follow-up": ("background", "note"), "decision": ("note",), "question": ("note",), "spelling": ("note",)}
+#: The most characters a ``note`` may have (decision 1512).
+MAX_NOTE = 300
 LETTERS = {"follow-up": "A", "decision": "D", "question": "Q", "spelling": "V"}
 SOURCES = ("both", "transcript only", "notes only", "conflict")
 EXPLICIT = ("stated", "implied")
@@ -132,6 +135,7 @@ MANY_BACKGROUND, MANY_CITATIONS = "many-background", "many-citations"  # release
 # The proposals' warnings:
 OWNER_NOT_IN_PEOPLE, PERSON_NOT_IN_PEOPLE, UNKNOWN_TASK = "owner-not-in-people", "person-not-in-people", "unknown-task"
 NOT_IN_RECORD, ALREADY_KNOWN = "not-in-record", "already-known"
+NOTE_NOT_FOUND = "note-not-found"
 
 #: Where a finding about the front matter as a whole is, and about the proposals file's own fields.
 FRONT, FILE = "front matter", meeting_check.FILE
@@ -170,7 +174,7 @@ class Context:
     when there's no pack), whether the run has notes, the transcript's turns as numbered and as cleaned (either may be
     empty; the clean ones when the owner's confirmation is of this transcript), People, the tag list's glossary labels
     and aliases (folded, with a tag-shaped one's letters and digits too), whether a tag pattern finds a word, the pack's
-    vocabulary (each row's term and Also written, folded, and its Heard as) and the open tasks' IDs."""
+    vocabulary (each row's term and Also written, folded, and its Heard as), the open tasks' IDs, and the notes' words."""
 
     meeting: str
     tier: str | None = None
@@ -184,6 +188,7 @@ class Context:
     heard: set[str] = field(default_factory=set)
     open_tasks: set[str] = field(default_factory=set)
     transcript: str | None = None
+    notes: str = ""  # the meeting's notes page as the pack has it, where a proposal's ``note`` is looked for (5.314)
 
     @property
     def has_transcript(self) -> bool:
@@ -242,6 +247,7 @@ def context(conn: sqlite3.Connection, data_root: Path, settings: Settings, meeti
 
     model = model if model is not None else Model(conn)
     t = model.tasks.get(meeting_id)
+    page = model.pages.get(meeting_id, "")
     if t is None or t.discarded:
         raise meeting_pack.PackError(f"There's no task {meeting_id}.")
     doc = meeting_pack.run_transcript(model, data_root, meeting_id, transcript)
@@ -259,11 +265,12 @@ def context(conn: sqlite3.Connection, data_root: Path, settings: Settings, meeti
     rows = meeting_pack.vocabulary_rows(model, conn, vocabulary.read(data_root))
     return Context(
         meeting=meeting_id, tier=_pack_tier(data_root, meeting_id),
-        has_notes=meeting_pack.has_words(model.pages.get(meeting_id, "")), numbered=numbered, cleaned=cleaned,
+        has_notes=meeting_pack.has_words(page), numbered=numbered, cleaned=cleaned,
         people=model.people, glossary=glossary_spellings(tagged.read_labels(conn)),
         pattern_finds=pattern_finder(tagged_masks.patterns_of(settings.tagged_patterns), settings.tagged_never),
         known=meeting_check.known_spellings(rows), heard={fold(h) for r in rows for h in r.heard_as if h.strip()},
-        open_tasks={x.id for x in model.tasks.values() if not x.discarded and x.state != "Closed"}, transcript=name)
+        open_tasks={x.id for x in model.tasks.values() if not x.discarded and x.state != "Closed"}, transcript=name,
+        notes=meeting_pack.notes_text(page)[0])
 
 
 # ---- reading the files ----
@@ -655,6 +662,7 @@ class Proposal:
     owner_id: str | None = None
     person_id: str | None = None
     background: str = ""
+    note: str = ""  # the owner's line in the notes, found there word for word, else "" (release 5.314, decision 1512)
 
 
 @dataclass
@@ -700,6 +708,10 @@ def _people_names(people: Mapping[str, Person]) -> dict[str, str]:
     return {name: next(iter(ids)) for name, ids in seen.items() if len(ids) == 1}
 
 
+#: What a line of the notes may start with that a quote of it may leave out: a list's marks, a tick's box, a heading's.
+_MARKS = re.compile(r"^(?:(?:[-*•]|\d+[.)]|#{1,6})\s+)?(?:\[[ xX]\]\s+)?")
+
+
 class _ProposalsCheck:
     def __init__(self, ctx: Context, record_ids: set[str] | None) -> None:
         self.ctx = ctx
@@ -707,6 +719,7 @@ class _ProposalsCheck:
         self.report = ProposalsReport()
         self.turns = {t.id.upper() for t in ctx.numbered}
         self.people_names = _people_names(ctx.people)
+        self._notes: str | None = None
 
     def problem(self, kind: str, where: str) -> None:
         self.report.problems.append(Finding(kind, where))
@@ -793,8 +806,29 @@ class _ProposalsCheck:
             self.problem(ADDRESS, where)
         p.ok = len(self.report.problems) == found
         if p.ok:
+            self.note(p, raw.get("note"), where)
             self.warnings(p, where)
         return p
+
+    def note(self, p: Proposal, value: str | None, where: str) -> None:
+        """The owner's line that backs an item (release 5.314, decision 1512): kept only when the meeting's notes have it,
+        word for word, case, spacing and a list's marks aside. One they haven't got, that's too long, or that holds an
+        address, is dropped with a warning: the item is as good without it."""
+        words = " ".join((value or "").split())
+        if not words:
+            return
+        found = fold(_MARKS.sub("", words))
+        if any(x.isalnum() for x in found) and len(words) <= MAX_NOTE and not agent_pack.ADDRESS.search(words) and found in self.notes_lines():
+            p.note = _MARKS.sub("", words)
+        else:
+            self.warning(NOTE_NOT_FOUND, where)
+
+    def notes_lines(self) -> str:
+        """The notes' lines as a ``note`` is looked for in them, each folded and without its list's marks: a note lies in
+        the notes' own order, across a line's end too."""
+        if self._notes is None:
+            self._notes = " ".join(x for line in self.ctx.notes.split("\n") if (x := fold(_MARKS.sub("", line.strip()))))
+        return self._notes
 
     def cites(self, cites: list[str], where: str) -> None:
         if not cites:
@@ -857,7 +891,7 @@ def _typed(key: str, value: Any) -> bool:
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     if key == "notes_backed":
         return isinstance(value, bool)
-    if key in ("owner", "due", "task", "background"):
+    if key in ("owner", "due", "task", "background", "note"):
         return value is None or isinstance(value, str)
     return isinstance(value, str)
 

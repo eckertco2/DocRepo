@@ -1,14 +1,15 @@
-"""Motion (release 5.195, the redesign's decision 870): four small animations, each under 150 ms.
+"""Motion (release 5.195, the redesign's decision 870): small animations, each under 150 ms.
 
 - **A popup rising in:** a popup or a floating window (the palette, the task pickers, a popover, Quick edit, a confirmation)
   fades in as it rises the last few pixels to where it was put. Menus aren't touched: Windows animates them itself.
 - **The toast sliding** up into place (``ui/toast.py``).
 - **A tick drawing:** a checklist line's tick on a notes page wipes in as it's ticked, and a switch's knob (``Toggle``) slides.
 - **The drop targets appearing:** the groups a dragged Today row can go to fade in (``DropGroups``).
+- **The meeting workspace's columns widening** (release 5.314, decision 1521): the one opened grows as the others narrow.
 
 An animation changes how something arrives, never where it ends or when it can be used: a popup has the keyboard the
 moment it shows, a drop target takes a drop before it has faded in, and every value is the one the code set when the
-animation ends or is stopped. One switch for all four, **off until DocRepo starts** (``app.run`` calls ``start``), so the
+animation ends or is stopped. One switch for them all, **off until DocRepo starts** (``app.run`` calls ``start``), so the
 tests and the review harness, which build windows without starting DocRepo, see none; and off when Windows' "Animation
 effects" are off. No animation runs on a hidden widget, and each is the child of the widget it moves, so it goes with it.
 """
@@ -25,6 +26,7 @@ POPUP_MS = 120      # a popup rising in
 TOAST_MS = 140      # the toast sliding up
 TICK_MS = 110       # a tick drawing, a switch's knob sliding
 DROP_MS = 120       # the drop targets appearing
+COLUMN_MS = 140     # the meeting workspace's columns widening and narrowing
 POPUP_RISE = 6      # how far below its place a popup starts, in px
 TOAST_RISE = 12     # how far below its place the toast starts, in px
 EASING = QEasingCurve.Type.OutCubic  # quick to start, settling into place

@@ -624,7 +624,7 @@ def test_settle_waits_after_keep_and_says_how_many_and_when_the_record_was_kept(
     keep(w)
     step = w.step()
     assert (step.kind, step.usable, step.title) == ("settle", True, "14 proposals from this meeting")
-    assert settle_step(w).line == "From its meeting record, kept today. Follow-ups your notes back start accepted."
+    assert settle_step(w).line == "From its meeting record, kept today. Follow-ups your notes back start approved."
     assert settle_step(w, date(2026, 12, 17)).line.startswith("From its meeting record, kept Tue 15 Dec. ")
     assert meeting_steps.STEPS[-1] is meeting_steps.settle_step
 

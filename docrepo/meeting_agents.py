@@ -475,7 +475,10 @@ or `spelling`); `id`, its letter by kind (A, D, Q, V) and a number, its record i
 - a decision: `label`, `decided` or `agreed`;
 - a question: `person`, who it's for, a People ID or a name;
 - a spelling: `term`, `term_kind` (`person`, `tag`, `term` or `acronym`), and `also_written` and `heard_as`, lists, not
-  both empty.
+  both empty;
+- **any item that cites `N`** also has `note`: the owner's own line in `notes.md` that backs it, copied word for word
+  (at most 300 characters; the part that matters when the line is longer), never reworded, tidied or joined from two
+  places. DocRepo looks for it in the notes and drops one it can't find. An item that doesn't cite `N` has none.
 
 ```json
 {
@@ -484,14 +487,17 @@ or `spelling`); `id`, its letter by kind (A, D, Q, V) and a number, its record i
   "items": [
     {"kind": "follow-up", "id": "A1", "text": "Pull the pump's work order history", "source": "both", "cites": ["T010", "T011", "N"],
      "owner": "P003", "due": "2026-12-17", "explicit": "stated", "notes_backed": true, "task": null,
+     "note": "Tom: work order history, by Thurs",
      "background": "The pump has tripped twice since its seal was changed [T010], and its history may show why [T011]."},
     {"kind": "follow-up", "id": "A2", "text": "Run the pipe rating calculation at the new temperature and share it", "source": "transcript only",
      "cites": ["T031", "T032"], "owner": "P002", "due": null, "explicit": "stated", "notes_backed": false, "task": null},
-    {"kind": "decision", "id": "D1", "text": "Replace the packing at the next outage", "source": "both", "cites": ["T028", "N"], "label": "agreed"},
+    {"kind": "decision", "id": "D1", "text": "Replace the packing at the next outage", "source": "both", "cites": ["T028", "N"], "label": "agreed",
+     "note": "V-110 repack at next outage"},
     {"kind": "question", "id": "Q1", "text": "Do you know the pipe's rating at the new temperature?", "source": "transcript only",
      "cites": ["T033"], "person": "P004"},
     {"kind": "spelling", "id": "V1", "text": "V-110 is also written V110, and was heard as vee one ten", "source": "both", "cites": ["T008", "N"],
-     "term": "V-110", "term_kind": "tag", "also_written": ["V110"], "heard_as": ["vee one ten"]}
+     "term": "V-110", "term_kind": "tag", "also_written": ["V110"], "heard_as": ["vee one ten"],
+     "note": "V-110 repack at next outage"}
   ]
 }
 ```

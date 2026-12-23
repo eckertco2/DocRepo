@@ -5,10 +5,10 @@ file's digest as they're made; Settle makes every accepted row at once through D
 file in ``Imports`` and marks the meeting's kept record reviewed; its Undo takes back the tasks, decisions and agenda
 items it made, and the spellings stay.
 
-Nothing here runs from a command: H's Settle proposals window is the only way to it (decision 1251), so nothing is made
-from an LLM's file without the owner's settle. The proposals' words reach only what an accepted row makes (a follow-up
-task and its item capture, a decision's capture, an agenda item's note, a person's or a tag's aliases, a vocabulary
-row), with any ``@``, ``#`` or ``**`` in them made inert; they're never acted on as instructions. No Qt.
+Nothing here runs from a command: the meeting workspace is the only way to it (decision 1251; H's Settle proposals
+window until release 5.314), so nothing is made from an LLM's file without the owner's settle. The proposals' words reach
+only what an accepted row makes (a follow-up task and its item capture, a decision's capture, an agenda item's note, a
+person's or a tag's aliases, a vocabulary row), with any ``@``, ``#`` or ``**`` in them made inert; they're never acted on as instructions. No Qt.
 
 Since release 5.289 (stage H's part 1, the design workspace's ``docs/mods/meeting-settle-plan.md``; decisions 1380 to
 1400, AM1 to AM21) a follow-up may carry its **background** (why it was asked, decision 1380) and the owner's edit of it
@@ -18,7 +18,7 @@ block, written once at Settle and never again (``from_meeting``, 1394); and the 
 (``docrepo-meeting-settled-2``, the first format still read) records each merge (1392).
 
 Since release 5.299 (the design workspace's ``docs/mods/meeting-emails-plan.md``, section 7, PO7, decision 1480) the owner
-may **add a follow-up** of their own in the Settle window: a row they type (its words, owner, due and Under), kept in
+may **add a follow-up** of their own in the workspace: a row they type (its words, owner, due and Under), kept in
 ``app_state`` beside the choices (``load_added``, ``save_added``), accepted like the others, made by Settle as any accepted
 follow-up is, its From the meeting block with no turns cited, and kept in the settled file as the owner's (``"added":
 "owner"``, no citations), so it reaches Pack out (``docrepo.meeting_email``).
@@ -28,6 +28,14 @@ Since release 5.313 (the design workspace's ``docs/mods/meeting-workspace-build-
 again with the decisions' own, and once more when its files are written, so ``load_settled`` gives it back after DocRepo
 has closed, or stopped partway. It's refused, nothing taken back, once a task it made has had work since
 (``undo_blocked``): each is compared with what Settle left on it, never with what it made.
+
+Since release 5.314 (the same plan's section 6, decisions 1510, 1519 and 1520) the **meeting workspace** is the way here, not
+the Settle proposals window. A row starts approved when the owner's notes have it and left out when only the transcript has
+(``_starts``). ``settle`` takes ``parents``, tasks to make that others go under (``Parent``), made top down in the same
+transaction before any row; a choice's Under may name one, or ``TOP``, no parent at all; a merge may take in the owner's own
+follow-ups; and a choice's ``notes``, when the owner edited them, stand in the From the meeting block in place of its Why and
+its checklist. The settled file is ``docrepo-meeting-settled-3``, with its ``parents``; all three formats are read. The Undo
+discards the tasks, then the parents from the bottom up, and gives the workspace's blocks back (``WORKSPACE_KEY``).
 """
 from __future__ import annotations
 
@@ -58,9 +66,9 @@ from docrepo.sort_apply import _inert, _listed, _n, day_words
 log = logging.getLogger(__name__)
 
 #: The settled file's format (decision 1257); since release 5.289 the second, which records the merges (decision 1392).
-#: Both are read, so a meeting settled before stays settled.
-FORMAT_1, FORMAT = "docrepo-meeting-settled-1", "docrepo-meeting-settled-2"
-FORMATS = (FORMAT_1, FORMAT)
+#: Since release 5.314 the third, which records the parents made. All are read, so a meeting settled before stays settled.
+FORMAT_1, FORMAT_2, FORMAT = "docrepo-meeting-settled-1", "docrepo-meeting-settled-2", "docrepo-meeting-settled-3"
+FORMATS = (FORMAT_1, FORMAT_2, FORMAT)
 #: ``app_state``'s keys: the owner's choices on a proposals file, and a settle of it undone, each by the file's digest.
 CHOICES_KEY = "meeting-proposals:"
 UNDONE_KEY = "meeting-proposals-undone:"
@@ -75,12 +83,17 @@ ADDED_KEY = "meeting-proposals-added:"
 #: format first. Only this format is read: another, or one that can't be read, means no Undo is offered.
 UNDO_KEY = "meeting-settle-undo:"
 UNDO_FORMAT = "docrepo-settle-undo-1"
+#: What the meeting workspace keeps on a proposals file (release 5.314, ``docrepo.meeting_groups``), under its digest: taken
+#: out by the settle, which keeps it for its Undo to put back.
+WORKSPACE_KEY = "meeting-workspace:"
+#: A choice's Under for a task with no parent (release 5.314): "" is the meeting's home task.
+TOP = "top"
 #: An owner's row's source, and how the settled file marks it (PO7): ``"added": "owner"``.
 OWNER = "owner"
 #: What the settled file's name says after the meeting's ID: ``Imports\<date time> T000123 proposals settled.json``.
 SETTLED = "proposals settled"
 #: Where an agenda item Settle puts on comes from, as its history says.
-VIA = "Settle proposals"
+VIA = "Meeting workspace"
 #: What Settle's Undo discards with.
 UNDONE_REASON = "Settled from a meeting record, undone"
 #: A spelling's kinds (decision 1243).
@@ -93,6 +106,9 @@ MERGED = "merged"
 CAUTION = ("conflict", "transcript only", "notes only", "both")
 _MERGE_ID = re.compile(r"M\d{1,4}")
 _ADDED_ID = re.compile(r"O\d{1,4}")
+_PARENT_ID = re.compile(r"N\d{1,4}")
+#: An edited note's line: its indent, its list's mark or tick box, its words.
+_NOTE_LINE = re.compile(r"^( *)(- \[[ xX]\] |- |\d+\. )?(.*)$")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 #: How many steps a merged task's Asked line names, in words to nine (call H9).
 _COUNTS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
@@ -104,7 +120,9 @@ class Choice:
     their edits, each None when unchanged: the row's words; a follow-up's ``owner`` (a People ID, or "" for no one),
     ``due`` (ISO, or "" for none), ``people`` (People IDs, for its notes), ``more_info`` and ``task`` (where it goes; ""
     for the meeting's home task); a question's ``person``; a spelling's ``term``, ``term_kind``, ``also_written`` and
-    ``heard_as``; since release 5.289 a follow-up's ``background`` (decision 1382)."""
+    ``heard_as``; since release 5.289 a follow-up's ``background`` (decision 1382); since release 5.314 its ``notes``, the
+    From the meeting block's own words in place of its Why and its checklist (decision 1520). ``task`` may name a parent to
+    make ("N1") or ``TOP``."""
 
     id: str
     accepted: bool | None = None
@@ -121,6 +139,7 @@ class Choice:
     also_written: list[str] | None = None
     heard_as: list[str] | None = None
     background: str | None = None
+    notes: str | None = None
 
     def changes(self) -> dict[str, Any]:
         """The owner's edits, as the settled file keeps them."""
@@ -129,7 +148,7 @@ class Choice:
 
 
 #: A choice's fields by kind of value, to read one back from ``app_state``.
-_TEXTS = ("reason", "text", "owner", "due", "more_info", "task", "person", "term", "term_kind", "background")
+_TEXTS = ("reason", "text", "owner", "due", "more_info", "task", "person", "term", "term_kind", "background", "notes")
 _LISTS = ("people", "also_written", "heard_as")
 
 
@@ -152,12 +171,24 @@ class Merge:
 
 
 @dataclass
+class Parent:
+    """A task to make that others go under (release 5.314, decision 1519): ``id`` ("N1", "N2"), its name, and what it goes
+    ``under``: a task's ID, another parent's, or "" for the top level."""
+
+    id: str
+    name: str
+    under: str = ""
+
+
+@dataclass
 class Settled:
     """What a settle made, for its Undo: the tasks and their item captures, the decisions' captures, the agenda items,
     how many spellings were added (they stay), the notes pages a decision changed (before, after), the record marked
     reviewed and its description before and after, and the choices, which go back in ``app_state``. Since release 5.313
     when it was settled (``at``, a stored time), and what it left on each task it made (``left``: its fields, the task it's
-    under and its notes page's digest), which the Undo compares with what's there now (``undo_blocked``)."""
+    under and its notes page's digest), which the Undo compares with what's there now (``undo_blocked``). Since release 5.314
+    the ``parents`` made, each its own ID and its task's, top down, and ``blocks``, what the meeting workspace had kept, as
+    it was kept, for the Undo to give back; a record from before has neither."""
 
     meeting: str
     digest: str
@@ -175,6 +206,8 @@ class Settled:
     added: list[Choice] = field(default_factory=list)
     at: str = ""
     left: dict[str, dict[str, Any]] = field(default_factory=dict)
+    parents: list[tuple[str, str]] = field(default_factory=list)
+    blocks: str = ""
 
 
 @dataclass
@@ -195,29 +228,28 @@ class _Row:
     also_written: list[str] = field(default_factory=list)
     heard_as: list[str] = field(default_factory=list)
     background: str = ""
+    notes: list[str] | None = None  # the owner's own words for the block, a line each (release 5.314)
     said: list[str] = field(default_factory=list)  # every turn it, its lines and its background cite, N last (1394)
     lines: list[str] = field(default_factory=list)  # a merge's rows' words, in order (1393)
     merge: Merge | None = None
 
 
 # ---- the choices ----
-def _starts(p: Proposal) -> bool | None:
-    """A row's choice when it's first offered (MP12, MP13): a notes-backed follow-up accepted, any other not yet; a
-    decision, question or spelling from both sources or the notes only accepted, the rest not yet; a row whose sources
-    conflict not yet; a question for no one in People not yet, since it can't be made until someone is picked."""
-    if p.source == "conflict":
-        return None
+def _starts(p: Proposal) -> bool:
+    """Whether a row starts approved (release 5.314, decision 1510; ``None``, not yet, is no longer one of them): a follow-up
+    in the owner's notes, one at odds with the transcript too; a decision, question or spelling from both or the notes.
+    Any other is left out, as is a question for no one in People, which can't be made until someone is picked."""
     if p.kind == "follow-up":
-        return True if p.notes_backed else None
+        return p.notes_backed or "N" in p.cites
     if p.kind == "question" and not p.person_id:
-        return None
-    return True if p.source in ("both", "notes only") else None
+        return False
+    return p.source in ("both", "notes only")
 
 
 def starting(report: ProposalsReport, mode: str) -> dict[str, Choice]:
-    """Every offered row's first choice, by its ID; with a transcript only (``meeting_pack.TRANSCRIPT_ONLY``), every
-    row not yet."""
-    return {p.id: Choice(p.id, None if mode == TRANSCRIPT_ONLY else _starts(p)) for p in report.offered()}
+    """Every offered row's first choice, by its ID; with a transcript only (``meeting_pack.TRANSCRIPT_ONLY``), every row
+    left out."""
+    return {p.id: Choice(p.id, mode != TRANSCRIPT_ONLY and _starts(p)) for p in report.offered()}
 
 
 def digest(text: str) -> str:
@@ -403,8 +435,9 @@ def _open(m: Model, task_id: str | None) -> bool:
     return t is not None and not t.discarded and t.state != "Closed"
 
 
-def _row(m: Model, meeting_id: str, p: Proposal, c: Choice) -> tuple[_Row, list[str]]:
-    """An accepted row's values, the owner's edits over the proposal's, and what's wrong with them."""
+def _row(m: Model, meeting_id: str, p: Proposal, c: Choice, making: Collection[str] = ()) -> tuple[_Row, list[str]]:
+    """An accepted row's values, the owner's edits over the proposal's, and what's wrong with them. ``making`` is the
+    parents this settle makes, by their IDs: one of them is as good to go under as an open task (release 5.314)."""
     r, wrong = _Row(p, c, words=_one(p.text if c.text is None else c.text)), []
     if p.kind == "follow-up":
         r.owner = p.owner_id if c.owner is None else (c.owner or None)
@@ -416,7 +449,8 @@ def _row(m: Model, meeting_id: str, p: Proposal, c: Choice) -> tuple[_Row, list[
         if c.task is None:
             r.under = p.task if _open(m, p.task) else save.follow_up_home(m, meeting_id) or ""
         else:
-            r.under = c.task or save.follow_up_home(m, meeting_id) or ""
+            r.under = "" if c.task == TOP else c.task or save.follow_up_home(m, meeting_id) or ""
+        r.notes = _note_lines(c.notes)
         if not r.words:
             wrong.append(f"{p.id} needs its words.")
         if r.owner and r.owner not in m.people:
@@ -424,7 +458,7 @@ def _row(m: Model, meeting_id: str, p: Proposal, c: Choice) -> tuple[_Row, list[
         if r.due and not _is_date(r.due):  # as the check reads one: date.fromisoformat takes 20261218, create_task doesn't
             wrong.append(f"{p.id}'s Due {r.due} isn't a date.")
         wrong += [f"{p.id} names {x}, who isn't in People." for x in r.people if x not in m.people]
-        if not _open(m, r.under):
+        if c.task != TOP and r.under not in making and not _open(m, r.under):
             wrong.append(f"{p.id} can't go under {r.under or 'no task'}: it isn't an open task.")
     elif p.kind in ("decision", "question"):
         if not r.words:
@@ -445,6 +479,18 @@ def _row(m: Model, meeting_id: str, p: Proposal, c: Choice) -> tuple[_Row, list[
         if not r.also_written and not r.heard_as:
             wrong.append(f"{p.id} has nothing written or heard to add.")
     return r, wrong
+
+
+def _note_lines(notes: str | None) -> list[str] | None:
+    """Notes the owner edited, a line each, blank ones at the ends left off; None when they weren't edited."""
+    if notes is None:
+        return None
+    lines = [x.rstrip().replace("\t", "  ") for x in notes.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[0].strip():
+        del lines[0]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
 
 
 def cites_of(text: str) -> tuple[str, list[str]]:
@@ -485,14 +531,15 @@ def _count_words(n: int) -> str:
     return _COUNTS.get(n, f"{n:,}")
 
 
-def _merged(m: Model, meeting_id: str, g: Merge, by_id: Mapping[str, Proposal]) -> tuple[_Row, list[str]]:
+def _merged(m: Model, meeting_id: str, g: Merge, by_id: Mapping[str, Proposal],
+            making: Collection[str] = ()) -> tuple[_Row, list[str]]:
     """A merge's row as it will be made (decisions 1386 to 1389, 1393, 1399): each of its rows as it was before (its
     choice in ``g.before``), the first giving the words, owner, due and Under, then the merge's own edits over them; its
     people every row's, its background theirs joined (``background_words``), its more info theirs; its lines the rows'
     words in order; its cites and Said in every row's. A first row's Under that isn't an open task is wrong with the
     merge, in that row's own words, as it is with the row alone, unless the merge's own Under stands for it (after a
     separate review: it went to the home task unsaid). Its words, owner and Due are checked as the merge's own."""
-    made = [_row(m, meeting_id, by_id[x], g.before.get(x) or Choice(x)) for x in g.rows]
+    made = [_row(m, meeting_id, by_id[x], g.before.get(x) or Choice(x), making) for x in g.rows]
     firsts = [r for r, _ in made]
     head, ps = firsts[0], [by_id[x] for x in g.rows]
     under = f"{g.rows[0]} can't go under "
@@ -500,7 +547,10 @@ def _merged(m: Model, meeting_id: str, g: Merge, by_id: Mapping[str, Proposal]) 
     stand = replace(ps[0], id=g.id, text=head.words, source=_cautious(p.source for p in ps),
                     cites=list(dict.fromkeys(x for p in ps for x in p.cites)), owner_id=head.owner, due=head.due,
                     task=head.under or None, background=background_words(f.background for f in firsts))
-    r, wrong = _row(m, meeting_id, stand, g.choice)
+    r, wrong = _row(m, meeting_id, stand, g.choice, making)
+    if g.choice.task is None:  # the first row's own: a parent to make, or none, isn't an open task ``_row`` would keep
+        r.under = head.under
+        wrong = [w for w in wrong if not w.startswith(f"{g.id} can't go under ")]
     wrong = inherited + wrong
     if g.choice.people is None:
         r.people = list(dict.fromkeys(x for f in firsts for x in f.people))
@@ -518,19 +568,31 @@ def from_meeting(title: str, meeting_id: str, capture_id: str, at: datetime, r: 
     link to the meeting with its item capture as its key ("From the meeting · 2026-12-10 Pump trip debrief · settled Tue
     15 Dec", and "· 3 follow-ups in one" for a merge); Asked, its words; Why, its background without its citations, when
     it has one; Said in, every turn it, its lines and its background cite, then Notes; and a merge's rows' words as a
-    checklist. Every word made inert, then escaped as markup, so the page reads it as words."""
+    checklist. Every word made inert, then escaped as markup, so the page reads it as words. Notes the owner edited (release
+    5.314, decision 1520) stand in place of Why and the checklist, their lists, ticks and indents kept."""
     head = f"From the meeting · {title} · settled {day_words(at.date())}" + (f" · {len(r.lines)} follow-ups in one" if r.lines else "")
     asked = r.words.rstrip()
-    if r.lines:
+    if r.lines and r.notes is None:
         steps = f"the {_count_words(len(r.lines))} steps below."
         asked = f"{asked} In {steps}" if asked.endswith(("?", "!")) else f"{asked.rstrip('.')}, in {steps}"
     elif asked and not asked.endswith((".", "?", "!")):
         asked += "."
     said = " ".join("Notes" if x == "N" else x for x in r.said)
-    words = [f"Asked: {asked}", *([f"Why: {why}"] if (why := cites_of(r.background)[0]) else []), *([f"Said in: {said}"] if said else [])]
+    why = cites_of(r.background)[0] if r.notes is None else ""
+    words = [f"Asked: {asked}", *([f"Why: {why}"] if why else []), *([f"Said in: {said}"] if said else [])]
     return [notes_page.lead_line(_inert(head), meeting_id, capture_id),
             *(notes_page.text_line(markup.escape(_inert(x))) for x in words),
-            *(notes_page.text_line("- [ ] " + markup.escape_inline(_inert(x))) for x in r.lines)]
+            *([_note_markup(x) for x in r.notes] if r.notes is not None
+              else [notes_page.text_line("- [ ] " + markup.escape_inline(_inert(x))) for x in r.lines])]
+
+
+def _note_markup(line: str) -> str:
+    """A line of the owner's edited notes as the page keeps it: its indent and its list's mark as they are, its words inert
+    and escaped."""
+    indent, mark, words = _NOTE_LINE.match(line).groups()  # type: ignore[union-attr] - it matches any line
+    if mark:
+        return notes_page.text_line(indent + mark + markup.escape_inline(_inert(words)))
+    return notes_page.text_line(indent + markup.escape(_inert(words)))
 
 
 def _source_line(title: str, meeting_id: str, at: datetime, cites: Iterable[str]) -> str:
@@ -689,7 +751,7 @@ def _raw_items(text: str, report: ProposalsReport) -> list[Any]:
 
 def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str, report: ProposalsReport,
            text: str, choices: Mapping[str, Choice], at: datetime, merges: Sequence[Merge] = (),
-           known: Collection[str] | None = None, added: Sequence[Choice] = ()) -> edits.Outcome:
+           known: Collection[str] | None = None, added: Sequence[Choice] = (), parents: Sequence[Parent] = ()) -> edits.Outcome:
     """Settle a meeting's proposals (decisions 1252 to 1257). Every check first, naming the rows (``edits.EditError``,
     nothing made): a choice on every offered row, an accepted follow-up with its words, People for its owner and people,
     a date for its Due and an open task to go under; an accepted question with someone in People; an accepted spelling
@@ -713,7 +775,12 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     Since release 5.299 (PO7, decision 1480) ``added`` are the owner's own follow-ups (``O1``, ``O2``), each with its
     choice: an accepted one is made after the file's rows, as any accepted follow-up is (checked by ``_row``: its words,
     People for its owner, a date for its Due, an open task to go under), and each is kept in the settled file with
-    ``"added": "owner"`` and no citations."""
+    ``"added": "owner"`` and no citations.
+
+    Since release 5.314 (decisions 1519 and 1520) ``parents`` are tasks to make that the follow-ups go under: those an
+    accepted row's Under reaches are made first, top down, in the same transaction, with nothing on them but their names,
+    and every row naming one goes under its task; one nothing reaches isn't made. Each is checked before anything is: its
+    name, an open task or another of them to go under, and no loop. A merge may take in the owner's own follow-ups too."""
     if report.stopped or report.proposals is None:
         raise edits.EditError("The proposals can't be used, so nothing was made.")
     if report.proposals.meeting.upper() != meeting_id.upper():
@@ -727,6 +794,8 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
         raise edits.EditError("These proposals are settled already, so nothing was made.")
     offered = report.offered()
     by_id = {p.id: p for p in offered}
+    for c in added:
+        by_id.setdefault(c.id, added_proposal(c))
     taken: dict[str, str] = {}  # each row taken into a merge, and its merge's ID
     bad: list[str] = []
     for g in merges:
@@ -745,34 +814,42 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             else:
                 taken[x] = g.id
     for c in added:
-        if not is_added(c.id) or c.id in by_id or sum(1 for x in added if x.id == c.id) > 1:
+        if not is_added(c.id) or sum(1 for x in added if x.id == c.id) > 1:
             bad.append(f"{c.id or 'A follow-up you added'} isn't an added row's own ID.")
+    bad += [f"{x.id or 'A parent task'} isn't a parent's own ID." for x in parents
+            if not _PARENT_ID.fullmatch(x.id) or sum(1 for y in parents if y.id == x.id) > 1]
     if bad:
         raise edits.EditError(" ".join(bad) + " Nothing was made.")
     undecided = [p.id for p in offered if p.id not in taken and (p.id not in choices or choices[p.id].accepted is None)]
     undecided += [g.id for g in merges if g.choice.accepted is None]
-    undecided += [c.id for c in added if c.accepted is None]
+    undecided += [c.id for c in added if c.id not in taken and c.accepted is None]
     if undecided:
         raise edits.EditError(f"{_n(len(undecided), 'row')} {'has' if len(undecided) == 1 else 'have'} no choice yet: "
                               f"{', '.join(undecided)}.")
     rows: list[_Row] = []
     wrong: list[str] = []
     heads = {g.rows[0]: g for g in merges}
+    making = {x.id: x for x in parents}
     for p in offered:
         if p.id in taken:  # made once, as its merge, where the merge's first row is
             g = heads.get(p.id)
             if g is not None and g.choice.accepted:
-                r, w = _merged(before, meeting_id, g, by_id)
+                r, w = _merged(before, meeting_id, g, by_id, making)
                 rows.append(r)
                 wrong += w
             continue
         if choices[p.id].accepted:
-            r, w = _row(before, meeting_id, p, choices[p.id])
+            r, w = _row(before, meeting_id, p, choices[p.id], making)
             rows.append(r)
             wrong += w
     for c in added:  # the owner's own, after the file's rows (PO7)
-        if c.accepted:
-            r, w = _row(before, meeting_id, added_proposal(c), c)
+        g = heads.get(c.id)
+        if g is not None and g.choice.accepted:  # one task from several, its first the owner's own (release 5.314)
+            r, w = _merged(before, meeting_id, g, by_id, making)
+            rows.append(r)
+            wrong += w
+        elif c.id not in taken and c.accepted:
+            r, w = _row(before, meeting_id, added_proposal(c), c, making)
             rows.append(r)
             wrong += w
     if known is not None:  # an edited background's citations (release 5.290): the check read only the agent's
@@ -783,6 +860,8 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     holders = transcripts.holders(before, meeting_id)
     if not holders and any(r.p.kind == "follow-up" for r in rows):
         wrong.append(f"{meeting_id} has no notes and no transcript to file its follow-ups from.")
+    used, w = _parents_in_use(before, making, [r.under for r in rows if r.p.kind == "follow-up"])
+    wrong += w
     if wrong:
         raise edits.EditError(" ".join(wrong))
 
@@ -798,11 +877,22 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     # docs.db first, as one change that writes no file, so a failure in it leaves nothing behind (a file can't be rolled
     # back with it); the settle marked in app_state there, so it isn't offered again whatever a file does after
     with transaction(conn):
+        blocks = get_state(conn, WORKSPACE_KEY + key)
+        done.blocks = blocks or ""
+        parent_of: dict[str, str] = {}  # each parent made, by its own ID, top down, before any row (release 5.314)
+        under_of: dict[str, str] = {}  # and the task each is under
+        for x in used:
+            up = parent_of.get(x.under, x.under)
+            parent_of[x.id] = tasks.create_task(conn, settings, title=_inert(_one(x.name)), at=at, created_by=VIA,
+                                                parents=[up] if up else [])
+            under_of[parent_of[x.id]] = up
+            done.parents.append((x.id, parent_of[x.id]))
         for r in rows:
+            r.under = parent_of.get(r.under, r.under)
             if r.p.kind == "follow-up":
                 cid = next_id(conn, "C")
                 title = _inert(r.words)
-                task_id = tasks.create_task(conn, settings, title=title, at=at, created_by=cid, parents=[r.under], due=r.due,
+                task_id = tasks.create_task(conn, settings, title=title, at=at, created_by=cid, parents=[r.under] if r.under else [], due=r.due,
                                             assignees=[r.owner] if r.owner else ())
                 captures.add_capture(conn, capture_id=cid, saved=stamp(at), source="typed", types=["new_task"], title=title,
                                      task=meeting_id, created_task=task_id, from_notes=holders[0].id, item="task")
@@ -829,11 +919,11 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
             conn.execute("UPDATE documents SET description = ? WHERE id = ?", (reviewed, target.id))
             done.description, done.reviewed = target.description, reviewed
             search.index_items(conn, data_root, documents=[target.id])
-        conn.execute("DELETE FROM app_state WHERE key IN (?, ?, ?, ?)", (CHOICES_KEY + key, UNDONE_KEY + key, MERGES_KEY + key,
-                                                                          ADDED_KEY + key))
+        conn.execute("DELETE FROM app_state WHERE key IN (?, ?, ?, ?, ?)", (CHOICES_KEY + key, UNDONE_KEY + key, MERGES_KEY + key,
+                                                                             ADDED_KEY + key, WORKSPACE_KEY + key))
         set_state(conn, SETTLED_KEY + key, stamp(at))
         search.index_pages(conn, [t for t, _ in done.follow_ups])
-        done.left = _left(conn, {t: made_row["under"] for made_row in made.values() if (t := made_row.get("task"))})
+        done.left = _left(conn, under_of | {t: made_row["under"] for made_row in made.values() if (t := made_row.get("task"))})
         done.spellings = sum(1 for r in rows if r.p.kind == "spelling" and _placed(made[r.p.id]))  # the aliases, so far
         _keep_settled(conn, done)  # with the mark, so a settle that stops from here on can still be undone (1507)
     # then what writes files, each on its own: one that can't be written is a problem said, and what's made stays made
@@ -901,13 +991,20 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
         file_rows.append(row)
     for c in added:  # the owner's own (PO7): what they typed, no citations
         typed = {"text": _one(c.text), "owner": c.owner or None, "due": c.due or None, "task": c.task or None}
-        file_rows.append({"id": c.id, "kind": "follow-up", "added": OWNER, "item": typed,
-                          "choice": ACCEPTED if c.accepted else REJECTED, "reason": c.reason, "changes": {},
-                          "made": made.get(c.id, {}) if c.accepted else {}})
+        row = {"id": c.id, "kind": "follow-up", "added": OWNER, "item": typed}
+        if c.id in taken:
+            was = named[taken[c.id]].before.get(c.id) or c
+            row.update(choice=MERGED, into=taken[c.id], before={"choice": ACCEPTED, "reason": was.reason, "changes": was.changes()})
+        else:
+            row.update(choice=ACCEPTED if c.accepted else REJECTED, reason=c.reason,
+                       changes={"notes": c.notes} if c.notes is not None else {},
+                       made=made.get(c.id, {}) if c.accepted else {})
+        file_rows.append(row)
     file_merges = [{"id": g.id, "rows": g.rows, "choice": ACCEPTED if g.choice.accepted else REJECTED, "reason": g.choice.reason,
                     "changes": g.choice.changes(), "made": made.get(g.id, {}) if g.choice.accepted else {}} for g in merges]
     settled_file = {"format": FORMAT, "meeting": meeting_id, "digest": key, "settled": stamp(at), "record": done.record,
-                    "rows": file_rows, "merges": file_merges}
+                    "rows": file_rows, "merges": file_merges,
+                    "parents": [{"id": x.id, "name": _one(x.name), "under": x.under, "made": {"task": parent_of[x.id]}} for x in used]}
     try:  # last, holding what each row made
         done.file = tree_files.save_record(fs, data_root, tree_files.IMPORTS, json.dumps(settled_file, ensure_ascii=False, indent=2),
                                            f"{meeting_id} {SETTLED}", at).name
@@ -915,20 +1012,46 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
         out.problems.append(f"The settled file couldn't be kept in Imports ({type(e).__name__}); the proposals are settled "
                             "all the same, and aren't offered again.")
     _keep_settled(conn, done)  # whole now: its spellings and its settled file with it (1507)
-    touched = [meeting_id, *(t for t, _ in done.follow_ups), *(r.under for r in rows if r.p.kind == "follow-up")]
+    touched = [meeting_id, *(t for t, _ in done.follow_ups), *(t for _, t in done.parents), *(x for x in under_of.values() if x),
+               *(r.under for r in rows if r.p.kind == "follow-up" and r.under)]
     edits.hand_back(out, edits.write_touched_pages(conn, data_root, fs, at, out.problems, list(dict.fromkeys(touched)), before))
     rejected = (sum(1 for p in offered if p.id not in taken and choices[p.id].accepted is False)
-                + sum(1 for g in merges if g.choice.accepted is False) + sum(1 for c in added if c.accepted is False))
-    said = _listed([_n(len(done.follow_ups), "follow-up") if done.follow_ups else "",
+                + sum(1 for g in merges if g.choice.accepted is False) + sum(1 for c in added if c.accepted is False and c.id not in taken))
+    said = _listed([_n(len(done.parents), "parent task") if done.parents else "",
+                    _n(len(done.follow_ups), "follow-up") if done.follow_ups else "",
                     _n(len(done.decisions), "decision") if done.decisions else "",
                     _n(len(done.agenda), "agenda item") if done.agenda else ""])
     spelt = _n(done.spellings, "spelling") if done.spellings else ""
     out.message = (f"Made {said}, and added {spelt}." if said and spelt else f"Made {said}." if said
-                   else f"Added {spelt}." if spelt else "Made nothing.") + (f" Rejected {rejected:,}." if rejected else "")
+                   else f"Added {spelt}." if spelt else "Made nothing.") + (f" Left out {rejected:,}." if rejected else "")
     out.undo = done
     log.info("proposals for %s settled: %d follow-ups, %d decisions, %d agenda items, %d spellings, %d rejected",
              meeting_id, len(done.follow_ups), len(done.decisions), len(done.agenda), done.spellings, rejected)
     return out
+
+
+def _parents_in_use(m: Model, making: Mapping[str, Parent], under: Iterable[str]) -> tuple[list[Parent], list[str]]:
+    """The parents the rows' Unders reach, top down (release 5.314, decision 1519), and what's wrong with them: no name, a
+    loop, or something to go under that's neither an open task nor another of them. One nothing reaches is left alone."""
+    out: dict[str, Parent] = {}
+    wrong: list[str] = []
+    for start in under:
+        chain: list[Parent] = []
+        here = start
+        while here in making and here not in out:
+            if any(x.id == here for x in chain):
+                wrong.append(f"{_one(making[here].name) or here} would be under itself.")
+                break
+            chain.append(making[here])
+            here = making[here].under
+        for x in reversed(chain):
+            out[x.id] = x
+    for x in out.values():
+        if not _one(x.name):
+            wrong.append(f"{x.id}, a parent task to make, needs a name.")
+        if x.under and x.under not in making and not _open(m, x.under):
+            wrong.append(f"{_one(x.name) or x.id} can't go under {x.under}: it isn't an open task.")
+    return list(out.values()), list(dict.fromkeys(wrong))
 
 
 def _decisions_at_once(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str,
@@ -1021,11 +1144,11 @@ def _retire_ask(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settled: 
 
 
 def _discard_made(conn: sqlite3.Connection, data_root: Path, settings: Settings, settled: Settled, at: datetime,
-                  problems: list[str]) -> tuple[int, int]:
+                  problems: list[str]) -> tuple[int, int, int]:
     """Undo's discards (release 5.308, decision 1491, F6): the decisions' captures, then each follow-up task, the newest first, and its
-    item capture once the task is gone, each as ``edits.discard_capture`` and ``edits.discard_task`` discard one (their
+    item capture once the task is gone, then the parents made for them from the bottom up (release 5.314), each as ``edits.discard_capture`` and ``edits.discard_task`` discard one (their
     checks, their words for what can't be, their records), in one transaction over one read of docs.db and its Stories,
-    rather than a whole read each (two for every follow-up). How many decisions and follow-ups were taken back; what
+    rather than a whole read each (two for every follow-up). How many decisions, follow-ups and parents were taken back; what
     couldn't be is a problem said. The pages are left to the caller's one write."""
     reason = " ".join(UNDONE_REASON.split()) or edits.DISCARD_REASON
     model, stories = edits.stories_for(conn, data_root, at)
@@ -1045,11 +1168,12 @@ def _discard_made(conn: sqlite3.Connection, data_root: Path, settings: Settings,
         log.info("capture %s discarded", cid)
         return True
 
-    decisions = follow_ups = 0
+    decisions = follow_ups = parents = 0
     with transaction(conn):
         for cid in settled.decisions:
             decisions += capture(cid)
-        for task_id, cid in reversed(settled.follow_ups):
+        gone: list[tuple[str, str | None]] = [*reversed(settled.follow_ups), *((t, None) for _, t in reversed(settled.parents))]
+        for task_id, cid in gone:
             t = model.tasks.get(task_id)
             try:
                 if t is None:
@@ -1064,16 +1188,17 @@ def _discard_made(conn: sqlite3.Connection, data_root: Path, settings: Settings,
                 for a in model.agendas_on(task_id):
                     agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=edits.BROWSE)
                 tasks.set_discarded(conn, settings, task_id, reason, at=at, via=edits.BROWSE)
-                follow_ups += 1
+                follow_ups += cid is not None
+                parents += cid is None
                 log.info("task %s discarded", task_id)
             except (edits.EditError, tasks.TaskError) as e:  # discarded since
                 problems.append(str(e))
-            if tasks.get_task(conn, task_id).discarded:  # its item capture only once the task is gone, so a live task keeps its block
+            if cid is not None and tasks.get_task(conn, task_id).discarded:  # its item capture only once the task is gone, so a live task keeps its block
                 capture(cid)
     if removed_from:
         changed = list(dict.fromkeys(removed_from))
         search.index_pages(conn, changed, edits.model_after(model, conn, pages={x: notes_page.get(conn, x) for x in changed}, at=at))
-    return decisions, follow_ups
+    return decisions, follow_ups, parents
 
 
 # ---- what a settle made, kept for its Undo (release 5.313, decisions 1507 and 1508) ----
@@ -1110,13 +1235,14 @@ def _left(conn: sqlite3.Connection, under: Mapping[str, str]) -> dict[str, dict[
     """What Settle left on each task it made, by its ID and the task it's under, read back from docs.db in the settle's
     transaction, so nothing of Settle's own counts as the owner's."""
     made = load_tasks(conn, list(under)) if under else {}
-    return {t: {"fields": _fields_of(made[t]), "under": [up], "page": _page_digest(notes_page.get(conn, t))}
+    return {t: {"fields": _fields_of(made[t]), "under": [up] if up else [], "page": _page_digest(notes_page.get(conn, t))}
             for t, up in under.items()}
 
 
 def _keep_settled(conn: sqlite3.Connection, settled: Settled) -> None:
-    """Keep what a settle made, for its Undo, in the transaction open now or one of its own. A key 5.314 or a later
-    release adds is one more here, and one more read in ``load_settled`` with what stands when it's missing."""
+    """Keep what a settle made, for its Undo, in the transaction open now or one of its own. A key a later release adds (as
+    5.314 did ``parents`` and ``blocks``) is one more here, and one more read in ``_settled_of`` with what stands when it's
+    missing."""
     data: dict[str, Any] = {"format": UNDO_FORMAT}
     data |= {f.name: getattr(settled, f.name) for f in fields(settled)}
     data["choices"] = [asdict(c) for c in settled.choices]
@@ -1156,14 +1282,17 @@ def _settled_of(data: Any, digest_: str) -> Settled:
     pages = {t: texts(x) for t, x in pages.items()}
     need(all(len(x) == 2 for x in pages.values()))
     need(all(isinstance(x, dict) and isinstance(x.get("fields"), dict) and isinstance(x.get("page"), str)
-             and texts(x.get("under")) for x in left.values()) and {t for t, _ in follow_ups} <= set(left))
+             and texts(x.get("under")) is not None for x in left.values()) and {t for t, _ in follow_ups} <= set(left))
+    parents = [texts(x) for x in rows(data.get("parents", []))]  # neither they nor the blocks before release 5.314
+    need(all(len(x) == 2 for x in parents) and {t for _, t in parents} <= set(left))
+    blocks = data["blocks"] if isinstance(data.get("blocks"), str) else ""  # only what the workspace gets back
     choices, added = ([_choice_of(x) for x in rows(data.get(name))] for name in ("choices", "added"))
     merges = [_merge_of(x) for x in rows(data.get("merges"))]
     need(None not in choices and None not in added and None not in merges)
     return Settled(data["meeting"], digest_, [c for c in choices if c], data["file"], [(t, c) for t, c in follow_ups],
                    texts(data.get("decisions")), list(agenda_items), data["spellings"], {t: (a, b) for t, (a, b) in pages.items()},
                    data["record"], data["description"], data["reviewed"], [g for g in merges if g], [c for c in added if c],
-                   data["at"], left)
+                   data["at"], left, [(n, t) for n, t in parents], blocks)
 
 
 def load_settled(conn: sqlite3.Connection, digest_: str, data_root: Path | None = None) -> Settled | None:
@@ -1199,12 +1328,13 @@ def live_tasks(conn: sqlite3.Connection, data_root: Path, model: Model, meeting_
                kept: Sequence[Settled] | None = None) -> list[str]:
     """The tasks made from the meeting's proposals that are still there: by its settles not undone, from their settled files
     (the ones before release 5.313 too) and the records kept for the Undo (``kept_settles``)."""
-    out = [t for s in (kept_settles(conn, data_root, meeting_id) if kept is None else kept) for t, _ in s.follow_ups]
+    settles = kept_settles(conn, data_root, meeting_id) if kept is None else kept
+    out = [t for s in settles for t in (*(t for _, t in s.parents), *(t for t, _ in s.follow_ups))]
     for _, data in settled_records(data_root):
         if (str(data.get("meeting", "")).upper() != meeting_id.upper()
                 or get_state(conn, UNDONE_KEY + data["digest"]) is not None):
             continue
-        for part in ("rows", "merges"):
+        for part in ("parents", "rows", "merges"):
             for row in data[part] if isinstance(data.get(part), list) else []:
                 made = row.get("made") if isinstance(row, dict) else None
                 if isinstance(made, dict) and isinstance(made.get("task"), str):
@@ -1219,19 +1349,21 @@ def refused_words(blocked: Sequence[str]) -> str:
 
 
 def made_words(settled: Settled) -> str:
-    """What a settle made, counted: "8 follow-ups, 2 decisions and 1 agenda item"; "" for nothing."""
+    """What a settle made, counted: "2 parent tasks, 8 follow-ups, 2 decisions and 1 agenda item"; "" for nothing."""
     return _listed([_n(len(x), word) if x else "" for x, word in (
-        (settled.follow_ups, "follow-up"), (settled.decisions, "decision"), (settled.agenda, "agenda item"))])
+        (settled.parents, "parent task"), (settled.follow_ups, "follow-up"), (settled.decisions, "decision"), (settled.agenda, "agenda item"))])
 
 
 def undo_blocked(conn: sqlite3.Connection, model: Model, settled: Settled) -> list[str]:
     """Why a settle can't be undone now (decision 1508): a sentence for each task it made that has had work since, naming
     it and what happened, in the order made; none when it can be. Undo discards the tasks, so any work on one, or anything
-    hung on it, stops the whole Undo. A task discarded since doesn't: there's nothing of it left to take back."""
+    hung on it, stops the whole Undo. A task discarded since doesn't: there's nothing of it left to take back. A parent made
+    with them (release 5.314) is one of them, and its own follow-ups under it don't stop it: another task there does."""
     emails = {m.task for m in model.t_mails}
     waiting = {w.task for w in model.waits}
     out = []
-    for task_id, cid in settled.follow_ups:
+    ours = {t for t, _ in settled.follow_ups} | {t for _, t in settled.parents}
+    for task_id, cid in [*settled.follow_ups, *((t, None) for _, t in settled.parents)]:
         t = model.tasks.get(task_id)
         if t is None or t.discarded:
             continue
@@ -1255,8 +1387,8 @@ def undo_blocked(conn: sqlite3.Connection, model: Model, settled: Settled) -> li
             why.append("a file was saved to it")
         if model.key_dates_of(task_id):
             why.append("a date was added to it")
-        if any(k in model.tasks and not model.tasks[k].discarded for k in model.children_of(task_id)):
-            why.append("it has subtasks")
+        if any(k in model.tasks and not model.tasks[k].discarded and k not in ours for k in model.children_of(task_id)):
+            why.append("it has subtasks" if cid is not None else "another task was put under it")
         if model.open_items_for(task_id):
             why.append("its agenda has open items")
         if why:
@@ -1296,7 +1428,7 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
             else:
                 out.problems.append(f"{task_id}'s notes page changed since, so its decision lines stay on it.")
         search.index_pages(conn, back)
-        decisions, follow_ups = _discard_made(conn, data_root, settings, settled, at, out.problems)
+        decisions, follow_ups, parents = _discard_made(conn, data_root, settings, settled, at, out.problems)
         for item in settled.agenda:
             try:
                 agenda.close_item(conn, item, how="Removed", closed=stamp(at), closed_by=VIA)
@@ -1313,10 +1445,13 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
             save_merges(conn, settled.digest, settled.merges)
         if settled.added:  # release 5.299 (PO7): and the follow-ups the owner added
             save_added(conn, settled.digest, settled.added)
+        if settled.blocks:  # release 5.314: and the workspace's blocks and parents to make, as they were
+            set_state(conn, WORKSPACE_KEY + settled.digest, settled.blocks)
         conn.execute("DELETE FROM app_state WHERE key IN (?, ?)", (SETTLED_KEY + settled.digest, UNDO_KEY + settled.digest))
         set_state(conn, UNDONE_KEY + settled.digest, stamp(at))
     # the pages the undo can reach, against the Model from before it (release 5.308, decision 1491, F4), not every page
-    touched = [settled.meeting, *(t for t, _ in settled.follow_ups)]
+    made_tasks = [*(t for t, _ in settled.follow_ups), *(t for _, t in settled.parents)]
+    touched = [settled.meeting, *made_tasks, *(x for t in made_tasks for x in settled.left.get(t, {}).get("under", ()))]
     for cid in [*settled.decisions, *(c for _, c in settled.follow_ups)]:
         if cid in m.captures:
             touched += m.capture_tasks(m.captures[cid])
@@ -1325,7 +1460,7 @@ def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
             touched += [x for x in (a.subject, a.target) if x]
     edits.hand_back(out, edits.write_touched_pages(conn, data_root, fs, at, out.problems, list(dict.fromkeys(touched)), m))
     _retire_ask(conn, data_root, fs, settled, at, out.problems)
-    said = _listed([_n(follow_ups, "follow-up") if follow_ups else "", _n(decisions, "decision") if decisions else "",
+    said = _listed([_n(parents, "parent task") if parents else "", _n(follow_ups, "follow-up") if follow_ups else "", _n(decisions, "decision") if decisions else "",
                     _n(items, "agenda item") if items else ""])
     out.message = f"Undid the settle: {said} taken back." if said else "Undid the settle: nothing was made to take back."
     if settled.spellings == 1:

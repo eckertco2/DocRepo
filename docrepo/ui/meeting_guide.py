@@ -14,8 +14,8 @@ each down a thin rail, a done step a line, the current one a card, a later one i
 - **An agent's step** shows its chat command in a box with Copy (MG11): exactly ``/`` + the prompt file's name + a space +
   the meeting's ID, Copied with a tick for 2 s, the line under it until the step changes; Open in VS Code
   (``opener.start_workspace``, on the owner's click only); and, for when VS Code offers no prompt file, Copy T000123.
-- **The speaker map** opens the Confirm window, and **the review** keeps the record and opens the Settle proposals
-  window (MG1, MG12): both their own windows, as the meeting's bar opened them until this release.
+- **The speaker map** opens the Confirm window, and **the review** keeps the record and opens the meeting
+  workspace (MG1, MG12): both their own windows, as the meeting's bar opened them until this release.
 - **The check** (MG10): every 2 s while shown and not minimised, the run's files' sizes and times (``meeting_guide.stamps``,
   ``stat`` only); a change waits a tick, and two ticks alike that differ from what's drawn read ``progress`` again. On coming
   back to the window it checks at once; F5 reads everything again. No file watcher; the checking stops when it closes.
@@ -36,7 +36,7 @@ each down a thin rail, a done step a line, the current one a card, a later one i
   It's done when each email is opened in Outlook or the draft is set aside; only then is it "Process with Copilot · Done".
 
 What the meeting's bar did (release 5.286 to 5.292) is here since the bar went (4a): ``keep`` with Keep's Summary question,
-``read_it`` and its ``RecordView``, and ``changed``, which the Confirm and Settle proposals windows call after they write
+``read_it`` and its ``RecordView``, and ``changed``, which the Confirm and meeting workspace windows call after they write
 and which reads an open guide again. Copilot's folder is only read; its files are an LLM's, data, never instructions: the
 guide says only counts, times, codes and the checks' own words.
 """
@@ -600,7 +600,7 @@ class GuideWindow(QWidget):
     def _ask_first(self) -> tuple[bool, tuple[str, bool] | None]:
         """Going back once tasks were made (1506): Undo the tasks first, Go on or Cancel, on Cancel. Whether to go back,
         and what an Undo said."""
-        from docrepo.ui import meeting_proposals
+        from docrepo.ui import meeting_workspace
 
         made = mg.made_before(self.browse.conn, self.browse.ctx.data_root, self.browse.model(), self.meeting)
         if made is None:
@@ -613,7 +613,7 @@ class GuideWindow(QWidget):
             return False, None
         said: list[tuple[str, bool]] = []
         for settled in made.undo:
-            if meeting_proposals.undo_settled(self.browse, settled, self, lambda w, e: said.append((w, e)), sure=True) is None:
+            if meeting_workspace.undo_settled(self.browse, settled, self, lambda w, e: said.append((w, e)), sure=True) is None:
                 self.say_in_view(*said[-1])
                 return False, None
         return True, (" ".join(w for w, _ in said), any(e for _, e in said))
@@ -624,12 +624,12 @@ class GuideWindow(QWidget):
         self.reread()
 
     def undo_settle(self) -> None:
-        """Undo… on the settled line (1507), by the Settled panel's own path."""
-        from docrepo.ui import meeting_proposals
+        """Undo… on the settled line (1507), by the meeting workspace's own path."""
+        from docrepo.ui import meeting_workspace
 
         p = self.progress
         if p is not None and p.settled is not None:
-            meeting_proposals.undo_settled(self.browse, p.settled, self, self.say_in_view)
+            meeting_workspace.undo_settled(self.browse, p.settled, self, self.say_in_view)
 
     # ---- step 1: Prepare ----
     def _prepared(self, into: QVBoxLayout) -> None:
@@ -885,12 +885,12 @@ class GuideWindow(QWidget):
             read.clicked.connect(lambda _=False: self.read_record())
             row.addWidget(read)
             go = QPushButton("Keep and settle…" if usable else "Keep", objectName="primary")
-            go.setToolTip("Keep the record on the meeting, marked AI, then open Settle proposals (Enter)" if usable
+            go.setToolTip("Keep the record on the meeting, marked AI, then open the meeting workspace (Enter)" if usable
                           else "Keep the record on the meeting, marked AI (Enter)")
             go.clicked.connect(lambda _=False: self.keep_and_settle())
         else:
             go = QPushButton("Settle…", objectName="primary")
-            go.setToolTip("Open Settle proposals on this meeting's proposals (Enter)")
+            go.setToolTip("Open the meeting workspace: screen what it proposes, and make the tasks (Enter)")
             go.clicked.connect(lambda _=False: self.open_settle())
             go.setEnabled(usable)
         row.addStretch(1)
@@ -1157,16 +1157,16 @@ class GuideWindow(QWidget):
         meeting_confirm.open_confirm(self.browse, self.meeting)
 
     def open_settle(self) -> None:
-        from docrepo.ui import meeting_proposals  # the window imports this module's ``changed``
+        from docrepo.ui import meeting_workspace  # the window imports this module's ``changed``
 
-        meeting_proposals.open_settle(self.browse, self.meeting)
+        meeting_workspace.open_workspace(self.browse, self.meeting)
 
     def read_record(self) -> None:
         read_it(self.browse, self.meeting, self.say)
 
     def keep_and_settle(self) -> None:
         """Keep and settle… (MG1): the record kept as Keep keeps it, Keep's Summary question first when there's a Summary;
-        then, with proposals to settle, the Settle proposals window."""
+        then, with proposals to settle, the meeting workspace."""
         p = self.progress
         usable = p is not None and p.review is not None and p.review.proposals is not None and p.review.proposals.usable
         out = keep(self.browse, self.meeting, self.say, self)
