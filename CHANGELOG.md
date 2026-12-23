@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.315 | 2026-12-23 | The meeting workspace's Execute (the design workspace's `docs/mods/meeting-workspace-build-plan.md`, section 7, decisions 1523 to 1533; drawn on its clickable mock). Once a meeting's tasks are made, drag one into **Execute**, or click it, and it's a **card**: an email to someone, or a document for the task. Its prompt is written for you and yours to change, and you tick what Copilot may read: the task's notes always, the whole transcript, the meeting record, and the task above's latest update, files and emails, one by one, or **Let Copilot search it**, in a chat of its own. **Add the meeting summary** makes a card for the summary, with four things to include. **Draft with Copilot** puts one command on the clipboard for up to six cards. Each draft comes back on its own card, with what it says it used: **Open in Outlook** and Log progress as before, or **Save to the task**, which makes a Word document. Process with Copilot's step 7 is one line now, "3 of 5 done", with **Open the workspace** and **Done with this meeting**; the form that asked for drafts, and going through them in turn, are gone. Drafts asked for before can still be read. DocRepo can't stop Copilot reading more than a card names: it checks what comes back, stops a draft to anyone it didn't offer, and sends nothing. No schema change (37), no new setting or package. |
+
 ## Second train of 2026-12-23
 
 @@TRAIN2@@

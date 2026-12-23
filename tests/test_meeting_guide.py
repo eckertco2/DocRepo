@@ -132,9 +132,9 @@ def test_a_run_from_nothing_to_settled(w):
     assert p.current.kind == mg.PACK_OUT and not p.finished
     done = p.step(mg.REVIEW).done
     assert re.fullmatch(r"Settled today, 09:00: .+ made(, \d+ spellings? added)?\. The record is marked reviewed\.", done)
-    meeting_email.set_aside_unwritten(w.conn, w.meeting, p.pack_out.settled.name, WHEN)  # no email this time
+    meeting_email.set_aside_unwritten(w.conn, w.meeting, p.board.path.name, WHEN)  # no email this time
     p = progress(w)
-    assert p.finished and p.step(mg.PACK_OUT).done == "Set aside today, 09:00: no summary email this time."
+    assert p.finished and p.step(mg.PACK_OUT).done == "Nothing is left to send."
 
     # A later run's record, beside the proposals settled before it: the review waits on Keep again, never Done (after a
     # separate review of 5.297), and Keep alone, as those proposals are settled.

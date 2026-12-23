@@ -677,9 +677,10 @@ def test_the_readme_says_how_the_owner_checks_and_confirms(env):
     assert "meeting's bar" not in flat
     assert "until the Confirm window comes" not in flat and "from a later release" not in flat
     assert "Steps 1 to 5 are ready; the email agent comes with a later release." not in flat  # release 5.299: step 6 is ready
-    assert (f"6. Pack out: the owner asks for the summary email in DocRepo, at Pack out in Process with Copilot, which writes "
-            f"`email.md` (what to draft), `record.md` (the record kept) and `settled.md` (what was settled) here. "
-            f"**meeting-email** (`/meeting-email {m}` in a new chat) reads them") in flat
+    assert ("6. Pack out: the owner asks for the summary email, and for an email or a document for each task they pick, in the "
+            "meeting's workspace in DocRepo, in Execute, which writes `email.md` (what to draft)") in flat
+    assert f"**meeting-email** (`/meeting-email {m}` in a new chat) reads `email.md` and the run files it lists" in flat
+    assert f"has a chat of its own: `/meeting-email {m} <task ID>`." in flat  # release 5.315 (decision 1528)
     assert "Steps 1 to 3 are skipped when the meeting has no transcript." in flat
 
 

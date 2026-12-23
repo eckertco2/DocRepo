@@ -1,15 +1,15 @@
-"""Requests from a meeting's follow-ups and Pack out's pass, without Qt (release 5.300; the design workspace's
-``docs/mods/meeting-emails-plan.md``, RQ1 to RQ13 and PO1 to PO6): the follow-ups a settle made, the ask's Requests part
-and what it gathers (the turns cited, quoted from the transcript as confirmed; three conversations, each cut to 1,500
-characters; the project's latest update), the request's check (a good one passes; ``not-offered`` for anyone but the
-task's owner and the attendees; the rest of its codes), six at a time and each draft judged against its own run, the pass
-from the summary through each request to logged, read back from the database, and Draft the request…'s task. The made-up
-debrief on the sample root; Outlook isn't reached and nothing is sent."""
+"""A meeting's follow-ups and the emails drafted from them, without Qt (release 5.300; the design workspace's
+``docs/mods/meeting-emails-plan.md``, RQ1 to RQ13): the follow-ups a settle made, the check of a request's file (a good one
+passes; ``not-offered`` for anyone but the task's owner and the attendees; the rest of its codes), a draft for no ask of
+DocRepo's waited past, opened then logged as it's read back from the database, the T-mail a request was opened as, and the
+meeting that made a task. Asked for from the meeting workspace's cards since release 5.315, whose own tests are
+``test_meeting_runs.py``'s. The made-up debrief on the sample root; Outlook isn't reached and nothing is sent."""
 from __future__ import annotations
 
 import json
 import os
 import types
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -19,7 +19,7 @@ import test_meeting_guide as g
 import test_meeting_steps as steps
 from test_meeting_steps import MEETING, WHEN
 
-from docrepo import conversations, meeting_email, progress, request_pass, tree_files
+from docrepo import conversations, meeting_email, meeting_runs, progress, request_pass
 from docrepo.dates import stamp
 from docrepo import meeting_guide as mg
 from docrepo.model import Model
@@ -39,10 +39,6 @@ def task_of(w, data: dict, row: str) -> str:
     return next(f.task for f in request_pass.follow_ups(w.model(), data, None) if row in f.rows)
 
 
-def summary(w) -> meeting_email.Part:
-    return meeting_email.starting_part(w.model(), w.meeting, w.settings.me)
-
-
 def request_text(w, task: str, asked: str, change=None, source: str = REQUEST) -> str:
     data = json.loads(source.replace(MEETING, w.meeting).replace("T000460", task))
     data["asked"] = asked
@@ -59,8 +55,20 @@ def drop_request(w, task: str, text: str, after: int = 60) -> Path:
     return path
 
 
-def the_pass(w) -> request_pass.Pass:
-    return request_pass.read(w.conn, w.root, w.settings, w.model(), w.meeting)
+def asked(w, *tasks: str, at=ASKED) -> list[str]:
+    """Each task moved into Execute as a card and asked for: the run each was asked in."""
+    for t in tasks:
+        meeting_runs.bring_in(w.conn, w.model(), the_board(w), t, at)
+    meeting_runs.ask(w.conn, w.root, w.fs, w.model(), the_board(w), at)
+    return [meeting_email.load_ask(w.conn, w.meeting).round_of(t).digest for t in tasks]
+
+
+def the_board(w) -> meeting_runs.Board:
+    return meeting_runs.read(w.conn, w.root, w.settings, w.model(), w.meeting)
+
+
+def request_of(w, task: str) -> request_pass.Request:
+    return the_board(w).standing(task).request
 
 
 # ---- the follow-ups (PO1) ----
@@ -75,43 +83,6 @@ def test_the_follow_ups_are_the_tasks_the_settle_made_with_their_owners_and_your
     assert w.model().tasks[a1.task].title == a1.title
 
 
-def test_ask_with_requests_quotes_each_follow_up_with_its_block_turns_and_background(w, monkeypatch):
-    data = settled(w)
-    a1, a9 = task_of(w, data, "A1"), task_of(w, data, "A9")
-    project = next(t.id for t in w.model().tasks.values() if not t.discarded and t.id not in (w.meeting, a1, a9))
-    monkeypatch.setattr(Model, "project_of", lambda self, task_id: project)
-    real_model = Model.__init__
-
-    def with_status(self, *args, **kwargs):
-        real_model(self, *args, **kwargs)
-        if project in self.tasks:
-            self.tasks[project].current_status = "On track: the outage is booked. " + "x" * 2000
-
-    monkeypatch.setattr(Model, "__init__", with_status)
-    newest = types.SimpleNamespace(sent="2026-12-09 08:00:00", saved="", sender="Mike Ortiz")
-    convs = [types.SimpleNamespace(subject=f"Outage scope {i}", newest=newest) for i in range(4)]
-    monkeypatch.setattr(request_pass.email_conversations, "for_tasks", lambda model, ids: convs)
-    monkeypatch.setattr(request_pass.email_conversations, "newest_words", lambda model, cv, content_of: "y" * 2000)
-    asked = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [summary(w)], ASKED, [a1, a9])
-    assert asked.ticked == [a1, a9] and [r.tasks for r in asked.rounds] == [[a1, a9]] and asked.rounds[0].digest == asked.digest
-    text = (te.pack(w) / meeting_email.ASK_FILE).read_text(encoding="utf-8")
-    assert text.startswith(meeting_email.agent_pack.DATA_LINE)
-    assert "the summary email and 2 requests from its follow-ups" in text and "## Requests" in text
-    quoted = json.loads(text.split("### Quoted from DocRepo")[1].split("```json\n")[1].split("\n```")[0])
-    first = quoted[0]
-    assert first["task"] == a1 and first["owner"] == {"id": "P003", "name": "Tom Becker"}
-    assert "Asked:" in first["from_the_meeting"] and "Said in:" in first["from_the_meeting"]
-    turns = first["background"]["turns"]
-    assert [t["turn"] for t in turns][:2] == ["T010", "T011"] and all(t["words"] for t in turns)
-    assert first["background"]["transcript"] == "as the owner confirmed it"
-    emails = first["background"]["emails"]
-    assert len(emails) == request_pass.MAX_CONVERSATIONS and all(len(e["words"]) == 1501 for e in emails)  # 1,500 and "…"
-    update = first["background"]["project"]["latest_update"]
-    assert update.startswith("On track: the outage is booked.") and len(update) == 1501
-    assert set(first["offered"]) == {"P002", "P003", "P005"}  # the owner and the attendees People has
-    assert f'"asked": "{asked.digest}"' in text and f"`{a1}-email.json`" in text
-
-
 def test_a_follow_ups_block_gone_from_its_page_is_quoted_from_the_settled_words(w):
     data = settled(w)
     a1 = task_of(w, data, "A1")
@@ -120,12 +91,6 @@ def test_a_follow_ups_block_gone_from_its_page_is_quoted_from_the_settled_words(
     assert request_pass.block_text(page, f.capture).startswith("Asked:")
     assert request_pass.block_text("Some other notes", f.capture) == ""
     assert request_pass.cited_turns("", f) == ["T010", "T011"]  # N left out
-
-
-def test_requests_only_for_open_follow_ups_this_settle_made(w):
-    settled(w)
-    with pytest.raises(meeting_email.AskError, match="isn't an open follow-up"):
-        meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [summary(w)], ASKED, [w.meeting])
 
 
 # ---- the check (RQ3, PO4) ----
@@ -199,11 +164,11 @@ def test_a_draft_naming_an_ask_docrepo_didnt_make_is_waited_past(w):
     never read as the request, never usable."""
     data = settled(w)
     a1 = task_of(w, data, "A1")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
+    asked(w, a1)
     drop_request(w, a1, request_text(w, a1, "000000000000"))
-    r = the_pass(w).requests[0]
+    r = request_of(w, a1)
     assert r.state == request_pass.WAITING and r.report is None and r.email() is None and r.problem == request_pass.STALE_WORDS
-    assert g.progress(w).current.line == request_pass.STALE_WORDS
+    assert the_board(w).states() == [meeting_runs.WAITING]
 
 
 def test_the_agents_line_is_made_inert_and_makes_no_agenda_item_or_today(w):
@@ -240,13 +205,12 @@ def test_odd_field_types_are_a_stop_code_and_the_guide_still_reads(w, change):
     """After a separate review of 5.300: whatever type the agent wrote, the check stops with a code and never raises."""
     data = settled(w)
     a1 = task_of(w, data, "A1")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
-    digest = meeting_email.load_ask(w.conn, w.meeting).rounds[0].digest
+    [digest] = asked(w, a1)
     drop_request(w, a1, request_text(w, a1, digest, change))
-    r = the_pass(w).requests[0]
+    r = request_of(w, a1)
     assert r.state == request_pass.STOPPED and r.report.problems
     assert {f.kind for f in r.report.problems} <= {meeting_email.BAD_FIELD, meeting_email.MISSING_FIELD}
-    assert g.progress(w).current.title == "Request 1 of 1 can't be used"
+    assert the_board(w).states() == [meeting_runs.STOPPED] and g.progress(w).current.kind == mg.PACK_OUT
 
 
 def test_the_from_the_meeting_block_is_cut_and_its_turns_read_whole(w, monkeypatch):
@@ -254,164 +218,77 @@ def test_the_from_the_meeting_block_is_cut_and_its_turns_read_whole(w, monkeypat
     a1 = task_of(w, data, "A1")
     long_block = "Asked: the pump's history\n" + "z" * 3000 + "\nSaid in: T012"
     monkeypatch.setattr(request_pass, "block_text", lambda page, capture: long_block)
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
-    text = (te.pack(w) / meeting_email.ASK_FILE).read_text(encoding="utf-8")
-    quoted = json.loads(text.split("### Quoted from DocRepo")[1].split("```json\n")[1].split("\n```")[0])
-    block = quoted[0]["from_the_meeting"]
+    asked(w, a1)
+    text = meeting_email.run_path(w.root, w.meeting, a1).read_text(encoding="utf-8")
+    quoted = json.loads(text.split("## Quoted from DocRepo")[1].split("```json\n")[1].split("\n```")[0])
+    block = quoted["from_the_meeting"]
     assert len(block) == request_pass.QUOTE_CHARS + 1 and block.endswith("…") and "Said in" not in block
-    assert [t["turn"] for t in quoted[0]["background"]["turns"]] == ["T012"]  # read from the whole block
+    assert [t["turn"] for t in quoted["lines_it_came_from"]] == ["T012"]  # read from the whole block
 
 
-# ---- the pass (PO2, PO3, RQ6, RQ10) ----
-def test_the_pass_from_the_summary_through_a_request_opened_and_logged(w):
-    data = settled(w)
-    a1, a9 = task_of(w, data, "A1"), task_of(w, data, "A9")
-    asked = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [summary(w)], ASKED, [a1, a9])
-    p = g.progress(w)
-    assert p.current.title == mg.ASKED_TITLE and p.requests.head() == "0 of 3 sent"
-    assert request_pass.request_path(w.folder, a1) in mg.watched(w.root, str(w.folder), w.meeting, (a1, a9))
-    # The summary opened: the pass is on request 1, waiting for its draft.
-    te.drop_email(w, te.email_text(w, asked.digest))
-    po = te.out(w)
-    meeting_email.kept_opened(w.conn, w.root, w.fs, w.meeting, asked.digest, po.digest, 0, "summary",
-                              meeting_email.written_of(po.report.emails[0]), meeting_email.written_of(po.report.emails[0]),
-                              ASKED + timedelta(minutes=5), [])
-    p = g.progress(w)
-    assert p.current.title == "meeting-email drafts request 1 of 2" and p.requests.head() == "1 of 3 sent"
-    drop_request(w, a1, request_text(w, a1, asked.digest))
-    p = g.progress(w)
-    assert p.current.title == "Request 1 of 2 is ready"
-    r = p.requests.current()
-    assert r.task == a1 and r.state == request_pass.READY and r.email().line.startswith("Asked Tom")
-    # Opened in Outlook as a T-mail of kind new on its task: "log it", then logged when Log progress takes the T-mail over.
-    kept = conversations.record_t_mail(w.conn, a1, "new", "2026-12-15 11:10:00", "", untagged=True)
-    email = r.email()
-    problems: list[str] = []
-    request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, r.digest, meeting_email.written_of(email),
-                             meeting_email.written_of(email), {"files": []}, kept, ASKED + timedelta(minutes=10), problems)
-    assert problems == []
-    p = g.progress(w)
-    assert p.current.title == "Request 1 of 2: log it"
-    [opened] = sorted((w.root / tree_files.IMPORTS).glob(f"* {a1} request opened.json"))
-    assert json.loads(opened.read_text(encoding="utf-8"))["task"] == a1
-    with w.conn:
-        w.conn.execute("UPDATE t_mails SET kind = 'progress' WHERE id = ?", (kept,))
-    p = g.progress(w)
-    assert p.current.title == "meeting-email drafts request 2 of 2" and p.requests.head() == "2 of 3 sent"
-    # Request 2 set aside: step 7 done, its line and the last panel.
-    r2 = p.requests.current()
-    request_pass.set_aside(w.conn, w.meeting, a9, r2.round.digest, "", ASKED + timedelta(minutes=20))
-    p = g.progress(w)
-    assert p.finished and p.step(mg.PACK_OUT).done == "The summary email opened in Outlook, 1 request sent and logged and 1 set aside."
-    heads = dict(request_pass.last_panel(p.requests, w.model()))
-    assert set(heads) >= {"Set aside"} and any(a1 in line for lines in heads.values() for line in lines)
-
-
+# ---- opened, logged and finished (RQ6, RQ10) ----
 def test_an_update_on_the_task_after_it_was_opened_is_logged_too(w):
     data = settled(w)
     a1 = task_of(w, data, "A1")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
-    asked = meeting_email.load_ask(w.conn, w.meeting)
-    drop_request(w, a1, request_text(w, a1, asked.rounds[0].digest))
-    r = the_pass(w).current()
-    assert isinstance(r, request_pass.Request) and r.state == request_pass.READY
+    [digest] = asked(w, a1)
+    drop_request(w, a1, request_text(w, a1, digest))
+    r = request_of(w, a1)
+    assert r.state == request_pass.READY
     request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, r.digest, meeting_email.written_of(r.email()),
                              meeting_email.written_of(r.email()), {}, None, ASKED + timedelta(minutes=10), [])
-    assert the_pass(w).current().state == request_pass.OPENED_STATE
+    assert request_of(w, a1).state == request_pass.OPENED_STATE
     progress.log_progress(w.conn, w.root, w.fs, w.settings, task_id=a1, line="Asked Tom for the history",
                           state=progress.WAITING, on=["P003"], follow_up=None, at=ASKED + timedelta(minutes=12))
-    ps = the_pass(w)
-    assert ps.current() is None and ps.finished and ps.head() == "1 of 1 sent"
+    b = the_board(w)
+    assert b.states() == [meeting_runs.SENT] and b.finished and meeting_runs.step_words(b) == "1 of 1 done"
 
 
-def test_six_a_run_then_draft_the_next_each_draft_judged_against_its_own_run(w):
-    data = settled(w)
-    tasks = [f.task for f in request_pass.follow_ups(w.model(), data, None)][:8]
-    first = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, tasks)
-    assert first.rounds[0].tasks == tasks[:6] and first.waiting_tasks() == tasks[6:]
-    ps = the_pass(w)
-    assert ps.summary_asked is False and [r.state for r in ps.requests] == [request_pass.WAITING] * 6 + [request_pass.TICKED] * 2
-    assert not ps.at_last() and not ps.finished
-    for t in tasks[:5]:
-        request_pass.set_aside(w.conn, w.meeting, t, first.rounds[0].digest, "", ASKED)
-    assert the_pass(w).at_last()  # on the sixth: Draft the next 2 shows
-    later = meeting_email.add_round(w.conn, w.root, w.fs, w.model(), w.meeting, tasks[6:], ASKED + timedelta(minutes=30))
-    assert [r.tasks for r in later.rounds] == [tasks[:6], tasks[6:]] and later.rounds[1].digest != later.rounds[0].digest
-    assert later.digest == first.digest  # the first run's own digest stays: no summary asked again
-    # A draft written for the first run, after the second's email.md, is still judged against the first.
-    drop_request(w, tasks[5], request_text(w, tasks[5], later.rounds[0].digest))
-    drop_request(w, tasks[6], request_text(w, tasks[6], later.rounds[0].digest))
-    ps = the_pass(w)
-    sixth, seventh = ps.requests[5], ps.requests[6]
-    assert meeting_email.OLD_ASK not in [f.kind for f in sixth.report.warnings]
-    assert meeting_email.OLD_ASK in [f.kind for f in seventh.report.warnings]
-    meeting_email.leave_rest(w.conn, w.meeting)
-    assert the_pass(w).waiting() == []
-
-
-def test_requests_left_by_leave_the_rest_arent_counted(w):
-    data = settled(w)
-    tasks = [f.task for f in request_pass.follow_ups(w.model(), data, None)][:8]
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, tasks)
-    assert the_pass(w).head() == "0 of 8 sent"  # waiting their turn: counted
-    meeting_email.leave_rest(w.conn, w.meeting)
-    ps = the_pass(w)
-    assert (ps.total, ps.head()) == (6, "0 of 6 sent")
-
-
-def test_a_discarded_or_closed_follow_up_is_finished_and_done_states_hold_without_copilots_folder(w):
-    """After a separate review of 5.300: a follow-up discarded or closed before its request was opened or set aside is
-    finished with nothing to send, so step 7 can finish; what the owner did applies whatever else is missing."""
+def test_a_discarded_task_is_finished_and_done_states_hold_without_copilots_folder(w):
+    """After a separate review of 5.300: a follow-up discarded before its email was opened is finished with nothing to send,
+    so step 7 can finish; what the owner did applies whatever else is missing."""
     data = settled(w)
     a1, a9 = task_of(w, data, "A1"), task_of(w, data, "A9")
-    asked = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1, a9])
-    request_pass.set_aside(w.conn, w.meeting, a1, asked.rounds[0].digest, "", ASKED)
-    assert not the_pass(w).finished
+    digest, _ = asked(w, a1, a9)
+    drop_request(w, a1, request_text(w, a1, digest))
+    r = request_of(w, a1)
+    kept = conversations.record_t_mail(w.conn, a1, "new", stamp(ASKED), "", untagged=True)
+    request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, digest, r.digest, meeting_email.written_of(r.email()),
+                             meeting_email.written_of(r.email()), {}, kept, ASKED, [])
+    with w.conn:
+        w.conn.execute("UPDATE t_mails SET kind = 'progress' WHERE id = ?", (kept,))
+    assert not the_board(w).finished
     from docrepo import edits
 
     edits.discard_task(w.conn, w.root, w.fs, w.settings, a9, "Made by mistake", ASKED)
-    ps = the_pass(w)
-    assert [r.state for r in ps.requests] == [request_pass.ASIDE, request_pass.GONE]
-    assert ps.finished and ps.head() == "0 of 1 sent, 1 set aside"
-    assert g.progress(w).step(mg.PACK_OUT).done == "1 set aside and 1 no longer open."
+    b = the_board(w)
+    assert b.states() == [meeting_runs.SENT] and b.finished  # a discarded task has no card
+    assert g.progress(w).step(mg.PACK_OUT).done == "1 of 1 done."
     w.settings.copilot_folder = ""
-    ps = the_pass(w)
-    assert ps.requests[0].state == request_pass.ASIDE and ps.finished
-
-
-def test_a_closed_follow_up_waiting_its_turn_is_finished(w):
-    data = settled(w)
-    a1, a9 = task_of(w, data, "A1"), task_of(w, data, "A9")
-    asked = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1, a9])
-    request_pass.set_aside(w.conn, w.meeting, a1, asked.rounds[0].digest, "", ASKED)
-    from docrepo import edits
-
-    edits.set_states(w.conn, w.root, w.fs, w.settings, {a9: "Closed"}, ASKED)
-    ps = the_pass(w)
-    assert ps.requests[1].state == request_pass.GONE and ps.finished
+    b = the_board(w)
+    assert b.states() == [meeting_runs.SENT] and b.finished
 
 
 def test_a_follow_up_closed_after_its_request_was_opened_and_not_logged_is_finished(w):
     data = settled(w)
     a1 = task_of(w, data, "A1")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
-    r = the_pass(w).current()
+    asked(w, a1)
+    r = request_of(w, a1)
     nobody = meeting_email.Written((), (), "", "")
     request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", nobody, nobody, {}, None, ASKED, [])
-    assert the_pass(w).requests[0].state == request_pass.OPENED_STATE
+    assert request_of(w, a1).state == request_pass.OPENED_STATE
     from docrepo import edits
 
     edits.set_states(w.conn, w.root, w.fs, w.settings, {a1: "Closed"}, ASKED + timedelta(minutes=1))
-    ps = the_pass(w)
-    assert ps.requests[0].state == request_pass.GONE and ps.finished
+    b = the_board(w)
+    assert b.states() == [meeting_runs.GONE] and b.finished
 
 
-def test_requests_alone_and_a_hotkey_draft_of_a_request_is_known(w):
+def test_a_card_alone_and_a_hotkey_draft_of_a_request_is_known(w):
     data = settled(w)
     a1 = task_of(w, data, "A1")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
+    asked(w, a1)
     text = (te.pack(w) / meeting_email.ASK_FILE).read_text(encoding="utf-8")
-    assert "Quoted from DocRepo" in text and "## Requests" in text and "Write the summary as" not in text
+    assert f"run-{a1}.md" in text and "Write the summary as" not in text
     po = te.out(w)
     assert po.ask is not None and po.report is None and not po.finished
     nobody = meeting_email.Written((), (), "", "")
@@ -419,13 +296,14 @@ def test_requests_alone_and_a_hotkey_draft_of_a_request_is_known(w):
     def opened(guid: int, at, entry_id: str = "") -> str:
         index = conversations.new_index(at, bytes([guid] * 16))
         kept = conversations.record_t_mail(w.conn, a1, "new", stamp(at), index)
-        r = the_pass(w).current()
+        r = request_of(w, a1)
         request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", nobody, nobody, {}, kept, at, [],
                                  index, entry_id, "S1")
         return index
 
     first = opened(1, ASKED - timedelta(days=15), "E-FIRST")  # 15 days old: no window on how old
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])  # Ask again, opened again
+    meeting_runs.keep(w.conn, replace(the_board(w).standing(a1).card, again=True))  # Draft again…, opened again
+    asked(w, a1, at=ASKED + timedelta(minutes=5))
     second = opened(2, ASKED)
     for index in (first, second):
         assert request_pass.is_request_email(w.conn, progress.Email("Pump work order history", index, "", "", False))
@@ -444,10 +322,10 @@ def test_a_request_outlook_gave_no_index_or_place_is_known_by_its_subject(w):
     subject; a draft of that subject is a request (never sent by Enter), another subject or none isn't."""
     data = settled(w)
     a1 = task_of(w, data, "A1")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
-    r = the_pass(w).current()
-    asked = meeting_email.Written(("P003",), (), "Pump work order history", "Hi Tom,")
-    request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", asked, asked, {}, None, ASKED, [])
+    asked(w, a1)
+    r = request_of(w, a1)
+    opened = meeting_email.Written(("P003",), (), "Pump work order history", "Hi Tom,")
+    request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", opened, opened, {}, None, ASKED, [])
     assert request_pass.is_request_email(w.conn, progress.Email(" pump work order history ", "", "", "", False))
     assert not request_pass.is_request_email(w.conn, progress.Email("Something else", "", "", "", False))
     assert not request_pass.is_request_email(w.conn, progress.Email("", "", "", "", False))
@@ -466,14 +344,14 @@ def test_an_email_with_a_recipient_that_couldnt_be_read_has_no_recipients_known(
 def test_logged_counts_a_progress_t_mail_only_on_the_requests_own_task(w):
     data = settled(w)
     a1, a9 = task_of(w, data, "A1"), task_of(w, data, "A9")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], ASKED, [a1])
+    asked(w, a1)
     elsewhere = conversations.record_t_mail(w.conn, a9, "new", "2026-12-15 11:10:00", "", untagged=True)
-    r = the_pass(w).current()
+    r = request_of(w, a1)
     nobody = meeting_email.Written((), (), "", "")
     request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", nobody, nobody, {}, elsewhere, ASKED, [])
     with w.conn:
         w.conn.execute("UPDATE t_mails SET kind = 'progress' WHERE id = ?", (elsewhere,))
-    assert the_pass(w).requests[0].state == request_pass.OPENED_STATE  # logged on another task: not this request's log
+    assert request_of(w, a1).state == request_pass.OPENED_STATE  # logged on another task: not this request's log
 
 
 def test_draft_the_request_finds_the_meeting_that_made_the_task_and_no_other(w):

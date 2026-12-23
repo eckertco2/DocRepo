@@ -1,57 +1,45 @@
-"""A meeting's summary email, read and edited before Outlook, and Pack out's ask (release 5.299, stage J of meeting
-processing; the design workspace's ``docs/mods/meeting-emails-plan.md``, JE2, JE5 and JE6, and its section 7, PO1 and
-PO9).
+"""A drafted email's window: read it, change who it goes to and its subject, tick its files, then Open in Outlook
+(release 5.299, stage J of meeting processing; the design workspace's ``docs/mods/meeting-emails-plan.md``, JE5, JE6, RQ4 to
+RQ6, and its section 7, PO4 and PO6).
 
-- **``AskForm``** is Pack out's ask on Process with Copilot's step 7 (PO9: inline, as step 1 holds Prepare's picks): To
-  and Cc as People chips, To starting with the attendees People has, then the five parameters with MP17's defaults
-  (``docrepo.meeting_email.DEFAULTS``). It fits the guide's 480 px: the chips wrap in their box, and each parameter is a
-  list on a row of its own. Its ``parts()`` are a list, the summary's alone in this release (PO1); release RQ adds the
-  requests' part beside it.
-- **``MeetingEmail``** is JE5's window, opened by step 7's Read the draft: its head names the email's kind and the meeting,
-  "1 of 2" with Alt+Left and Alt+Right when the follow-ups went apart; the check's line, and this email's warnings in
-  words in the caution colour; To and Cc as People chips and the subject, editable, kept while the file is the same
-  (``meeting_email.load_edits``); the words, read only (below); a stopped email says why and shows none of its words. **Open in Outlook**
-  (Ctrl+Enter) fills a new email through ``outlook.ask_t_mail`` (To and Cc People's addresses, the subject, the words
-  above the signature), keeps it as a T-mail of kind ``new`` on the meeting (``t_mails._kept``), with no wait, words
-  Outlook won't take on the clipboard, and keeps what was opened in ``Imports`` (JE6); **Set aside** marks the draft not
-  to be offered again (a new file is); **Close** (Esc). Open in Outlook reads the draft and the ask again first, and
-  opens nothing when they changed, with **Read the draft again** (after a separate review of 5.299).
+Since release 5.315 a draft is read on its card in the meeting workspace (``ui/run_card.py``); this window opens from there,
+to change To, Cc or the subject, or for a summary that came as two emails. Pack out's ask (``AskForm``) went with step 7's form.
 
-Since release 5.300 (the same plan's RQ4 to RQ6, and PO4 and PO6) the window opens on a **request** too, from the pass's
-Read the request (``load(meeting, task)``): its task line in the head (the task, its owner, its due); the check's
-warnings; To, Cc, the subject and the words; **Attach**, a tick for each file meeting-email named among those the ask
-offered, with its size, and a caution past 20 MB in all; **Log progress**'s line and state (PO6), ready for after; and
-**Sources, never sent**, what the agent drew on (PO4). The ticks, the line and the state are kept while the window is
-open; To, Cc, the subject and the words as the summary's are. Open in Outlook fills a new email with the files ticked
-attached (decision 1469, the owner's "DocRepo may attach the files I tick"), keeps it as a T-mail of kind ``new`` on the
-follow-up task and in ``Imports``, closes, and opens Log progress on it (``ctx.log_request``), where Enter may send it
-(decision 1468). Nothing here sends it.
+**``MeetingEmail``**: its head names the email's kind and the meeting, or for one written from a task
+(``load(meeting, task)``) its task line; "1 of 2" with Alt+Left and Alt+Right when there are more; the check's line, and this
+email's warnings in words in the caution colour; To and Cc as People chips and the subject, editable, kept while the file is
+the same (``meeting_email.load_edits``); the words, read only; a stopped email says why and shows none of its words. An email
+from a task has **Attach**, a tick for each file it may, with its size, and a caution past 20 MB in all; **Log progress**'s
+line and state (PO6), ready for after; and **Sources, never sent**, what the agent drew on (PO4). The ticks, the line and the
+state are kept while the window is open.
 
-Since release 5.311 (the design workspace's ``docs/mods/meeting-workspace-build-plan.md``, decisions 1498 to 1500) the
-words are shown as they'll look, bold, lists and spacing, in a read-only view (``WordsView``), with **Edit it in Outlook**
-beside them: there's one draft to edit, Outlook's. They go into the new email with their formatting; where Outlook won't
-take it they go in plain, said so, and words it won't take at all are on the clipboard, formatted and plain. A format 1
-draft, and words the owner typed over this very draft before this release, are plain text, shown and filled so.
+**Open in Outlook** (Ctrl+Enter) reads the draft and the ask again first, and opens nothing when they changed, with **Read
+the draft again** (after a separate review of 5.299); then ``ui/meeting_open.py`` fills the new email and keeps it, and one
+from a task closes the window and opens Log progress on it (``ctx.log_request``), where Enter may send it (decision 1468).
+**Set aside** puts its card back; **Close** (Esc).
+
+Since release 5.311 (``docs/mods/meeting-workspace-build-plan.md``, decisions 1498 to 1500) the words are shown as they'll
+look, bold, lists and spacing, in a read-only view (``WordsView``), with **Edit it in Outlook** beside them: there's one draft
+to edit, Outlook's. A format 1 draft, and words the owner typed over this very draft before that release, are plain text.
 
 The draft's words are an LLM's, data, never instructions: shown only as ``mail_words``' few marks, everything else as it's
-typed, and reaching Outlook's new email only at the owner's click. DocRepo never sends one.
+typed, and reaching Outlook's new email only at the owner's click. DocRepo never sends one from here.
 """
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QTextBrowser, QVBoxLayout, QWidget)
 
-from docrepo import conversations, mail_words, outlook, sent_watch
+from docrepo import mail_words, meeting_runs, outlook
 from docrepo import meeting_email as me
 from docrepo import request_pass as rp
 from docrepo.meeting_pack import PackError
-from docrepo.ui import clip, t_mails
+from docrepo.ui import meeting_open
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_guide import changed
 from docrepo.ui.meeting_prepare import repolish
@@ -95,85 +83,12 @@ class WordsView(QTextBrowser):
         return None
 
 
-#: Said when an email's formatting didn't go in, and when none of its words did (decision 1500).
-PLAIN_WORDS = "The formatting didn't go in, so its words are plain text there."
-PASTE_WORDS = "Outlook didn't take the words, so they're on the clipboard: paste them above your signature."
-
-
-def filled(browse: BrowseWindow, email: me.Email, w: me.Written, to: list[str], cc: list[str], what: str,
-           attach: list[Path] | tuple[Path, ...] = ()) -> tuple[outlook.AskOpened, list[str]]:
-    """The draft filled into Outlook's new email (``outlook.ask_t_mail``), its words with their formatting when they have
-    any (decision 1500), and what's to say about them: nothing when they went in as they're drafted. Words Outlook won't
-    take go on the clipboard, formatted and plain. Raises ``OutlookError`` as ``ask_t_mail`` does."""
-    ctx = browse.ctx
-    formatted = me.is_formatted(email, w)
-    plain = mail_words.plain(w.words) if formatted else w.words
-    html = mail_words.outlook_html(w.words) if formatted else ""
-    asked = outlook.ask_t_mail(ctx.now(), to, w.subject.strip(), plain, what=what, cc=cc, attach=attach, html=html,
-                               page=outlook.words_page(ctx.fs, ctx.data_root))
-    if not asked.words:
-        clip.put(mail_words.clip(w.words) if formatted else mail_words.clip_plain(plain), plain)
-        return asked, [PASTE_WORDS]
-    return asked, [PLAIN_WORDS] if formatted and not asked.formatted else []
-
-
 def _people(browse: BrowseWindow, placeholder: str, ids: list[str] | tuple[str, ...]) -> ChipPicker:
     """A People picker (To or Cc): chips for People only, never someone new."""
     m, mine = browse.model(), browse.ctx.settings.me
     picker = ChipPicker(lambda text, picked: people_options(browse.model(), mine, text, picked), placeholder)
     picker.set_chips([Chip(p, m.person_name(p)) for p in ids if p in m.people])
     return picker
-
-
-# ---- Pack out's ask, on the guide's step 7 (JE2, PO9) ----
-class AskForm(QWidget):
-    """Pack out's ask: To, Cc and the five parameters (see the module's notes). ``grew`` says its height changed (a chip
-    added or taken off, the suggestions shown or hidden), so the guide fits itself again."""
-
-    grew = Signal()
-
-    def __init__(self, browse: BrowseWindow, part: me.Part) -> None:
-        super().__init__(objectName="mgPicks")  # transparent on the card, as Prepare's picks are
-        self.browse = browse
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(6)
-        grid.setColumnStretch(1, 1)
-        self.to = _people(browse, "Add someone in People…", part.to)
-        self.cc = _people(browse, "Add someone in People…", part.cc)
-        for picker in (self.to, self.cc):
-            picker.changed.connect(self.grew.emit)
-            picker.list.installEventFilter(self)
-        self.combos: dict[str, QComboBox] = {}
-        rows: list[tuple[str, QWidget]] = [("To", self.to), ("Cc", self.cc)]
-        for key, values in me.PARAMETERS.items():
-            combo = QComboBox()
-            for value in values:
-                combo.addItem(me.CHOICE_WORDS[(key, value)], value)
-            combo.setCurrentIndex(max(0, combo.findData(part.parameters.get(key, me.DEFAULTS[key]))))
-            combo.setToolTip(me.SAID[(key, me.DEFAULTS[key])].capitalize() + " is what's asked unless you change it"
-                             if key == "labels" else "")
-            self.combos[key] = combo
-            rows.append((me.ROW_NAMES[key], combo))
-        for i, (name, widget) in enumerate(rows):
-            grid.addWidget(_label(name, "prepKey", wrap=False), i, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(widget, i, 1)
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
-        if event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
-            self.grew.emit()
-        return False
-
-    def part(self) -> me.Part:
-        """The summary's part as picked."""
-        return me.Part(me.SUMMARY, self.to.values(), self.cc.values(),
-                       {key: str(combo.currentData()) for key, combo in self.combos.items()})
-
-    def parts(self) -> list[me.Part]:
-        """The ask's parts, in order (PO1): the summary's alone in this release."""
-        return [self.part()]
-
 
 
 # ---- the draft, read and edited (JE5, JE6) ----
@@ -301,15 +216,15 @@ class MeetingEmail(QWidget):
     def _read(self) -> me.PackOut | None:
         """Step 7 read from the files (``meeting_email.pack_out``); a draft that can't be read is its problem said, and
         any other failure None, logged once while it lasts: never an exception in a Qt slot (after a separate review).
-        For a request (release 5.300), the pass's (``request_pass.read``), as one email."""
+        For one from a task (release 5.300), its card's (``meeting_runs.read``), as one email."""
         ctx = self.browse.ctx
         try:
             if self.task:
-                ps = rp.read(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting)
-                req = next((r for r in ps.requests if r.task == self.task and r.round is not None), None)
-                self.req = req
-                out = rp.as_pack_out(req, ps.ask) if req is not None else me.PackOut(
-                    problem=f"No request for {self.task} is asked for now. Process with Copilot says what to do.")
+                board = meeting_runs.read(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting)
+                s = board.standing(self.task)
+                self.req = req = s.request if s is not None and s.request.round is not None and s.request.document() is None else None
+                out = rp.as_pack_out(req, board.ask) if req is not None else me.PackOut(
+                    problem=f"No email is asked for from {self.task} now. The meeting's workspace says where it is.")
             else:
                 self.req = None
                 out = me.pack_out(self.browse.conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting)
@@ -576,7 +491,7 @@ class MeetingEmail(QWidget):
     def open_in_outlook(self) -> None:
         """Open in Outlook (JE6): the email as edited filled into a new one, kept as a T-mail on the meeting and in
         ``Imports``; the guide reads again. Never sent."""
-        po, emails = self.po, self.emails()
+        po = self.po
         if po is None or po.report is None or not self.usable():
             return
         self._keep_edits()
@@ -593,122 +508,35 @@ class MeetingEmail(QWidget):
         if self.task:
             self._open_request(w)
             return
-        b, ctx = self.browse, self.browse.ctx
-        m = b.model()
-
-        def addresses(ids: tuple[str, ...]) -> list[str]:
-            return [m.people[x].email.strip() for x in ids if x in m.people and (m.people[x].email or "").strip()]
-
-        missing = [m.person_name(x) for x in (*w.to, *w.cc) if x in m.people and not (m.people[x].email or "").strip()]
-        to, cc = addresses(w.to), addresses(w.cc)
+        b = self.browse
         try:
-            asked, said_words = filled(b, emails[self.index], w, to, cc, me.WHAT)
+            out = meeting_open.summary(b, self.meeting, po, self.index, w)
         except outlook.OutlookError as e:
             self.say(f"{me.WHAT}: {e}", True)
             return
-        said: list[tuple[str, bool]] = []
-        t_mails._kept(b, lambda words, error: said.append((words, error)), self.meeting, "new", asked.opened)
-        problems: list[str] = []
-        email = emails[self.index]
-        asked_digest = po.ask.digest if po.ask is not None else po.report.asked
-        me.kept_opened(b.conn, ctx.data_root, ctx.fs, self.meeting, asked_digest, po.digest, self.index, email.kind,
-                       me.written_of(email), w, ctx.now(), problems)
-        lines = [words for words, _ in said]
-        trouble = any(error for _, error in said) or bool(problems)
-        if missing:
-            lines.append(f"{me.listed(missing)} {'has' if len(missing) == 1 else 'have'} no email address in People, "
-                         "so add them in Outlook.")
-            trouble = True
-        if to and not asked.to_filled:
-            lines.append("Outlook didn't take To, so fill it in there.")
-            trouble = True
-        if cc and not asked.cc_filled:
-            lines.append("Outlook didn't take Cc, so fill it in there.")
-            trouble = True
-        lines += [*said_words, *problems]
-        trouble = trouble or bool(said_words)
         self.load(self.meeting, self.task)  # read again: it's opened now, so the next email not opened is shown
-        self.say(" ".join(lines), trouble)
-        changed(b)  # the guide reads again: step 7 done once every email is opened
+        self.say(out.words, out.trouble)
+        changed(b)  # the guide and the card read again: done once every email is opened
 
     def _open_request(self, w: me.Written) -> None:
-        """Open in Outlook on a request (RQ5, RQ6): a new email filled as the summary's is, with the files ticked attached
-        (decision 1469); kept as a T-mail of kind ``new`` on the follow-up task, untagged when Outlook won't take its index
-        and known by its draft; kept in ``Imports``; then the window closes and Log progress opens on it, its line and
-        state ready (``ctx.log_request``), where Enter may send it (decision 1468). Nothing here sends it."""
-        b, ctx = self.browse, self.browse.ctx
-        m = b.model()
-        req, po = self.req, self.po
-        assert req is not None and po is not None and po.report is not None and req.round is not None
-        ticked, line, state = self.request_values()
-        paths = [Path(self.offered[d].path) for d in ticked if d in self.offered]
-        names = {p: m.person_name(p) for p in (*w.to, *w.cc) if p in m.people}
-
-        def addresses(ids: tuple[str, ...]) -> list[str]:
-            return [m.people[x].email.strip() for x in ids if x in m.people and (m.people[x].email or "").strip()]
-
-        missing = [names[x] for x in (*w.to, *w.cc) if x in m.people and not (m.people[x].email or "").strip()]
-        to, cc = addresses(w.to), addresses(w.cc)
+        """Open in Outlook on an email from a task (RQ5, RQ6; ``meeting_open.request``): then the window closes and Log progress
+        opens on it, its line and state ready, where Enter may send it (decision 1468). Nothing here sends it."""
+        b, req, po = self.browse, self.req, self.po
+        assert req is not None and po is not None
         try:
-            asked, said_words = filled(b, po.report.emails[0], w, to, cc, rp.WHAT, paths)
+            out = meeting_open.request(b, self.meeting, req, w, self.offered, *self.request_values())
         except outlook.OutlookError as e:
             self.say(f"{rp.WHAT}: {e}", True)
             return
-        opened = asked.opened
-        kept = conversations.record_t_mail(b.conn, req.task, "new", t_mails._stamp(b), opened.index, untagged=True)
-        by_draft = kept is not None and not conversations.key(opened.index) and bool(opened.entry_id)
-        if by_draft:  # Outlook's guard refused the index (release 5.141): known by its draft when it's sent
-            sent_watch.keep_draft(b.conn, kept, opened.entry_id, opened.store_id)
-        if kept is not None and (by_draft or conversations.key(opened.index)):
-            ctx.t_mail_opened()  # Sent Items is watched for it (release 5.123)
-        problems: list[str] = []
-        email = req.email()
-        assert email is not None
-        rp.kept_opened(b.conn, ctx.data_root, ctx.fs, self.meeting, req.task, req.round.digest, po.digest,
-                       me.written_of(email), w, {"attached": list(asked.attached), "not_attached": list(asked.not_attached),
-                                                 "files": ticked, "line": line, "state": state}, kept, ctx.now(), problems,
-                       opened.index, opened.entry_id, opened.store_id)  # kept for good: the hotkey never sends it
-        lines = [f"Opened the request on {req.task} in Outlook."]
-        trouble = bool(problems)
-        if asked.attached:
-            lines.append(f"{me._n(len(asked.attached), 'file')} attached.")
-        if asked.not_attached:
-            lines.append(f"Outlook didn't attach {me.listed(list(asked.not_attached))}: attach them there.")
-            trouble = True
-        if missing:
-            lines.append(f"{me.listed(missing)} {'has' if len(missing) == 1 else 'have'} no email address in People, "
-                         "so add them in Outlook.")
-            trouble = True
-        if to and not asked.to_filled:
-            lines.append("Outlook didn't take To, so fill it in there.")
-            trouble = True
-        if cc and not asked.cc_filled:
-            lines.append("Outlook didn't take Cc, so fill it in there.")
-            trouble = True
-        lines += [*said_words, *problems]
-        trouble = trouble or bool(said_words)
-        to_line = "; ".join(f"{names[x]} <{m.people[x].email.strip()}>" if (m.people[x].email or "").strip() else names[x]
-                            for x in w.to if x in m.people)
-        # The email as Outlook holds it, read back for its recipients: Log progress shows them, and sends only while they're
-        # exactly People's addresses for To and Cc (RQ8 (a), after a separate review of 5.300).
-        copy = outlook.read_draft(asked.item, outlook.copy_path(ctx.fs, ctx.data_root)) if asked.item is not None else None
-        draft = outlook.FrontDraft(asked.item, False, w.subject.strip(), opened.index, opened.entry_id, opened.store_id, copy)
-        to_set, to_all = rp.addresses(m, w.to)
-        cc_set, cc_all = rp.addresses(m, w.cc)
-        request = rp.LogRequest(draft, req.task, line, rp.STATES.get(state, rp.STATES[rp.ASKS]), kept, list(w.to), to_line,
-                                w.subject.strip(), to_set, cc_set, bool(to) and asked.to_filled and (not cc or asked.cc_filled),
-                                to_all and cc_all)
-        b.last_request = request  # the pass's Log progress… finds it again after an Esc there (PO3)
         self.close()
         self.request_kept.pop(po.digest, None)
-        changed(b)  # the guide reads again: "Request 2 of 5: log it"
-        guide = _guide(b)
-        if guide is not None and guide.isVisible():
-            guide.say(" ".join(lines), trouble)
-        else:
-            self.said_words = (" ".join(lines), trouble)
-        if asked.item is not None:
-            ctx.log_request(request)
+        changed(b)  # the guide and the card read again: opened, to log
+        self.said_words = (out.words, out.trouble)
+        win = getattr(b, "meeting_workspace", None)
+        if win is not None and win.isVisible() and win.meeting == self.meeting:
+            win.say(out.words, out.trouble)
+        if out.request is not None:
+            b.ctx.log_request(out.request)
 
     def _changed_since(self, po: me.PackOut) -> str | None:
         """Why the draft can't be opened as read: the ask gone (the settle undone), the proposals settled again, asked
@@ -717,26 +545,9 @@ class MeetingEmail(QWidget):
         now = self._read()
         if now is None:
             return "The draft couldn't be read again, so it wasn't opened."
-        if self.task:  # a request: its run and its draft as read (release 5.300)
-            req = self.req
-            if req is None or now.ask is None or po.ask is None or now.ask.settled != po.ask.settled:
-                return "What you asked for is gone: the settle was undone, or the pack was made again."
-            if was is not None and req.round is not None and was.round is not None and req.round.digest != was.round.digest:
-                return "You asked again since this request was read, so it may not be what you asked for now."
-            if now.digest != po.digest:
-                return "meeting-email wrote the request again since it was read."
-            if req.report is None or not req.report.usable():
-                return "The request can't be used now: its task may be closed since."
-            return None
-        if now.ask is None or po.ask is None:
-            return "What you asked for is gone: the settle was undone, or the pack was made again."
-        if now.settled != po.settled:
-            return "The proposals were settled again since this draft was read."
-        if now.ask.digest != po.ask.digest:
-            return "You asked again since this draft was read, so it may not be what you asked for now."
-        if now.digest != po.digest:
-            return "meeting-email wrote the draft again since it was read."
-        return None
+        if self.task:  # from a task: its run and its draft as read (release 5.300)
+            return meeting_open.changed_since(was, po.ask, self.req, now.ask) if was is not None else now.problem
+        return meeting_open.summary_changed_since(po, now)
 
     def reload(self) -> None:
         """Read the draft again: the window on it as it is now, the refusal gone."""
@@ -744,18 +555,22 @@ class MeetingEmail(QWidget):
             self.load(self.meeting, self.task)
 
     def set_aside(self) -> None:
-        """Set aside (JE5): this draft isn't offered again; a new file from meeting-email is. The guide reads again."""
+        """Set aside (JE5): this draft isn't offered again, and its card goes back; a new file from meeting-email is offered."""
         po = self.po
         if po is None or po.ask is None or not po.digest:
             return
         self._keep_edits()
-        if self.task and self.req is not None:  # a request (release 5.300): the pass goes on to the next
-            rp.set_aside(self.browse.conn, self.meeting, self.task, self.req.round.digest if self.req.round else "",
-                         po.digest, self.browse.ctx.now())
-            changed(self.browse)
-            self.close()
-            return
-        me.set_aside(self.browse.conn, self.meeting, po.ask.digest, po.digest, self.browse.ctx.now())
+        ctx, conn = self.browse.ctx, self.browse.conn
+        board = meeting_runs.read(conn, ctx.data_root, ctx.settings, self.browse.model(), self.meeting)
+        if self.task and self.req is not None:  # from a task (release 5.300): its card is put back
+            rp.set_aside(conn, self.meeting, self.task, self.req.round.digest if self.req.round else "", po.digest, ctx.now())
+            s = board.standing(self.task)
+            card = s.card if s is not None else None
+        else:
+            me.set_aside(conn, self.meeting, po.ask.digest, po.digest, ctx.now())
+            card = board.summary.card if board.summary is not None else None
+        if card is not None:
+            meeting_runs.put_back(conn, card)
         changed(self.browse)
         self.close()
 
@@ -799,12 +614,6 @@ class MeetingEmail(QWidget):
             e.accept()
         else:
             super().keyPressEvent(e)
-
-
-def _guide(browse: BrowseWindow):
-    from docrepo.ui.meeting_guide import guide_of
-
-    return guide_of(browse)
 
 
 def _size(n: int) -> str:

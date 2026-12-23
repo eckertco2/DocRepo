@@ -166,7 +166,7 @@ class Stack(QWidget):
     def _height(self, w: QWidget, width: int) -> int:
         kept = self._heights.get(id(w))
         if kept is None or kept[0] != width:
-            tall = w.height_for(width) if isinstance(w, Painted) else w.sizeHint().height()
+            tall = w.height_for(width) if hasattr(w, "height_for") else w.sizeHint().height()
             kept = self._heights[id(w)] = (width, tall)
         return kept[1]
 

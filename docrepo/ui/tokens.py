@@ -140,6 +140,8 @@ SIZE = {
     "mw_speaker_max": 96,
     "mw_gap": 14,
     "mw_new": 120,
+    # release 5.315: the place in Execute to drop another task, at its least
+    "mw_drop": 76,
 }
 
 
@@ -317,6 +319,8 @@ QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid $control; bo
 QCheckBox::indicator:hover { border-color: $text2; }
 QCheckBox::indicator:checked { background: $accent_fill; border-color: $accent_fill; image: url("$tick"); }
 QCheckBox::indicator:disabled { border-color: $stroke_strong; background: $sunken; }
+/* always on, as a card's own notes are (release 5.315): its tick is read, so it's on grey, never on the sunken ground */
+QCheckBox::indicator:checked:disabled { border-color: $disabled; background: $disabled; }
 
 /* menus */
 QMenu { background: $content; border: 1px solid $stroke_strong; padding: 5px; }
@@ -909,6 +913,17 @@ QPushButton#mwFold:hover { color: $text; }
 QPlainTextEdit#mwNotes { font-size: ${caption}pt; }
 QLineEdit#mwAdd { background: transparent; border: 1px dashed $stroke_strong; }
 QLineEdit#mwAdd:focus { background: $content; border: 2px solid $accent; }
+/* release 5.315, Execute's cards: a bordered card, its prompt, the × that takes it out, a document's title, and what's done in
+   green. The rest of what a card holds is Process with Copilot's and the email window's (mgCommand, mgCaution, meWarn). */
+QFrame#mwCard { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }
+QWidget#mwCardBody, QFrame#mwCard QLabel, QFrame#mwCard QPushButton#link, QFrame#mwCard QWidget#mgPicks { background: transparent; }
+QFrame#mwCard QLabel#mgCommandText { background: transparent; }
+QPlainTextEdit#mwPrompt { font-size: ${body}pt; }
+QToolButton#mwOut { background: transparent; border: none; border-radius: ${radius_s}px; padding: 0; }
+QToolButton#mwOut:hover { background: $hover; }
+QToolButton#mwOut:focus { border: 2px solid $accent; }
+QLabel#mwDraftTitle { color: $text; font-size: ${body}pt; font-weight: 600; }
+QLabel#mwGood { color: $success; font-weight: 600; }
 /* release 5.294 (the design workspace's reports-handover-plan.md, decisions 1443 to 1446), lane D: the progress report's
    window. Its head on the content's white with its title and Show; the report on the base, as a page reads, its words in the
    text colour; the footer's line, red when the report couldn't be kept; Copy the one primary, Email to come beside it. */

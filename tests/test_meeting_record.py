@@ -599,7 +599,8 @@ def test_each_meeting_agent_has_a_prompt_file_that_picks_the_agent_and_the_first
         agent = name.removesuffix(".prompt.md")
         head = text.split("\n")
         assert head[:2] == ["---", f"name: {agent}"] and f"agent: {agent}" in head[:7] and "model:" not in text
-        assert head[3] == "argument-hint: The meeting's ID, such as T000123" and head[5] == "---"
+        also = ", then a task's when it's run on its own" if agent == "meeting-email" else ""  # release 5.315 (decision 1528)
+        assert head[3] == f"argument-hint: The meeting's ID, such as T000123{also}" and head[5] == "---"
         assert "whose ID the owner typed after this command" in text and "ask for it" in text
     with_models = prompts(meeting_agents.templates(["GPT-6 Sol", "Claude Sonnet 4.5", "x'y"]))
     for name, text in with_models.items():
@@ -637,18 +638,19 @@ def test_each_meeting_agent_ends_by_naming_the_next_step():
     plan's section 4a) naming Process with Copilot, which sees the agent's file and moves on by itself: no bar, no
     command, no separate --check."""
     for text, file in ((meeting_agents.NORMALIZE, "this file"), (meeting_agents.EXTRACT, "this file"),
-                       (meeting_agents.RECONCILE, "these files"), (meeting_agents.EMAIL, "these files")):  # 5.300: requests
+                       (meeting_agents.RECONCILE, "these files"), (meeting_agents.EMAIL, "")):
         words = last_words(text)
-        assert (f"\"Next: back in DocRepo, Process with Copilot sees {file} and moves on by itself (or press F5 "
-                "there).") in words
+        # Since release 5.315 the email agent's drafts show on their cards in the meeting's workspace.
+        assert ((f"\"Next: back in DocRepo, Process with Copilot sees {file} and moves on by itself (or press F5 there)." if file else
+                 "\"Next: back in DocRepo, the meeting's workspace sees these files and shows each draft on its card (or press F5 "
+                 "there).") in words)
         assert " ".join(text.split()).endswith("You have no terminal: never run a command yourself.")
         assert "bar" not in words.split() and "bar." not in words and "--check" not in words
     assert last_words(meeting_agents.NORMALIZE).endswith("Confirm the speaker map there.\" You have no terminal: never "
                                                          "run a command yourself.")
     assert last_words(meeting_agents.RECONCILE).endswith("Keep and settle them there.\" You have no terminal: never run a "
                                                          "command yourself.")
-    assert last_words(meeting_agents.EMAIL).endswith("Read each draft there, in its order.\" You have no terminal: never run "
-                                                     "a command yourself.")  # release 5.299 (JE3), a request's too (5.300)
+    assert last_words(meeting_agents.EMAIL).endswith("Read each draft there.\" You have no terminal: never run a command yourself.")
 
 
 def test_no_meeting_agent_sends_the_owner_to_a_terminal():
@@ -743,7 +745,8 @@ def test_each_meeting_agents_file_starts_with_the_rules_and_names_its_pack_from_
 
 def test_extract_reconcile_and_email_are_ready():
     """Since release 5.299 (stage J, JE3) the email agent is whole: it reads only the pack's ask, record, settled file,
-    meeting and People, never the transcript, and writes one file."""
+    meeting and People for the summary; since release 5.315 (decision 1525) the transcript too when a task's run file names
+    it, which this file says and doesn't name."""
     for text in (meeting_agents.EXTRACT, meeting_agents.RECONCILE, meeting_agents.EMAIL):
         assert "Not ready yet" not in text and text.startswith("---\nname: meeting-")
         assert "meeting-keep" not in text  # since release 5.292 (MG15) reconcile names the bar's Keep, not the command
@@ -751,7 +754,7 @@ def test_extract_reconcile_and_email_are_ready():
     for name in ("email.md", "record.md", "settled.md", "meeting.md", "people.md"):
         assert f"`{name}`" in email, name
     assert "transcript_numbered" not in email and "transcript_clean" not in email and "extract/" not in email
-    assert "`<meeting ID>-email.json`" in email and "docrepo-meeting-email-2" in email
+    assert "`<meeting ID>-email.json`" in email and "docrepo-meeting-email-3" in email and "`run-<task ID>.md`" in email
     assert "tools: ['read', 'search', 'edit']" in meeting_agents.EMAIL
     assert "extract/answers.md" in meeting_agents.RECONCILE and "notes.md" in meeting_agents.EXTRACT
     assert agent_pack.ADDRESS.search(meeting_agents.EXTRACT + meeting_agents.RECONCILE) is None

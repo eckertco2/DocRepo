@@ -6,7 +6,9 @@ Three columns, their heads always there (1521): **Screen** (``ui/workspace_scree
 (``ui/workspace_group.py``), the tasks to be made of it; **Execute** (``ui/workspace_execute.py``), once they are. One is
 open; a click on a head, or Ctrl+1 to 3, opens another. While Group is open Screen is a list to drag from. Where the window
 is under 1000 px the list folds to a strip; while a follow-up is still in no task it then stands inside Group, at its left,
-so there's something to drag from. A column widens with ``motion``'s own setting.
+so there's something to drag from. While Execute is open (release 5.315) Group is a list too, of the tasks made, in the same
+way. A column widens with ``motion``'s own setting. For a meeting whose proposals can't be shown any more, but whose settled
+file is there, Execute stands alone.
 
 This window reads the proposals, holds the picks and the drag, makes every change (``docrepo.meeting_groups``) and keeps it
 in ``app_state`` as it's made, so it can close at any time. **Make tasks** reads the file again first, then
@@ -29,7 +31,8 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from docrepo import agent_pack, db, edits, meeting_file, meeting_groups, meeting_pack, meeting_record, meeting_settle, meeting_steps, tagged
+from docrepo import agent_pack, db, edits, meeting_email, meeting_file, meeting_groups, meeting_pack, meeting_record, meeting_settle, meeting_steps
+from docrepo import meeting_runs, tagged
 from docrepo.meeting_check import fold
 from docrepo.meeting_file import Settled
 from docrepo.meeting_groups import NEW, OUT, GroupError, Groups
@@ -41,7 +44,7 @@ from docrepo.sort_apply import _listed, _n
 from docrepo.turns import Turn
 from docrepo.ui import confirm, motion, tokens
 from docrepo.ui.front import bring_to_front
-from docrepo.ui.meeting_guide import changed, open_guide
+from docrepo.ui.meeting_guide import changed
 from docrepo.ui.meeting_workspace_parts import LIST, MIME, STRIP, WIDE, Card, Head, Line
 from docrepo.ui.style import style_sheet
 from docrepo.ui.toast import Toast
@@ -72,21 +75,28 @@ def workspace_of(browse: BrowseWindow) -> MeetingWorkspace | None:
     return getattr(browse, "meeting_workspace", None)
 
 
-def open_workspace(browse: BrowseWindow, meeting_id: str) -> MeetingWorkspace:
+def open_workspace(browse: BrowseWindow, meeting_id: str, column: str | None = None, card: str | None = None) -> MeetingWorkspace:
     """The meeting workspace on a meeting: made once, kept on the browse window, and read again each time it's opened. One
-    open on this meeting, and on the file as it is, is raised as it is."""
+    open on this meeting, and on the file as it is, is raised as it is. ``column`` opens on that one, and ``card`` on a
+    task's card in Execute, moved in when it isn't there (release 5.315)."""
     win = workspace_of(browse)
     if win is None:
         win = MeetingWorkspace(browse)
         browse.meeting_workspace = win
-    elif win.isVisible() and win.meeting == meeting_id and win.current():
-        win.open_it()
-        return win
-    elif win.isVisible():
-        win.close()
-    win.place()
-    win.load(meeting_id)
+    raised = win.isVisible() and win.meeting == meeting_id and win.current()
+    if raised and column is not None and win.open_at != column:
+        if column == EXECUTE and not win.can_execute():
+            raised = False  # what it shows isn't what was settled: Execute alone is
+        else:
+            win.open_column(column)
+    if not raised:
+        if win.isVisible():
+            win.close()
+        win.place()
+        win.load(meeting_id, column)
     win.open_it()
+    if card is not None and win.can_execute() and win.open_at == EXECUTE:
+        win.execute_view.bring(card)
     return win
 
 
@@ -200,6 +210,8 @@ class MeetingWorkspace(QWidget):
         self.run: ProposalsRun | None = None
         self.groups: Groups | None = None
         self.settled: Settled | None = None
+        #: Execute stands alone: the tasks were made, and the proposals can't be shown any more (release 5.315).
+        self.alone = False
         self.turns: dict[str, Turn] = {}
         self.labels: list[tagged.Label] = []
         self.open_at = SCREEN
@@ -248,10 +260,16 @@ class MeetingWorkspace(QWidget):
         """The tasks are made: everything shows as it was, and nothing changes till they're taken back."""
         return self.settled is not None
 
+    def can_execute(self) -> bool:
+        """Execute has something to show: the tasks are made."""
+        return self.still() or self.alone
+
     def load(self, meeting_id: str, column: str | None = None) -> None:
         """Read meeting-reconcile's proposals for the meeting and show them where the owner left them, or the tasks made of
-        them, or why there's nothing. What's typed is kept first."""
+        them, or Execute alone when only the settled file is there, or why there's nothing. What's typed is kept first."""
         self.commit()
+        self.execute_view.clear()
+        self.alone = False
         self.meeting, self.settled, self.groups, self.run = meeting_id, None, None, None
         self.picked, self.anchor, self.cursor = [], None, None
         self._spelt = (None, {})
@@ -262,18 +280,25 @@ class MeetingWorkspace(QWidget):
         try:
             run = meeting_steps.read_proposals(self.browse.conn, ctx.data_root, ctx.settings, model, meeting_id)
         except PackError as e:
-            self._show_empty("The proposals can't be read", str(e))
+            if not self._execute_alone(model):
+                self._show_empty("The proposals can't be read", str(e))
             return
         if run is None:
+            if self._execute_alone(model):
+                return
             self._show_empty("There's nothing to screen", "meeting-reconcile's proposals for this meeting aren't in Copilot's folder.", again=True)
             return
         done = meeting_file.is_settled(self.browse.conn, ctx.data_root, run.digest)
         settled = meeting_file.load_settled(self.browse.conn, run.digest, ctx.data_root) if done else None
         usable = not run.report.stopped and bool(run.report.offered())
+        if (done and (settled is None or not usable) or column == EXECUTE and not done) and self._execute_alone(model):
+            return
         if done and (settled is None or not usable):
             self._show_empty("These proposals are settled", "What was approved is made, and the settled file is kept in Imports.")
             return
         if not usable:
+            if self._execute_alone(model):
+                return
             codes = tuple(dict.fromkeys(f.kind for f in run.report.problems))[:3]
             self._show_empty("The proposals can't be used", meeting_settle.code_words(codes[0]) if codes else "It proposes nothing.", codes, again=True)
             return
@@ -286,10 +311,32 @@ class MeetingWorkspace(QWidget):
         self._show_columns()
         self.title_label.setText(self.title)
         self._who_words = self._who(model)
+        if self.still():
+            self.execute_view.load()
+            if column is None and self.execute_view.board is not None and self.execute_view.board.total:
+                column = EXECUTE  # where the owner left it
         self.screen_view.current = None
         self.screen_view.build()
         self.screen_view.scroll.verticalScrollBar().setValue(0)
         self.open_column(column or (GROUP if settled is not None or ws.blocks else SCREEN), glide=False)
+
+    def _execute_alone(self, model: Model) -> bool:
+        """Execute alone, for a meeting settled before what an Undo needs was kept, or whose proposals are gone from Copilot's
+        folder or written again since; False when it has no settled file."""
+        if not self.execute_view.load():
+            return False
+        self.alone = True
+        self._show_columns()
+        for name in (SCREEN, GROUP):
+            self.columns[name].hide()
+        self.turns = {}
+        self.title_label.setText(self.title)
+        self._who_words = self._who(model)
+        self.open_at = EXECUTE
+        self.refresh()
+        self.setFocus()
+        self.execute_view.start()
+        return True
 
     def _who(self, model: Model) -> str:
         """"Meeting, 23 December · Priya, Tom and you": the day, and who spoke, or is on the meeting."""
@@ -313,6 +360,9 @@ class MeetingWorkspace(QWidget):
         """The window shows the proposals as they are now: read, not the empty state, with the same digest, and settled or not
         as they are."""
         run = self.run
+        if self.alone:
+            found = meeting_email.settled_file(self.browse.conn, self.browse.ctx.data_root, self.meeting)
+            return found is not None and self.execute_view.found is not None and found[0] == self.execute_view.found[0]
         if run is None or self.empty is not None:
             return False
         try:
@@ -381,7 +431,7 @@ class MeetingWorkspace(QWidget):
     # ---- the columns (decision 1521) ----
     def open_column(self, name: str, glide: bool = True) -> None:
         """Open a column; the others give up their room. Execute waits for the tasks."""
-        if self.groups is None or (name == EXECUTE and not self.still()):
+        if self.groups is None or (name == EXECUTE and not self.can_execute()):
             return
         self.commit()
         self.open_at = name
@@ -390,7 +440,7 @@ class MeetingWorkspace(QWidget):
         if name == SCREEN:
             self.screen_view.go_to(self.screen_view.current)
         elif name == EXECUTE:
-            self.execute_view.pack_out_button.setFocus()
+            self.execute_view.start()
 
     def _wants_tray(self) -> bool:
         """The list stands inside Group: the window's too narrow for its column, and there's still something to drag."""
@@ -398,11 +448,21 @@ class MeetingWorkspace(QWidget):
         return (g is not None and self.width() < NARROW and self.open_at == GROUP and not self.still()
                 and (bool(g.loose()) or not g.ready()))
 
+    def _wants_made_tray(self) -> bool:
+        """The tasks made stand inside Execute: Group has no room for them as a list, and there's still one to move in."""
+        return (self.open_at == EXECUTE and self.can_execute() and (self.alone or self.width() < NARROW)
+                and self.execute_view.has_list())
+
+    def check_tray(self) -> None:
+        """The tasks' list taken into Execute, or out of it, once what's left to move in changed."""
+        if (self.execute_view.middle.indexOf(self.execute_view.made_list) >= 0) != self._wants_made_tray():
+            self.lay_out()
+
     def modes(self) -> dict[str, tuple[str, int]]:
         """Each column's look and width, for the one that's open and the window's width."""
         strip, wide = tokens.SIZE["mw_strip"], self.width()
-        out = {x: (STRIP, strip) for x in COLUMNS}
-        if self.open_at != SCREEN and wide >= NARROW:
+        out = {x: (STRIP, 0 if self.alone else strip) for x in COLUMNS}
+        if self.open_at != SCREEN and wide >= NARROW and not self.alone:
             out[SCREEN if self.open_at == GROUP else GROUP] = (LIST, tokens.SIZE["mw_list"])
         out[self.open_at] = (WIDE, wide - sum(w for x, (_m, w) in out.items() if x != self.open_at))
         return out
@@ -416,7 +476,7 @@ class MeetingWorkspace(QWidget):
         if self.empty is not None:
             self.empty.setGeometry(self.rect())
             return
-        if self.groups is None:
+        if self.groups is None and not self.alone:
             return
         modes = self.modes()
         ends = [modes[x][1] for x in COLUMNS]
@@ -445,9 +505,7 @@ class MeetingWorkspace(QWidget):
         lv, col = self.list_view, self.columns[SCREEN]
         name = "mwTray" if tray else "mwStack"
         if lv.objectName() != name:
-            lv.setObjectName(name)
-            lv.style().unpolish(lv)
-            lv.style().polish(lv)
+            self._name(lv, name)
         if tray:
             if col.view is lv:
                 col.hold(None)
@@ -464,15 +522,44 @@ class MeetingWorkspace(QWidget):
                 col.hold(self.screen_view)
         elif not tray and (col.view is not lv or lv.parentWidget() is not col):
             col.hold(lv)
+        # the tasks made: Group's column while it's a list, else inside Execute, else away
+        ml, group, view = self.execute_view.made_list, self.columns[GROUP], self.execute_view
+        if modes[GROUP][0] == LIST:
+            view.hold_list(None)
+            if ml.objectName() != "mwStack":
+                self._name(ml, "mwStack")
+            if group.view is not ml or ml.parentWidget() is not group:
+                group.hold(ml)
+            return
+        if group.view is not self.group_view:
+            group.hold(self.group_view)
+        if self._wants_made_tray():
+            if ml.objectName() != "mwTray":
+                self._name(ml, "mwTray")
+            view.hold_list(ml)
+            ml.show()
+        else:
+            view.hold_list(None)
+            ml.setParent(view)
+            ml.hide()
+
+    @staticmethod
+    def _name(w: QWidget, name: str) -> None:
+        w.setObjectName(name)
+        w.style().unpolish(w)
+        w.style().polish(w)
 
     def _heads(self, modes: dict[str, tuple[str, int]]) -> None:
-        g, still = self.groups, self.still()
-        assert g is not None
+        g, still, board = self.groups, self.still(), self.execute_view.board
+        cards = meeting_runs.head_words(board) if board is not None else ""
+        if g is None:
+            self.columns[EXECUTE].head.show_as(count=cards, open_=True, done=board is not None and board.finished, off=False, strip=False)
+            return
         made = len(self.settled.follow_ups) if self.settled is not None else 0
         blocks = len(g.ws.blocks)
         counts = {SCREEN: f"{len(g.ready()):,} approved", GROUP: f"{_n(made, 'task')} made" if still else f"{_n(blocks, 'task')} so far" if blocks else "",
-                  EXECUTE: ""}
-        done = {SCREEN: still or bool(blocks), GROUP: still, EXECUTE: False}
+                  EXECUTE: cards}
+        done = {SCREEN: still or bool(blocks), GROUP: still, EXECUTE: board is not None and board.finished}
         for x in COLUMNS:
             self.columns[x].head.show_as(count=counts[x], open_=x == self.open_at, done=done[x], off=x == EXECUTE and not still,
                                          strip=modes[x][0] == STRIP)
@@ -480,6 +567,19 @@ class MeetingWorkspace(QWidget):
         if tools.isEnabled() == still:
             tools.setEnabled(not still)
             self.columns[GROUP].lay_out()
+
+    def show_heads(self) -> None:
+        if self.groups is not None or self.alone:
+            self._heads(self.modes())
+
+    def cards_changed(self) -> None:
+        """Something about the cards changed elsewhere: an email opened, sent or set aside, or the meeting done with."""
+        if not self.can_execute():
+            return
+        if self.open_at == EXECUTE:
+            self.execute_view.refresh()
+        elif self.execute_view.reread():
+            self.show_heads()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(event)
@@ -500,6 +600,9 @@ class MeetingWorkspace(QWidget):
     def refresh(self, glide: bool = False) -> None:
         """Everything that's showing and isn't as it was."""
         if self.groups is None:
+            if self.alone:
+                self.lay_out()
+                self.execute_view.refresh()
             return
         self._use()
         ready = set(self.groups.ready())
@@ -885,6 +988,7 @@ class MeetingWorkspace(QWidget):
         self.settled = out.undo
         self.picked, self.cursor = [], None
         ctx.keep(out.model)  # release 5.308: the Model Settle read after its writes, so nothing reads docs.db again
+        self.execute_view.load()
         changed(self.browse)
         self.screen_view.build()
         self.refresh()
@@ -902,18 +1006,9 @@ class MeetingWorkspace(QWidget):
         words = "They're on your task list now, each with its notes." if s.follow_ups else "No follow-up was approved."
         if others:
             words += f" Also made: {others}."
-        held = self._held()
+        held = self.execute_view.held
         lines = [self._line("Parent", x, m, me, 0) for _p, x in s.parents] + [self._line(x, x, m, me, held.get(x, 1)) for x, _c in s.follow_ups]
         return lead, words, lines
-
-    def _held(self) -> dict[str, int]:
-        """How many follow-ups each task was made of, from the settled file."""
-        assert self.settled is not None
-        for _path, data in reversed(meeting_file.settled_records(self.browse.ctx.data_root)):
-            if data["digest"] == self.settled.digest and data.get("settled") == self.settled.at:
-                return {g["made"]["task"]: len(g["rows"]) for g in data.get("merges") or []
-                        if isinstance(g, dict) and isinstance(g.get("made"), dict) and g["made"].get("task") and isinstance(g.get("rows"), list)}
-        return {}
 
     @staticmethod
     def _line(head: str, task: str, m: Model, me: str | None, held: int) -> Line:
@@ -940,10 +1035,6 @@ class MeetingWorkspace(QWidget):
             return None
         return undo_settled(self.browse, self.settled, self, self.say)
 
-    def pack_out(self) -> None:
-        """Pack out… (JE7, PO9): Process with Copilot brought forward on the meeting, at step 7 now its tasks are made."""
-        open_guide(self.browse, self.meeting, self)
-
     def open_task(self, task_id: str) -> None:
         self.browse.go_task(task_id)
         bring_to_front(self.browse)
@@ -957,13 +1048,14 @@ class MeetingWorkspace(QWidget):
         ctrl = mods == Qt.KeyboardModifier.ControlModifier
         if key == Qt.Key.Key_Escape:
             self._escape()
-        elif self.groups is None:
+        elif self.groups is None and not self.alone:
             super().keyPressEvent(event)
         elif ctrl and Qt.Key.Key_1 <= key <= Qt.Key.Key_3:
             self.open_column(COLUMNS[key - Qt.Key.Key_1])
         elif ctrl and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self.open_at == EXECUTE:
-                self.pack_out()
+                if self.execute_view.draft_button.isEnabled():
+                    self.execute_view.draft()
             elif self.still():
                 self.open_column(EXECUTE)
             elif self.open_at == SCREEN:
@@ -1049,6 +1141,7 @@ class MeetingWorkspace(QWidget):
 
     def commit(self) -> None:
         """What's typed in a row or a block, kept before it's drawn over."""
+        self.execute_view.commit()
         if self.groups is not None and not self.still():
             self.screen_view.end_edit()
             self.group_view.commit()
@@ -1056,9 +1149,12 @@ class MeetingWorkspace(QWidget):
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         """Come back to after work elsewhere: tasks and People as they are now, and whether an Undo still can be."""
         super().changeEvent(event)
-        if event.type() == QEvent.Type.ActivationChange and self.isVisible() and self.isActiveWindow() and self.groups is not None \
-                and self.groups.model is not self.model():
+        if event.type() != QEvent.Type.ActivationChange or not self.isVisible() or not self.isActiveWindow():
+            return
+        if self.groups is not None and self.groups.model is not self.model():
             self.refresh()
+        elif self.can_execute() and self.open_at == EXECUTE:
+            self.execute_view.check_now()
 
     def place(self) -> None:
         """Its first size: the screen's work area less a margin (1509); then as the owner left it."""

@@ -7,9 +7,11 @@ the names and times of the files in three folders, each listed once (the packs i
 Copilot's folder). For a meeting in progress alone it looks at the times of a few files of its own pack. The first that's
 true is its state:
 
-- **Packed out:** processed, and Pack out was set aside with no draft, or everything asked is done as the guide's step 7
-  counts it (``request_pass.Pass.finished``): the summary's emails opened in Outlook or set aside; each request sent and
-  logged, set aside, or its task closed or discarded; none ticked still waiting to be asked.
+- **Packed out:** processed, and done with as the guide's step 7 counts it (``meeting_runs.Board.finished``, release 5.315):
+  the owner said they're done with it, or something was moved into the meeting workspace's Execute and every card there is
+  sent and filed, saved to its task, or its task closed or discarded, the summary's opened in Outlook; a card put back
+  doesn't count against it. What was asked for before there were cards is counted as the card it would be, so a meeting
+  packed out then stays so.
 - **Processed:** its newest kept record is described as reviewed (its proposals were settled), or it's kept and no proposals
   file came with it. With Copilot's folder unset or out of reach nobody can say none came, so it's in progress.
 - **In progress:** it has a pack, a confirmed speaker map, or a record, kept or in Copilot's folder. ``State.next`` is the
@@ -36,7 +38,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from docrepo import agent_pack, decisions, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_page, meeting_record
-from docrepo import meeting_rows, progress, request_pass, transcripts, tree_files
+from docrepo import meeting_rows, meeting_runs, progress, request_pass, transcripts, tree_files
 from docrepo.activity import Line
 from docrepo.config import Settings
 from docrepo.model import Model
@@ -61,7 +63,8 @@ REVIEWED = f"{meeting_record.DESCRIBED}, reviewed"
 _SETTLED = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}} \d{{4}}) (T\d+) {re.escape(meeting_file.SETTLED)}(?: \((\d+)\))?\.json")
 _CONFIRMED = "-confirmed.json"
 #: ``app_state``'s keys read here, all in one query.
-_KEYS = (meeting_email.ASK_KEY, meeting_email.DONE_KEY, meeting_email.SKIP_KEY, request_pass.REQ_DONE_KEY, meeting_guide.AGAIN_KEY)
+_KEYS = (meeting_email.ASK_KEY, meeting_email.DONE_KEY, meeting_email.SKIP_KEY, request_pass.REQ_DONE_KEY, meeting_guide.AGAIN_KEY,
+         meeting_runs.CARD_KEY, meeting_runs.SUMMARY_KEY, meeting_runs.DONE_KEY)
 #: The file each agent's step writes in Copilot's folder, after the meeting's ID.
 _WRITES = {meeting_guide.NORMALIZE: "normalize.json", meeting_guide.EXTRACT: "extract.md", meeting_guide.RECONCILE: "record.md"}
 #: The size of a pack's numbered transcript once it's retired: the pack is of the notes only. Its stamp's length never changes.
@@ -98,6 +101,8 @@ class _Files:
     settled: dict[str, str] = field(default_factory=dict)
     copilot: dict[str, int] | None = None
     note: str = ""
+    #: The workspace's cards, by meeting (release 5.315): from ``app_state``, with the rest of what's asked once.
+    cards: dict[str, list[meeting_runs.Card]] = field(default_factory=dict)
 
 
 def _listed(folder: Path) -> dict[str, int]:
@@ -164,6 +169,10 @@ def states(conn: sqlite3.Connection, data_root: Path, settings: Settings, model:
         return {}
     files = _files(data_root, settings)
     rows = _kept_state(conn)
+    for key, raw in rows.items():
+        card = meeting_runs.card_of(raw) if key.startswith(meeting_runs.CARD_KEY) else None
+        if card is not None:
+            files.cards.setdefault(card.meeting, []).append(card)
     out: dict[str, State] = {}
     for x in ids:
         records, said = [], False
@@ -258,42 +267,68 @@ def _newer(at: int | None, done: str | None) -> bool:
 
 
 def _packed_out(conn: sqlite3.Connection, model: Model, meeting_id: str, files: _Files, rows: Mapping[str, str]) -> bool:
-    """Whether Pack out is done for the meeting's settle, as ``request_pass.Pass.finished`` says it of files read."""
+    """Whether the meeting's settle is packed out, as ``meeting_runs.Board.finished`` says it of files read."""
     settled = files.settled.get(meeting_id)
     if settled is None:  # nothing settled, so there was nothing to pack out
         return False
-    skipped = meeting_email.skip_of(rows.get(meeting_email.SKIP_KEY + meeting_id), settled) is not None
-    ask = meeting_email.ask_of(meeting_id, rows.get(meeting_email.ASK_KEY + meeting_id))
-    if ask is None or ask.settled != settled:
-        return skipped
-    copilot = files.copilot or {}
-    emails = ask.emails()
-    if emails:
-        drafted = copilot.get(f"{meeting_id}-email.json")
-        if drafted is not None and ask.asked_ns is not None and drafted < ask.asked_ns:
-            drafted = None  # older than the ask: waited past
-        done = meeting_email.done_of(rows.get(meeting_email.DONE_KEY + meeting_id))
-        mine = done is not None and done.asked == ask.digest and not _newer(drafted, done.last())
-        opened = mine and bool(done.opened) and (drafted is None or len(done.opened) >= len(emails))
-        if not (opened or (mine and done.aside is not None) or (skipped and drafted is None)):
-            return False
-    gone = {t for t in {*ask.ticked, *ask.asked_tasks()}
-            if t not in model.tasks or model.tasks[t].discarded or model.tasks[t].state == progress.CLOSED}
-    if any(t not in gone for t in ask.waiting_tasks()):
-        return False
-    return all(_request_done(conn, model, meeting_id, t, ask, copilot, rows, t in gone) for t in ask.asked_tasks())
-
-
-def _request_done(conn: sqlite3.Connection, model: Model, meeting_id: str, task: str, ask: meeting_email.Ask,
-                  copilot: Mapping[str, int], rows: Mapping[str, str], gone: bool) -> bool:
-    """Whether a request asked for is finished: set aside, opened and logged, or its task closed or discarded."""
-    if gone:
+    if meeting_runs.done_at(rows.get(meeting_runs.DONE_KEY + meeting_id), settled):
         return True
-    done, asked = request_pass.done_of(rows.get(request_pass.REQ_DONE_KEY + task)), ask.round_of(task)
-    if done is None or asked is None or done.meeting != meeting_id or done.asked != asked.digest \
-            or _newer(copilot.get(f"{task}-email.json"), done.aside or done.opened):
+    copilot = files.copilot or {}
+    ask = meeting_email.ask_of(meeting_id, rows.get(meeting_email.ASK_KEY + meeting_id))
+    if ask is not None and ask.settled != settled:
+        ask = None
+    summary, handled = _summary_done(meeting_id, settled, ask, copilot, rows)
+    if summary is False:
         return False
-    return done.aside is not None or request_pass.logged(conn, model, task, done)
+    cards = {c.task: c for c in files.cards.get(meeting_id, ()) if c.settled == settled}
+    before = {*ask.asked_tasks(), *ask.waiting_tasks()} if ask is not None else set()
+    for task in {*cards, *before}:
+        card, rnd = cards.get(task), ask.round_of(task) if ask is not None else None
+        if card is not None and card.out:
+            handled = handled or rnd is not None
+            continue
+        t = model.tasks.get(task)
+        gone = t is None or t.discarded or t.state == progress.CLOSED
+        if not gone and (rnd is None or (card is not None and card.again)
+                         or not _draft_done(conn, model, meeting_id, task, rnd, copilot, rows)):
+            return False
+        handled = True
+    return handled
+
+
+def _summary_done(meeting_id: str, settled: str, ask: meeting_email.Ask | None, copilot: Mapping[str, int],
+                  rows: Mapping[str, str]) -> tuple[bool | None, bool]:
+    """The meeting's summary: whether it's opened in Outlook (None when it isn't in Execute), and whether it was handled."""
+    card = meeting_runs.summary_of(rows.get(meeting_runs.SUMMARY_KEY + meeting_id))
+    if card is not None and card.settled != settled:
+        card = None
+    if card is not None and card.out:
+        return None, bool(card.run)
+    skipped = meeting_email.skip_of(rows.get(meeting_email.SKIP_KEY + meeting_id), settled) is not None
+    emails = ask.emails() if ask is not None else []
+    if ask is None or not emails or (card is not None and (card.again or card.run != ask.digest)):
+        return (False, True) if card is not None else (None, skipped)
+    drafted = copilot.get(f"{meeting_id}-email.json")
+    if drafted is not None and ask.asked_ns is not None and drafted < ask.asked_ns:
+        drafted = None  # older than the ask: waited past
+    done = meeting_email.done_of(rows.get(meeting_email.DONE_KEY + meeting_id))
+    if done is not None and (done.asked != ask.digest or _newer(drafted, done.last())):
+        done = None
+    if done is not None and done.opened and (drafted is None or len(done.opened) >= len(emails)):
+        return True, True
+    if card is None and ((done is not None and done.aside is not None) or (skipped and drafted is None)):
+        return None, True
+    return False, True
+
+
+def _draft_done(conn: sqlite3.Connection, model: Model, meeting_id: str, task: str, rnd: meeting_email.Round,
+                copilot: Mapping[str, int], rows: Mapping[str, str]) -> bool:
+    """Whether a draft asked for is finished: sent and filed, saved to its task, or set aside before there were cards."""
+    done = request_pass.done_of(rows.get(request_pass.REQ_DONE_KEY + task))
+    if done is None or done.meeting != meeting_id or done.asked != rnd.digest \
+            or _newer(copilot.get(f"{task}-email.json"), done.saved or done.aside or done.opened):
+        return False
+    return bool(done.saved or done.aside) or request_pass.logged(conn, model, task, done)
 
 
 # ---- Activity's rows (decision 1502) ----

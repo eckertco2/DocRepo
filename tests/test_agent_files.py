@@ -89,7 +89,7 @@ PINNED = {
     ".github/skills/normalize-meeting/SKILL.md": "bbd8d90c722ebf67e9b57b544cee5af1ee0ef7441bd53bef2a01074d1622c68c",
     ".github/skills/extract-meeting/SKILL.md": "4b2858d70b275e37dd87e47f3c7d38bac767e587685dbf3a1c1ae2d1174a3572",
     ".github/skills/reconcile-meeting/SKILL.md": "580e80014ca9c7bdcfcdfd5a794b741fad428cd3d74abc99ba025acfcae6842b",
-    ".github/skills/email-meeting/SKILL.md": "ff81eaf167b8ea8fc01cc4de6eb8f4e813d4d9c0f8f5731da5a898e4463f8f12",
+    ".github/skills/email-meeting/SKILL.md": "886c606d53c13f8210839f75cfdc3d8ae2ca06e4658359e74e99eb430ef7eaa9",
 }
 
 #: A made-up Copilot's folder, as Settings would hold it, and as the workspace writes it.
@@ -283,7 +283,7 @@ def test_the_email_agent_writes_its_files_before_it_shows_them():
     text = meeting_agents.EMAIL
     assert text.index("## The file first, then the chat") < text.index("## The words")
     for said in ("**Write each file first,**", "exactly as you wrote them in its file", "**Never show a draft that isn't in a file,**",
-                 "say so in the first line of your answer", "Draft only what `email.md` asks for.", "name each file you wrote"):
+                 "say so in the first line of your answer", "nor a second version, another wording or an email you weren't asked for", "name each file you wrote"):
         assert said in text, said
 
 

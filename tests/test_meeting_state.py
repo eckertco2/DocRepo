@@ -8,6 +8,7 @@ import builtins
 import io
 import os
 from collections import Counter
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD, WHEN
 
 from docrepo import activity, conversations, edits, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_record
 from docrepo import meeting_state as ms
-from docrepo import meeting_steps, progress_report, request_pass, tasks
+from docrepo import meeting_runs, meeting_steps, progress_report, request_pass, tasks
 from docrepo.config import Settings
 from docrepo.save import CaptureDraft, save_capture
 
@@ -70,7 +71,7 @@ def test_a_run_goes_through_every_state_in_step_with_the_guide(w):
     assert in_step(w).next == meeting_guide.REVIEW  # kept, its proposals not settled yet
     g.settle(w)
     assert in_step(w) == ms.State(ms.PROCESSED)
-    settled = g.progress(w).pack_out.settled.name
+    settled = g.progress(w).board.path.name
     meeting_email.set_aside_unwritten(w.conn, w.meeting, settled, WHEN)
     assert in_step(w) == ms.State(ms.PACKED_OUT)
 
@@ -188,19 +189,19 @@ def test_the_summary_asked_opened_and_drafted_again(w):
     assert in_step(w).key == ms.PROCESSED
 
 
-def test_the_requests_asked_for_opened_logged_and_set_aside(w):
+def test_the_emails_asked_for_opened_logged_and_put_back(w):
     data = rq.settled(w)
     a1, a9 = rq.task_of(w, data, "A1"), rq.task_of(w, data, "A9")
-    asked = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], rq.ASKED, [a1, a9])
+    digest, _ = rq.asked(w, a1, a9)
     assert in_step(w).key == ms.PROCESSED
-    rq.drop_request(w, a1, rq.request_text(w, a1, asked.rounds[0].digest))
-    r = rq.the_pass(w).requests[0]
+    rq.drop_request(w, a1, rq.request_text(w, a1, digest))
+    r = rq.request_of(w, a1)
     now = datetime.now()  # as the draft's own time is
     kept = conversations.record_t_mail(w.conn, a1, "new", f"{now:%Y-%m-%d %H:%M:%S}", "", untagged=True)
     words = meeting_email.written_of(r.email())
     request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, r.digest, words, words, {"files": []}, kept,
                              now + timedelta(minutes=10), [])
-    request_pass.set_aside(w.conn, w.meeting, a9, asked.rounds[0].digest, "", now + timedelta(minutes=20))
+    meeting_runs.put_back(w.conn, rq.the_board(w).standing(a9).card)
     assert in_step(w).key == ms.PROCESSED  # opened, not logged: the guide still says to log it
     with w.conn:
         w.conn.execute("UPDATE t_mails SET kind = 'progress' WHERE id = ?", (kept,))
@@ -210,9 +211,38 @@ def test_the_requests_asked_for_opened_logged_and_set_aside(w):
 def test_a_request_whose_task_is_closed_is_finished(w):
     data = rq.settled(w)
     a1 = rq.task_of(w, data, "A1")
-    meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], rq.ASKED, [a1])
+    rq.asked(w, a1)
     assert in_step(w).key == ms.PROCESSED
     edits.set_states(w.conn, w.root, w.fs, w.settings, {a1: "Closed"}, rq.ASKED)
+    assert in_step(w).key == ms.PACKED_OUT
+
+
+def test_a_card_moved_in_put_back_saved_or_done_with(w):
+    """Release 5.315 (decision 1533): Packed out as the workspace's Execute counts it, from ``app_state`` alone."""
+    data = rq.settled(w)
+    a1, a9 = rq.task_of(w, data, "A1"), rq.task_of(w, data, "A9")
+    meeting_runs.bring_in(w.conn, w.model(), rq.the_board(w), a1, rq.ASKED)
+    assert in_step(w).key == ms.PROCESSED
+    meeting_runs.put_back(w.conn, rq.the_board(w).standing(a1).card)
+    assert in_step(w).key == ms.PROCESSED  # nothing was ever asked for
+    meeting_runs.done_with(w.conn, rq.the_board(w), rq.ASKED)
+    assert in_step(w).key == ms.PACKED_OUT
+    [digest] = rq.asked(w, a9)  # moved in and asked for: no longer done with
+    assert in_step(w).key == ms.PROCESSED
+    request_pass.kept_saved(w.conn, w.meeting, a9, digest, "abc", "D000001", datetime.now() + timedelta(minutes=5))
+    assert in_step(w).key == ms.PACKED_OUT
+    card = rq.the_board(w).standing(a9).card
+    meeting_runs.keep(w.conn, replace(card, again=True))  # Draft again…
+    assert in_step(w).key == ms.PROCESSED
+
+
+def test_a_summary_card_waits_until_its_opened_or_put_back(w):
+    rq.settled(w)
+    meeting_runs.add_summary(w.conn, w.model(), w.settings, rq.the_board(w), rq.ASKED)
+    assert in_step(w).key == ms.PROCESSED
+    meeting_runs.ask(w.conn, w.root, w.fs, w.model(), rq.the_board(w), rq.ASKED)
+    assert in_step(w).key == ms.PROCESSED
+    meeting_runs.put_back(w.conn, rq.the_board(w).summary.card)
     assert in_step(w).key == ms.PACKED_OUT
 
 

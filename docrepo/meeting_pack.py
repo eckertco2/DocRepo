@@ -22,9 +22,9 @@ confirmation of this transcript's normalize file (``Imports\\<meeting ID>-confir
 release 5.247), so the same confirmation makes the same file; without one it's left alone while the transcript is the
 same, and retired when it changes.
 
-Since release 5.299 (stage J, decision 1452) Pack out, the guide's step 7, writes three more files here once the
-proposals are settled (``docrepo.meeting_email``): ``email.md``, ``record.md`` and ``settled.md``. A run leaves them
-alone; with no settled file left for the meeting (Settle undone), it retires them.
+Since release 5.299 (stage J, decision 1452) Pack out, the guide's step 7, writes more files here once the proposals are
+settled (``docrepo.meeting_email``): ``email.md``, ``record.md`` and ``settled.md``, and since release 5.315 (decision 1524)
+``run-<task ID>.md`` for each task asked for in the workspace's Execute (``docrepo.meeting_runs``). A run leaves them alone; with no settled file left for the meeting (Settle undone), it retires them.
 
 The pack is captured content: the log says IDs and counts only, and ``Pack.lines`` no title, name or words.
 """
@@ -371,11 +371,14 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"5. The owner keeps the record and settles its proposals in DocRepo: Keep and settle…, at Review the record "
             f"and its proposals in Process with Copilot (or, in a terminal, `meeting-keep {meeting_id}`, which checks the "
             "record first and keeps it; the proposals are settled only in DocRepo).",
-            f"6. Pack out: the owner asks for the summary email in DocRepo, at Pack out in Process with Copilot, which "
-            f"writes `email.md` (what to draft), `record.md` (the record kept) and `settled.md` (what was settled) here. "
-            f"**meeting-email** (`/meeting-email {meeting_id}` in a new chat) reads them, with `{MEETING}` and "
-            f"`{PEOPLE}`, and writes `{meeting_id}-email.json` in Copilot's folder. The owner reads it in "
-            "DocRepo's email window and opens it in Outlook from there, to change its words and send it; nothing is sent but by the owner.", "",
+            f"6. Pack out: the owner asks for the summary email, and for an email or a document for each task they pick, in "
+            f"the meeting's workspace in DocRepo, in Execute, which writes `email.md` (what to draft), `record.md` (the record "
+            f"kept), `settled.md` (what was settled) and `run-<task ID>.md` (one task's ask, and what may be read for it) here. "
+            f"**meeting-email** (`/meeting-email {meeting_id}` in a new chat) reads `email.md` and the run files it lists, with "
+            f"`{MEETING}` and `{PEOPLE}`, and writes `{meeting_id}-email.json` and a `<task ID>-email.json` each in Copilot's "
+            f"folder. A task the owner lets Copilot search has a chat of its own: `/meeting-email {meeting_id} <task ID>`. The "
+            "owner reads each draft on its card, and opens an email in Outlook from there, to change its words and send it, or "
+            "saves a document on its task; nothing is sent but by the owner.", "",
             "Steps 1 to 3 are skipped when the meeting has no transcript."]
     return "\n".join(out) + "\n"
 

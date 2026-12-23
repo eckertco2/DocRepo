@@ -18,7 +18,7 @@ import test_meeting_guide as g
 import test_meeting_steps as steps
 from test_meeting_steps import MEETING, NORMALIZE, PROPOSALS, RECORD, WHEN
 
-from docrepo import agent_pack, mail_words, meeting_agents, meeting_email, meeting_file, meeting_pack, meeting_steps, tree_files
+from docrepo import agent_pack, mail_words, meeting_agents, meeting_email, meeting_file, meeting_pack, meeting_runs, meeting_steps, tree_files
 from docrepo import meeting_guide as mg
 from docrepo.config import Settings
 from docrepo.meeting_email import Context, Part, check_email
@@ -56,6 +56,9 @@ def pack(w) -> Path:
 def email_text(w, asked: str, change=None) -> str:
     data = json.loads(EMAIL.replace(MEETING, w.meeting))
     data["asked"] = asked
+    kept = meeting_email.load_ask(w.conn, w.meeting)
+    if kept is not None and kept.digest == asked and kept.parts:
+        data["emails"][0]["parameters"] = dict(kept.parts[0].parameters)  # as asked for
     if change is not None:
         change(data)
     return json.dumps(data, ensure_ascii=False, indent=2)
@@ -266,8 +269,8 @@ def test_ask_is_refused_before_the_pack_and_before_the_proposals_are_settled(w):
 def test_ask_writes_three_files_into_the_pack_and_keeps_the_ask(w):
     to_settled(w, rejected=("A4",))
     part = meeting_email.starting_part(w.model(), w.meeting, w.settings.me)
-    assert part.to == ["P002", "P003", "P005"] and part.cc == [] and part.parameters == meeting_email.DEFAULTS  # the attendees People has
-    a = ask(w, replace(part, cc=["P004"], parameters={**part.parameters, "depth": "full"}))
+    assert part.to == ["P002", "P003", "P005"] and part.cc == [] and part.parameters == meeting_email.CARD_DEFAULTS  # the attendees People has
+    a = ask(w, replace(part, cc=["P004"], parameters={**part.parameters, "notes": "out"}))
     assert re.fullmatch(r"[0-9a-f]{12}", a.digest) and a.settled.endswith(f"{w.meeting} proposals settled.json")
     assert meeting_email.load_ask(w.conn, w.meeting) == a
     for name in meeting_email.ASK_FILES:
@@ -278,7 +281,7 @@ def test_ask_writes_three_files_into_the_pack_and_keeps_the_ask(w):
     quoted = json.loads(text.split("```json\n", 1)[1].split("\n```", 1)[0])
     assert quoted == {"meeting": w.meeting, "title": w.model().tasks[w.meeting].title,
                       "people": {"P002": "Priya Shah", "P003": "Tom Becker", "P005": "Tyler Nguyen", "P004": "Mike Ortiz"}}
-    assert "(`depth`): `full`, full:" in text and "(`follow_ups`): `in`, in the summary, grouped by owner." in text
+    assert "(`notes`): `out`, " in text and "(`follow_ups`): `in`, " in text and "depth" not in text and "scope" not in text
     record = (pack(w) / "record.md").read_text(encoding="utf-8")
     assert "format: docrepo-meeting-record-1" in record and "## Abstract" in record  # the kept record, banner and all
     settled = (pack(w) / "settled.md").read_text(encoding="utf-8")
@@ -380,20 +383,18 @@ def test_step_7_from_settled_through_asked_and_the_draft_to_opened(w):
     to_settled(w)
     p = g.progress(w)
     assert p.current.kind == mg.PACK_OUT and p.current.title == mg.TITLES[mg.PACK_OUT] and not p.finished
-    assert p.pack_out.ask is None
+    assert p.board.summary is None and p.current.line == "Nothing moved in yet"
     a = ask(w)
     p = g.progress(w)
-    assert (p.current.kind, p.current.title) == (mg.PACK_OUT, mg.ASKED_TITLE) and p.pack_out.report is None
-    assert mg.waiting_words(mg.PACK_OUT, w.meeting) == f"Waiting for {w.meeting}-email.json in Copilot's folder…"
-    assert mg.command(mg.AGENTS[mg.PACK_OUT], w.meeting) == f"/meeting-email {w.meeting}"
+    assert p.current.kind == mg.PACK_OUT and p.current.line == "0 of 1 done" and p.board.summary.state == meeting_runs.WAITING
     # A draft older than the ask is waited past.
     drop_email(w, email_text(w, a.digest), after=-60)
-    assert g.progress(w).current.title == mg.ASKED_TITLE
+    assert g.progress(w).board.summary.state == meeting_runs.WAITING
     path = drop_email(w, email_text(w, a.digest))
     assert path in mg.watched(w.root, str(w.folder), w.meeting)
     p = g.progress(w)
-    assert (p.current.kind, p.current.title) == (mg.PACK_OUT, mg.READY_TITLE)
-    po = p.pack_out
+    assert p.current.kind == mg.PACK_OUT and p.board.summary.state == meeting_runs.READY
+    po = p.board.summary.out
     assert po.report.usable() == [0] and po.digest == meeting_email.digest(path.read_text(encoding="utf-8"))
     email = po.report.emails[0]
     edited = replace(meeting_email.written_of(email), words=email.words.replace("Thanks,", "Thanks, all"))
@@ -403,7 +404,7 @@ def test_step_7_from_settled_through_asked_and_the_draft_to_opened(w):
     assert problems == []
     p = g.progress(w)
     assert p.current is None and p.finished
-    assert p.step(mg.PACK_OUT).done == "Opened in Outlook today, 12:00: the summary email."
+    assert p.step(mg.PACK_OUT).done == "1 of 1 done."
     [kept] = sorted((w.root / tree_files.IMPORTS).glob(f"* {w.meeting} email opened.json"))
     data = json.loads(kept.read_text(encoding="utf-8"))
     assert (data["format"], data["meeting"], data["asked"], data["email"], data["index"], data["kind"], data["changed"]) == (
@@ -412,7 +413,7 @@ def test_step_7_from_settled_through_asked_and_the_draft_to_opened(w):
     # A new file from meeting-email is offered again.
     drop_email(w, email_text(w, a.digest).replace("Thanks for the time", "Thank you for the time"), after=120)
     p = g.progress(w)
-    assert p.current.title == mg.READY_TITLE and p.pack_out.done is None
+    assert p.board.summary.state == meeting_runs.READY and not p.finished
 
 
 def test_set_aside_before_any_draft_is_no_email_this_time_until_a_draft_comes(w):
@@ -420,13 +421,13 @@ def test_set_aside_before_any_draft_is_no_email_this_time_until_a_draft_comes(w)
     settled = out(w).settled
     meeting_email.set_aside_unwritten(w.conn, w.meeting, settled.name, WHEN + timedelta(hours=1))
     p = g.progress(w)
-    assert p.finished and p.step(mg.PACK_OUT).done == "Set aside today, 10:00: no summary email this time."
+    assert p.finished and p.step(mg.PACK_OUT).done == "Nothing is left to send."
     a = ask(w)  # asked after all (Pack out's Do again…): no email this time no longer stands
     p = g.progress(w)
-    assert not p.finished and p.current.title == mg.ASKED_TITLE
+    assert not p.finished and p.board.summary.state == meeting_runs.WAITING
     drop_email(w, email_text(w, a.digest))
     p = g.progress(w)
-    assert p.current.title == mg.READY_TITLE and not p.finished  # the draft that came is offered
+    assert p.board.summary.state == meeting_runs.READY and not p.finished  # the draft that came is offered
 
 
 def test_opened_then_the_draft_gone_from_copilots_folder_stays_done(w):
@@ -440,10 +441,10 @@ def test_opened_then_the_draft_gone_from_copilots_folder_stays_done(w):
     assert g.progress(w).finished
     path.unlink()
     p = g.progress(w)
-    assert p.pack_out.report is None and p.finished and p.current is None
-    assert p.step(mg.PACK_OUT).done == "Opened in Outlook today, 12:00: 1 email."
-    ask(w, replace(a.parts[0], parameters={**a.parts[0].parameters, "depth": "full"}))  # Do again…: a new ask, not done
-    assert not g.progress(w).finished and g.progress(w).current.title == mg.ASKED_TITLE
+    assert p.board.summary.out.report is None and p.finished and p.current is None
+    assert p.board.summary.state == meeting_runs.OPENED
+    ask(w, replace(a.parts[0], parameters={**a.parts[0].parameters, "notes": "out"}))  # Draft again…: a new ask, not done
+    assert not g.progress(w).finished and g.progress(w).board.summary.state == meeting_runs.WAITING
 
 
 def test_a_draft_nested_too_deep_is_stopped_as_not_json(w):
@@ -451,7 +452,7 @@ def test_a_draft_nested_too_deep_is_stopped_as_not_json(w):
     ask(w)
     drop_email(w, "[" * 100_000 + "]" * 100_000)
     p = g.progress(w)
-    assert p.current.title == mg.STOPPED_TITLE and [f.kind for f in p.pack_out.report.problems] == ["not-json"]
+    assert p.board.summary.state == meeting_runs.STOPPED and [f.kind for f in p.board.summary.out.report.problems] == ["not-json"]
 
 
 def test_set_aside_finishes_step_7_and_a_stopped_draft_is_said(w):
@@ -459,10 +460,10 @@ def test_set_aside_finishes_step_7_and_a_stopped_draft_is_said(w):
     a = ask(w)
     drop_email(w, email_text(w, a.digest, _email(lambda e: e.update(words=e["words"] + " [T014]"))))
     p = g.progress(w)
-    assert p.current.title == mg.STOPPED_TITLE and p.pack_out.report.usable() == []
-    meeting_email.set_aside(w.conn, w.meeting, a.digest, p.pack_out.digest, WHEN + timedelta(hours=4))
+    assert p.board.summary.state == meeting_runs.STOPPED and p.board.summary.out.report.usable() == []
+    meeting_email.set_aside(w.conn, w.meeting, a.digest, p.board.summary.out.digest, WHEN + timedelta(hours=4))
     p = g.progress(w)
-    assert p.finished and p.step(mg.PACK_OUT).done == "Set aside today, 13:00."
+    assert p.finished and p.step(mg.PACK_OUT).done == "Nothing is left to send."  # set aside is the summary put back
 
 
 def test_a_record_kept_with_no_proposals_never_reaches_step_7(w):
@@ -500,11 +501,11 @@ def test_the_email_agent_is_whole_and_its_prompt_file_packs_out(w):
     assert text.startswith("---\nname: meeting-email\n") and meeting_agents.RULES in text
     assert "Not ready" not in text and "System/Agent/meetings/<meeting ID>/" in text
     assert "transcript_clean" not in text and "transcript_numbered" not in text
-    assert "docrepo-meeting-email-2" in text and "<meeting ID>-email.json" in text
+    assert "docrepo-meeting-email-3" in text and "<meeting ID>-email.json" in text
     assert text.rstrip().endswith("never run a command yourself.")
-    # Release 5.300: its files, a request's too, each read in its order.
-    assert ('"Next: back in DocRepo, Process with Copilot sees these files and moves on by itself (or press F5 there). Read '
-            'each draft there, in its order."') in " ".join(text.split())
+    # Since release 5.315 its files show on their cards in the meeting\'s workspace.
+    assert ('"Next: back in DocRepo, the meeting\'s workspace sees these files and shows each draft on its card (or press F5 '
+            'there). Read each draft there."') in " ".join(text.split())
     assert ("meeting-email", meeting_agents.PROMPTS[-1][1], "Pack out") == meeting_agents.PROMPTS[-1]
 
 
@@ -563,10 +564,11 @@ def test_the_ask_and_the_agent_say_the_marks_with_an_example_that_has_bold_and_a
     ask(w)
     text = (pack(w) / meeting_email.ASK_FILE).read_text(encoding="utf-8")
     sample = json.loads(re.findall(r"```json\n(.*?)```", text, re.S)[-1])
-    assert sample["format"] == meeting_email.FORMAT == meeting_agents.EMAIL_FORMAT == "docrepo-meeting-email-2"
+    assert sample["format"] == meeting_email.FORMAT == meeting_agents.EMAIL_FORMAT == "docrepo-meeting-email-3"
     assert meeting_email.WORDS_MAY in text
     examples = [sample, *(json.loads(x) for x in re.findall(r"```json\n(.*?)```", meeting_agents.EMAIL, re.S))]
-    assert len(examples) == 3 and "`**bold**`" in meeting_agents.EMAIL
+    assert len(examples) == 4 and "`**bold**`" in meeting_agents.EMAIL
     for x in examples:
         blocks = mail_words.read(x["emails"][0]["words"])
-        assert any(s.bold for b in blocks for s in b.spans) and any(b.level == 2 for b in blocks)
+        assert any(s.bold for b in blocks for s in b.spans)
+        assert any(b.level == 2 for b in blocks) or x["emails"][0]["kind"] == "document"

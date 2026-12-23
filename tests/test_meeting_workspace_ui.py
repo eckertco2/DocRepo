@@ -679,8 +679,7 @@ def test_make_tasks_makes_it_all_then_undo_puts_the_groups_back(w, monkeypatch):
     key(win, K.Key_Space)
     assert win.groups.approved("A1") and "Undo them in Group" in win.screen_view.counts.text() and win.screen_view.edit("A1") is None
     win.open_column(EXECUTE)
-    assert "Outage work" not in [x.line.name for x in win.execute_view.stack.items[1:]]
-    assert win.execute_view.pack_out_button.text() == "Pack out…"
+    assert "Outage work" not in [f.title for f in win.execute_view.board.tasks] and len(win.execute_view.board.tasks) == 7
     win.open_column(GROUP)
     asked = []
     monkeypatch.setattr(confirm, "run", lambda d: asked.append(d) or QDialog.DialogCode.Rejected)
@@ -740,7 +739,8 @@ def test_opened_again_after_the_tasks_are_made_it_shows_them_with_undo(w):
     w.conn.execute("DELETE FROM app_state WHERE key LIKE ?", (meeting_file.UNDO_KEY + "%",))  # as one from before release 5.313
     win = meeting_workspace.open_workspace(w.browse, w.meeting)
     win.load(w.meeting)
-    assert win.empty is not None and "These proposals are settled" in texts(win)
+    # Release 5.315: with no Undo kept, Execute stands alone on the tasks made.
+    assert win.empty is None and win.open_at == EXECUTE and win.alone and len(win.execute_view.board.tasks) == 7
 
 
 def test_make_tasks_reads_the_file_again_first(w):
