@@ -19,7 +19,7 @@ from docrepo import agent_files, meeting_agents, meeting_check, meeting_clean, m
 from docrepo import meeting_steps
 from docrepo import meeting_guide as mg
 from docrepo import meeting_prepare as mp
-from docrepo import db, tagged, transcripts
+from docrepo import db, tagged, tasks, transcripts
 from docrepo.config import Settings
 from docrepo.meeting_pack import PackError
 from docrepo.sample import load_sample
@@ -237,7 +237,7 @@ def test_copilots_folder_unset_leaves_the_agent_steps_waiting(w):
     assert not p.folder and p.current is None and not p.finished
     assert states(p) == [(mg.PREPARE, mg.DONE)] + [(k, mg.WAITING) for k in mg.KINDS[1:]]
     elsewhere = Settings(me="P001", copilot_folder=str(w.folder.parent / "Elsewhere"))
-    assert not progress(w, elsewhere).workspace_knows  # set since the workspace was written: Prepare again (MG19)
+    assert not progress(w, elsewhere).workspace_knows  # set since the workspace was written: Prepare's Do again… (MG19)
     assert progress(w).workspace_knows
 
 
@@ -363,7 +363,7 @@ def test_confirmed_by_docrepo_says_so_and_confirming_again_sends_extract_back(w)
     assert could and p.step(mg.SPEAKERS).done.endswith(f" {could} spelling{'s' if could > 1 else ''} you could add.")
     drop(w, "extract.md", "# Extraction\n", WHEN + timedelta(minutes=20))
     assert progress(w).current.kind == mg.RECONCILE
-    confirm(w, WHEN + timedelta(minutes=25))  # Review…, then Confirm in the window
+    confirm(w, WHEN + timedelta(minutes=25))  # Do again…, then Confirm in the window
     p = progress(w)
     assert p.current.kind == mg.EXTRACT
     assert p.current.line == "The speaker map changed after meeting-extract read it: send it again."
@@ -470,3 +470,94 @@ def test_a_summary_at_prepare_and_at_add_transcript(w):
     plain = transcripts.add_later(w.conn, w.root, w.fs, w.settings, w.meeting, SHORT, steps.AT)
     assert plain.message == "Added transcript-3.md to 2026-12-11 Seal kit call's files."
     assert [c.summary for c in mp.choices(w.model(), w.root, w.meeting)] == [False, True, True]
+
+
+# ---- going back a step (release 5.313, decisions 1505 to 1508) ----
+def to_review(w) -> None:
+    """The debrief run as far as its record and proposals, each file a while after the one before."""
+    prepare(w)
+    drop(w, "normalize.json", NORMALIZE, WHEN + timedelta(minutes=12))
+    confirm(w, WHEN + timedelta(minutes=20))
+    drop(w, "extract.md", "# Extraction\n", WHEN + timedelta(minutes=31))
+    drop(w, "record.md", RECORD, WHEN + timedelta(minutes=44))
+    drop(w, "proposals.json", PROPOSALS, WHEN + timedelta(minutes=44))
+
+
+FILES = {mg.NORMALIZE: ("normalize.json", NORMALIZE, "09:12"), mg.EXTRACT: ("extract.md", "# Extraction\n", "09:31"),
+         mg.RECONCILE: ("record.md", RECORD, "09:44")}
+
+
+@pytest.mark.parametrize("kind", list(FILES))
+def test_an_agents_step_done_again_is_current_until_a_newer_file_is_in_and_cancel_goes_back(w, kind):
+    to_review(w)
+    assert progress(w).current.kind == mg.REVIEW
+    name, text, was = FILES[kind]
+    mg.mark_again(w.conn, w.settings, w.meeting, kind, WHEN + timedelta(hours=2))
+    p = progress(w)
+    assert p.current.kind == kind and p.current.again and not p.again_done
+    assert p.current.line == mg.AGAIN_LINE.format(was) and p.current.file is None
+    assert all(s.state == mg.DONE for s in p.shown()[:mg.KINDS.index(kind)])
+    assert all(s.state == mg.WAITING for s in p.shown()[mg.KINDS.index(kind) + 1:])
+    mg.clear_again(w.conn, w.meeting)  # Cancel
+    assert progress(w).current.kind == mg.REVIEW and mg.read_again(w.conn, w.meeting) is None
+
+    mg.mark_again(w.conn, w.settings, w.meeting, kind, WHEN + timedelta(hours=2))
+    drop(w, name, text, WHEN + timedelta(hours=1))  # an old copy put back in the folder: older than the mark
+    p = progress(w)
+    assert p.current.kind == kind and p.current.again and not p.again_done
+    drop(w, name, text, WHEN + timedelta(hours=3))
+    p = progress(w)
+    assert p.again is None and p.again_done and p.step(kind).state == mg.DONE
+    # What follows goes out of date by the rules there before, each saying why; the same
+    # normalize file word for word leaves its confirmation standing
+    assert (p.current.kind, p.current.line) == {
+        mg.NORMALIZE: (mg.REVIEW, ""),
+        mg.EXTRACT: (mg.RECONCILE, "The record in Copilot's folder is older than the extraction: send it again."),
+        mg.RECONCILE: (mg.REVIEW, "")}[kind]
+    mg.clear_again(w.conn, w.meeting)
+    assert progress(w).current.kind == p.current.kind
+
+
+def test_a_redone_normalize_file_that_differs_wants_its_speaker_map_confirmed_again(w):
+    to_review(w)
+    mg.mark_again(w.conn, w.settings, w.meeting, mg.NORMALIZE, WHEN + timedelta(hours=2))
+    drop(w, "normalize.json", steps.clear(), WHEN + timedelta(hours=3))
+    assert progress(w).current.kind == mg.SPEAKERS
+    confirm(w, WHEN + timedelta(hours=4))
+    p = progress(w)
+    assert (p.current.kind, p.current.line) == (mg.EXTRACT, "The speaker map changed after meeting-extract read it: send it again.")
+
+
+def test_a_step_done_again_with_its_file_gone_waits_for_any_and_a_mark_that_cant_be_read_is_none(w):
+    to_review(w)
+    (w.folder / f"{w.meeting}-extract.md").unlink()
+    mg.mark_again(w.conn, w.settings, w.meeting, mg.EXTRACT, WHEN + timedelta(hours=2))
+    assert progress(w).current.line == mg.AGAIN_LINE_GONE
+    mg.mark_again(w.conn, w.settings, w.meeting, mg.RECONCILE, WHEN + timedelta(hours=2))  # one mark a meeting: the last
+    assert mg.read_again(w.conn, w.meeting).kind == mg.RECONCILE and progress(w).current.kind == mg.RECONCILE
+    for raw in ("no", "[]", '{"step": "speakers", "at": 1}', '{"step": "extract", "at": "x"}', "[" * 100_000):
+        db.set_state(w.conn, mg.AGAIN_KEY + w.meeting, raw)
+        assert mg.read_again(w.conn, w.meeting) is None
+    with pytest.raises(ValueError):
+        mg.mark_again(w.conn, w.settings, w.meeting, mg.SPEAKERS, WHEN)
+
+
+def test_going_back_asks_only_once_tasks_were_made_and_says_whether_they_can_be_undone(w):
+    to_review(w)
+    assert mg.made_before(w.conn, w.root, w.model(), w.meeting) is None
+    assert not meeting_steps.keep_record(w.conn, w.root, w.fs, w.settings, w.meeting, WHEN).error
+    settle(w)
+    p = progress(w)
+    assert p.settled is not None and p.blocked == []
+    made = mg.made_before(w.conn, w.root, w.model(), w.meeting)
+    assert made.undo == (p.settled,) and made.words() == (
+        "9 tasks were made from this meeting. Doing this again won't change them, and settling again would make more.")
+    t = p.settled.follow_ups[0][0]
+    tasks.update_task(w.conn, w.settings, t, at=WHEN, via="test", state="In progress")
+    made = mg.made_before(w.conn, w.root, w.model(), w.meeting)
+    assert made.undo == () and made.tasks == 9
+    assert f"They can't be undone first: {w.model().task(t).title} ({t}): its state changed." in made.words()
+    assert progress(w).blocked == [f"{w.model().task(t).title} ({t}): its state changed."]
+    # A run after it, its proposals not settled yet: the tasks made before are still counted
+    drop(w, "proposals.json", PROPOSALS.replace("Fix the loose coupling guard", "Fix the coupling guard"), WHEN + timedelta(hours=5))
+    assert mg.made_before(w.conn, w.root, w.model(), w.meeting).tasks == 9

@@ -593,7 +593,7 @@ def _done_for(conn: sqlite3.Connection, task_id: str, meeting_id: str, asked: st
 
 
 def handled(conn: sqlite3.Connection, meeting_id: str, tasks: Sequence[str]) -> set[str]:
-    """The tasks whose request for this meeting was opened or set aside, by any run: Ask again… starts with them
+    """The tasks whose request for this meeting was opened or set aside, by any run: Pack out's Do again… starts with them
     unticked."""
     out = set()
     for t in tasks:

@@ -43,6 +43,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
@@ -56,13 +57,14 @@ from docrepo import agent_pack, db, edits, items, meeting_file, meeting_pack, me
 from docrepo import page_tasks as pt
 from docrepo.due_words import read_due
 from docrepo.meeting_check import fold
-from docrepo.meeting_file import Choice, Merge
+from docrepo.meeting_file import Choice, Merge, Settled
+from docrepo.meeting_guide import UNDO, UNDO_NO, UNDO_TIP, UNDO_TITLE, UNDO_YES
 from docrepo.meeting_pack import PackError
 from docrepo.meeting_record import Proposal
 from docrepo.meeting_settle import IN_NOTES, QUESTIONS, STOPPED, TO_JUDGE
 from docrepo.meeting_steps import ProposalsRun
 from docrepo.sort_apply import day_words
-from docrepo.ui import tokens
+from docrepo.ui import confirm, tokens
 from docrepo.ui.due_edit import DueEdit
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
@@ -121,6 +123,43 @@ def open_settle(browse: BrowseWindow, meeting_id: str) -> SettleWindow:
 
 
 # ---- a person picked (a question's person, and People) ----
+def undo_settled(browse: BrowseWindow, settled: Settled, parent: QWidget, say: Callable[[str, bool], None],
+                 sure: bool = False) -> edits.Outcome | None:
+    """A settle taken back (decision 1507), from the Settled panel, Process with Copilot's settled line, or its question
+    before going back a step: the one path. What it made is read again from docs.db, so it works after DocRepo was closed
+    and never on another settle's; one that had work on its tasks since is refused, naming them (1508); then the owner is
+    asked, on Keep it, unless they've just said so (``sure``). A Settle window on the meeting shows its proposals again.
+    What it did, or why it didn't, is said by ``say``. None when nothing was taken back."""
+    ctx = browse.ctx
+    kept = meeting_file.load_settled(browse.conn, settled.digest, ctx.data_root)
+    if kept is None:
+        say("What this settle made isn't kept for an Undo any more, so nothing was taken back.", True)
+        return None
+    blocked = meeting_file.undo_blocked(browse.conn, browse.model(), kept)
+    if blocked:
+        say(meeting_file.refused_words(blocked), True)
+        return None
+    made = meeting_file.made_words(kept)
+    text = (f"{made} will be taken back, and the proposals offered again with your choices." if made else
+            "It made nothing to take back. The proposals are offered again with your choices.")
+    if kept.spellings:
+        text += " The spellings it added stay."
+    if not sure and not confirm.ask(parent, UNDO_TITLE, text, UNDO_YES, UNDO_NO, danger=True):
+        return None
+    try:
+        out = meeting_file.undo_settle(browse.conn, ctx.data_root, ctx.fs, ctx.settings, kept, ctx.now())
+    except edits.EditError as e:
+        say(str(e), True)
+        return None
+    ctx.keep(out.model)  # release 5.308: the Model the undo read after its writes
+    changed(browse)
+    win = settle_of(browse)
+    if win is not None and win.meeting == kept.meeting and win.isVisible():
+        win.load(kept.meeting)
+    say(out.message + "".join(f" Problem: {p}" for p in out.problems), bool(out.problems))
+    return out
+
+
 class PersonPicker(QFrame):
     """A popup listing People, as the task picker lists tasks: typing narrows it, arrows move, Enter picks, Esc closes.
     ``picked`` sends a person's ID."""
@@ -1623,8 +1662,9 @@ class SettleWindow(QWidget):
         self.settled_lines = words
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.undo_button = QPushButton("Undo")
-        self.undo_button.setToolTip("Takes back what Settle made; the spellings stay")
+        self.undo_button = QPushButton(UNDO)
+        blocked = meeting_file.undo_blocked(self.browse.conn, self._model(), settled)
+        self.undo_button.setToolTip(f"Can't be undone: {blocked[0]}" if blocked else UNDO_TIP)
         self.undo_button.clicked.connect(lambda _=False: self.undo())
         buttons.addWidget(self.undo_button)
         close = QPushButton("Close")
@@ -1645,20 +1685,11 @@ class SettleWindow(QWidget):
         open_guide(self.browse, self.meeting, self)
 
     def undo(self) -> edits.Outcome | None:
-        """The Settled panel's Undo (1252): what Settle made taken back, the proposals offered again with their choices."""
+        """The Settled panel's Undo… (1252): what Settle made taken back, the proposals offered again with their choices, by
+        the one path Process with Copilot's Undo… goes too (``undo_settled``, release 5.313)."""
         if self.settled is None:
             return None
-        ctx = self.browse.ctx
-        try:
-            out = meeting_file.undo_settle(self.browse.conn, ctx.data_root, ctx.fs, ctx.settings, self.settled[0], ctx.now())
-        except edits.EditError as e:
-            self.toast.say(str(e), error=True)
-            return None
-        ctx.keep(out.model)  # release 5.308: the Model the undo read after its writes
-        changed(self.browse)
-        self.load(self.meeting)
-        self.toast.say(out.message + "".join(f" Problem: {p}" for p in out.problems), error=bool(out.problems))
-        return out
+        return undo_settled(self.browse, self.settled[0], self, lambda w, e: self.toast.say(w, error=e))
 
     # ---- keys (1296, call H11) ----
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name

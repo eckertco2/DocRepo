@@ -309,7 +309,7 @@ def test_a_request_found_from_the_hotkey_never_sends_however_old_or_asked_again_
     lr = opened_request(w, fake_outlook)
     lp = progress_window
     a1 = follow(w, "A1")
-    again = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], NOW, [a1.task])  # Ask again…
+    again = meeting_email.write_ask(w.conn, w.root, w.fs, w.model(), w.meeting, [], NOW, [a1.task])  # Do again…
     drop_request(w, a1.task, again.rounds[0].digest)
     guide = meeting_guide.guide_of(w.browse)
     guide.reread()

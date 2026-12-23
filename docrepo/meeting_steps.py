@@ -540,7 +540,7 @@ def confirm_by_docrepo(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
     """DocRepo confirms meeting-normalize's file as proposed (MG3, decision 1422), when nothing in it needs the owner: exactly
     what ``kb meeting --confirm-as-proposed`` keeps (``meeting_clean.as_proposed``, which ``starting`` equals once nothing is
     warned), its ``how`` ``meeting_clean.BY_DOCREPO``, and the pack made again with its own tier. No spelling goes into the
-    vocabulary file: those wait for the owner's Review…. Process with Copilot calls it, only while it's open on the meeting.
+    vocabulary file: those wait for the owner's Do again… on the speaker map. Process with Copilot calls it, only while it's open on the meeting.
     Raises ``ValueError`` when something needs the owner, as ``confirm`` raises for the rest."""
     needs = nothing_needs_you(run.report, run.said.name)
     if needs:

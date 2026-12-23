@@ -192,6 +192,7 @@ class ConfirmWindow(QWidget):
         self.choices = Choices()
         self.spelled_off: set[int] = set()
         self.done = False  # confirmed: Close keeps nothing
+        self.started = ""  # what it starts on, when that isn't the file as proposed for the first time (release 5.313)
         self.content: QWidget | None = None
         self.empty: QWidget | None = None
         self.picker: SpeakerPicker | None = None
@@ -222,13 +223,26 @@ class ConfirmWindow(QWidget):
             codes = tuple(dict.fromkeys(f.kind for f in run.report.problems))[:3]
             self._show_empty("This file can't be used", code_words(codes[0]) if codes else "", codes)
             return
+        last, again = None, False
         kept = getattr(self.browse, "meeting_confirm_picks", {}).get(meeting_id)
         if kept is not None and kept.digest == run.digest:
             self.choices, self.spelled_off = copy.deepcopy(kept.choices), set(kept.spelled_off)
+            self.started = ""
         else:
-            self.choices, self.spelled_off = meeting_clean.starting(run.report), set()
+            self.choices, self.spelled_off, self.started = meeting_clean.starting(run.report), set(), ""
+            last = run.kept if run.kept is not None and run.kept.how != meeting_clean.NO_SPEAKER_MAP else None
+            again = last is not None and last.source == run.digest and last.fingerprint == run.said.fingerprint
+            if last is not None and again:  # what was confirmed last, from this file (release 5.313, decision 1505)
+                self.choices = meeting_clean.from_confirmed(run.report, last)
+                who = " by DocRepo" if last.how == meeting_clean.BY_DOCREPO else ""
+                self.started = f"It starts on what was confirmed{who} last."
+            elif last is not None:
+                self.started = ("The speaker map confirmed last wasn't made from this file, so it starts as "
+                                "meeting-normalize proposes.")
         self.labels = tagged.read_labels(self.browse.conn)
         self.vocabulary = vocabulary.read(ctx.data_root)
+        if again and last is not None and last.how == meeting_clean.IN_THE_WINDOW:
+            self.spelled_off = {s.index for s in self.spellings()}  # offered then too, and not added
         self._draw()
 
     def current(self) -> bool:
@@ -351,7 +365,7 @@ class ConfirmWindow(QWidget):
         n = len(self.turns)
         line = QLabel(f"{written}, for <b>{_esc(run.said.name)}</b>: {n} turn{'s' * (n != 1)}. "
                       f"{_esc(meeting_steps.check_words(run.report, window=True))} Nothing is written until you press "
-                      "Confirm.", objectName="mcLine")
+                      f"Confirm.{' ' + _esc(self.started) if self.started else ''}", objectName="mcLine")
         line.setTextFormat(Qt.TextFormat.RichText)
         line.setWordWrap(True)
         lay.addWidget(line)

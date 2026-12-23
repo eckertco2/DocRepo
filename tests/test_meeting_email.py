@@ -421,7 +421,7 @@ def test_set_aside_before_any_draft_is_no_email_this_time_until_a_draft_comes(w)
     meeting_email.set_aside_unwritten(w.conn, w.meeting, settled.name, WHEN + timedelta(hours=1))
     p = g.progress(w)
     assert p.finished and p.step(mg.PACK_OUT).done == "Set aside today, 10:00: no summary email this time."
-    a = ask(w)  # asked after all (Ask again…): no email this time no longer stands
+    a = ask(w)  # asked after all (Pack out's Do again…): no email this time no longer stands
     p = g.progress(w)
     assert not p.finished and p.current.title == mg.ASKED_TITLE
     drop_email(w, email_text(w, a.digest))
@@ -442,7 +442,7 @@ def test_opened_then_the_draft_gone_from_copilots_folder_stays_done(w):
     p = g.progress(w)
     assert p.pack_out.report is None and p.finished and p.current is None
     assert p.step(mg.PACK_OUT).done == "Opened in Outlook today, 12:00: 1 email."
-    ask(w, replace(a.parts[0], parameters={**a.parts[0].parameters, "depth": "full"}))  # Ask again…: a new ask, not done
+    ask(w, replace(a.parts[0], parameters={**a.parts[0].parameters, "depth": "full"}))  # Do again…: a new ask, not done
     assert not g.progress(w).finished and g.progress(w).current.title == mg.ASKED_TITLE
 
 

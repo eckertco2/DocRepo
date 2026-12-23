@@ -18,7 +18,7 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QApplication, QComboBox, QPlainTextEdit, QPushButton  # noqa: E402
 import test_meeting_guide_ui as gu  # noqa: E402
-from test_meeting_guide_ui import NOW, button, close_windows, kind, opened, prepared, settle, texts  # noqa: E402
+from test_meeting_guide_ui import NOW, again, button, close_windows, kind, opened, prepared, settle, texts  # noqa: E402
 from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD  # noqa: E402
 
 from docrepo import conversations, meeting_email, meeting_file, meeting_steps, outlook, people  # noqa: E402
@@ -284,13 +284,13 @@ def test_ask_again_on_step_7s_done_line_opens_the_ask_for_the_same_settle(w):
     button(guide, "No email this time").click()
     settle()
     assert guide.progress.finished and guide.ask_form is None
-    button(guide, "Ask again…").click()
+    again(guide, mg.PACK_OUT).click()
     settle()
     assert guide.ask_form is not None and button(guide, "Cancel") and guide.default_button.text() == "Ask"
     button(guide, "Cancel").click()
     settle()
-    assert guide.ask_form is None and button(guide, "Ask again…")
-    button(guide, "Ask again…").click()
+    assert guide.ask_form is None and again(guide, mg.PACK_OUT)
+    again(guide, mg.PACK_OUT).click()
     settle()
     guide.default_button.click()  # Ask
     settle()

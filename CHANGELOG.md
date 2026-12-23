@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.313 | 2026-12-23 | Going back a step in Process with Copilot, and a Settle's Undo that stays. Every done step has Do again…: an agent's step is the current one again until its file is written again, with Cancel; the speaker map opens on what was confirmed last; Prepare again… and Ask again… are now called that too. Once tasks were made from the meeting it asks first (Undo the tasks first, Go on, Cancel). What Settle made is kept in docs.db, so Undo… works after DocRepo was closed, from the settled line as well as the Settled panel, and is refused, naming each task and why, once one of them had work on it. |
+
 ## Train of 2026-12-20
 
 Releases 5.302 to 5.309, pushed to GitHub on Sunday 2026-12-20 at the owner's word ("If it's low/medium complexity, go ahead and build those improvements and ship them out"), after the second train of 2026-12-19 (5.301): DocRepo made faster, from the owner's report that their work computer was getting bogged down (the Today panel, settling a meeting's proposals, typing in a capture window, the wheels' hotkeys). The design workspace's `docs/mods/speed-plan.md` has the measurements and the plan, decisions 1483 to 1492. The cause was the design, not Python: DocRepo read all of docs.db again after every change, 5 to 100 times in one action, and did its background work on the GUI thread whenever DocRepo, not the computer, was idle. Built 2026-12-19 in eight worktrees from `main` at `22a1a21` (version 5.301, schema 37). Nothing DocRepo stores or writes changes, but for one stale card now written again (5.308). No schema change (docs.db stays at 37), no new setting, no new package, no new term. The times below are on three years of made-up work (the scale root, release 5.126), on the personal computer.

@@ -315,7 +315,7 @@ def test_a_refusal_is_said_under_the_picks_and_the_picks_stay(setup):
 
 
 def test_prepare_again_offers_the_picks_with_cancel_and_writes_the_pack_again(setup):
-    """MG18: Prepare again… on step 1's done line, its picks with Cancel; Cancel leaves the pack as it is."""
+    """MG18: Do again… on step 1's done line, its picks with Cancel; Cancel leaves the pack as it is."""
     browse = setup
     meeting = debrief(browse)
     add_short(browse, meeting)

@@ -22,6 +22,12 @@ may **add a follow-up** of their own in the Settle window: a row they type (its 
 ``app_state`` beside the choices (``load_added``, ``save_added``), accepted like the others, made by Settle as any accepted
 follow-up is, its From the meeting block with no turns cited, and kept in the settled file as the owner's (``"added":
 "owner"``, no citations), so it reaches Pack out (``docrepo.meeting_email``).
+
+Since release 5.313 (the design workspace's ``docs/mods/meeting-workspace-plan.md``, decisions 1507 and 1508) the Undo is
+**kept on disk**: ``settle`` writes its ``Settled`` as JSON in ``app_state``, in the transaction that marks the settle,
+again with the decisions' own, and once more when its files are written, so ``load_settled`` gives it back after DocRepo
+has closed, or stopped partway. It's refused, nothing taken back, once a task it made has had work since
+(``undo_blocked``): each is compared with what Settle left on it, never with what it made.
 """
 from __future__ import annotations
 
@@ -29,7 +35,7 @@ import hashlib
 import json
 import logging
 import sqlite3
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime
 from pathlib import Path
@@ -45,7 +51,7 @@ from docrepo.db import get_state, next_id, set_state, transaction
 from docrepo.meeting_check import fold
 from docrepo.meeting_pack import TRANSCRIPT_ONLY
 from docrepo.meeting_record import _CITE, RECORD_DESCRIPTION, Proposal, ProposalsReport, _is_date, _people_names, records_of
-from docrepo.model import Model, Person
+from docrepo.model import Model, Person, Task, load_tasks
 from docrepo.safe_fs import SafeFS
 from docrepo.sort_apply import _inert, _listed, _n, day_words
 
@@ -65,6 +71,10 @@ SETTLED_KEY = "meeting-proposals-settled:"
 MERGES_KEY = "meeting-proposals-merges:"
 #: Where the owner's own follow-ups are kept as they're typed, under the file's digest (release 5.299, PO7).
 ADDED_KEY = "meeting-proposals-added:"
+#: What a settle made, kept for its Undo (release 5.313, decision 1507), under the file's digest: ``Settled`` as JSON, its
+#: format first. Only this format is read: another, or one that can't be read, means no Undo is offered.
+UNDO_KEY = "meeting-settle-undo:"
+UNDO_FORMAT = "docrepo-settle-undo-1"
 #: An owner's row's source, and how the settled file marks it (PO7): ``"added": "owner"``.
 OWNER = "owner"
 #: What the settled file's name says after the meeting's ID: ``Imports\<date time> T000123 proposals settled.json``.
@@ -145,7 +155,9 @@ class Merge:
 class Settled:
     """What a settle made, for its Undo: the tasks and their item captures, the decisions' captures, the agenda items,
     how many spellings were added (they stay), the notes pages a decision changed (before, after), the record marked
-    reviewed and its description before and after, and the choices, which go back in ``app_state``."""
+    reviewed and its description before and after, and the choices, which go back in ``app_state``. Since release 5.313
+    when it was settled (``at``, a stored time), and what it left on each task it made (``left``: its fields, the task it's
+    under and its notes page's digest), which the Undo compares with what's there now (``undo_blocked``)."""
 
     meeting: str
     digest: str
@@ -161,6 +173,8 @@ class Settled:
     reviewed: str | None = None
     merges: list[Merge] = field(default_factory=list)
     added: list[Choice] = field(default_factory=list)
+    at: str = ""
+    left: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -278,9 +292,11 @@ def load_merges(conn: sqlite3.Connection, digest_: str) -> list[Merge]:
 
 def save_merges(conn: sqlite3.Connection, digest_: str, merges: Iterable[Merge]) -> None:
     """Keep the merges on a proposals file as they're made (release 5.289, call H7), beside its choices."""
-    set_state(conn, MERGES_KEY + digest_, json.dumps(
-        [{"id": g.id, "rows": g.rows, "before": [asdict(c) for c in g.before.values()], "choice": asdict(g.choice)} for g in merges],
-        ensure_ascii=False))
+    set_state(conn, MERGES_KEY + digest_, json.dumps([_merge_json(g) for g in merges], ensure_ascii=False))
+
+
+def _merge_json(g: Merge) -> dict[str, Any]:
+    return {"id": g.id, "rows": g.rows, "before": [asdict(c) for c in g.before.values()], "choice": asdict(g.choice)}
 
 
 # ---- the owner's own follow-ups (release 5.299, PO7) ----
@@ -682,7 +698,7 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     the meeting (1254), a question on its person's agenda with the meeting as its subject (1255), a spelling where MP8
     puts it (1256); rejected rows make nothing. Then the settled file kept in ``Imports``, the meeting's newest
     unreviewed record marked reviewed and the choices taken out of ``app_state`` (1257), and the pages written once.
-    Its ``undo`` is a ``Settled``.
+    Its ``undo`` is a ``Settled``, kept in ``app_state`` too (``UNDO_KEY``, since release 5.313).
 
     Since release 5.289 (decisions 1383 to 1399) ``merges`` make several follow-ups one task: each of two or more offered
     follow-ups not rejected and in no other merge, the merge's choice standing for its rows' (call H16), the task made
@@ -771,7 +787,7 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
         raise edits.EditError(" ".join(wrong))
 
     done = Settled(meeting_id, key, [choices[p.id] for p in offered if p.id in choices], merges=list(merges),
-                   added=[replace(c) for c in added])
+                   added=[replace(c) for c in added], at=stamp(at))
     out = edits.Outcome("")
     made: dict[str, dict[str, Any]] = {}  # what each accepted row made, by its ID
     persons = dict(before.people)
@@ -817,29 +833,41 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
                                                                           ADDED_KEY + key))
         set_state(conn, SETTLED_KEY + key, stamp(at))
         search.index_pages(conn, [t for t, _ in done.follow_ups])
+        done.left = _left(conn, {t: made_row["under"] for made_row in made.values() if (t := made_row.get("task"))})
+        done.spellings = sum(1 for r in rows if r.p.kind == "spelling" and _placed(made[r.p.id]))  # the aliases, so far
+        _keep_settled(conn, done)  # with the mark, so a settle that stops from here on can still be undone (1507)
     # then what writes files, each on its own: one that can't be written is a problem said, and what's made stays made
     decided = [(r, save.CaptureDraft(content=f"**decision, {_inert(r.words)}\n- "
                                              f"{_inert(_source_line(meeting.title, meeting_id, at, r.p.cites))}",
                                      task=meeting_id, types={"note"})) for r in rows if r.p.kind == "decision"]
+
+    def decided_now(ids: Iterable[str]) -> None:
+        """The decisions made, and the meeting's page with them, kept for the Undo in the transaction that made them."""
+        done.decisions += ids
+        if page_was != (page := notes_page.get(conn, meeting_id)):
+            done.pages[meeting_id] = (page_was, page)
+        _keep_settled(conn, done)
+
     # all at once, as Save would make each in turn (release 5.308, decision 1491, F5): one whole read of docs.db for them all, not six
-    at_once = _decisions_at_once(conn, data_root, fs, settings, meeting_id, [d for _, d in decided], at) if decided else None
+    at_once = _decisions_at_once(conn, data_root, fs, settings, meeting_id, [d for _, d in decided], at, decided_now) if decided else None
     read_after = at_once[1] if at_once is not None else None
     if at_once is not None:
         for (r, _), (cid, problems) in zip(decided, at_once[0], strict=True):
             out.problems += problems
-            done.decisions.append(cid)
             made[r.p.id] = {"capture": cid}
     else:  # one Save at a time, each on its own, as before (none to make, too)
+        done.decisions, done.pages = [], {}  # nothing of a pass that couldn't be committed
         for r, draft in decided:
             try:
-                saved = save.save_capture(conn, data_root, fs, settings, draft, at)
+                with transaction(conn):  # the save and its place in what the Undo takes back, together (1507)
+                    saved = save.save_capture(conn, data_root, fs, settings, draft, at)
+                    cid = next(iter(saved.items), saved.capture_id or "")  # the decision's own capture (a page note keeps none)
+                    decided_now([cid])
             except (save.SaveError, OSError) as e:
                 out.problems.append(f"{r.p.id}: the decision couldn't be saved ({e}).")
                 made[r.p.id] = {}
                 continue
             out.problems += saved.problems
-            cid = next(iter(saved.items), saved.capture_id or "")  # the decision's own capture (a page note keeps none)
-            done.decisions.append(cid)
             made[r.p.id] = {"capture": cid}
     if follow_text:  # their capture.md files, then the index, once for them all; their pages are their blocks (H3)
         try:
@@ -886,6 +914,7 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
     except OSError as e:
         out.problems.append(f"The settled file couldn't be kept in Imports ({type(e).__name__}); the proposals are settled "
                             "all the same, and aren't offered again.")
+    _keep_settled(conn, done)  # whole now: its spellings and its settled file with it (1507)
     touched = [meeting_id, *(t for t, _ in done.follow_ups), *(r.under for r in rows if r.p.kind == "follow-up")]
     edits.hand_back(out, edits.write_touched_pages(conn, data_root, fs, at, out.problems, list(dict.fromkeys(touched)), before))
     rejected = (sum(1 for p in offered if p.id not in taken and choices[p.id].accepted is False)
@@ -903,7 +932,8 @@ def settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Sett
 
 
 def _decisions_at_once(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, meeting_id: str,
-                       drafts: Sequence[save.CaptureDraft], at: datetime) -> tuple[list[tuple[str, list[str]]], Model] | None:
+                       drafts: Sequence[save.CaptureDraft], at: datetime,
+                       kept: Callable[[list[str]], None] | None = None) -> tuple[list[tuple[str, list[str]]], Model] | None:
     """Settle's decisions (release 5.308, decision 1491, F5 (b)), each a note on the meeting's page with its ``**decision,`` item, made
     exactly as ``save.save_capture`` makes one, in turn, but in one transaction over one read of docs.db before the
     records and one after, rather than a whole Save each (6 to 9 s on a large data root). Each draft's decision capture
@@ -911,7 +941,8 @@ def _decisions_at_once(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
     the search index once. None, with nothing made, when one can't be made so (a draft Save would read otherwise, or any
     failure): the caller then saves them one at a time, each failure its own, as before. The pages are left to the
     caller's one write. With them, the read made after the records, which holds every capture and task as they are now
-    (only the pages it changed are newer)."""
+    (only the pages it changed are newer). ``kept`` is given their captures in the same transaction, for the Undo's record
+    (release 5.313)."""
     from docrepo import items, page_lines
 
     if any(d.formatted or d.files or d.meeting or d.chain or d.types != {"note"} or not d.words() or not d.task for d in drafts):
@@ -965,6 +996,8 @@ def _decisions_at_once(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
             changed = list(dict.fromkeys(changed))  # indexed from the read above, with these pages as they are now
             search.index_pages(conn, changed, edits.model_after(model, conn, pages={x: notes_page.get(conn, x) for x in changed}, at=at))
             search.index_items(conn, data_root, captures=[cid for *_, files in made for cid, _, _ in files])
+            if kept is not None:
+                kept([cid for cid, _ in out])
             return out, model
     except (save.SaveError, sqlite3.Error, OSError, KeyError) as e:
         log.warning("settle's decisions not made at once (%s); made one at a time", type(e).__name__)
@@ -1043,53 +1076,244 @@ def _discard_made(conn: sqlite3.Connection, data_root: Path, settings: Settings,
     return decisions, follow_ups
 
 
+# ---- what a settle made, kept for its Undo (release 5.313, decisions 1507 and 1508) ----
+#: A task's fields the Undo compares, by what the owner calls them. Its place among its priority's tasks isn't one: DocRepo
+#: numbers those again itself.
+_FIELDS: dict[str, tuple[str, ...]] = {
+    "its title changed": ("title",),
+    "its state changed": ("state",),
+    "its owner changed": ("leads", "assignees"),
+    "its dates changed": ("start", "due", "deadline", "deadline_desc", "reminder", "reminder_repeat", "reminder_until",
+                          "duration", "recurrence", "repeat_until"),
+    "its priority changed": ("priority", "urgent"),
+    "its other fields changed": ("description", "current_status", "labels", "references", "lead_hours", "assignee_hours",
+                                 "lead_per_day", "assignee_per_day", "lead_per_week", "assignee_per_week", "meeting",
+                                 "plant_event", "collection", "project"),
+}
+
+
+#: How many of the tasks that stop an Undo its refusal names, before "And 4 more tasks."
+SAID_BLOCKED = 5
+
+
+def _page_digest(body: str) -> str:
+    """A notes page's words as a digest: the space at its lines' ends, and its blank lines, aside."""
+    lines = [line.rstrip() for line in body.replace("\r\n", "\n").split("\n")]
+    return hashlib.sha256("\n".join(x for x in lines if x).encode("utf-8")).hexdigest()
+
+
+def _fields_of(t: Task) -> dict[str, Any]:
+    return {name: getattr(t, name) for names in _FIELDS.values() for name in names}
+
+
+def _left(conn: sqlite3.Connection, under: Mapping[str, str]) -> dict[str, dict[str, Any]]:
+    """What Settle left on each task it made, by its ID and the task it's under, read back from docs.db in the settle's
+    transaction, so nothing of Settle's own counts as the owner's."""
+    made = load_tasks(conn, list(under)) if under else {}
+    return {t: {"fields": _fields_of(made[t]), "under": [up], "page": _page_digest(notes_page.get(conn, t))}
+            for t, up in under.items()}
+
+
+def _keep_settled(conn: sqlite3.Connection, settled: Settled) -> None:
+    """Keep what a settle made, for its Undo, in the transaction open now or one of its own. A key 5.314 or a later
+    release adds is one more here, and one more read in ``load_settled`` with what stands when it's missing."""
+    data: dict[str, Any] = {"format": UNDO_FORMAT}
+    data |= {f.name: getattr(settled, f.name) for f in fields(settled)}
+    data["choices"] = [asdict(c) for c in settled.choices]
+    data["added"] = [asdict(c) for c in settled.added]
+    data["merges"] = [_merge_json(g) for g in settled.merges]
+    set_state(conn, UNDO_KEY + settled.digest, json.dumps(data, ensure_ascii=False))
+
+
+def _settled_of(data: Any, digest_: str) -> Settled:
+    """``Settled`` from its JSON; ``ValueError`` when any of it isn't what ``_keep_settled`` writes: half of what a settle
+    made read as all of it would leave the rest behind."""
+    def need(ok: bool) -> None:
+        if not ok:
+            raise ValueError("not a settle's record")
+
+    def texts(value: Any) -> list[str]:
+        need(isinstance(value, list) and all(isinstance(x, str) for x in value))
+        return list(value)
+
+    def rows(value: Any) -> list[Any]:
+        need(isinstance(value, list))
+        return value
+
+    need(isinstance(data, dict) and data.get("format") == UNDO_FORMAT and data.get("digest") == digest_)
+    for name in ("meeting", "file", "at"):
+        need(isinstance(data.get(name), str))
+    need(bool(data["meeting"]))
+    for name in ("record", "description", "reviewed"):
+        need(data.get(name) is None or isinstance(data[name], str))
+    follow_ups = [texts(x) for x in rows(data.get("follow_ups"))]
+    need(all(len(x) == 2 for x in follow_ups))
+    agenda_items = rows(data.get("agenda"))
+    need(all(isinstance(x, int) and not isinstance(x, bool) for x in agenda_items))
+    need(isinstance(data.get("spellings"), int))
+    pages, left = data.get("pages"), data.get("left")
+    need(isinstance(pages, dict) and isinstance(left, dict))
+    pages = {t: texts(x) for t, x in pages.items()}
+    need(all(len(x) == 2 for x in pages.values()))
+    need(all(isinstance(x, dict) and isinstance(x.get("fields"), dict) and isinstance(x.get("page"), str)
+             and texts(x.get("under")) for x in left.values()) and {t for t, _ in follow_ups} <= set(left))
+    choices, added = ([_choice_of(x) for x in rows(data.get(name))] for name in ("choices", "added"))
+    merges = [_merge_of(x) for x in rows(data.get("merges"))]
+    need(None not in choices and None not in added and None not in merges)
+    return Settled(data["meeting"], digest_, [c for c in choices if c], data["file"], [(t, c) for t, c in follow_ups],
+                   texts(data.get("decisions")), list(agenda_items), data["spellings"], {t: (a, b) for t, (a, b) in pages.items()},
+                   data["record"], data["description"], data["reviewed"], [g for g in merges if g], [c for c in added if c],
+                   data["at"], left)
+
+
+def load_settled(conn: sqlite3.Connection, digest_: str, data_root: Path | None = None) -> Settled | None:
+    """What the live settle of a proposals file made, for its Undo (decision 1507), whenever DocRepo was closed since. None
+    when it isn't settled, was undone, was settled before release 5.313, or its record can't be read: then no Undo is
+    offered. With ``data_root``, a settle that stopped before it noted its settled file has it found in ``Imports``."""
+    raw = get_state(conn, UNDO_KEY + digest_)
+    settled_at = get_state(conn, SETTLED_KEY + digest_)
+    if raw is None or settled_at is None or get_state(conn, UNDONE_KEY + digest_) is not None:
+        return None
+    try:
+        out = _settled_of(json.loads(raw), digest_)
+    except (ValueError, TypeError, KeyError, RecursionError):
+        log.warning("a settle's kept Undo can't be read, so none is offered")
+        return None
+    if out.at != settled_at:
+        return None  # another settle's
+    if not out.file and data_root is not None:
+        out.file = next((path.name for path, data in reversed(settled_records(data_root))
+                         if data["digest"] == digest_ and data.get("settled") == out.at), "")
+    return out
+
+
+def kept_settles(conn: sqlite3.Connection, data_root: Path, meeting_id: str) -> list[Settled]:
+    """The meeting's live settles whose Undo is kept, the oldest first: more than one when a run was gone through again
+    without undoing the one before."""
+    keys = [r["key"] for r in conn.execute("SELECT key FROM app_state WHERE key LIKE ?", (UNDO_KEY + "%",))]
+    found = [s for k in keys if (s := load_settled(conn, k.removeprefix(UNDO_KEY), data_root)) is not None]
+    return sorted((s for s in found if s.meeting.upper() == meeting_id.upper()), key=lambda s: s.at)
+
+
+def live_tasks(conn: sqlite3.Connection, data_root: Path, model: Model, meeting_id: str,
+               kept: Sequence[Settled] | None = None) -> list[str]:
+    """The tasks made from the meeting's proposals that are still there: by its settles not undone, from their settled files
+    (the ones before release 5.313 too) and the records kept for the Undo (``kept_settles``)."""
+    out = [t for s in (kept_settles(conn, data_root, meeting_id) if kept is None else kept) for t, _ in s.follow_ups]
+    for _, data in settled_records(data_root):
+        if (str(data.get("meeting", "")).upper() != meeting_id.upper()
+                or get_state(conn, UNDONE_KEY + data["digest"]) is not None):
+            continue
+        for part in ("rows", "merges"):
+            for row in data[part] if isinstance(data.get(part), list) else []:
+                made = row.get("made") if isinstance(row, dict) else None
+                if isinstance(made, dict) and isinstance(made.get("task"), str):
+                    out.append(made["task"])
+    return [t for t in dict.fromkeys(out) if t in model.tasks and not model.tasks[t].discarded]
+
+
+def refused_words(blocked: Sequence[str]) -> str:
+    """An Undo refused (decision 1508), naming the first few of the tasks that stop it."""
+    more = f" And {_n(len(blocked) - SAID_BLOCKED, 'more task')}." if len(blocked) > SAID_BLOCKED else ""
+    return "Nothing was taken back, because of work done since. " + " ".join(blocked[:SAID_BLOCKED]) + more
+
+
+def made_words(settled: Settled) -> str:
+    """What a settle made, counted: "8 follow-ups, 2 decisions and 1 agenda item"; "" for nothing."""
+    return _listed([_n(len(x), word) if x else "" for x, word in (
+        (settled.follow_ups, "follow-up"), (settled.decisions, "decision"), (settled.agenda, "agenda item"))])
+
+
+def undo_blocked(conn: sqlite3.Connection, model: Model, settled: Settled) -> list[str]:
+    """Why a settle can't be undone now (decision 1508): a sentence for each task it made that has had work since, naming
+    it and what happened, in the order made; none when it can be. Undo discards the tasks, so any work on one, or anything
+    hung on it, stops the whole Undo. A task discarded since doesn't: there's nothing of it left to take back."""
+    emails = {m.task for m in model.t_mails}
+    waiting = {w.task for w in model.waits}
+    out = []
+    for task_id, cid in settled.follow_ups:
+        t = model.tasks.get(task_id)
+        if t is None or t.discarded:
+            continue
+        was = settled.left.get(task_id)
+        why = []
+        if any(c.id != cid for c in model.notes_of(task_id)):
+            why.append("something was captured on it")
+        if was is not None:
+            now = json.loads(json.dumps(_fields_of(t)))  # as the record's fields are, read back from JSON
+            kept = json.loads(json.dumps(was["fields"]))
+            why += [words for words, names in _FIELDS.items() if any(n in kept and now[n] != kept[n] for n in names)]
+            if set(model.parents_of(task_id)) != set(was["under"]):
+                why.append("it was moved")
+            if _page_digest(notes_page.get(conn, task_id)) != was["page"]:
+                why.append("its notes changed")
+        if task_id in emails:
+            why.append("an email was opened from it")
+        if task_id in waiting:
+            why.append("a wait was logged on it")
+        if model.copies_of(task_id) or model.pins.get(task_id):
+            why.append("a file was saved to it")
+        if model.key_dates_of(task_id):
+            why.append("a date was added to it")
+        if any(k in model.tasks and not model.tasks[k].discarded for k in model.children_of(task_id)):
+            why.append("it has subtasks")
+        if model.open_items_for(task_id):
+            why.append("its agenda has open items")
+        if why:
+            out.append(f"{t.title} ({task_id}): {_listed(why)}.")
+    return out
+
+
 def undo_settle(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, settled: Settled,
                 at: datetime) -> edits.Outcome:
     """Settle's Undo (decision 1252): the meeting's notes page as it was while it's as Settle left it, the decisions'
     and the follow-ups' item captures discarded, the follow-up tasks discarded ("Settled from a meeting record, undone"),
     the agenda items closed as Removed, the record's description as it was, the choices back in ``app_state`` and the
-    settle marked undone, so the file is offered again (since release 5.289 its merges too). The spellings stay. Nothing is taken back while a follow-up has
-    subtasks or open agenda items of its own (``edits.EditError``), as it couldn't be discarded and the file would be
-    offered again with it still made. Anything else changed since is a problem said; the rest is still taken back. A
-    follow-up's item capture is discarded only once its task is. The pages are written once, at the end. Since release
-    5.299 Pack out's ask for this settle is retired with it (``_retire_ask``)."""
+    settle marked undone, so the file is offered again (since release 5.289 its merges too). The spellings stay. Anything
+    else changed since is a problem said; the rest is still taken back. A follow-up's item capture is discarded only once
+    its task is. The pages are written once, at the end. Since release 5.299 Pack out's ask for this settle is retired with
+    it (``_retire_ask``).
+
+    Since release 5.313 (decisions 1507 and 1508) nothing is taken back once any task it made has had work since
+    (``undo_blocked``), nor twice (``edits.EditError``, naming them); docs.db's part is one transaction, so an Undo that
+    stops partway took nothing back and can be pressed again; and the record kept of the settle goes with it."""
+    if get_state(conn, UNDONE_KEY + settled.digest) is not None:
+        raise edits.EditError("This settle was undone already, so nothing was taken back.")
+    if settled.at and get_state(conn, SETTLED_KEY + settled.digest) != settled.at:
+        raise edits.EditError("These proposals were settled again since, so nothing was taken back.")
     m = Model(conn)
-    held = [m.tasks[t] for t, _ in settled.follow_ups if t in m.tasks and not m.tasks[t].discarded
-            and (any(not m.task(k).discarded for k in m.children_of(t)) or m.open_items_for(t))]
-    if held:  # discard_task would refuse them, and a settle half undone would be offered again and make them twice
-        names = _listed([f"{t.title} ({t.id})" for t in held])
-        raise edits.EditError(f"Nothing was taken back: {names} {'has' if len(held) == 1 else 'have'} subtasks or open "
-                              "agenda items now. Move or discard them first, then Undo again.")
+    blocked = undo_blocked(conn, m, settled)
+    if blocked:  # the tasks would go, and the owner's work with them
+        raise edits.EditError(refused_words(blocked))
     out = edits.Outcome("")
-    back = []
-    for task_id, (was, now) in settled.pages.items():
-        if notes_page.get(conn, task_id) == now:
-            notes_page.put(conn, task_id, was, at, by_owner=True)
-            back.append(task_id)
-        else:
-            out.problems.append(f"{task_id}'s notes page changed since, so its decision lines stay on it.")
-    search.index_pages(conn, back)
-    decisions, follow_ups = _discard_made(conn, data_root, settings, settled, at, out.problems)
     items = 0
-    for item in settled.agenda:
-        try:
-            agenda.close_item(conn, item, how="Removed", closed=stamp(at), closed_by=VIA)
-            items += 1
-        except agenda.AgendaError as e:
-            out.problems.append(str(e))
-    if settled.record and settled.description is not None:
-        with transaction(conn):
+    with transaction(conn):
+        back = []
+        for task_id, (was, now) in settled.pages.items():
+            if notes_page.get(conn, task_id) == now:
+                notes_page.put(conn, task_id, was, at, by_owner=True)
+                back.append(task_id)
+            else:
+                out.problems.append(f"{task_id}'s notes page changed since, so its decision lines stay on it.")
+        search.index_pages(conn, back)
+        decisions, follow_ups = _discard_made(conn, data_root, settings, settled, at, out.problems)
+        for item in settled.agenda:
+            try:
+                agenda.close_item(conn, item, how="Removed", closed=stamp(at), closed_by=VIA)
+                items += 1
+            except agenda.AgendaError as e:
+                out.problems.append(str(e))
+        if settled.record and settled.description is not None:
             row = conn.execute("SELECT description FROM documents WHERE id = ?", (settled.record,)).fetchone()
             if row is not None and row["description"] == settled.reviewed:
                 conn.execute("UPDATE documents SET description = ? WHERE id = ?", (settled.description, settled.record))
-        search.index_items(conn, data_root, documents=[settled.record])
-    with transaction(conn):
+            search.index_items(conn, data_root, documents=[settled.record])
         save_choices(conn, settled.digest, settled.choices)
         if settled.merges:  # release 5.289: offered again with its merges as they were
             save_merges(conn, settled.digest, settled.merges)
         if settled.added:  # release 5.299 (PO7): and the follow-ups the owner added
             save_added(conn, settled.digest, settled.added)
-        conn.execute("DELETE FROM app_state WHERE key = ?", (SETTLED_KEY + settled.digest,))
+        conn.execute("DELETE FROM app_state WHERE key IN (?, ?)", (SETTLED_KEY + settled.digest, UNDO_KEY + settled.digest))
         set_state(conn, UNDONE_KEY + settled.digest, stamp(at))
     # the pages the undo can reach, against the Model from before it (release 5.308, decision 1491, F4), not every page
     touched = [settled.meeting, *(t for t, _ in settled.follow_ups)]
