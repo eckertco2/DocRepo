@@ -18,7 +18,7 @@ import test_meeting_guide as g
 import test_meeting_steps as steps
 from test_meeting_steps import MEETING, NORMALIZE, PROPOSALS, RECORD, WHEN
 
-from docrepo import agent_pack, meeting_email, meeting_file, meeting_pack, meeting_steps, tree_files
+from docrepo import agent_pack, mail_words, meeting_agents, meeting_email, meeting_file, meeting_pack, meeting_steps, tree_files
 from docrepo import meeting_guide as mg
 from docrepo.config import Settings
 from docrepo.meeting_email import Context, Part, check_email
@@ -500,9 +500,73 @@ def test_the_email_agent_is_whole_and_its_prompt_file_packs_out(w):
     assert text.startswith("---\nname: meeting-email\n") and meeting_agents.RULES in text
     assert "Not ready" not in text and "System/Agent/meetings/<meeting ID>/" in text
     assert "transcript_clean" not in text and "transcript_numbered" not in text
-    assert "docrepo-meeting-email-1" in text and "<meeting ID>-email.json" in text
+    assert "docrepo-meeting-email-2" in text and "<meeting ID>-email.json" in text
     assert text.rstrip().endswith("never run a command yourself.")
     # Release 5.300: its files, a request's too, each read in its order.
     assert ('"Next: back in DocRepo, Process with Copilot sees these files and moves on by itself (or press F5 there). Read '
             'each draft there, in its order."') in " ".join(text.split())
     assert ("meeting-email", meeting_agents.PROMPTS[-1][1], "Pack out") == meeting_agents.PROMPTS[-1]
+
+
+# ---- formatted words (release 5.311, decisions 1498 and 1499) ----
+FORMATTED = (steps.DEBRIEF / "email-formatted.json").read_text(encoding="utf-8")
+
+
+def marked_text(w, asked: str, words: str | None = None) -> str:
+    data = json.loads(FORMATTED.replace(MEETING, w.meeting))
+    data["asked"] = asked
+    if words is not None:
+        data["emails"][0]["words"] = words
+    return json.dumps(data, ensure_ascii=False)
+
+
+def test_both_formats_are_read_the_first_as_plain_text(w):
+    a = asked_for(w)
+    r = check_email(marked_text(w, a.digest), ctx(w), a)
+    assert (r.problems, r.warnings, r.usable()) == ([], [], [0]) and r.emails[0].formatted
+    one = check_email(email_text(w, a.digest), ctx(w), a)
+    assert (one.problems, one.warnings, one.usable()) == ([], [], [0]) and not one.emails[0].formatted
+
+
+def test_words_typed_over_the_draft_are_plain_text(w):
+    a = asked_for(w)
+    e = check_email(marked_text(w, a.digest), ctx(w), a).emails[0]
+    as_written = meeting_email.written_of(e)
+    assert meeting_email.is_formatted(e, as_written) and meeting_email.is_formatted(e, replace(as_written, subject="Other"))
+    assert not meeting_email.is_formatted(e, replace(as_written, words="Typed **here**"))
+    one = check_email(email_text(w, a.digest), ctx(w), a).emails[0]
+    assert not meeting_email.is_formatted(one, meeting_email.written_of(one))
+
+
+@pytest.mark.parametrize(("words", "code"), [
+    ("See https://example.invalid/page", "address"),
+    ("Write to tom@exa**mple.com**", "address"),  # hidden behind a mark
+    ("Kept in C:\\made-up\\plan.docx", "address"),
+    ("The seal [T0**14**] weeps", "citation-left"),
+    (" \n \n", "words-blank"),
+])
+def test_what_stops_an_email_isnt_hidden_by_a_mark(w, words, code):
+    a = asked_for(w)
+    r = check_email(marked_text(w, a.digest, words), ctx(w), a)
+    assert code in {f.kind for f in r.problems} and r.usable() == [] and r.emails[0].words == ""
+
+
+def test_the_marks_allowed_arent_said_to_be_markup_and_a_tag_or_a_table_is(w):
+    a = asked_for(w)
+    for words, said in (("## Next\n\n- **a**\n  - *b*\n1. c", False), ("<b>x</b>", True), ("| a | b |", True), ("```\nx", True)):
+        r = check_email(marked_text(w, a.digest, words), ctx(w), a)
+        assert ("markup" in {f.kind for f in r.warnings}) is said, words
+
+
+def test_the_ask_and_the_agent_say_the_marks_with_an_example_that_has_bold_and_a_nested_list(w):
+    to_settled(w)
+    ask(w)
+    text = (pack(w) / meeting_email.ASK_FILE).read_text(encoding="utf-8")
+    sample = json.loads(re.findall(r"```json\n(.*?)```", text, re.S)[-1])
+    assert sample["format"] == meeting_email.FORMAT == meeting_agents.EMAIL_FORMAT == "docrepo-meeting-email-2"
+    assert meeting_email.WORDS_MAY in text
+    examples = [sample, *(json.loads(x) for x in re.findall(r"```json\n(.*?)```", meeting_agents.EMAIL, re.S))]
+    assert len(examples) == 3 and "`**bold**`" in meeting_agents.EMAIL
+    for x in examples:
+        blocks = mail_words.read(x["emails"][0]["words"])
+        assert any(s.bold for b in blocks for s in b.spans) and any(b.level == 2 for b in blocks)

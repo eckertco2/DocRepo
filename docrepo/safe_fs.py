@@ -40,6 +40,8 @@ REPLACE_PATIENCE, REPLACE_FIRST_WAIT = 1.0, 0.005
 #: ``.code-workspace`` (release 5.107) is JSON too: the VS Code workspace file of a consultant.
 TEXT_SUFFIXES = frozenset({".md", ".json", ".jsonc", ".txt", ".log", ".csv", ".code-workspace"})
 
+#: The one HTML file ``write_words_page`` writes: its folder and its name (release 5.311).
+WORDS_PAGE = ("System", "outlook-words.htm")
 _RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
     | {f"COM{i}" for i in range(1, 10)}
@@ -263,6 +265,25 @@ class SafeFS:
         file inside a zip folder. It's a saved file of DocRepo's own (release 5.145). Never overwrites, and atomically, as ``write_text``
         does."""
         return self._write_new(self.checked_path(path), data)
+
+    def write_words_page(self, path: PathLike, page: str) -> Path:
+        """Write the one HTML file DocRepo makes in the data root (release 5.311, decision 1500): a formatted email's words,
+        for Word, the email's editor, to put in when Outlook won't take them another way. Only
+        ``System\\outlook-words.htm``, and only plain ASCII (letters past it are written as numbers in the page). It
+        replaces the one before, as Outlook replaces ``System\\outlook-email.msg``, atomically, as ``write_text`` does."""
+        target = self.checked_path(path)
+        if (target.parent.name, target.name) != WORDS_PAGE:
+            self._refuse(os.fspath(path), "DocRepo writes one HTML file only, an email's words for Outlook")
+        fd, tmp = self._temporary(target)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(page.encode("ascii"))
+            _replace(tmp, target)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)  # only the temporary file this call just created
+            raise
+        return target
 
     def _write_new(self, target: Path, data: bytes) -> Path:
         """Write bytes to a new file at an already checked path, through a temporary file; refuses one that exists."""

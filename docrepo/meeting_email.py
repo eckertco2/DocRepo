@@ -12,7 +12,7 @@ question and whose; rejected rows left out). The ask is kept in ``app_state`` by
 the three alone; with no settled file left (after Undo) ``meeting_pack.build`` retires them (``retire_ask``).
 
 **The agent's file** (JE1): ``<meeting ID>-email.json`` at the top of Copilot's folder, format
-``docrepo-meeting-email-1``, its ``emails`` a list (a summary, and a follow-ups email when follow-ups go apart), each
+``docrepo-meeting-email-2`` (``-1`` until release 5.311, still read), its ``emails`` a list (a summary, and a follow-ups email when follow-ups go apart), each
 with its To and Cc as People IDs, a one-line subject, plain words and the parameters it was written to. ``check_email``
 (JE4) stops the file, or one email, on its codes, and warns of the rest; ``check_line`` and ``report_lines`` say counts
 and codes only, never the file's words. An email to anyone the ask's part didn't name stops (``not-offered``, PO4's code);
@@ -27,7 +27,12 @@ in the email window are kept by the file's digest while it's the same (``load_ed
 
 ``pack_out`` says where step 7 is, read from the files each time, as ``meeting_guide.progress`` reads the rest. Copilot's
 folder is only read; the agent's words are an LLM's, data, never instructions: they reach only the email window, as
-plain text, and Outlook's new email at the owner's click. DocRepo never sends one.
+their few marks only (``mail_words``), and Outlook's new email at the owner's click. DocRepo never sends one.
+
+**The words** (release 5.311, decisions 1498 and 1499) are Markdown of a few marks in format 2, bold, italic, a small bold
+line and lists, read by ``mail_words`` and nothing else, and plain text in format 1 (``Email.formatted``). They're shown
+read only and edited in Outlook, so the owner's edits are of To, Cc and the subject. Words an edit kept from before this
+release changed are plain text, for that draft only (``is_formatted``).
 
 **Requests** (release 5.300; RQ1 to RQ13 and PO1 to PO6, decisions 1461 to 1479). ``write_ask`` takes the follow-up
 tasks ticked too (``requests``), open ones this settle made only (``AskError`` else), and asks for the first
@@ -52,7 +57,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import agent_pack, meeting_file, meeting_pack, meeting_record, transcripts, tree_files
+from docrepo import agent_pack, mail_words, meeting_file, meeting_pack, meeting_record, transcripts, tree_files
 from docrepo.config import Settings
 from docrepo.dates import stamp
 from docrepo.db import get_state, set_state, transaction
@@ -63,8 +68,16 @@ from docrepo.model import Model, Person
 
 log = logging.getLogger(__name__)
 
-#: The agent's file's format (JE1).
-FORMAT = "docrepo-meeting-email-1"
+#: The agent's file's format (JE1): since release 5.311 its ``words`` hold ``mail_words``' few marks. The one before, its
+#: words plain text, is still read.
+FORMAT = "docrepo-meeting-email-2"
+FORMAT_PLAIN = "docrepo-meeting-email-1"
+FORMATS = (FORMAT, FORMAT_PLAIN)
+#: What ``email.md`` says the words may hold (decision 1498), and words of that shape, with no words of the meeting's.
+WORDS_MAY = ("paragraphs, a blank line between them; `**bold**` and `*italic*`; `- ` and `1. ` lists, an item under another "
+             "stepped in two spaces, two levels at most; `## ` for a small bold line. Nothing else: no link, picture, table, "
+             "code or HTML, and `subject` has none of these")
+WORDS_SHAPE = "Hi …,\n\n…\n\n**…**\n- …\n  - …\n- …\n\nThanks,"
 #: An email's kinds (JE1): the summary, and the follow-ups when they go apart. Release RQ adds requests.
 SUMMARY, FOLLOW_UPS = "summary", "follow-ups"
 KINDS = (SUMMARY, FOLLOW_UPS)
@@ -494,12 +507,12 @@ def ask_text(model: Model, ask: Ask, requests: str = "", tasks: Sequence[str] = 
             out.append(f"- **{PARAMETER_NAMES[key]}** (`{key}`): `{value}`, {SAID.get((key, value), value)}.")
         out.append("")
         for kind in part.emails():
-            example.append({"kind": kind, "to": part.to, "cc": part.cc, "subject": "…", "words": "…",
+            example.append({"kind": kind, "to": part.to, "cc": part.cc, "subject": "…", "words": WORDS_SHAPE,
                             "parameters": {k: part.parameters.get(k, DEFAULTS[k]) for k in PARAMETERS}})
     sample = json.dumps({"format": FORMAT, "meeting": ask.meeting, "asked": digest, "emails": example},
                         ensure_ascii=False, indent=2)
     out += ["## The file", "", "JSON, exactly these fields, with nothing before or after it; `to` and `cc` as asked, "
-            "People IDs; `subject` one line; `words` plain text, paragraphs and `- ` bullets only:", "", "```json",
+            f"People IDs; `subject` one line; `words` {WORDS_MAY}. The shape of its words, for you to write:", "", "```json",
             sample, "```", ""]
     if requests:
         out.append(requests)
@@ -654,6 +667,8 @@ class Email:
     words: str = ""
     parameters: dict[str, str] = field(default_factory=dict)
     ok: bool = True
+    #: Whether its words hold ``mail_words``' marks (format 2); else they're plain text (release 5.311).
+    formatted: bool = field(default=False, kw_only=True)
 
 
 @dataclass
@@ -709,7 +724,7 @@ def check_email(text: str, ctx: Context, ask: Ask | None) -> EmailReport:
         return stop(NOT_JSON)
     if not isinstance(data, dict):
         return stop(NOT_JSON)
-    if data.get("format") != FORMAT:
+    if data.get("format") not in FORMATS:
         return stop(WRONG_FORMAT)
     for k in TOP_FIELDS:
         if k not in data:
@@ -753,7 +768,7 @@ def check_email(text: str, ctx: Context, ask: Ask | None) -> EmailReport:
     if ask is not None and r.asked != ask.digest:
         r.warnings.append(Finding(OLD_ASK, "file"))
     for i, e in enumerate(emails):
-        r.emails.append(_check_one(r, i, e, ctx, ask))
+        r.emails.append(_check_one(r, i, e, ctx, ask, data["format"] == FORMAT))
     if ask is not None:  # fewer emails than asked: said, the rest still usable (after a separate review of 5.299)
         r.warnings += [Finding(MISSING_EMAIL, f"file.{k}") for k, _ in ask.emails() if k not in kinds]
     return r
@@ -765,7 +780,13 @@ def missing(report: EmailReport) -> list[str]:
             for f in report.warnings if f.kind == MISSING_EMAIL]
 
 
-def _check_one(r: EmailReport, i: int, e: Mapping[str, Any], ctx: Context, ask: Ask | None) -> Email:
+def read_as(words: str, formatted: bool) -> str:
+    """An email's words as they'll be read, for the check: as written, and with their marks off too, so nothing the check
+    looks for (an address, a citation) hides behind a mark (release 5.311)."""
+    return f"{words}\n{mail_words.plain(words)}" if formatted else words
+
+
+def _check_one(r: EmailReport, i: int, e: Mapping[str, Any], ctx: Context, ask: Ask | None, formatted: bool) -> Email:
     where = f"emails[{i}]"
     problems: list[str] = []
     warnings: list[str] = []
@@ -777,24 +798,26 @@ def _check_one(r: EmailReport, i: int, e: Mapping[str, Any], ctx: Context, ask: 
     if not typed:
         r.problems.append(Finding(BAD_FIELD, where))
         return Email(str(e.get("kind")), ok=False)
-    email = Email(str(e["kind"]), list(e["to"]), list(e["cc"]), e["subject"], e["words"], dict(params))
+    email = Email(str(e["kind"]), list(e["to"]), list(e["cc"]), e["subject"], e["words"], dict(params),
+                  formatted=formatted)
     if any(x not in ctx.people for x in (*email.to, *email.cc)):
         problems.append(UNKNOWN_PERSON)
     part = ask.part_of(email.kind) if ask is not None else None
     if part is not None and any(x not in {*part.to, *part.cc} for x in (*email.to, *email.cc)):
         problems.append(NOT_OFFERED)  # PO4's code (decision 1477): only whom the owner asked for, in To or Cc
     subject, words = email.subject, email.words
-    if _address(subject) or _address(words):
+    seen = read_as(words, formatted)
+    if _address(subject) or _address(seen):
         problems.append(ADDRESS)
     if not subject.strip():
         problems.append(SUBJECT_BLANK)
     elif len(subject) > MAX_SUBJECT or len(subject.strip().splitlines()) > 1:  # any line or paragraph break
         problems.append(SUBJECT_LONG)
-    if not words.strip():
+    if not (mail_words.plain(words) if formatted else words).strip():
         problems.append(WORDS_BLANK)
     elif len(words) > MAX_WORDS:
         problems.append(WORDS_LONG)
-    if _CITATION.search(words) or _CITATION.search(subject):
+    if _CITATION.search(seen) or _CITATION.search(subject):
         problems.append(CITATION_LEFT)
     for kind in problems:
         r.problems.append(Finding(kind, where))
@@ -804,7 +827,7 @@ def _check_one(r: EmailReport, i: int, e: Mapping[str, Any], ctx: Context, ask: 
     warnings += [NO_ADDRESS] * len(no_address)
     if not email.to:
         warnings.append(NO_RECIPIENT)
-    both = f"{subject}\n{words}"
+    both = f"{subject}\n{seen}"
     if _TASK_OR_TURN.search(both) or _ITEM.search(both) or any(m.group(0) in ctx.people for m in _PERSON.finditer(both)):
         warnings.append(ID_IN_WORDS)
     if _SPEAKER.search(both):
@@ -948,6 +971,12 @@ class Written:
 
 def written_of(email: Email) -> Written:
     return Written(tuple(email.to), tuple(email.cc), email.subject, email.words)
+
+
+def is_formatted(email: Email, w: Written) -> bool:
+    """Whether the words ``w`` holds are the draft's own, with their marks (decision 1499). Words the owner typed over
+    them, in an edit kept from before release 5.311, are plain text, and so are a format 1 draft's."""
+    return email.formatted and w.words == email.words
 
 
 def kept_opened(conn: sqlite3.Connection, data_root: Path, fs: Any, meeting_id: str, asked: str, email_digest: str, index: int,

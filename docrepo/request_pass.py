@@ -26,7 +26,9 @@ or Cc but the task's owner and the meeting's attendees); it warns of ``not-the-o
 **The pass** (RQ10, PO3): ``read`` says where Pack out stands, from the files and the database each time: the summary
 first, then each request in the order ticked, one at a time: drafted, read in the email window, opened in Outlook as a
 T-mail of kind ``new`` on its task, then logged with Log progress. Logged is read back from the database: the T-mail taken
-over as kind ``progress`` (release 5.296), or an Update on the task since it was opened, so a restart keeps it. A request
+over as kind ``progress`` (release 5.296), or an Update on the task since it was opened, so a restart keeps it. Since release
+5.311 (decision 1501) a request found later by the Log progress hotkey is known by what was kept as it was opened
+(``found_request``), and Enter may send it under the same test (``may_send``). A request
 opened, set aside, and the T-mail it was opened as, are kept in ``app_state`` by its task (``REQ_DONE_KEY``), each opened
 one in ``Imports`` too. Six at most a run (PO2): the rest wait for Draft the next N (``meeting_email.add_round``).
 """
@@ -42,7 +44,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import (email_conversations, markup, meeting_email, meeting_file, meeting_pack, meeting_record, meeting_steps,
+from docrepo import (email_conversations, mail_words, markup, meeting_email, meeting_file, meeting_pack, meeting_record, meeting_steps,
                      notes_page, opener, overview, progress, tree_files, waits)
 from docrepo.config import Settings
 from docrepo.dates import stamp
@@ -344,7 +346,7 @@ def requests_text(conn: sqlite3.Connection, data_root: Path, model: Model, meeti
     first = tasks[0] if tasks else "T000000"
     owner = made[first].owner if first in made and made[first].owner else "P000"
     sample = {"format": meeting_email.FORMAT, "meeting": meeting_id, "asked": digest, "emails": [{
-        "kind": REQUEST, "to": [owner], "cc": [], "subject": "…", "words": "…", "task": first, "attach": [],
+        "kind": REQUEST, "to": [owner], "cc": [], "subject": "…", "words": meeting_email.WORDS_SHAPE, "task": first, "attach": [],
         "progress": {"line": "…", "state": ASKS}, "sources": ["…"]}]}
     out = ["## Requests", "",
            f"Also write a request for each follow-up below: one email to the task's owner asking what the follow-up asks, "
@@ -354,8 +356,7 @@ def requests_text(conn: sqlite3.Connection, data_root: Path, model: Model, meeti
            "- **To:** the task's owner, by their People ID; **Cc:** empty. Only the people in its `offered` may be in To or "
            "Cc: an email to anyone else is stopped.",
            "- **The words:** the ask in the first lines; then its background, from `from_the_meeting`, the record and "
-           "`background`; then by when (`due`); then the files attached, by name. Plain text, paragraphs and `- ` bullets "
-           "only.",
+           f"`background`; then by when (`due`); then the files attached, by name. They may hold {meeting_email.WORDS_MAY}.",
            "- **No citations** such as [T040] in the words, no speaker labels, no task or People IDs. Never invent: put a "
            "`[bracketed gap]` where something's missing, for the owner to fill.",
            "- **`attach`:** the IDs of the files in its `files` the request needs, only those; the owner ticks what goes.",
@@ -432,7 +433,7 @@ def check_request(text: str, ctx: RequestContext, rnd: Round | None) -> EmailRep
         return stop(NOT_JSON)
     if not isinstance(data, dict):
         return stop(NOT_JSON)
-    if data.get("format") != meeting_email.FORMAT:
+    if data.get("format") not in meeting_email.FORMATS:
         return stop(WRONG_FORMAT)
     for k in meeting_email.TOP_FIELDS:
         if k not in data:
@@ -470,7 +471,7 @@ def check_request(text: str, ctx: RequestContext, rnd: Round | None) -> EmailRep
         return stop(NOT_ASKED)
     if r.asked != rnd.digest:
         r.warnings.append(Finding(OLD_ASK, "file"))
-    r.emails.append(_check_one(r, e, ctx))
+    r.emails.append(_check_one(r, e, ctx, data["format"] == meeting_email.FORMAT))
     return r
 
 
@@ -478,7 +479,7 @@ def _strings(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(x, str) for x in value)
 
 
-def _check_one(r: EmailReport, e: Mapping[str, Any], ctx: RequestContext) -> RequestEmail:
+def _check_one(r: EmailReport, e: Mapping[str, Any], ctx: RequestContext, formatted: bool) -> RequestEmail:
     where = "emails[0]"
     prog = e.get("progress")
     typed = (_strings(e.get("to")) and _strings(e.get("cc")) and _text(e.get("subject")) and _text(e.get("words"))
@@ -492,7 +493,8 @@ def _check_one(r: EmailReport, e: Mapping[str, Any], ctx: RequestContext) -> Req
     # The line is an LLM's words bound for a capture's text: made inert, so it makes no item, person or field (after a
     # separate review of 5.300, as ``meeting_file`` does with the proposals' words).
     email = RequestEmail(REQUEST, list(e["to"]), list(e["cc"]), e["subject"], e["words"], {}, True, ctx.task,
-                         list(dict.fromkeys(e["attach"])), _inert(raw_line), prog["state"], [_one(s) for s in e["sources"]])
+                         list(dict.fromkeys(e["attach"])), _inert(raw_line), prog["state"], [_one(s) for s in e["sources"]],
+                         formatted=formatted)
     problems: list[str] = []
     warnings: list[str] = []
     if not ctx.open:
@@ -502,18 +504,19 @@ def _check_one(r: EmailReport, e: Mapping[str, Any], ctx: RequestContext) -> Req
     elif any(x not in ctx.offered for x in (*email.to, *email.cc)):
         problems.append(NOT_OFFERED)  # PO4 (decision 1477): the task's owner and the attendees only
     subject, words = email.subject, email.words
-    if any(meeting_email._address(x) for x in (subject, words, email.line, *email.sources)):
+    seen = meeting_email.read_as(words, formatted)
+    if any(meeting_email._address(x) for x in (subject, seen, email.line, *email.sources)):
         problems.append(ADDRESS)
     if not subject.strip():
         problems.append(SUBJECT_BLANK)
     elif len(subject) > meeting_email.MAX_SUBJECT or len(subject.strip().splitlines()) > 1:
         problems.append(SUBJECT_LONG)
-    if not words.strip():
+    if not (mail_words.plain(words) if formatted else words).strip():
         problems.append(WORDS_BLANK)
     elif len(words) > meeting_email.MAX_WORDS:
         problems.append(WORDS_LONG)
     cite = meeting_email._CITATION
-    if cite.search(words) or cite.search(subject) or cite.search(email.line):
+    if cite.search(seen) or cite.search(subject) or cite.search(email.line):
         problems.append(CITATION_LEFT)
     for kind in problems:
         r.problems.append(Finding(kind, where))
@@ -532,11 +535,11 @@ def _check_one(r: EmailReport, e: Mapping[str, Any], ctx: RequestContext) -> Req
     if len(raw_line) > MAX_LINE:
         warnings.append(PROGRESS_LONG)
         email.line = ""
-    both = f"{subject}\n{words}\n{raw_line}"
+    both = f"{subject}\n{seen}\n{raw_line}"
     if meeting_email._TASK_OR_TURN.search(both) or meeting_email._ITEM.search(both) or _OPERATOR.search(raw_line) \
             or any(m.group(0) in ctx.people for m in meeting_email._PERSON.finditer(both)):
         warnings.append(ID_IN_WORDS)
-    both = f"{subject}\n{words}"
+    both = f"{subject}\n{seen}"
     if meeting_email._SPEAKER.search(both):
         warnings.append(SPEAKER_LABEL)
     if meeting_email._MARKUP.search(words):
@@ -556,7 +559,8 @@ def code_words(code: str) -> str:
 @dataclass
 class RequestDone:
     """What the owner did with a request's draft (by its digest, for the run that asked for it): when it was opened in
-    Outlook, the T-mail it was opened as and its To (People IDs); or when it was set aside."""
+    Outlook, the T-mail it was opened as and its To (People IDs); or when it was set aside. Since release 5.311 the line
+    and state it was opened with (PO6) too, for Log progress from its hotkey (``found_request``)."""
 
     meeting: str
     asked: str
@@ -565,6 +569,8 @@ class RequestDone:
     aside: str | None = None
     t_mail: int | None = None
     to: list[str] = field(default_factory=list)
+    line: str = ""
+    state: str = ""
 
 
 def load_done(conn: sqlite3.Connection, task_id: str) -> RequestDone | None:
@@ -582,7 +588,8 @@ def done_of(raw: str | None) -> RequestDone | None:
     return RequestDone(data["meeting"], data["asked"], data["email"], data.get("opened") if _text(data.get("opened")) else None,
                        data.get("aside") if _text(data.get("aside")) else None,
                        data.get("t_mail") if isinstance(data.get("t_mail"), int) else None,
-                       [x for x in data.get("to") or () if isinstance(x, str)])
+                       [x for x in data.get("to") or () if isinstance(x, str)],
+                       data["line"] if _text(data.get("line")) else "", data["state"] if data.get("state") in STATES else "")
 
 
 def _save_done(conn: sqlite3.Connection, task_id: str, done: RequestDone) -> None:
@@ -620,13 +627,14 @@ def kept_opened(conn: sqlite3.Connection, data_root: Path, fs: Any, meeting_id: 
                 agent: Written, owner: Written, extra: Mapping[str, Any], t_mail: int | None, at: datetime,
                 problems: list[str], index: str = "", entry_id: str = "", store_id: str = "") -> RequestDone:
     """A request opened in Outlook (RQ6): marked opened with the T-mail it was opened as, kept for good among the requests
-    opened (``remember_mail``: its index and place, so the hotkey never sends it), and kept in ``Imports`` as
+    opened (``remember_mail``: its index and place, and who it goes to, so the hotkey sends it only to them), and kept in ``Imports`` as
     ``<task ID> request opened``: the agent's email and the owner's as opened, with the files attached, the line and the
     state, by names and IDs only. A file that can't be kept is a problem said; it's marked opened all the same."""
     done = _done_for(conn, task_id, meeting_id, asked, email)
     done.opened, done.aside, done.t_mail, done.to = stamp(at), None, t_mail, list(owner.to)
+    done.line, done.state = (str(extra.get(k) or "") for k in ("line", "state"))
     _save_done(conn, task_id, done)
-    remember_mail(conn, meeting_id, task_id, t_mail, index, entry_id, store_id, owner.subject)
+    remember_mail(conn, meeting_id, task_id, t_mail, index, entry_id, store_id, owner.subject, owner.to, owner.cc)
     record = {"format": OPENED_FORMAT, "meeting": meeting_id, "task": task_id, "asked": asked, "email": email,
               "opened": stamp(at), "changed": agent != owner, "as_written": asdict(agent), "as_opened": asdict(owner),
               **dict(extra)}
@@ -938,7 +946,8 @@ class LogRequest:
     ``copy`` the email as Outlook held it once opened), its task, the line and state to start on, the T-mail it was opened
     as, To as People IDs, the subject, and what Enter's send is checked against (RQ8 (a), decision 1468, after a
     separate review of 5.300): People's addresses for its To and Cc, whether Outlook took To, and whether everyone in To
-    and Cc had an address. ``used`` once Log progress kept a log on it: the pass's Log progress… never offers it again."""
+    and Cc had an address. ``used`` once Log progress kept a log on it: the pass's Log progress… never offers it again.
+    Since release 5.311 (decision 1501) one ``found`` by the Log progress hotkey is built from what was kept of it."""
 
     draft: Any
     task: str
@@ -953,12 +962,14 @@ class LogRequest:
     to_filled: bool = False
     complete: bool = False
     used: bool = False
+    found: bool = False
 
 
 #: What Log progress says when it won't send a request (RQ8 (a)).
 CHANGED_WORDS = "You changed who it goes to in Outlook: press Send there."
 UNREAD_WORDS = "DocRepo couldn't read who it goes to in Outlook: press Send there."
 UNFILLED_WORDS = "Outlook didn't take everyone DocRepo wrote in To and Cc: press Send there."
+NO_ADDRESS_WORDS = "Someone it was opened to has no email address in People now: press Send there."
 
 
 def addresses(model: Model, people: Sequence[str]) -> tuple[frozenset[str], bool]:
@@ -983,8 +994,9 @@ def recipients_of(copy: Any) -> tuple[frozenset[str], frozenset[str], frozenset[
 
 def may_send(on: bool, request: LogRequest | None, draft: Any, copy: Any) -> bool:
     """Whether Log progress's Enter sends a request (RQ8 (a), decision 1468, the owner's "yes, Enter may send requests"):
-    only with Settings' Log progress sends on, the window opened by the pass on the request DocRepo had just opened
-    (``draft`` that very email), Outlook having taken To and everyone in To and Cc having an address, and the email's
+    only with Settings' Log progress sends on, the window opened by the pass on the request DocRepo had just opened, or
+    since release 5.311 by the hotkey on one it opened before and kept (``found_request``; decision 1501, the owner's "if I
+    edit a request in Outlook, yes, enter in log progress still should send it"), ``draft`` that very email, Outlook having taken To and everyone in To and Cc having an address, and the email's
     recipients as Outlook holds them (``copy``, read from the item) exactly People's addresses for the request's To and
     Cc, with no Bcc. Anything else: Enter logs, and the email comes to the front for the owner to send."""
     if not on or request is None or draft is None or draft is not request.draft or request.used:
@@ -997,6 +1009,8 @@ def may_send(on: bool, request: LogRequest | None, draft: Any, copy: Any) -> boo
 
 def send_note(request: LogRequest, copy: Any) -> str:
     """Why Enter won't send this request, in a sentence for Log progress's foot."""
+    if request.found and not (request.complete and request.to_addresses):
+        return NO_ADDRESS_WORDS
     if not request.to_filled or not request.complete:
         return UNFILLED_WORDS
     return UNREAD_WORDS if recipients_of(copy) is None else CHANGED_WORDS
@@ -1020,14 +1034,16 @@ MAILS_KEY = "meeting-request-mails"
 
 
 def remember_mail(conn: sqlite3.Connection, meeting_id: str, task_id: str, t_mail: int | None, index: str, entry_id: str,
-                  store_id: str, subject: str = "") -> None:
+                  store_id: str, subject: str = "", to: Sequence[str] = (), cc: Sequence[str] = ()) -> None:
     """Keep a request opened, by its T-mail, its whole conversation index and its place in Drafts: added, never removed.
-    Its subject is kept too, for one Outlook gave neither an index nor a place (``is_request_email``)."""
+    Its subject is kept too, for one Outlook gave neither an index nor a place (``is_request_email``), and since release
+    5.311 (decision 1501) its To and Cc as People IDs, never an address, for the hotkey to send it only to them."""
     from docrepo import conversations
 
     kept = request_mails(conn)
     kept.append({"meeting": meeting_id, "task": task_id, "t_mail": t_mail, "index": conversations.clean_hex(index or ""),
-                 "entry_id": entry_id or "", "store_id": store_id or "", "subject": (subject or "").strip()})
+                 "entry_id": entry_id or "", "store_id": store_id or "", "subject": (subject or "").strip(),
+                 "to": list(to), "cc": list(cc)})
     set_state(conn, MAILS_KEY, json.dumps(kept))
 
 
@@ -1048,24 +1064,59 @@ def request_t_mails(conn: sqlite3.Connection) -> set[int]:
 def is_request_email(conn: sqlite3.Connection, email: progress.Email) -> bool:
     """Whether a draft found by the Log progress hotkey is a request DocRepo opened: its whole conversation index, or its
     place in Drafts (EntryID, and StoreID when both have one), is one kept by ``remember_mail``, however long ago. Log
-    progress never sends one found that way (RQ8 (a)): only the pass's own. A reply in a request's conversation has a
-    longer index of its own, so it's not one, and sends as any reply does. A request Outlook gave neither an index nor a
-    place is known by its subject instead (after a separate review): a draft of that subject then logs and comes to the
-    front, never sent by Enter."""
+    progress sends one found that way only as ``found_request`` and ``may_send`` allow (decision 1501). A reply in a
+    request's conversation has a longer index of its own, so it's not one, and sends as any reply does. A request Outlook
+    gave neither an index nor a place is known by its subject instead (after a separate review): a draft of that subject
+    then logs and comes to the front, never sent by Enter."""
+    placed, by_subject = _kept_as(conn, email)
+    return bool(placed) or by_subject
+
+
+def _kept_as(conn: sqlite3.Connection, email: progress.Email) -> tuple[list[dict[str, Any]], bool]:
+    """The requests kept that this draft is, by its whole index or its place; and whether one known only by its subject
+    has this draft's."""
     from docrepo import conversations
 
     index = conversations.clean_hex(email.index or "")
     subject = (email.subject or "").strip().casefold()
+    placed, by_subject = [], False
     for x in request_mails(conn):
-        kept = {k: (x.get(k) if _text(x.get(k)) else "") for k in ("index", "entry_id", "subject")}
-        if not kept["index"] and not kept["entry_id"] and kept["subject"] and kept["subject"].casefold() == subject:
-            return True
-        if index and _text(x.get("index")) and x["index"] and x["index"] == index:
-            return True
-        if email.entry_id and _text(x.get("entry_id")) and x["entry_id"] == email.entry_id \
-                and (not email.store_id or not x.get("store_id") or x.get("store_id") == email.store_id):
-            return True
-    return False
+        kept = {k: (x.get(k) if _text(x.get(k)) else "") for k in ("index", "entry_id", "store_id", "subject")}
+        if not kept["index"] and not kept["entry_id"]:
+            by_subject = by_subject or bool(kept["subject"]) and kept["subject"].casefold() == subject
+        elif (index and kept["index"] == index) or (
+                email.entry_id and kept["entry_id"] == email.entry_id
+                and (not email.store_id or not kept["store_id"] or kept["store_id"] == email.store_id)):
+            placed.append(x)
+    return placed, by_subject
+
+
+def found_request(conn: sqlite3.Connection, model: Model, draft: Any, email: progress.Email) -> LogRequest | None:
+    """The request the Log progress hotkey found (decision 1501), as the pass would open Log progress on it: known by its
+    whole index or its place, its To and Cc the People kept when it was opened, their addresses People's as they are now, its
+    line and state the ones kept with it, unless it's been logged since. ``may_send`` then decides by what Outlook holds, as
+    it does for the pass. None, so it's logged and never sent, for one known only by its subject, one opened before release
+    5.311 (no To or Cc kept), and one that matches two requests kept that differ in who they go to or the task they're on:
+    any doubt, and the owner sends it."""
+    placed, _by_subject = _kept_as(conn, email)
+    if not placed:
+        return None
+    x = placed[-1]
+    if not _strings(x.get("to")) or not _strings(x.get("cc")) or not x["to"] or not _text(x.get("task")):
+        return None
+    if any(y.get(k) != x.get(k) for y in placed for k in ("to", "cc", "task", "t_mail")):
+        return None
+    t_mail = x.get("t_mail") if isinstance(x.get("t_mail"), int) else None
+    done = load_done(conn, x["task"])
+    if done is None or done.t_mail != t_mail or done.meeting != x.get("meeting") or logged(conn, model, x["task"], done):
+        done = None
+    to, to_all = addresses(model, x["to"])
+    cc, cc_all = addresses(model, x["cc"])
+    names = "; ".join(model.person_name(p) for p in x["to"] if p in model.people)
+    # What Outlook took when it was opened isn't asked: what it holds now, read twice, is what's checked.
+    return LogRequest(draft, x["task"], done.line if done is not None else "",
+                      STATES.get(done.state, "") if done is not None else "", t_mail, list(x["to"]), names,
+                      (email.subject or "").strip(), to, cc, True, to_all and cc_all, found=True)
 
 
 def fresh(conn: sqlite3.Connection, last: LogRequest | None, r: Request) -> bool:

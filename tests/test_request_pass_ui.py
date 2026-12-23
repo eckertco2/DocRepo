@@ -19,12 +19,12 @@ from pathlib import Path  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 import test_meeting_email_ui as eu  # noqa: E402
 import test_meeting_guide_ui as gu  # noqa: E402
 from test_meeting_guide_ui import NOW, button, kind, opened, settle, texts  # noqa: E402
 
-from docrepo import conversations, meeting_email, outlook, request_pass  # noqa: E402
+from docrepo import conversations, mail_words, meeting_email, outlook, request_pass  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import Recipient  # noqa: E402
@@ -71,12 +71,12 @@ def fake_outlook(monkeypatch):
     email read back (``held``: as asked when None; ``gone`` when Outlook no longer has it)."""
     fake = types.SimpleNamespace(calls=[], held=None, gone=False, reads=0)
 
-    def ask(now, to, subject, words, what="Ask for an update", cc=(), attach=()):
-        fake.calls.append(dict(to=list(to), cc=list(cc), subject=subject, words=words, what=what,
+    def ask(now, to, subject, words, what="Ask for an update", cc=(), attach=(), html="", page=None):
+        fake.calls.append(dict(to=list(to), cc=list(cc), subject=subject, words=words, what=what, html=html,
                                attach=[Path(p).name for p in attach], paths=[str(p) for p in attach]))
         index = conversations.new_index(now, bytes([len(fake.calls)] * 16))
         return outlook.AskOpened(outlook.Opened(index, "saved"), bool(to), "editor", bool(cc),
-                                 tuple(Path(p).name for p in attach), (), Item())
+                                 tuple(Path(p).name for p in attach), (), Item(), formatted=bool(html))
 
     def read_draft(item, scratch):
         fake.reads += 1
@@ -395,10 +395,11 @@ def test_log_progress_on_the_card_never_reuses_a_stale_request(w, fake_outlook, 
     assert asked == [lr] and len(logged) == 3 and w.browse.last_request is None
 
 
-def test_a_request_found_from_the_hotkey_never_sends_however_old_or_asked_again_and_a_reply_does(w, fake_outlook,
-                                                                                                    progress_window):
-    """After a separate review of 5.300: every request opened is kept for good, so the hotkey never sends one, opened
-    twice (Do again…) or 15 days on; a reply in its conversation sends as any reply does."""
+def test_a_request_is_known_from_the_hotkey_however_old_or_asked_again_and_a_reply_sends_as_ever(w, fake_outlook,
+                                                                                                 progress_window):
+    """After a separate review of 5.300: every request opened is kept for good, so the hotkey knows one, opened twice (Do
+    again…) or 15 days on, and never sends one whose recipients it can't read; a reply in its conversation sends as any
+    reply does."""
     lr = opened_request(w, fake_outlook)
     lp = progress_window
     a1 = follow(w, "A1")
@@ -422,9 +423,10 @@ def test_a_request_found_from_the_hotkey_never_sends_however_old_or_asked_again_
     w.ctx.now = lambda: NOW + timedelta(days=15)
     for index in (lr.draft.index, lr2.draft.index):  # the first draft still known after the second; 15 days on
         lp.open_for(hotkey(index))
-        assert lp.no_send and not lp.sends() and lp.enter.text() == "Log"
+        assert lp.request is not None and lp.request.found and not lp.sends() and lp.enter.text() == "Log"
+        assert lp.after.text().endswith(request_pass.UNREAD_WORDS)
     lp.open_for(hotkey(lr.draft.index + "0A0B0C0D0E", f"RE: {lr.subject}"))  # Tom's reply, answered
-    assert not lp.no_send and lp.sends() and lp.enter.text() == "Send and log"
+    assert lp.request is None and not lp.no_send and lp.sends() and lp.enter.text() == "Send and log"
     lp.ctx.settings.progress_sends = False
     lp.open_for(lr2.draft, lr2.task, state=lr2.state, request=lr2)
     assert not lp.sends()
@@ -488,7 +490,7 @@ def test_the_summary_then_a_request_in_the_same_window_shows_only_the_requests_r
     win = email_ui.open_email(w.browse, w.meeting, guide, task=a1.task)
     settle()
     assert win.task == a1.task
-    assert [x for x in win.findChildren(QPlainTextEdit) if x.isVisibleTo(win)] == [win.words]
+    assert [x for x in win.findChildren(email_ui.WordsView) if x.isVisibleTo(win)] == [win.words]
     shown = [x.text() for x in win.findChildren(QLabel) if x.isVisibleTo(win)]
     assert not any(x.startswith("Edits are kept while this draft is the same") for x in shown)  # the summary's foot
     assert [shown.count(x) for x in ("To", "Cc", "Subject", "Attach")] == [1, 1, 1, 1]
@@ -592,3 +594,118 @@ def test_draft_the_next_and_leave_the_rest_show_on_the_last_request_asked(w):
     guide.reread()
     settle()
     assert guide.progress.finished and any("6 set aside" in x for x in texts(guide))
+
+
+# ---- a request edited in Outlook, then the hotkey (release 5.311, decision 1501) ----
+def front(lr, copy, index=None, entry_id="", store_id="", subject=None):
+    """The request's email in front in Outlook, as the hotkey reads it."""
+    return outlook.FrontDraft(Item(), False, subject or lr.subject, lr.draft.index if index is None else index, entry_id,
+                              store_id, copy)
+
+
+def test_the_hotkey_sends_a_request_edited_in_outlook_to_whom_it_was_opened_to(w, fake_outlook, progress_window):
+    """The owner's words: "if I edit a request in Outlook, yes, enter in log progress still should send it"."""
+    lr = opened_request(w, fake_outlook)
+    lp = progress_window
+    m = Model(w.conn)
+    lp.open_for(front(lr, copy_of([m.people["P003"].email]), subject="Another subject, typed in Outlook"))
+    assert lp.request.found and not lp.no_send and lp.task == lr.task
+    assert lp.line.text() == lr.line and lp.line.selectedText() == lr.line and lp.state_key == "Waiting" and lp.people == ["P003"]
+    assert lp.sends() and lp.enter.text() == "Send and log"
+    reads = fake_outlook.reads
+    lp.submit()
+    settle()
+    assert lp.calls == [("send", "Another subject, typed in Outlook")] and fake_outlook.reads == reads + 1
+    m = Model(w.conn)
+    assert next(t for t in m.t_mails if t.id == lr.t_mail).kind == "progress"  # one email, one T-mail
+    # Logged since, so its line isn't offered twice; the email is still known.
+    lp.open_for(front(lr, copy_of([m.people["P003"].email])))
+    assert lp.request.found and lp.line.text() == ""
+
+
+def test_the_hotkey_never_sends_a_request_whose_recipients_changed_or_cant_be_read(w, fake_outlook, progress_window):
+    lr = opened_request(w, fake_outlook)
+    lp = progress_window
+    m = Model(w.conn)
+    tom, priya = m.people["P003"].email, m.people["P002"].email
+    unread = copy_of([tom])
+    unread.recipients_unread = 1
+    for copy, why in ((copy_of([priya]), request_pass.CHANGED_WORDS), (copy_of([tom, priya]), request_pass.CHANGED_WORDS),
+                      (copy_of([tom], cc=[priya]), request_pass.CHANGED_WORDS), (copy_of([tom], bcc=[priya]), request_pass.CHANGED_WORDS),
+                      (copy_of([]), request_pass.CHANGED_WORDS), (None, request_pass.UNREAD_WORDS), (unread, request_pass.UNREAD_WORDS)):
+        lp.open_for(front(lr, copy))
+        assert not lp.sends() and lp.enter.text() == "Log" and lp.after.text().endswith(why)
+    lp.open_for(front(lr, copy_of([tom])))  # changed between the window's read and Enter
+    assert lp.sends()
+    fake_outlook.held = copy_of([tom], bcc=[priya])
+    lp.submit()
+    settle()
+    assert lp.calls == [("show", lr.subject)]
+
+
+def test_the_hotkey_goes_by_people_as_they_are_now(w, fake_outlook, progress_window):
+    from docrepo import people
+
+    lr = opened_request(w, fake_outlook)
+    lp = progress_window
+    tom = Model(w.conn).people["P003"].email
+    people.update_person(w.conn, "P003", email="tom.new@example.com")
+    lp.open_for(front(lr, copy_of([tom])))
+    assert not lp.sends()  # the address it was opened to isn't Tom's in People now
+    lp.open_for(front(lr, copy_of(["tom.new@example.com"])))
+    assert lp.sends()
+    people.update_person(w.conn, "P003", email=None)
+    lp.open_for(front(lr, copy_of([tom])))
+    assert not lp.sends() and lp.after.text().endswith(request_pass.NO_ADDRESS_WORDS)
+
+
+def test_a_request_opened_before_the_release_or_known_only_by_its_subject_is_logged_never_sent(w, fake_outlook, progress_window):
+    from docrepo.db import set_state
+
+    lr = opened_request(w, fake_outlook)
+    lp = progress_window
+    tom = Model(w.conn).people["P003"].email
+    kept = request_pass.request_mails(w.conn)
+    old = [{k: v for k, v in x.items() if k not in ("to", "cc")} for x in kept]
+    by_subject = [{**x, "index": "", "entry_id": "", "store_id": ""} for x in kept]
+    unlike = [*kept, {**kept[0], "to": ["P002"]}]  # two kept as this email that don't agree: which is it?
+    broken = [{**kept[0], "to": "P003"}]
+    for mails in (old, by_subject, unlike, broken):
+        set_state(w.conn, request_pass.MAILS_KEY, json.dumps(mails))
+        lp.open_for(front(lr, copy_of([tom])))
+        assert lp.no_send and lp.request is None and not lp.sends() and lp.enter.text() == "Log"
+        assert lp.after.text() == "A request DocRepo opened: logged here, it comes to the front for you to send."
+    lp.line.setText("Asked again")
+    lp.submit()
+    settle()
+    assert lp.calls == [("show", lr.subject)]
+
+
+def test_the_hotkey_sends_nothing_with_settings_send_off(w, fake_outlook, progress_window):
+    lr = opened_request(w, fake_outlook)
+    lp = progress_window
+    lp.ctx.settings.progress_sends = False
+    try:
+        lp.open_for(front(lr, copy_of([Model(w.conn).people["P003"].email])))
+        assert not lp.sends()
+    finally:
+        lp.ctx.settings.progress_sends = True
+
+
+def test_a_formatted_request_reaches_outlook_formatted(w, fake_outlook):
+    guide = requests_asked(w)
+    a1 = follow(w, "A1")
+    words = json.loads((eu.EMAIL_GOOD.with_name("request-formatted.json")).read_text(encoding="utf-8"))["emails"][0]["words"]
+    path = drop_request(w, a1.task, meeting_email.load_ask(w.conn, w.meeting).rounds[0].digest, lambda e: e.update(words=words))
+    then = path.stat().st_mtime
+    path.write_text(path.read_text(encoding="utf-8").replace("email-1", "email-2"), encoding="utf-8")
+    os.utime(path, (then, then))
+    guide.reread()
+    win = email_ui.open_email(w.browse, w.meeting, guide, task=a1.task)
+    settle()
+    assert "**" not in win.words.toPlainText()
+    w.ctx.log_request = lambda r: None
+    win.open_button.click()
+    settle()
+    assert fake_outlook.calls[0]["html"] == mail_words.outlook_html(words)
+    assert fake_outlook.calls[0]["words"] == mail_words.plain(words)

@@ -732,7 +732,7 @@ def test_extract_reconcile_and_email_are_ready():
     for name in ("email.md", "record.md", "settled.md", "meeting.md", "people.md"):
         assert f"`{name}`" in email, name
     assert "transcript_numbered" not in email and "transcript_clean" not in email and "extract/" not in email
-    assert "`<meeting ID>-email.json`" in email and "docrepo-meeting-email-1" in email
+    assert "`<meeting ID>-email.json`" in email and "docrepo-meeting-email-2" in email
     assert "tools: ['read', 'search', 'edit']" in meeting_agents.EMAIL
     assert "extract/answers.md" in meeting_agents.RECONCILE and "notes.md" in meeting_agents.EXTRACT
     assert agent_pack.ADDRESS.search(meeting_agents.EXTRACT + meeting_agents.RECONCILE) is None
