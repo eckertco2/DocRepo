@@ -2,9 +2,11 @@
 ``docs/mods/meeting-emails-plan.md``, RQ4, RQ10 and RQ11, and PO1 to PO3). Drawing only: where the pass is comes from
 ``docrepo.request_pass``.
 
-- **``PassAsk``** is step 7's ask (PO1): the summary email ticked, with 5.299's ``AskForm`` under it, then each open
-  follow-up task the settled file made, ticked, the owner's own unticked as "yours to do" (and, asked again, each request
-  already opened or set aside). Six are drafted at a time (PO2).
+- **``PassAsk``** is step 7's ask (PO1): each open follow-up task the settled file made, then the summary email, 5.299's
+  ``AskForm`` under it while it's ticked. Since release 5.310 (the design workspace's
+  ``docs/mods/meeting-workspace-build-plan.md``, decision 1493) nothing starts ticked, and Ask waits until something is;
+  asked again, it starts as asked before, but for each request already opened or set aside. The owner's own say "yours to
+  do". With no follow-up to show it's the summary's form alone, on. Six are drafted at a time (PO2).
 - **The pass** (PO3, RQ10): the card's head "3 of 6 sent", then the email it's on: the summary as 5.299 drew it, then
   each request, waiting for its draft (meeting-email's command), its draft in (Read the request), or opened and not
   logged (Log progress…); Set aside on each. Draft the next N and Leave the rest once the pass reaches the last asked.
@@ -16,6 +18,7 @@ No People field takes the focus when anything here is drawn (after the pictures 
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
@@ -35,6 +38,7 @@ SUMMARY_TICK = "The summary email"
 REQUESTS_HEAD = "Requests: one email to each follow-up's owner, asking what it asks"
 YOURS = "yours to do"
 NO_OWNER = "no owner"
+TICK_FIRST = "Tick what to draft"  # beside Ask, while nothing is (release 5.310)
 SIX_NOTE = "Six are drafted at a time: Draft the next ones comes once you reach the sixth."
 #: The pass's words (PO3, RQ10).
 LOG_IT = "Opened in Outlook{when}. Log progress on it: the line and the state are ready."
@@ -94,13 +98,16 @@ class Tick(QWidget):
 
 
 class PassAsk(QWidget):
-    """Step 7's ask: the summary's tick and 5.299's form, then the follow-ups' ticks (see the module's notes). ``kept()``
-    is what it holds, for a redraw; ``grew`` says its height changed."""
+    """Step 7's ask: the follow-ups' ticks, then the summary's and 5.299's form (see the module's notes). ``ticked`` and
+    ``summary_on`` are what starts ticked: nothing, unless it's asked again or drawn again. ``summary_was`` is whether
+    the summary was on when the form first opened, kept through a redraw. ``kept()`` is what it holds, for a redraw;
+    ``grew`` says its height changed, and ``picked`` that a tick did."""
 
     grew = Signal()
+    picked = Signal()
 
-    def __init__(self, browse: BrowseWindow, part: me.Part, follow: list[rp.FollowUp], ticked: list[str] | None = None,
-                 summary_on: bool = True, done: set[str] | frozenset[str] = frozenset()) -> None:
+    def __init__(self, browse: BrowseWindow, part: me.Part, follow: list[rp.FollowUp], ticked: Collection[str] = (),
+                 summary_on: bool = False, summary_was: bool | None = None) -> None:
         from docrepo.ui.meeting_email import AskForm  # it imports the guide's module, which imports this one
 
         super().__init__(objectName="mgPicks")
@@ -109,15 +116,6 @@ class PassAsk(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(6)
         shown = [f for f in follow if f.open]
-        self.summary = QCheckBox(SUMMARY_TICK)
-        self.summary.setChecked(summary_on or not shown)
-        self.summary.setVisible(bool(shown))  # with no follow-up to ask about, it's 5.299's ask: the summary only
-        v.addWidget(self.summary)
-        self.form = AskForm(browse, part)
-        self.form.grew.connect(self.grew.emit)
-        self.form.setEnabled(self.summary.isChecked())
-        self.summary.toggled.connect(self.form.setEnabled)
-        v.addWidget(self.form)
         self.ticks: dict[str, Tick] = {}
         self.note = _label(SIX_NOTE, "mgNote")
         if shown:
@@ -128,17 +126,29 @@ class PassAsk(QWidget):
                 words = f"{f.task} {f.title} · {who}" + (f" · {YOURS}" if f.mine else "")
                 box = Tick(words, f"Ask meeting-email for a request to {who}" if f.owner else
                            "It has no owner: give it one, or the request goes to someone at the meeting")
-                on = (f.task in ticked) if ticked is not None else (not f.mine and bool(f.owner) and f.task not in done)
-                box.setChecked(on)
+                box.setChecked(f.task in ticked)
                 box.toggled.connect(lambda _=False: self._counted())
                 self.ticks[f.task] = box
                 v.addWidget(box)
             v.addWidget(self.note)
+            v.addSpacing(6)  # with the layout's own, a gap between the requests and the summary
+        # The summary last: the follow-ups are what's picked most (release 5.310, decision 1493).
+        self.summary = Tick(SUMMARY_TICK)  # as the requests' ticks, so their words share a left edge
+        self.summary.setChecked(summary_on or not shown)
+        self.summary_was = self.summary.isChecked() if summary_was is None else summary_was
+        self.form = AskForm(browse, part)
+        self.form.grew.connect(self.grew.emit)
+        self.summary.toggled.connect(lambda _=False: self._counted())
+        v.addWidget(self.summary)
+        v.addWidget(self.form)
+        self.summary.setVisible(bool(shown))  # with no follow-up to ask about, it's 5.299's ask: the summary only
         self._counted()
 
     def _counted(self) -> None:
         self.note.setVisible(len(self.tasks()) > rp.MAX_ROUND)
+        self.form.setVisible(self.summary.isChecked())  # its people and parameters are the summary's alone
         self.grew.emit()
+        self.picked.emit()
 
     # 5.299's form's fields, as the guide and its tests name them
     to = property(lambda self: self.form.to)
@@ -156,27 +166,38 @@ class PassAsk(QWidget):
         """The follow-ups ticked, in order."""
         return [t for t, box in self.ticks.items() if box.isChecked()]
 
+    def anything(self) -> bool:
+        """Whether anything is ticked to ask for."""
+        return self.summary.isChecked() or bool(self.tasks())
+
+    def first(self) -> QWidget:
+        """Where the keys start while nothing is ticked: the first follow-up's tick."""
+        return next(iter(self.ticks.values()), self.summary).box
+
     def tick_only(self, tasks: list[str]) -> None:
         for t, box in self.ticks.items():
             box.setChecked(t in tasks)
 
-    def kept(self) -> tuple[me.Part, list[str], bool]:
-        return self.form.part(), self.tasks(), self.summary.isChecked()
+    def kept(self) -> tuple[me.Part, list[str], bool, bool]:
+        return self.form.part(), self.tasks(), self.summary.isChecked(), self.summary_was
 
 
 def ask_widget(guide: GuideWindow, po: me.PackOut | None, ps: rp.Pass | None) -> PassAsk:
-    """Step 7's ask as it starts, or as it held before a redraw (``guide.ask_kept``), or as asked before when asking again."""
+    """Step 7's ask as it starts, nothing ticked (release 5.310, decision 1493), or as it held before a redraw
+    (``guide.ask_kept``), or as asked before when asking again: the summary if it was asked, and each request asked or
+    waiting its turn, but for those opened or set aside, which would otherwise be drafted a second time."""
     b = guide.browse
     follow = ps.follow if ps is not None else []
     kept = guide.ask_kept
     if kept is not None:
-        part, ticked, summary_on = kept
+        part, ticked, summary_on, summary_was = kept
     else:
         ask = po.ask if po is not None else None
         part = ask.parts[0] if ask is not None and ask.parts else me.starting_part(b.model(), guide.meeting, b.ctx.settings.me)
-        ticked, summary_on = None, True
-    done = rp.handled(b.conn, guide.meeting, [f.task for f in follow]) if follow else set()
-    return PassAsk(b, part, follow, ticked, summary_on, done)
+        before = [*ask.asked_tasks(), *ask.waiting_tasks()] if ask is not None else []
+        done = rp.handled(b.conn, guide.meeting, before)
+        ticked, summary_on, summary_was = [t for t in before if t not in done], ask is not None and bool(ask.parts), None
+    return PassAsk(b, part, follow, ticked, summary_on, summary_was)
 
 
 # ---- the pass (PO3, RQ10) ----
@@ -362,7 +383,7 @@ def draft_request(browse: BrowseWindow, meeting_id: str, task_id: str) -> None:
     part = po.ask.parts[0] if po is not None and po.ask is not None and po.ask.parts else \
         me.starting_part(browse.model(), meeting_id, browse.ctx.settings.me)
     guide.ask_form = None  # drawn as it stands, a form already open would be kept in place of this one
-    guide.asking, guide.ask_kept, guide.scroll_due = True, (part, [task_id], False), True
+    guide.asking, guide.ask_kept, guide.scroll_due = True, (part, [task_id], False, False), True
     guide.draw()
 
 

@@ -75,12 +75,11 @@ def fake_outlook(monkeypatch):
 
 
 def asked_in_guide(w) -> meeting_guide.GuideWindow:
-    """The guide on step 7, Ask clicked with the form as it starts, but for the requests (release 5.300), unticked: the
-    summary email alone, as 5.299 asked."""
+    """The guide on step 7, Ask clicked with the summary email alone ticked, as 5.299 asked."""
     kept_and_settled(w)
     guide = opened(w)
     assert kind(guide) == mg.PACK_OUT and guide.ask_form is not None
-    guide.ask_form.tick_only([])
+    guide.ask_form.summary.setChecked(True)
     guide.default_button.click()
     settle()
     return guide
@@ -93,6 +92,8 @@ def test_step_7_asks_in_the_card_then_shows_the_command_then_the_draft(w):
     assert kind(guide) == mg.PACK_OUT and mg.ASK_LEAD_REQUESTS in texts(guide)  # release 5.300: its follow-ups too
     form = guide.ask_form
     assert form is not None and guide.default_button.text() == "Ask"
+    form.summary.setChecked(True)  # nothing starts ticked since release 5.310 (decision 1493)
+    form.tick_only(list(form.ticks)[:2])
     assert form.part().to == ["P002", "P003", "P005"] and form.part().parameters == meeting_email.DEFAULTS
     combos = form.findChildren(QComboBox)
     assert len(combos) == 5
@@ -105,7 +106,7 @@ def test_step_7_asks_in_the_card_then_shows_the_command_then_the_draft(w):
     pack = meeting_email.pack_folder(w.root, w.meeting)
     assert all((pack / name).is_file() for name in meeting_email.ASK_FILES)
     assert guide.progress.current.title == mg.ASKED_TITLE and guide.command_label.text() == f"/meeting-email {w.meeting}"
-    # Release 5.300: the follow-ups with an owner, not yours, ticked beside it (PO1).
+    # Release 5.300: the follow-ups ticked beside it (PO1).
     assert guide.said.text().startswith("Asked for the summary email and 2 requests: email.md, record.md and settled.md are "
                                         "in the pack.")
     draft(w, a.digest)
@@ -261,6 +262,7 @@ def test_the_window_survives_a_draft_it_cant_read(w, monkeypatch):
 def test_an_email_asked_for_and_missing_is_said_on_step_7_and_in_the_window(w):
     kept_and_settled(w)
     guide = opened(w)
+    guide.ask_form.summary.setChecked(True)
     combos = guide.ask_form.findChildren(QComboBox)
     apart = next(c for c in combos if c.findData("apart") >= 0)
     apart.setCurrentIndex(apart.findData("apart"))
@@ -292,6 +294,8 @@ def test_ask_again_on_step_7s_done_line_opens_the_ask_for_the_same_settle(w):
     assert guide.ask_form is None and button(guide, "Ask again…")
     button(guide, "Ask again…").click()
     settle()
+    assert not guide.default_button.isEnabled()  # nothing was asked before, so nothing is ticked (release 5.310)
+    guide.ask_form.summary.setChecked(True)
     guide.default_button.click()  # Ask
     settle()
     assert not guide.progress.finished and guide.progress.current.title == mg.ASKED_TITLE
@@ -304,6 +308,10 @@ def test_the_current_steps_card_is_scrolled_into_view_but_not_while_the_owner_ty
     settle()
     assert kind(guide) == mg.PACK_OUT and len(guide.progress.shown()) == 7
     vp, bar = guide.scroll.viewport(), guide.scroll.verticalScrollBar()
+    assert guide.focusWidget() is guide.ask_form.first()  # nothing ticked: the first tick has the keys (release 5.310)
+    guide.ask_form.summary.setChecked(True)
+    guide.draw()
+    settle()
     card, go = guide.current_card, button(guide, "Ask")
     # Enter asks as the form stands; To's People list isn't unfolded over the ask (after the pictures of 5.299).
     assert guide.default_button is go and guide.focusWidget() is not guide.ask_form.to.edit and not guide.ask_form.to.list.isVisible()

@@ -60,6 +60,13 @@ the meeting agents' five kinds of file at the top of Copilot's folder too (``MEE
 and its six or seven digits, then the kind), with the sorter's two, as ``AGENT_WRITES`` (1405, a rule change in the
 owner's own yes): those kinds alone writable there and written without asking; every other file stays read-only, and
 every other edit asks first. They're the window's, not one agent's: any agent in it may write any of those kinds.
+
+Release 5.299 added the email agent's prompt file, seventeen. Since release 5.310 (the design workspace's
+``docs/mods/meeting-workspace-build-plan.md``, decisions 1494 and 1496) there are twenty-one: each meeting agent with a
+prompt file has a **skill** beside it (``meeting_agents.skill_file``: ``normalize-meeting``, ``extract-meeting``,
+``reconcile-meeting`` and ``email-meeting``), which runs only when it's typed, since VS Code runs prompt files only in
+Local chats, which it removes by February 2027. And ``email-draft`` is for a task's or a project's email only: a meeting
+that's been processed goes to ``/meeting-email``, whose file DocRepo reads.
 """
 from __future__ import annotations
 
@@ -70,6 +77,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 
 from docrepo import agent_guide, agent_pack, db, meeting_agents
+from docrepo.agent_pack import SKILL_FILE, SKILLS_DIR  # where the skills are, a folder each (decision 1168)
 from docrepo.safe_fs import SafeFS
 
 log = logging.getLogger(__name__)
@@ -99,10 +107,6 @@ MEETING_WRITES = tuple(meeting + kind for kind in MEETING_KINDS for meeting in M
 AGENT_WRITES = SORTER_WRITES + MEETING_WRITES
 #: The second folder's name in the workspace, when Settings names Copilot's folder (decision 1201).
 COPILOT_FOLDER_NAME = "Copilot's folder"
-#: Where the skills are, a folder each (decision 1168).
-SKILLS_DIR = Path(".github") / "skills"
-#: A skill's file, in its folder.
-SKILL_FILE = "SKILL.md"
 #: Where VS Code finds the workspace's prompt files (release 5.285, decision 1378), beside ``.github\agents``, and the
 #: sorter's, typed as ``/sort-email``.
 PROMPTS_DIR = Path(".github") / "prompts"
@@ -169,14 +173,14 @@ When the owner says `/email-sort` or `/sort-email`, follow the skill. End with o
 #: The ``email-draft`` skill (decision 1168, use case UC1).
 EMAIL_DRAFT = r"""---
 name: email-draft
-description: Draft an email for the owner about one of their tasks or projects in DocRepo, such as a question to someone at another site, a request or a follow-up, with its background taken from the task's records. Use when the owner asks to write, draft or compose an email or a message about a task, a project or a meeting.
+description: Draft an email for the owner about one of their tasks or projects in DocRepo, such as a question to someone at another site, a request or a follow-up, with its background taken from the task's records. Use when the owner asks to write, draft or compose an email or a message about a task or a project. Not for a meeting's summary or its follow-ups: those are the meeting-email agent's.
 ---
 
 # An email drafted from a task's records
 
 The owner sends every email themselves. You write the draft in the chat, and never send, save or write a file.
 
-1. **Find the task** the email is about (`AGENTS.md`: `Contents.md`, or `Views\Projects.md` for a project). If the owner's words fit more than one task, or none, ask which.
+1. **Find the task** the email is about (`AGENTS.md`: `Contents.md`, or `Views\Projects.md` for a project). If the owner's words fit more than one task, or none, ask which. If they name a meeting that has a pack, a folder with its ID in `System\Agent\meetings\`, draft nothing: say to use `/meeting-email <ID>` (or `/email-meeting <ID>`), and stop.
 2. **Read what the email needs,** only as far as needed:
    - why we're asking: the task's `Task.md` (Description, Latest update) and its project's `Project.md` (Latest update, Waiting);
    - what we want to know: the task's Notes, and the cards and `extracted.txt` of the files on it that the question touches;
@@ -327,7 +331,7 @@ You propose, and the owner decides: DocRepo checks every line you write against 
 """
 
 #: The skills, each its folder's name and its ``SKILL.md`` (decision 1168): the reader agent's four, and since release
-#: 5.263 the sorter's (decision 1199).
+#: 5.263 the sorter's (decision 1199). The meeting agents' four (release 5.310) are ``meeting_agents``' own.
 SKILLS: dict[str, str] = {
     "email-draft": EMAIL_DRAFT,
     "meeting-outline": MEETING_OUTLINE,
@@ -405,10 +409,11 @@ def copilot_folder_of(data_root: Path) -> str | None:
 
 
 def templates(copilot_folder: str | None = None, models: Iterable[str] | None = None) -> dict[Path | str, str]:
-    """The sixteen files, each a path in the data root and its fixed text: the workspace (with Copilot's folder when
+    """The twenty-one files, each a path in the data root and its fixed text: the workspace (with Copilot's folder when
     Settings names one), the reader agent, the sorter agent, the five skills, since release 5.285 the sorter's prompt
     file (with the first of Settings' ``models`` for the meeting agents) and since release 5.288 the four meeting agents'
-    files and their three prompt files (``meeting_agents.templates``, with the same ``models``; decision 1401)."""
+    files, their prompt files and, since release 5.310, their skills (``meeting_agents.templates``, with the same
+    ``models``; decisions 1401 and 1496)."""
     files: dict[Path | str, str] = {WORKSPACE_FILE: workspace_text(copilot_folder), AGENT_FILE: AGENT, SORTER_FILE: SORTER}
     for name, text in SKILLS.items():
         files[SKILLS_DIR / name / SKILL_FILE] = text
@@ -418,7 +423,7 @@ def templates(copilot_folder: str | None = None, models: Iterable[str] | None = 
 
 
 def write(fs: SafeFS, data_root: Path, copilot_folder: str | None = None, *, models: Iterable[str] | None = None) -> list[str]:
-    """Write each of the sixteen files at the data root when it's missing or its text differs (an edit by hand is put
+    """Write each of the twenty-one files at the data root when it's missing or its text differs (an edit by hand is put
     back), through ``agent_pack.ensure_templates``. ``copilot_folder`` is Settings' (decision 1201), and ``models`` its
     models for the meeting agents (decisions 1370 and 1378). Returns the files written, as paths in the data root."""
     return agent_pack.ensure_templates(fs, data_root, templates(copilot_folder, models))
@@ -426,7 +431,7 @@ def write(fs: SafeFS, data_root: Path, copilot_folder: str | None = None, *, mod
 
 def write_at_start(fs: SafeFS, data_root: Path, copilot_folder: str | None = None, *,
                    models: Iterable[str] | None = None, when: datetime | None = None) -> int:
-    """At each start of the app (decision 1171): the guide, ``AGENTS.md``, and the sixteen files, each written when it's
+    """At each start of the app (decision 1171): the guide, ``AGENTS.md``, and the twenty-one files, each written when it's
     missing or differs, the workspace with Settings' ``copilot_folder`` and the prompt files and meeting agents' files
     with its ``models``; then, since release 5.288 (decision 1401), the agent's folder's own fixed files of before it
     retired, each as one line saying why (``agent_pack.retire_old_files``, at ``when``, now by default), so the first

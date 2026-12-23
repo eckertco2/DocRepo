@@ -300,8 +300,8 @@ def test_each_command_is_its_prompt_files_name_and_the_meeting(w):
                          "pack-out": "meeting-email"}  # release 5.299: Pack out's agent
     with pytest.raises(ValueError):
         mg.command("meeting-summary", "T000123")  # no prompt file of that name
-    assert mg.fallback_words("meeting-normalize") == ("No /meeting-normalize in the chat? Pick the meeting-normalize agent "
-                                                       "and send the meeting's ID.")
+    assert mg.fallback_words("meeting-email", "T000123") == ("No /meeting-email in the chat? Type /email-meeting T000123, or "
+                                                              "pick the meeting-email agent and send the ID.")  # 5.310's skill
 
 
 # ---- the check (MG10) ----

@@ -470,6 +470,7 @@ def ask_text(model: Model, ask: Ask, requests: str = "", tasks: Sequence[str] = 
            + (f"Write the summary as {files} at the top of Copilot's folder, in the format below, with "
               f"`\"asked\": \"{digest}\"`. " if n else "")
            + (f"Write each request as its own file, as **Requests** below says, with `\"asked\": \"{digest}\"`. " if tasks else "")
+           + ("No summary email is asked for: write none, and draft none in the chat. " if not n else "")
            + f"Asked on {at[:10]} at {at[11:16]}.", ""]
     if not n:
         return "\n".join([*out, requests]).rstrip("\n") + "\n"

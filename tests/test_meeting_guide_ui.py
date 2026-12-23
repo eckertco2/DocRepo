@@ -126,7 +126,7 @@ def test_copy_puts_exactly_the_command_on_the_clipboard_and_says_copied_for_a_wh
     guide = opened(w)
     assert kind(guide) == mg.NORMALIZE and guide.default_button is guide.copy_button
     assert guide.copy_button.text() == "Copy" and guide.command_label.text() == f"/meeting-normalize {w.meeting}"
-    assert mg.fallback_words("meeting-normalize") in texts(guide) and "Waiting for its file in Copilot's folder…" in texts(guide)
+    assert mg.fallback_words("meeting-normalize", w.meeting) in texts(guide) and "Waiting for its file in Copilot's folder…" in texts(guide)
     QTest.keyClick(guide, Qt.Key.Key_Return)  # Enter: the current step's first button, Copy
     assert QApplication.clipboard().text() == f"/meeting-normalize {w.meeting}"  # exactly that: nothing after the ID
     assert guide.copy_button.text() == "Copied" and guide.copied_timer.isActive() and mg.COPIED in texts(guide)

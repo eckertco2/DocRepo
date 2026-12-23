@@ -33,6 +33,12 @@ three agents' last words send the owner back to Process with Copilot, the meetin
 their files and moves on by itself (release 5.292's sent them to the meeting's bar, gone with 5.297). The files are
 written again with their new words at DocRepo's next start and at the next Prepare (``agent_files.write``, when a file's
 text differs).
+
+Since release 5.310 (the design workspace's ``docs/mods/meeting-workspace-build-plan.md``, decisions 1495 and 1496) the
+email agent writes its files first and shows in the chat only what they say; and each agent with a prompt file has a
+**skill** too (``skill_name``, ``skill_file``), named the other way round (``/email-meeting`` beside ``/meeting-email``),
+since VS Code runs prompt files only in Local chats, which it removes by February 2027. Each runs only when it's typed
+(``disable-model-invocation``), and says only to follow the agent's own file, so the rules are in one place.
 """
 from __future__ import annotations
 
@@ -41,7 +47,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from docrepo.agent_pack import AGENTS_DIR, PROMPTS_DIR  # where VS Code finds a workspace's agents and prompt files
+from docrepo.agent_pack import AGENTS_DIR, PROMPTS_DIR, SKILL_FILE, SKILLS_DIR  # where VS Code finds each kind of file
 
 log = logging.getLogger(__name__)
 
@@ -511,6 +517,8 @@ You draft the emails the owner sends after a meeting, from its kept record and w
 a request for each follow-up `email.md` asks for. The rule above that every item cites its source is for what you say in
 the chat; the emails' own words cite nothing, as below.
 
+Draft only what `email.md` asks for. When it has no summary part, write no summary; when it asks for one request, write one.
+
 The owner names the meeting, by its ID (such as T000123). Its pack is `System/Agent/meetings/<meeting ID>/`. Read, in
 this order, and nothing else: its `email.md` (what the owner asks for), `record.md` (the record they kept), `settled.md`
 (what they settled: the follow-ups as made, the decisions, the agenda questions), `meeting.md` and `people.md`. Read
@@ -527,6 +535,15 @@ who it's to), then write the file as below with `"asked": ""`.
 Write `<meeting ID>-email.json` in Copilot's folder when `email.md` asks for the summary, and one `<task ID>-email.json`
 for each request it asks for (such as `T000460-email.json`), and no other file. DocRepo checks each, the owner reads and
 edits it there, and opens it in Outlook themselves. You send nothing.
+
+## The file first, then the chat
+
+1. **Write each file first,** before you show any draft in the chat.
+2. **Then show what the file says:** each email's subject and words, exactly as you wrote them in its file, changed in
+   nothing, under the file's name. The owner reads them there and in DocRepo, so both must say the same.
+3. **Never show a draft that isn't in a file,** nor a second version, another wording or an email `email.md` doesn't ask
+   for. To change one, write its file again, then show it again.
+4. **If a file can't be written,** say so in the first line of your answer, with its name and why, and show no draft of it.
 
 ## The words
 
@@ -600,7 +617,8 @@ in it, as the part says:
 }
 ```
 
-When you finish, say how many emails you wrote and list each `[bracketed gap]` left for the owner, then: "Next: back in
+When you finish, name each file you wrote and how many emails are in it, list each `[bracketed gap]` left for the owner,
+then: "Next: back in
 DocRepo, Process with Copilot sees these files and moves on by itself (or press F5 there). Read each draft there, in its
 order." You have no terminal: never run a command yourself.
 """
@@ -672,10 +690,32 @@ def prompt_file(agent: str, description: str, verb: str, models: Iterable[str] |
             "If they typed none, ask for it, and do nothing else until they answer.\n")
 
 
+def skill_name(agent: str) -> str:
+    """A meeting agent's skill (release 5.310, decision 1496): its name the other way round, ``email-meeting`` for
+    ``meeting-email``, since VS Code doesn't say which wins when a skill and a prompt file share a name."""
+    return "-".join(reversed(agent.split("-")))
+
+
+def skill_file(agent: str, description: str) -> str:
+    """A meeting agent's ``SKILL.md`` (release 5.310, decision 1496): typed as ``/email-meeting T000123`` in any kind of
+    chat, it has the agent's own file followed in full for that meeting. ``disable-model-invocation`` keeps VS Code from
+    loading it on matching words: it runs only when it's typed. The agent's rules aren't repeated here, so they can't
+    drift apart. A fixed template; no LLM writes it."""
+    name = skill_name(agent)
+    return (f"---\nname: {name}\ndescription: {description}. Runs only when the owner types /{name} and a meeting's ID.\n"
+            f"disable-model-invocation: true\n---\n\n# {name}\n\n"
+            f"Read `.github/agents/{agent}.agent.md`, at the top of the data root, and follow it in full for the meeting "
+            "whose ID the owner typed after this command, such as T000123. That file holds every rule, what to read and what "
+            "to write; if you can't read it, say so and stop. If you have no tool to edit files, say so and stop too: the owner "
+            f"picks the {agent} agent and sends the ID.\n\n"
+            "If they typed no ID, ask for it, and do nothing else until they answer.\n")
+
+
 def templates(models: Iterable[str] | None = None) -> dict[Path | str, str]:
     """The four meeting agents' files, by their place in the data root (since release 5.288, decision 1401; in the agent's
     folder until then), each with Settings' models for the meeting agents when they're set (release 5.280), and three
-    agents' prompt files (release 5.283), four since release 5.299. ``agent_files.templates`` writes them with the
+    agents' prompt files (release 5.283), four since release 5.299, and since release 5.310 a skill beside each
+    (``skill_file``, decision 1496). ``agent_files.templates`` writes them with the
     reader's and the sorter's."""
     models = [m for m in models or () if m.strip()]
     if len(model_ids(models)) < len(dict.fromkeys(m.strip() for m in models)):
@@ -685,4 +725,6 @@ def templates(models: Iterable[str] | None = None) -> dict[Path | str, str]:
     out: dict[Path | str, str] = {path: with_models(text, models) for path, text in files.items()}
     for agent, description, verb in PROMPTS:
         out[PROMPTS_DIR / f"{agent}.prompt.md"] = prompt_file(agent, description, verb, models)
+    for agent, description, _verb in PROMPTS:
+        out[SKILLS_DIR / skill_name(agent) / SKILL_FILE] = skill_file(agent, description)
     return out
