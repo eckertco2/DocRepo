@@ -245,7 +245,7 @@ class GuideWindow(QWidget):
         self.copy_button: QPushButton | None = None
         #: Pack out's ask (release 5.299): its form while shown, what it held kept across a redraw, and Change what's asked.
         self.ask_form = None
-        self.ask_kept: tuple[list, ...] | None = None
+        self.ask_kept: tuple | None = None
         self.asking = False
         #: The current step's card as drawn, and whether it's to be scrolled into view at the next draw: on opening, and when
         #: the current step's kind changes, never while the owner types (after the pictures of 5.299).
@@ -439,6 +439,8 @@ class GuideWindow(QWidget):
         self.scroll_due = False
         if self.picks is not None:
             self.picks.focus_first()
+        elif self.ask_form is not None and not self.default_button.isEnabled():  # nothing ticked yet: Space ticks the first
+            self.ask_form.first().setFocus()  # follow-up, on opening the window too (release 5.310)
         elif self.isVisible():  # step 7's ask too: Enter asks as it stands, and To's People list stays folded until the
             self.default_button.setFocus()  # owner goes to it (after the pictures of 5.299: it opened over the ask)
 
@@ -741,7 +743,7 @@ class GuideWindow(QWidget):
         lay.addLayout(code)
         fallback = QHBoxLayout()
         fallback.setSpacing(4)
-        fallback.addWidget(_label(mg.fallback_words(agent), "mgNote"), 1)
+        fallback.addWidget(_label(mg.fallback_words(agent, self.meeting), "mgNote"), 1)
         fallback.addWidget(_link(f"Copy {self.meeting}", self.copy_id, "Copy the meeting's ID alone"), 0,
                            Qt.AlignmentFlag.AlignTop)
         lay.addLayout(fallback)
@@ -921,7 +923,7 @@ class GuideWindow(QWidget):
         ps = p.requests if p is not None else None
         lay.addWidget(_label(mg.ASK_LEAD_REQUESTS if ps is not None and any(f.open for f in ps.follow) else mg.ASK_LEAD,
                              "mgLine"))
-        form = request_ui.ask_widget(self, po, ps)  # 5.299's form, under the summary's tick, then the follow-ups (PO1)
+        form = request_ui.ask_widget(self, po, ps)  # the follow-ups' ticks, then the summary's over 5.299's form (PO1)
         form.grew.connect(lambda: QTimer.singleShot(0, self.fit))
         lay.addWidget(form)
         self.ask_form = form
@@ -931,6 +933,15 @@ class GuideWindow(QWidget):
         go.setToolTip("Write what to draft, the record and what you settled into the pack, for meeting-email (Enter)")
         go.clicked.connect(lambda _=False: self.ask())
         row.addWidget(go)
+        hint = _label(request_ui.TICK_FIRST, "mgNote", wrap=False)  # release 5.310 (decision 1493): nothing starts ticked
+        row.addWidget(hint)
+
+        def picked() -> None:
+            go.setEnabled(form.anything())
+            hint.setVisible(not form.anything())
+
+        form.picked.connect(picked)
+        picked()
         if self.asking:
             row.addWidget(_link("Cancel", self.cancel_ask, "Keep what was asked"))
         else:
@@ -955,7 +966,9 @@ class GuideWindow(QWidget):
     def ask(self) -> None:
         """Ask (JE2): the three files written into the pack and the ask kept; the guide reads again and shows the command.
         Since release 5.300 (PO1, PO2, RQ11) the follow-ups ticked are asked too, six at a time; with the summary unticked
-        and an ask already in for this settle, they're a run more (``add_round``), what's done with the rest kept."""
+        and an ask already in for this settle, they're a run more (``add_round``), what's done with the rest kept; but
+        with the summary asked before, still not opened, and taken off here, the ask is written afresh, so nothing waits
+        for a summary no longer wanted (release 5.310, decision 1493)."""
         from docrepo import meeting_email as me
 
         if self.ask_form is None:
@@ -964,8 +977,10 @@ class GuideWindow(QWidget):
         parts, tasks = self.ask_form.parts(), self.ask_form.tasks()
         p = self.progress
         asked_before = p is not None and p.pack_out is not None and p.pack_out.ask is not None
+        ps = p.requests if p is not None else None
+        summary_off = self.ask_form.summary_was and ps is not None and ps.summary_asked and not ps.summary.finished
         try:
-            if not parts and tasks and asked_before:
+            if not parts and tasks and asked_before and not summary_off:
                 asked = me.add_round(self.browse.conn, ctx.data_root, ctx.fs, self.browse.model(), self.meeting, tasks,
                                      ctx.now())
             else:

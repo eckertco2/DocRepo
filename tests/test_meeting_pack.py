@@ -101,7 +101,7 @@ def old_agent_files(env) -> dict[str, str]:
     agent = root / "System" / "Agent"
     old = {"Agent.code-workspace": '{"folders": [{"path": "."}]}\n', ".github/copilot-instructions.md": "# DocRepo's agent folder\n"}
     old |= {Path(n).as_posix(): "---\nname: old\n---\n" for n in meeting_agents.templates()
-            if Path(n).name != "meeting-email.prompt.md"}  # release 5.299's: never in the agent's folder
+            if Path(n).name not in ("meeting-email.prompt.md", "SKILL.md")}  # 5.299's and 5.310's: never in the agent's folder
     for name, text in old.items():
         fs.write_text(agent / name, text)
     return old

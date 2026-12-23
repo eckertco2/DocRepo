@@ -692,12 +692,17 @@ class AskOpened:
 
 def words_first_html(html: str, words: str) -> str:
     """An HTML body with the words put first, a paragraph a line in Outlook's own paragraph style, before what was there
-    (the signature): just inside Word's section when there is one, else just inside the body."""
+    (``html_first``)."""
     from html import escape
 
-    paras = "".join(f"<p class=MsoNormal>{escape(line) if line else '&nbsp;'}</p>" for line in words.split("\n"))
+    return html_first(html, "".join(f"<p class=MsoNormal>{escape(line) if line else '&nbsp;'}</p>" for line in words.split("\n")))
+
+
+def html_first(html: str, first: str) -> str:
+    """An HTML body with DocRepo's own HTML ``first`` put before what was there (the signature): just inside Word's section
+    when there is one, else just inside the body. ``email-try`` puts formatted words in here too (release 5.310)."""
     at = _WORD_SECTION.search(html) or _BODY_TAG.search(html)
-    return html[:at.end()] + paras + html[at.end():] if at else paras + html
+    return html[:at.end()] + first + html[at.end():] if at else first + html
 
 
 def put_words_first(item: object, words: str) -> str:

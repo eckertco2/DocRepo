@@ -120,8 +120,8 @@ REQUEST_TITLES = {request_pass.WAITING: "meeting-email drafts request {n} of {of
                   request_pass.STOPPED: "Request {n} of {of} can't be used",
                   request_pass.OPENED_STATE: "Request {n} of {of}: log it"}
 MORE_TITLE = "{n} more to draft"
-ASK_LEAD_REQUESTS = ("Ask meeting-email for the summary email and a request for each follow-up ticked: DocRepo writes what "
-                     "to draft, the record and what you settled into the pack.")
+ASK_LEAD_REQUESTS = ("Ask meeting-email for what you tick, and nothing else: DocRepo writes what to draft, the record and "
+                     "what you settled into the pack.")
 READ_REQUEST_NOTE = ("Read the request opens it to read and edit; Open in Outlook there fills a new email with the files "
                      "you tick, then Log progress opens on it.")
 
@@ -137,9 +137,11 @@ def command(agent: str, meeting_id: str) -> str:
     return f"/{agent} {meeting_id}"
 
 
-def fallback_words(agent: str) -> str:
-    """The grey line for when VS Code doesn't offer the prompt file (MG11; prompt files run only in Local chats)."""
-    return f"No /{agent} in the chat? Pick the {agent} agent and send the meeting's ID."
+def fallback_words(agent: str, meeting_id: str) -> str:
+    """The grey line for when VS Code doesn't offer the prompt file (MG11; prompt files run only in Local chats): the
+    agent's skill, typed with the meeting's ID (release 5.310, decision 1496), or the agent from the menu."""
+    return (f"No /{agent} in the chat? Type /{meeting_agents.skill_name(agent)} {meeting_id}, or pick the {agent} agent and "
+            "send the ID.")
 
 
 def waiting_words(kind: str, meeting_id: str) -> str:

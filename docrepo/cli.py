@@ -147,6 +147,11 @@ def build_parser() -> argparse.ArgumentParser:
                                                             "System\\diagnostics")
     try_calendar.add_argument("--days", type=some_days, default=outlook.TRY_DAYS, metavar="N",
                               help=f"how many days from today (default: {outlook.TRY_DAYS})")
+    # Release 5.310 (the meeting workspace's build plan, decision 1497): for the corporate computer, with Outlook open.
+    commands.add_parser("email-try", help="try formatted words in Outlook (release 5.310): two new emails, addressed to nobody, with "
+                                          "the same made-up words put in two ways above your signature, left open for you to look "
+                                          "at and close. It never sends or saves one, and keeps in System\\diagnostics whether each "
+                                          "way worked, how long it took and whether your signature is still there, never its words")
     # Release 5.250 (the agent window plan's release A, decisions 1121 and 1122): for the corporate computer, Copilot CLI signed in.
     commands.add_parser("agent-try", help="try Copilot CLI the way the agent window will drive it (release 5.250): nine steps in "
                                           "the data root, where the agents are, with fixed made-up prompts, each in a minute at most. "
@@ -1215,6 +1220,32 @@ def cmd_calendar_try(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_email_try(args: argparse.Namespace) -> int:
+    """Try formatted words in Outlook (release 5.310, the meeting workspace's build plan, decision 1497; ``email_try.run``):
+    two new emails with no To, the same made-up words put in through ``HTMLBody`` and through Word's ``InsertFile``, left
+    open for the owner to compare and close. Prints its report and keeps it in System\\diagnostics when the data root is
+    set up. It never starts Outlook; with Outlook not running, or no pywin32, it says so and exits 1."""
+    from docrepo import email_try, timings
+    from docrepo.config import app_dir
+
+    root = _data_root(args)
+    kept = root is not None and (root / SETTINGS_FILE).exists()
+    fs = make_safe_fs(root, Settings.load(root)) if root is not None and kept else SafeFS([app_dir()])
+    _utf8_stdout()
+    print("Two new emails open in Outlook, addressed to nobody; nothing is sent or saved ...", flush=True)
+    try:
+        text = email_try.run(fs)
+    except (outlook.OutlookError, OSError) as e:
+        print(f"email-try: {e if isinstance(e, outlook.OutlookError) else type(e).__name__}", file=sys.stderr)
+        return 1
+    print(text)
+    if root is not None and kept:
+        path = timings.save_report(fs, root, text, datetime.now(), prefix="email-try")
+        print(f"Kept as {path.relative_to(root)} in the data root. Bring it, or the text above, to the personal computer.")
+    print("Look at both emails side by side, say which looks right, then close each without saving.")
+    return 0
+
+
 def cmd_email_intake(args: argparse.Namespace) -> int:
     """Try the email intake (release 5.262, the email intake plan's release A, decisions 1189 to 1193; ``intake_try.run``):
     the Inbox's, Sent Items' and each ``--folder``'s newest ``--count`` items, each email copied whole to the scratch file
@@ -1371,6 +1402,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "appbar-try": cmd_appbar_try,
     "outlook-try": cmd_outlook_try,
     "calendar-try": cmd_calendar_try,
+    "email-try": cmd_email_try,
     "email-intake": cmd_email_intake,
     "agent-try": cmd_agent_try,
     "make-shortcut": cmd_make_shortcut,

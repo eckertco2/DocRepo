@@ -1,6 +1,6 @@
 """Pack out's pass, the request window and Log progress on a request, offscreen (release 5.300; the design workspace's
-``docs/mods/meeting-emails-plan.md``, RQ4 to RQ11 and PO1 to PO6): step 7's ask listing the follow-ups, the owner's own
-unticked; the pass's card moving through a request's states, each scrolled into view, with no People field focused;
+``docs/mods/meeting-emails-plan.md``, RQ4 to RQ11 and PO1 to PO6): step 7's ask listing the follow-ups, nothing ticked
+(release 5.310, decision 1493); the pass's card moving through a request's states, each scrolled into view, with no People field focused;
 the request window's task line, files, line, state and sources; Open in Outlook attaching the files ticked, keeping a
 T-mail of kind ``new`` on the follow-up task and opening Log progress on it; Enter there sending it only as RQ8 (a) says;
 and Draft the request… on New T-mail's arrow. Outlook is faked: nothing is opened or sent. Made-up words only."""
@@ -17,7 +17,8 @@ from datetime import timedelta  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit  # noqa: E402
 import test_meeting_email_ui as eu  # noqa: E402
 import test_meeting_guide_ui as gu  # noqa: E402
@@ -29,6 +30,7 @@ from docrepo.model import Model  # noqa: E402
 from docrepo.save import Recipient  # noqa: E402
 from docrepo.ui import meeting_guide, t_mails  # noqa: E402
 from docrepo.ui import meeting_email as email_ui  # noqa: E402
+from docrepo.ui import request_pass as request_ui  # noqa: E402
 from docrepo.ui.log_progress import LogProgress  # noqa: E402
 
 qapp, w = gu.qapp, gu.w
@@ -93,28 +95,119 @@ def in_view(guide, b) -> bool:
 
 
 def requests_asked(w) -> meeting_guide.GuideWindow:
-    """The guide on step 7, the summary unticked and the follow-ups as they start ticked: A1's (Tom) and A9's (Priya)."""
+    """The guide on step 7, asked for the two follow-ups with an owner: A1's (Tom) and A9's (Priya)."""
     eu.kept_and_settled(w)
     guide = opened(w)
-    guide.ask_form.summary.setChecked(False)
+    guide.ask_form.tick_only([follow(w, "A1").task, follow(w, "A9").task])
     button(guide, "Ask").click()
     settle()
     return guide
 
 
 # ---- the ask (PO1) ----
-def test_the_ask_lists_the_follow_ups_with_owners_ticked_and_yours_not(w):
+def test_ticking_one_follow_up_asks_for_that_request_and_no_summary(w):
+    """Release 5.310 (decision 1493), the owner's fault: they ticked one follow-up and got the meeting's summary and every
+    follow-up with an owner drafted too, since each started ticked."""
+    eu.kept_and_settled(w)
+    guide = opened(w)
+    a1 = follow(w, "A1")
+    guide.ask_form.ticks[a1.task].setChecked(True)
+    button(guide, "Ask").click()
+    settle()
+    asked = meeting_email.load_ask(w.conn, w.meeting)
+    assert asked.parts == [] and asked.ticked == [a1.task] and asked.rounds[0].tasks == [a1.task]
+    text = (meeting_email.pack_folder(w.root, w.meeting) / meeting_email.ASK_FILE).read_text(encoding="utf-8")
+    assert "No summary email is asked for: write none, and draft none in the chat." in text and f"{a1.task}-email.json" in text
+    assert follow(w, "A9").task not in text
+    assert guide.said.text().startswith("Asked for 1 request:")
+    assert guide.progress.current.title == "meeting-email drafts request 1 of 1"
+
+
+def test_nothing_starts_ticked_and_ask_waits_until_something_is(w):
+    """Release 5.310 (decision 1493): the follow-ups first, then the summary with its form folded away until it's ticked;
+    Ask disabled, saying why, and Enter doing nothing, until something is."""
+    eu.kept_and_settled(w)
+    guide = opened(w)
+    form = guide.ask_form
+    hint = next(x for x in guide.findChildren(QLabel) if x.text() == request_ui.TICK_FIRST)
+    assert form.tasks() == [] and not form.summary.isChecked() and form.form.isHidden()
+    assert not button(guide, "Ask").isEnabled() and not hint.isHidden()
+    first = next(iter(form.ticks.values()))
+    assert first.mapTo(form, QPoint(0, 0)).y() < form.summary.mapTo(form, QPoint(0, 0)).y()
+    assert guide.focusWidget() is first.box  # Space ticks it
+    QTest.keyClick(guide, Qt.Key.Key_Return)
+    assert meeting_email.load_ask(w.conn, w.meeting) is None
+    QTest.keyClick(first.box, Qt.Key.Key_Space)
+    assert first.isChecked() and button(guide, "Ask").isEnabled() and hint.isHidden()
+    first.setChecked(False)
+    form.summary.setChecked(True)
+    settle()
+    assert button(guide, "Ask").isEnabled() and not form.form.isHidden() and form.parts()[0].to == ["P002", "P003", "P005"]
+    form.summary.setChecked(False)
+    assert not button(guide, "Ask").isEnabled() and not hint.isHidden() and form.form.isHidden()
+
+
+def test_with_no_follow_ups_the_form_is_the_summarys_and_on(w, monkeypatch):
+    eu.kept_and_settled(w)
+    monkeypatch.setattr(request_pass, "follow_ups", lambda model, data, me: [])
+    guide = opened(w)
+    form = guide.ask_form
+    assert form.ticks == {} and form.summary.isHidden() and not form.form.isHidden() and form.parts()
+    assert button(guide, "Ask").isEnabled() and guide.default_button.text() == "Ask"
+
+
+def test_asking_again_starts_as_asked_before_but_for_whats_done(w):
+    """Release 5.310 (decision 1493): what was asked is ticked again; a request already opened or set aside isn't, as
+    it'd be drafted a second time."""
+    guide = requests_asked(w)
+    a1, a9 = follow(w, "A1"), follow(w, "A9")
+    guide.change_ask()
+    settle()
+    assert guide.ask_form.tasks() == [a1.task, a9.task] and not guide.ask_form.summary.isChecked()
+    assert button(guide, "Ask").isEnabled()
+    guide.draw()  # drawn again: as it held
+    assert guide.ask_form.tasks() == [a1.task, a9.task]
+    guide.cancel_ask()
+    asked = meeting_email.load_ask(w.conn, w.meeting)
+    request_pass.set_aside(w.conn, w.meeting, a1.task, asked.rounds[0].digest, "", NOW)
+    guide.reread()
+    guide.change_ask()
+    settle()
+    assert guide.ask_form.tasks() == [a9.task]
+
+
+def test_taking_the_summary_off_what_was_asked_stops_waiting_for_it(w):
+    """Release 5.310 (decision 1493): the summary asked, then taken off with Change what's asked… and one follow-up ticked:
+    the pass is on that request alone, not on a summary nobody will write."""
+    eu.kept_and_settled(w)
+    guide = opened(w)
+    guide.ask_form.summary.setChecked(True)
+    button(guide, "Ask").click()
+    settle()
+    button(guide, "Change what's asked…").click()
+    settle()
+    assert guide.ask_form.summary.isChecked() and guide.ask_form.tasks() == []
+    guide.ask_form.summary.setChecked(False)
+    guide.ask_form.tick_only([follow(w, "A1").task])
+    guide.draw()  # a redraw in between forgets nothing
+    button(guide, "Ask").click()
+    settle()
+    asked = meeting_email.load_ask(w.conn, w.meeting)
+    assert asked.parts == [] and asked.ticked == [follow(w, "A1").task]
+    assert guide.progress.current.title == "meeting-email drafts request 1 of 1"
+
+
+def test_the_ask_lists_the_follow_ups_with_yours_and_the_ones_with_no_owner_said(w):
     eu.kept_and_settled(w)
     w.ctx.settings.me = "P003"  # Tom: A1 is yours to do
     guide = opened(w)
     form = guide.ask_form
     assert kind(guide) == mg.PACK_OUT and mg.ASK_LEAD_REQUESTS in texts(guide)
-    assert form.summary.isChecked() and len(form.ticks) == 9
+    assert len(form.ticks) == 9
     a1, a9 = follow(w, "A1"), follow(w, "A9")
-    assert form.tasks() == [a9.task]  # Priya's; Tom's is yours, and the rest have no owner
     assert "yours to do" in form.ticks[a1.task].text() and "no owner" in next(
         b.text() for t, b in form.ticks.items() if t not in (a1.task, a9.task))
-    # Never a People field on draw: Enter asks as it stands.
+    # Never a People field on draw.
     assert guide.default_button.text() == "Ask" and guide.focusWidget() is not form.to.edit and not form.to.list.isVisible()
     assert form.note.isHidden()
     form.tick_only(list(form.ticks)[:7])
@@ -381,7 +474,9 @@ def test_the_summary_then_a_request_in_the_same_window_shows_only_the_requests_r
     """The pictures of 5.300: the summary's rows hidden as they go, never painting under the request's."""
     eu.kept_and_settled(w)
     guide = opened(w)
-    button(guide, "Ask").click()  # the summary and the follow-ups with owners
+    guide.ask_form.summary.setChecked(True)
+    guide.ask_form.tick_only([follow(w, "A1").task])
+    button(guide, "Ask").click()  # the summary and one request
     settle()
     asked = meeting_email.load_ask(w.conn, w.meeting)
     eu.draft(w, asked.digest)
@@ -425,9 +520,9 @@ def test_the_ask_fits_the_guide_with_nine_follow_ups_and_long_titles(w):
         lines = tick.label.height() // tick.label.fontMetrics().lineSpacing()
         assert lines >= 2 and tick.label.height() <= tick.label.heightForWidth(tick.label.width()) + 2  # wrapped, no more
     a9 = form.ticks[follow(w, "A9").task]
-    assert a9.isChecked()
-    a9.label.mousePressEvent(None)  # its words toggle it
     assert not a9.isChecked()
+    a9.label.mousePressEvent(None)  # its words toggle it
+    assert a9.isChecked()
 
 
 @pytest.mark.parametrize("change", [

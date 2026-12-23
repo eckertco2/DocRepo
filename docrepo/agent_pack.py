@@ -44,6 +44,10 @@ RULES_FILE = Path(".github") / "copilot-instructions.md"
 AGENTS_DIR = Path(".github") / "agents"
 #: Where a workspace's prompt files are (release 5.283), beside ``AGENTS_DIR``.
 PROMPTS_DIR = Path(".github") / "prompts"
+#: Where a workspace's skills are, a folder each, and a skill's file in its folder (decision 1168; here since release
+#: 5.310, which gives the meeting agents skills too).
+SKILLS_DIR = Path(".github") / "skills"
+SKILL_FILE = "SKILL.md"
 #: This folder's own fixed files until release 5.288 (decision 1401): the workspace, the rules, the four meeting agents'
 #: files and their three prompt files. Each is retired as one line saying why, never deleted.
 OLD_FILES: tuple[Path | str, ...] = (

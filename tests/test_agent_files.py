@@ -17,7 +17,9 @@ the workspace turning prompt files on; and the skill's newest email and decision
 1409): the four meeting agents' files and their three prompt files among the templates, sixteen files in all; the
 workspace's writable files, without asking, the sorter's two kinds and the meeting agents' five at the top of Copilot's
 folder and nothing else; and the agent's folder's old files retired at each start. Since release 5.299 (stage J of meeting
-processing, decision 1453) the email agent has its prompt file too, seventeen files in all. The paths and model IDs here
+processing, decision 1453) the email agent has its prompt file too, seventeen files in all. Since release 5.310 (the design
+workspace's ``docs/mods/meeting-workspace-build-plan.md``, decisions 1494 and 1496) the meeting agents have four skills
+beside their prompt files, twenty-one files in all, and ``email-draft`` leaves a processed meeting to its own agent. The paths and model IDs here
 are made up."""
 from __future__ import annotations
 
@@ -75,14 +77,19 @@ WORKSPACE = """{
 #: the plan, made in both. Since release 5.263 the reader's step 4 names the sorter, and the sorter's text is the email
 #: intake plan's section 7.1, its skill written from that section's steps in 5.261's skills' voice. Since release 5.285 the
 #: sorter and its skill name /sort-email, and the skill says an email's newest decides and a decision may name a closed task.
+#: Since release 5.310 email-draft leaves a processed meeting to the meeting-email agent, and the meeting agents have a skill each.
 PINNED = {
     ".github/agents/docrepo-reader.agent.md": "fa6a5b86a8fc221f76ec7f7176c08277e4d9e69893397ed620c3a88427bcf1af",
     ".github/agents/docrepo-sorter.agent.md": "fb043c6e0c7c030a1e600a14371da3f7c3cc5195c7fba696a4a08a2153cc7d36",
-    ".github/skills/email-draft/SKILL.md": "01c77b2d71ce18e59bffc0eaf2173dfde98efbd5f56ad1dca55b400b27ce4768",
+    ".github/skills/email-draft/SKILL.md": "f21604a9dff18c3cb810354c6b98c58ba6f2cf9f1c55dc91a5d5088504789c34",
     ".github/skills/meeting-outline/SKILL.md": "4576d6286d346bf124bae7ef2323868168eb92318859f7b2b1c491584baa4c5b",
     ".github/skills/label-list/SKILL.md": "5e33acad5f37b467b97ae16931da18b6ab96f4d59ddafce6b86be62e35d3b976",
     ".github/skills/form-fields/SKILL.md": "8a96988e9200a743841c820dd401536e7d7e385afc69ceb8326b36acce1cfad9",
     ".github/skills/email-sort/SKILL.md": "49ad3a4a03cc53280c69f975499c007c40eddacbfba88ede9ad8f1458d66bf23",
+    ".github/skills/normalize-meeting/SKILL.md": "bbd8d90c722ebf67e9b57b544cee5af1ee0ef7441bd53bef2a01074d1622c68c",
+    ".github/skills/extract-meeting/SKILL.md": "4b2858d70b275e37dd87e47f3c7d38bac767e587685dbf3a1c1ae2d1174a3572",
+    ".github/skills/reconcile-meeting/SKILL.md": "580e80014ca9c7bdcfcdfd5a794b741fad428cd3d74abc99ba025acfcae6842b",
+    ".github/skills/email-meeting/SKILL.md": "ff81eaf167b8ea8fc01cc4de6eb8f4e813d4d9c0f8f5731da5a898e4463f8f12",
 }
 
 #: A made-up Copilot's folder, as Settings would hold it, and as the workspace writes it.
@@ -106,6 +113,7 @@ PROMPT_FILE = ".github/prompts/sort-email.prompt.md"
 #: Made-up model IDs, as Settings' "Models for the meeting agents" would hold them.
 MODELS = ["Model One 4.5 (copilot)", "Model Two"]
 #: The meeting agents' files and their prompt files, at the data root since release 5.288 (decision 1401).
+MEETING_SKILLS = {f"{n}-meeting": f"meeting-{n}" for n in ("normalize", "extract", "reconcile", "email")}  # release 5.310
 MEETING_FILES = [*(f".github/agents/meeting-{n}.agent.md" for n in ("normalize", "extract", "reconcile", "email")),
                  *(f".github/prompts/meeting-{n}.prompt.md" for n in ("normalize", "extract", "reconcile", "email"))]
 #: What the meeting agents write at the top of Copilot's folder (decision 1405): a meeting's ID as exactly its shape,
@@ -117,7 +125,7 @@ SORTER_WRITES = ["email-sort-*.json", "shift-log-*.json"]
 
 
 def texts(copilot_folder: str | None = None, models: list[str] | None = None) -> dict[str, str]:
-    """The seventeen files, each as a path with forward slashes, and its text."""
+    """The twenty-one files, each as a path with forward slashes, and its text."""
     return {Path(name).as_posix(): text for name, text in agent_files.templates(copilot_folder, models).items()}
 
 
@@ -128,8 +136,8 @@ def front_matter(text: str) -> dict[str, str]:
     return dict(line.split(": ", 1) for line in head.rstrip("\n").split("\n"))
 
 
-def test_seventeen_files_the_workspace_six_agents_five_skills_and_five_prompt_files():
-    assert sorted(texts()) == sorted([agent_files.WORKSPACE_FILE, PROMPT_FILE, *PINNED, *MEETING_FILES]) and len(texts()) == 17
+def test_twenty_one_files_the_workspace_six_agents_nine_skills_and_five_prompt_files():
+    assert sorted(texts()) == sorted([agent_files.WORKSPACE_FILE, PROMPT_FILE, *PINNED, *MEETING_FILES]) and len(texts()) == 21
     assert sorted(texts(FOLDER)) == sorted(texts()) == sorted(texts(models=MODELS))
     assert agent_files.WORKSPACE_FILE == "DocRepo.code-workspace"
     assert agent_files.AGENT_FILE.as_posix() == ".github/agents/docrepo-reader.agent.md"
@@ -237,6 +245,46 @@ def test_the_five_skills_are_the_five_jobs():
     assert "take the last 14 days and say so" in agent_files.MEETING_OUTLINE
     assert "Build it by the rule, never from search hits on the topic's words." in agent_files.LABEL_LIST
     assert "Never decide what's the owner's or a reviewer's to decide" in agent_files.FORM_FIELDS
+
+
+def test_email_draft_leaves_a_processed_meeting_to_its_own_agent():
+    """Release 5.310 (decision 1494): asked for a meeting's emails, the owner's chat had loaded this skill, whose drafts are
+    never in a file; so its description no longer takes a meeting, and its first step sends one with a pack away."""
+    use, rest = front_matter(agent_files.EMAIL_DRAFT)["description"].split(" Not for ")
+    assert "meeting" not in use and use.endswith("about a task or a project.")
+    assert rest == "a meeting's summary or its follow-ups: those are the meeting-email agent's."
+    first = agent_files.EMAIL_DRAFT.split("\n1. ", 1)[1].split("\n2. ", 1)[0]
+    assert "a meeting that has a pack" in first and "`System\\Agent\\meetings\\`" in first
+    assert "say to use `/meeting-email <ID>` (or `/email-meeting <ID>`), and stop" in first
+
+
+@pytest.mark.parametrize("name", sorted(MEETING_SKILLS))
+def test_each_meeting_agent_has_a_skill_run_only_when_its_typed(name):
+    """Release 5.310 (decision 1496): named the other way round from the prompt file, never loaded on matching words, and
+    holding none of the agent's rules, only where they are."""
+    agent = MEETING_SKILLS[name]
+    text = texts()[f".github/skills/{name}/SKILL.md"]
+    head = front_matter(text)
+    assert list(head) == ["name", "description", "disable-model-invocation"]
+    assert head["name"] == name and SKILL_NAME.match(name) and head["disable-model-invocation"] == "true"
+    assert len(head["description"]) < 1024 and f"/{name}" in head["description"]
+    body = text.split("---\n", 2)[2]
+    assert f"`.github/agents/{agent}.agent.md`" in body and f".github/agents/{agent}.agent.md" in texts()
+    assert "follow it in full for the meeting whose ID the owner typed" in body and "If they typed no ID, ask for it" in body
+    for line in meeting_agents.RULES.split("\n"):  # no rule repeated here, so none can drift
+        assert len(line) < 40 or line not in text
+    assert "Copilot's folder" not in text and len(body) < 700
+    assert texts(models=MODELS)[f".github/skills/{name}/SKILL.md"] == text  # a skill takes no model
+    assert f".github/prompts/{agent}.prompt.md" in texts() and f".github/prompts/{name}.prompt.md" not in texts()
+
+
+def test_the_email_agent_writes_its_files_before_it_shows_them():
+    """Release 5.310 (decision 1495): the chat shows the file's own words, and no draft that isn't in one."""
+    text = meeting_agents.EMAIL
+    assert text.index("## The file first, then the chat") < text.index("## The words")
+    for said in ("**Write each file first,**", "exactly as you wrote them in its file", "**Never show a draft that isn't in a file,**",
+                 "say so in the first line of your answer", "Draft only what `email.md` asks for.", "name each file you wrote"):
+        assert said in text, said
 
 
 def test_the_email_sort_skill_says_the_rules():
@@ -364,7 +412,7 @@ def test_the_meeting_agents_and_their_prompt_files_are_the_data_roots(models):
     """Decision 1401: ``meeting_agents.templates`` with the same models, each at its place in the data root's ``.github``,
     beside the reader's and the sorter's; nothing of the agent's folder's (no rules file, no second workspace)."""
     meeting = {Path(name).as_posix(): text for name, text in meeting_agents.templates(models).items()}
-    assert sorted(meeting) == sorted(MEETING_FILES)
+    assert sorted(meeting) == sorted([*MEETING_FILES, *(f".github/skills/{n}/SKILL.md" for n in MEETING_SKILLS)])
     assert {n: texts(models=models)[n] for n in meeting} == meeting
     assert ".github/copilot-instructions.md" not in texts() and "Agent.code-workspace" not in texts()  # decision 1170 too
     assert front_matter(texts()[".github/prompts/meeting-normalize.prompt.md"])["agent"] == "meeting-normalize"
@@ -589,7 +637,7 @@ class Failing(SafeFS):
 
 
 def test_the_start_writes_the_guide_and_the_agents_files(data_root, fs):
-    assert agent_files.write_at_start(fs, data_root) == 18  # the guide and seventeen files, the meeting agents' eight (5.299)
+    assert agent_files.write_at_start(fs, data_root) == 22  # the guide and twenty-one files, the meeting agents' twelve (5.310)
     assert agent_guide.path_of(data_root).read_text(encoding="utf-8") == agent_guide.GUIDE
     assert all((data_root / name).exists() for name in texts())
     assert agent_files.write_at_start(fs, data_root) == 0  # ten small files compared, none written
@@ -615,7 +663,7 @@ def test_the_guide_failing_doesnt_stop_the_agents_files(data_root, fs, monkeypat
         raise PermissionError("held open")
 
     monkeypatch.setattr(agent_guide, "write", refuse)
-    assert agent_files.write_at_start(fs, data_root) == 17
+    assert agent_files.write_at_start(fs, data_root) == 21
     assert (data_root / agent_files.WORKSPACE_FILE).exists() and not agent_guide.path_of(data_root).exists()
 
 
@@ -637,7 +685,7 @@ def old_files(data_root, fs) -> Path:
 def test_the_start_retires_the_agents_folders_old_files_as_one_line_each(data_root, fs):
     folder = old_files(data_root, fs)
     assert sorted(Path(n).as_posix() for n in agent_pack.OLD_FILES) == sorted(OLD)
-    assert agent_files.write_at_start(fs, data_root, when=WHEN) == 18 + 9  # the guide and seventeen written, nine retired
+    assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22 + 9  # the guide and twenty-one written, nine retired
     for name in OLD:
         text = (folder / name).read_text(encoding="utf-8")
         assert text.count("\n") == 1 and agent_pack.is_retired(folder / name), name  # one line, never deleted
@@ -665,7 +713,7 @@ def test_one_old_file_that_cant_be_written_stops_none_of_the_others(data_root, f
     try:
         with caplog.at_level(logging.WARNING, logger="docrepo"):
             done = agent_pack.retire_old_files(fs, data_root, WHEN)
-            assert agent_files.write_at_start(fs, data_root, when=WHEN) == 18  # nothing more retired, nothing raised
+            assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22  # nothing more retired, nothing raised
     finally:
         os.chmod(held, stat.S_IWRITE | stat.S_IREAD)
     assert sorted(done.retired) == sorted(n for n in OLD if n != "Agent.code-workspace") and done.failed == ["PermissionError"]
@@ -693,7 +741,7 @@ def test_an_old_file_that_cant_be_retired_is_logged_and_never_stops_the_start(da
 
     monkeypatch.setattr(agent_pack, "retire_old_files", refuse)
     with caplog.at_level(logging.WARNING, logger="docrepo.agent_files"):
-        assert agent_files.write_at_start(fs, data_root, when=WHEN) == 18
+        assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22
     assert [r.getMessage() for r in caplog.records] == ["start: the agent's folder's old files weren't retired (PermissionError)"]
 
 
