@@ -293,7 +293,11 @@ def _part_of(d: object) -> Part | None:
 
 def load_ask(conn: sqlite3.Connection, meeting_id: str) -> Ask | None:
     """The meeting's ask, as ``write_ask`` kept it; None when there's none or it can't be read."""
-    raw = get_state(conn, ASK_KEY + meeting_id)
+    return ask_of(meeting_id, get_state(conn, ASK_KEY + meeting_id))
+
+
+def ask_of(meeting_id: str, raw: str | None) -> Ask | None:
+    """An ask from its words in ``app_state`` (``load_ask``'s; ``meeting_state`` reads many meetings' at once)."""
     try:
         data = json.loads(raw) if raw else None
     except ValueError:
@@ -872,7 +876,11 @@ class Done:
 
 
 def load_done(conn: sqlite3.Connection, meeting_id: str) -> Done | None:
-    raw = get_state(conn, DONE_KEY + meeting_id)
+    return done_of(get_state(conn, DONE_KEY + meeting_id))
+
+
+def done_of(raw: str | None) -> Done | None:
+    """What the owner did with a draft, from its words in ``app_state``."""
     try:
         data = json.loads(raw) if raw else None
     except ValueError:
@@ -914,7 +922,11 @@ def set_aside_unwritten(conn: sqlite3.Connection, meeting_id: str, settled_name:
 
 def _skipped(conn: sqlite3.Connection, meeting_id: str, settled_name: str) -> str | None:
     """When step 7 was set aside with no draft in, for this settle; else None."""
-    raw = get_state(conn, SKIP_KEY + meeting_id)
+    return skip_of(get_state(conn, SKIP_KEY + meeting_id), settled_name)
+
+
+def skip_of(raw: str | None, settled_name: str) -> str | None:
+    """``_skipped``, from its words in ``app_state``."""
     try:
         data = json.loads(raw) if raw else None
     except ValueError:

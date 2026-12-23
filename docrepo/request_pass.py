@@ -568,7 +568,11 @@ class RequestDone:
 
 
 def load_done(conn: sqlite3.Connection, task_id: str) -> RequestDone | None:
-    raw = get_state(conn, REQ_DONE_KEY + task_id)
+    return done_of(get_state(conn, REQ_DONE_KEY + task_id))
+
+
+def done_of(raw: str | None) -> RequestDone | None:
+    """What the owner did with a request, from its words in ``app_state``."""
     try:
         data = json.loads(raw) if raw else None
     except ValueError:

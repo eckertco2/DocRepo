@@ -190,6 +190,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         #: The Activity view's choices (release 5.23): its window, grouping and filters, Select and its ticks ("t:" a task,
         #: "l:" a line), the agenda Add to agenda puts them on, and the line clicked last.
         self.act: dict = {"win": "week", "from": None, "to": None, "group": "top", "people": [], "labels": [], "kinds": [],
+                          "processing": [],  # where a meeting stands, only while Meetings is ticked in What (release 5.312)
                           "select": False, "picked": set(), "target": None, "line": None}
         self._act_lines: dict[str, activity.Line] = {}
         #: With No grouping (release 5.273, decision 1344), each row's key and the keys of every line it stands for.

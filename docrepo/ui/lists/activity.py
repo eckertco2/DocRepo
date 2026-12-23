@@ -16,6 +16,7 @@ from docrepo import activity, edits, kinds, progress_report, task_tile
 from docrepo.dates import long_date, short, to_date
 from docrepo.detail import esc
 from docrepo.model import TODAY
+from docrepo.ui import meeting_activity
 from docrepo.ui.tree_view import NOTE_ROLE, Line, state_icon
 from docrepo.ui.widgets import DateField, label_filter, people_filter
 from docrepo.views import (
@@ -38,8 +39,8 @@ class ActivityList:
         act = activity.Activity(m, today)
         span = activity.window(a["win"], today, to_date(a["from"]) if a["from"] else None, to_date(a["to"]) if a["to"] else None,
                                self._last_report())
-        f = activity.Filter(tuple(a["people"]), tuple(a["labels"]), tuple(a["kinds"]))
-        everything = act.lines(*span)
+        f = activity.Filter(tuple(a["people"]), tuple(a["labels"]), tuple(a["kinds"]), meeting_activity.picked(a))
+        everything = meeting_activity.with_meetings(self, m, span, act.lines(*span))  # Meetings, only when ticked (5.312)
         lines = [x for x in everything if act.passes(x, f)]
         flat = a["group"] == "none"  # No grouping (release 5.273, decision 1342): rows, newest first, in place of groups
         shown = act.rows(lines) if flat else act.groups(lines, a["group"], f)
@@ -109,7 +110,8 @@ class ActivityList:
         choices, sets = label_filter(m)
         self._check_menu("Labels", "any", choices, a["labels"], sets, lambda values: self._set_act("labels", values))
         self._check_menu("What", "anything", [(label, key) for key, label in activity.KINDS], a["kinds"], [],
-                         lambda values: self._set_act("kinds", values))
+                         lambda values: meeting_activity.set_kinds(self, values))
+        meeting_activity.controls(self)  # Processing, once Meetings is ticked (release 5.312)
         select = QPushButton("Done selecting" if a["select"] else "Select")
         select.setCheckable(True)
         select.setAccessibleName("Select")  # its words change; its name doesn't
@@ -168,7 +170,7 @@ class ActivityList:
         select = self.act["select"] and self.view == "activity"
         for h in g.headings:
             parent = top
-            if h.task and h.task != g.task:
+            if h.task and h.task != g.task and not meeting_activity.alone(h.lines):  # a meeting's row alone is its own title
                 t = m.task(h.task)
                 # Its path below its group's project (release 5.220), on the chain that goes through it.
                 chains = m.chains_of(t.id)
@@ -185,11 +187,7 @@ class ActivityList:
                 if select:
                     self.tree.add_tick(parent, f"t:{t.id}" in self.act["picked"])
             for line in h.lines:
-                # Two lines (decision L1): its kind's icon and its words, then what kind it is and its facts.
-                what = Line(line.text, icon=ACT_ICONS.get(line.kinds[0], "note"), icon_tip=line.chip, second=" · ".join((line.chip, *line.facts)))
-                when = f'<p align="right">{esc(short(line.day, today))} <span class="sub">{esc(line.at[11:16])}</span></p>'  # one line
-                row = self.tree.add_row(parent, ("actline", line.key), [what, when],
-                                        tip=f"{long_date(line.day, today)}, {line.at[11:16]}")
+                row = self._activity_line(today, parent, line, line.chip, "", line.facts)
                 if select:
                     self.tree.add_tick(row, f"l:{line.key}" in self.act["picked"])
             parent.setExpanded(True)
@@ -201,13 +199,22 @@ class ActivityList:
         select = self.act["select"]
         picked = self.act["picked"]
         for r in rows:
-            line = r.line
-            what = Line(line.text, icon=ACT_ICONS.get(line.kinds[0], "note"), icon_tip=r.chip,
-                        second=" · ".join(x for x in (r.chip, r.where, *r.facts) if x))
-            when = f'<p align="right">{esc(short(line.day, today))} <span class="sub">{esc(line.at[11:16])}</span></p>'  # one line
-            row = self.tree.add_row(None, ("actline", line.key), [what, when], tip=f"{long_date(line.day, today)}, {line.at[11:16]}")
+            row = self._activity_line(today, None, r.line, r.chip, r.where, r.facts)
             if select:
                 self.tree.add_tick(row, all(f"l:{k}" in picked for k in r.keys))
+
+    def _activity_line(self, today, parent, line, chip, where, facts):
+        """One line's row, two lines of words (decision L1): its kind's icon and its words, then what kind it is, where it is
+        and its facts. A meeting's (release 5.312) has its state as a chip, only its day, and Process with Copilot…."""
+        icon = ACT_ICONS.get(line.kinds[0], "note")
+        what = meeting_activity.row_line(line, chip, where, facts, icon) if line.state else \
+            Line(line.text, icon=icon, icon_tip=chip, second=" · ".join(x for x in (chip, where, *facts) if x))
+        time = f' <span class="sub">{esc(line.when)}</span>' if line.when else ""
+        row = self.tree.add_row(parent, ("actline", line.key), [what, f'<p align="right">{esc(short(line.day, today))}{time}</p>'],
+                                tip=", ".join(x for x in (long_date(line.day, today), line.when) if x))
+        if line.state:
+            meeting_activity.menu(self, row, line)
+        return row
 
     def _set_act(self, key: str, value) -> None:
         self.act[key] = value

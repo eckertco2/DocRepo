@@ -164,27 +164,32 @@ def index(pages: Pages) -> Index:
     where the agent's folder is; without it no meeting has a pack."""
     ix = getattr(pages, "meetings", None)
     if ix is None:
-        m = pages.m
-        by_task: dict[str, list[Capture]] = {}
-        items: dict[str, list[Capture]] = {}
-        for c in m.captures.values():
-            if c.discarded:
-                continue
-            if c.task:
-                by_task.setdefault(c.task, []).append(c)
-            if c.from_notes and c.item in ITEMS:
-                meeting = meeting_rows.meeting_of(m, c.from_notes)
-                if meeting is not None:
-                    items.setdefault(meeting, []).append(c)
         packs: frozenset[str] = frozenset()
         root = getattr(pages, "data_root", None)
         if root is not None:
             folder = Path(root) / _pack_folder()
             if folder.is_dir():
                 packs = frozenset(p.name for p in folder.iterdir() if p.is_dir())
-        ix = Index(by_task, items, packs)
+        ix = index_of(pages.m, packs)
         pages.meetings = ix
     return ix
+
+
+def index_of(m: Model, packs: frozenset[str] = frozenset()) -> Index:
+    """The index from the Model alone (``index``'s, and since release 5.312 that of Activity's meetings, ``meeting_state``,
+    which has no ``Pages``)."""
+    by_task: dict[str, list[Capture]] = {}
+    items: dict[str, list[Capture]] = {}
+    for c in m.captures.values():
+        if c.discarded:
+            continue
+        if c.task:
+            by_task.setdefault(c.task, []).append(c)
+        if c.from_notes and c.item in ITEMS:
+            meeting = meeting_rows.meeting_of(m, c.from_notes)
+            if meeting is not None:
+                items.setdefault(meeting, []).append(c)
+    return Index(by_task, items, packs)
 
 
 def holders(ix: Index, m: Model, meeting_id: str) -> list[Capture]:

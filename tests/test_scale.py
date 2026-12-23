@@ -17,6 +17,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -208,6 +209,75 @@ def test_the_side_panels_task_page_within_its_budget(scale_root: Path):
     budget = timings.BUDGET["page"]
     print(f"side panel's task page: {timings.duration(seconds)} (its task has {notes:,} captures)")
     assert seconds <= budget.seconds, f"{budget.name}, at the side panel's width, took {timings.duration(seconds)}, over {timings.duration(budget.seconds)}"
+
+
+#: Release 5.312 (decision 1503): where each of a year of meetings stands, worked out once an Activity drawing.
+MEETING_STATES_SECONDS = 0.1
+
+
+def test_a_years_meeting_states_within_their_budget(scale_root: Path, tmp_path: Path):
+    """Release 5.312 (the design workspace's docs/mods/meeting-workspace-build-plan.md, decisions 1502 to 1504): Activity's
+    Meetings over a year, under 100 ms, timed alone (``-k years_meeting_states``). The scale root has one meeting, so a copy
+    of its docs.db is given ``meetings_root``'s (a weekly meeting that met 156 times and 20 one-off ones), and each run's
+    files by name: a quarter packed out, processed, in progress and ready. The states, then the whole of the lines."""
+    from datetime import timedelta
+
+    import meetings_root
+
+    from docrepo import agent_pack, meeting_pack, meeting_state, transcripts, tree_files
+    from docrepo.model import Model
+    from docrepo.safe_fs import SafeFS
+
+    root, copilot = tmp_path / "DocRepoData", tmp_path / "Copilot"
+    db.db_path(root).parent.mkdir(parents=True)
+    copilot.mkdir()
+    shutil.copyfile(db.db_path(scale_root), db.db_path(root))
+    fs = SafeFS([root])
+    conn = db.connect(fs, root)
+    try:
+        made = meetings_root.build(conn, root, fs)
+        today = meetings_root.TODAY.date()
+        settings = Settings(me="P001", copilot_folder=str(copilot))
+        (root / tree_files.IMPORTS).mkdir(parents=True, exist_ok=True)
+        meetings = [*made.times, *made.one_offs]
+        for n, x in enumerate(meetings):
+            if n % 4 == 3:
+                continue
+            pack = agent_pack.root_of(root) / meeting_pack.FOLDER / x
+            pack.mkdir(parents=True)
+            for name in (meeting_pack.MEETING, meeting_pack.NUMBERED, meeting_pack.NOTES):
+                (pack / name).write_text("made up\n" * 40, encoding="utf-8")
+            (root / tree_files.IMPORTS / f"{x}-confirmed.json").write_text("{}", encoding="utf-8")
+            for kind in ("normalize.json", "extract.md", "record.md", "proposals.json"):
+                (copilot / f"{x}-{kind}").write_text("made up", encoding="utf-8")
+            if n % 4 < 2:
+                doc = transcripts.record(conn, x, conn.execute("SELECT id FROM captures WHERE meeting = ? OR task = ?", (x, x)).fetchone()[0], "record.md")
+                conn.execute("UPDATE documents SET description = 'Meeting record (AI, reviewed Tue 15 Dec)' WHERE id = ?", (doc,))
+                name = f"2026-09-01 0900 {x} proposals settled.json"
+                (root / tree_files.IMPORTS / name).write_text("{}", encoding="utf-8")
+                if n % 4 == 0:
+                    db.set_state(conn, f"meeting-email-skip:{x}", f'{{"settled": "{name}", "at": "2026-09-01 10:00:00"}}')
+        conn.commit()
+        model = Model(conn)
+        year = (today - timedelta(days=365), today)
+        ids = list(meeting_state.held(model, *year, today))
+        assert 55 <= len(ids) <= 65
+        found = meeting_state.states(conn, root, settings, model, ids)
+        assert {s.key for s in found.values()} >= {meeting_state.PROCESSED, meeting_state.PACKED_OUT, meeting_state.IN_PROGRESS}
+        seconds, _ = timings._clock(lambda: len(meeting_state.states(conn, root, settings, model, ids)), 5)
+
+        def first() -> int:
+            fresh = Model(conn)  # with nothing worked out before, as after a change
+            fresh.copies_of("")
+            clock = time.perf_counter()
+            meeting_state.lines(conn, root, settings, fresh, *year, today)
+            return round((time.perf_counter() - clock) * 1000)
+
+        print(f"a year's meeting states: {timings.duration(seconds)} for {len(ids)} meetings; the lines on a new Model, "
+              f"its index made too: {min(first() for _ in range(3))} ms")
+    finally:
+        conn.close()
+    assert seconds <= MEETING_STATES_SECONDS, f"a year's meeting states took {timings.duration(seconds)}"
 
 
 def _budget_params() -> list:

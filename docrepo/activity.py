@@ -15,6 +15,11 @@ the lines are rows of their own, newest first (``Activity.rows``), each saying w
 lines that are the same thing in several places one row. The What filter's **Captures** keeps only what captures made:
 each line a capture makes has the extra kind ``"capture"`` last.
 
+**Meetings** (release 5.312, the design workspace's ``docs/mods/meeting-workspace-build-plan.md``, decisions 1502 to 1504)
+is What's last choice: a line for each meeting held in the window, with where its processing stands (``Line.state``).
+``Activity.lines`` never makes them, so everything else that reads it is as it was: ``meeting_state.lines`` does, only when
+Meetings is ticked.
+
 Ported from the browse tool mockup's ``activity.js``.
 """
 from __future__ import annotations
@@ -39,9 +44,10 @@ WINDOWS = (("week", "This week"), ("last", "Last week"), ("7d", "The last 7 days
 #: No grouping (release 5.273, decision 1342): ``groups`` is never asked for it, as the view draws ``rows`` instead.
 GROUPS = (("none", "No grouping"), ("top", "Project"), ("person", "Person"), ("group", "Group"), ("label", "Label"))
 #: What happened, for the What filter: each line's first kind is what it is. "capture" (release 5.273, decision 1345) is
-#: never a line's first kind: it's added last to each line a capture made, so Captures keeps those alone.
+#: never a line's first kind: it's added last to each line a capture made, so Captures keeps those alone. "meeting"
+#: (release 5.312, decisions 1502 and 1504) is made only while it's ticked, by ``meeting_state.lines``.
 KINDS = (("capture", "Captures"), ("task", "New tasks"), ("update", "Updates"), ("note", "Notes"), ("email", "Emails"), ("change", "Changes"),
-         ("doc", "Documents"), ("agenda", "Agendas"))
+         ("doc", "Documents"), ("agenda", "Agendas"), ("meeting", "Meetings"))
 #: A new subtask's chip under the groups, where its row sits under its parent's heading; with No grouping it's "New task",
 #: its parent named where it is (decision 1343).
 UNDER_THIS_ONE = "New task under this one"
@@ -91,6 +97,14 @@ class Line:
     text: str
     facts: list[str]
     open: tuple[str, str]  # what clicking it opens: ("task" | "capture" | "doc", its ID)
+    #: A meeting's line only (release 5.312, decision 1503): where its processing stands, a key of ``meeting_state.STATES``,
+    #: its words the line's first fact. Its ``at`` is the meeting's day alone.
+    state: str = ""
+
+    @property
+    def when(self) -> str:
+        """Its time, "09:40"; "" for a meeting's, which has only its day."""
+        return self.at[11:16]
 
     @property
     def day(self) -> date:
@@ -156,6 +170,8 @@ class Filter:
     people: tuple[str, ...] = ()
     labels: tuple[str, ...] = ()
     kinds: tuple[str, ...] = ()
+    #: The Processing filter (release 5.312, decision 1503): only the meetings in these states.
+    processing: tuple[str, ...] = ()
 
 
 class Activity:
@@ -267,8 +283,9 @@ class Activity:
         return sorted(out, key=lambda x: x.at)
 
     def passes(self, line: Line, f: Filter) -> bool:
-        """Whether a line matches the filters: its task's people and labels, and what kind of thing it is."""
-        kind_ok = not f.kinds or any(k in f.kinds for k in line.kinds)
+        """Whether a line matches the filters: its task's people and labels, what kind of thing it is,
+        and, with Processing, where a meeting stands (only a meeting has a state, so nothing else passes)."""
+        kind_ok = (not f.kinds or any(k in f.kinds for k in line.kinds)) and (not f.processing or line.state in f.processing)
         t = self.m.tasks.get(line.about) if line.about else None
         if t is None:
             return not f.people and not f.labels and kind_ok
@@ -285,7 +302,8 @@ class Activity:
         if line.task is None:
             c = m.captures.get(line.open[1]) if line.open[0] == "capture" else None
             return "Not filed yet" if c is not None and m.is_unfiled(c) else ""
-        if line.kinds[0] == "task" and line.about == line.task:  # a new task the capture didn't put under its task
+        if line.kinds[0] in ("task", "meeting") and line.about == line.task:  # a new task the capture didn't put under its
+            # task, or a meeting (release 5.312): its words are already its title
             parents = [p for p in m.parents_of(line.task) if p in m.tasks]
             return f"under {m.task(parents[0]).title}" if parents else ""
         title = m.task(line.task).title if line.task in m.tasks else ""
@@ -314,7 +332,7 @@ class Activity:
             line = row.line
             head = line.text.rstrip(".") + (f" ({row.where})" if row.where else "")
             words = ". ".join([head, *[x.rstrip(".") for x in row.facts]])
-            out.append(f"- {short(line.day, self.today)} {line.at[11:16]}, {row.chip.lower()}: {words}.")
+            out.append(f"- {f'{short(line.day, self.today)} {line.when}'.rstrip()}, {row.chip.lower()}: {words}.")
         return "\n".join(out) + "\n"
 
     # ---- the groups ----
@@ -427,6 +445,8 @@ class Activity:
         facts = ". ".join(x.rstrip(".") for x in line.facts)
         if line.kinds[0] == "task":
             return f"New on {when}" + (f": {facts}." if facts else ".")
+        if line.kinds[0] == "meeting":  # the item names it too (release 5.312)
+            return f"Held on {when}: {facts}."
         return f"{line.chip}, {when}: {line.text.rstrip('.')}." + (f" {facts}." if facts else "")
 
     def agenda_items(self, lines: list[Line], picked: set[str]) -> list[tuple[str | None, str]]:
