@@ -40,6 +40,11 @@ _STARS = re.compile(r"\*+")
 _SPACES = re.compile(" {2,}")
 
 
+def one_line(text: str) -> str:
+    """A title as one line, without the control characters Word's file can't hold."""
+    return " ".join(_CONTROLS.sub("", _BREAKS.sub(" ", text)).split())
+
+
 @dataclass(frozen=True)
 class Span:
     """Some words of a line, as they're read: no mark left in them, never HTML."""

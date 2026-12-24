@@ -623,3 +623,26 @@ def test_a_document_is_saved_on_its_task_and_kept_as_a_file_never_over_another(w
     assert board(w).states() == [meeting_runs.SAVED] and board(w).finished
     first = path.read_bytes()
     assert saved(w, a1).name == "Pump history- what's asked (2).docx" and path.read_bytes() == first
+
+
+def test_a_title_with_a_control_character_still_makes_a_word_file():
+    import io
+
+    import docx
+
+    def title(words: str) -> str:
+        return docx.Document(io.BytesIO(run_document.docx_bytes(words, "Words", ASKED))).paragraphs[0].text
+
+    assert title("Pump\x01 history\x0bnow \ud800") == "Pump history now"
+    assert title("\x01") == "Document"
+
+
+def test_a_document_whose_title_has_a_control_character_is_saved(w):
+    data = trp.settled(w)
+    a1 = trp.task_of(w, data, "A1")
+    bring(w, a1)
+    change(w, a1, kind=DOCUMENT)
+    ask(w)
+    draft(w, a1)
+    out = saved(w, a1, "Pump\x01 history")
+    assert out.name == "Pump history.docx"

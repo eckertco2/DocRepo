@@ -54,6 +54,7 @@ def docx_bytes(title: str, words: str, at: datetime) -> bytes:
     levels, each numbered list starting at its own first number, and a small bold line as a heading."""
     import docx
 
+    title = mail_words.one_line(title) or "Document"
     document = docx.Document()
     about = document.core_properties
     about.title, about.author, about.comments, about.created, about.modified = title, "Copilot, from DocRepo", "", at, at
@@ -127,7 +128,7 @@ def save(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settin
         raise DocumentError(f"There's no task {f.task}.")
     holder = _holder(model, f)
     data = docx_bytes(draft.subject, draft.words, at)
-    wanted = f"{safe_name(draft.subject, NAME_CHARS)}.docx"
+    wanted = f"{safe_name(mail_words.one_line(draft.subject) or "Document", NAME_CHARS)}.docx"
     taken = captures.files_taken(conn, data_root, f.task)
     for _ in range(TRIES):
         name = captures.free_name(wanted, taken)
