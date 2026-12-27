@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sqlite3
 import sys
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from docrepo.config import (
     init_data_root,
     location_file,
     make_safe_fs,
+    read_location,
     resolve_data_root,
     save_location,
 )
@@ -101,6 +103,10 @@ def build_parser() -> argparse.ArgumentParser:
     sample.add_argument("--years", type=a_count, metavar="N", help="add N years of a lead engineer's made-up work, ending on the sample's "
                                                                     "date, for timing DocRepo at scale (release 5.126): per year 500 tasks, "
                                                                     "5,000 captures, 2,500 documents and 30,000 status-log rows")
+    demo = commands.add_parser("load-demo", help="fill a new, empty data root, named with --data-root, with made-up work for showing DocRepo")
+    demo.add_argument("--set", default="plant", metavar="NAME", help="which made-up set (default: plant)")
+    demo.add_argument("--as-of", type=as_of, metavar="WHEN", help=f"{as_of_help}: the day its dates are counted from (default: now)")
+    demo.add_argument("--copilot-folder", metavar="PATH", help="record Copilot's folder in the demo's settings; nothing is written there")
     rebuild = commands.add_parser("rebuild", help="rebuild the capacity calendar, every generated page and the search index")
     rebuild.add_argument("--as-of", type=as_of, metavar="WHEN", help=as_of_help)
     report = commands.add_parser("report", help="print capacity, days until due, lists, labels, raw text logs and agendas")
@@ -396,6 +402,66 @@ def cmd_load_sample(args: argparse.Namespace) -> int:
     print(f"Loaded the sample data into {root}, as of {when:%Y-%m-%d %H:%M}.")
     print(f"  {files} capture.md and extracted.txt files, {rows} capacity calendar rows, {pages} generated pages.")
     print("  The sample's emails, attachments and saved files aren't made, so links to them don't open.")
+    return 0
+
+
+def _demo_problem(args: argparse.Namespace) -> str | None:
+    """Why ``load-demo`` can't fill the data root it's given (decision 1546), checked without writing anything."""
+    from docrepo import sample_demo  # the meeting steps come with it, so it's read only here
+
+    if not args.data_root:
+        return "load-demo fills only a data root you name: python -m docrepo --data-root PATH load-demo"
+    root = resolve_data_root(args.data_root).path
+    recorded = read_location()
+    if recorded is not None and os.path.normcase(os.path.abspath(recorded)) == os.path.normcase(root):
+        return f"{root} is your own data root. Name another folder for the demo."
+    problem = data_root_problem(root, allow_code_dir=True)
+    if problem:
+        return f"Can't use {root} as the data root: {problem}."
+    if root.exists() and not (root / SETTINGS_FILE).exists() and (not root.is_dir() or any(root.iterdir())):
+        return f"{root} has other files in it. Name a folder that's new or empty."
+    if not sample_demo.is_blank(root):
+        return f"{root} already holds data. Load the demo only into a new, empty data root."
+    return None
+
+
+def cmd_load_demo(args: argparse.Namespace) -> int:
+    """Fill a new, empty data root with a made-up set, for showing DocRepo (release 5.317, decisions 1539 to 1547)."""
+    from docrepo import sample_demo
+
+    demo = sample_demo.read_set(args.set)
+    problem = _demo_problem(args)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 1
+    root = resolve_data_root(args.data_root).path
+    init_data_root(root)
+    prompts.write_defaults(make_safe_fs(root, Settings.load(root)), root)
+    opened = _open(args)
+    if opened is None:
+        return 1
+    root, settings, fs, conn = opened
+    when = args.as_of or datetime.now().replace(second=0, microsecond=0)
+    with closing(conn):
+        sample_demo.quiet_settings(settings, demo, os.path.abspath(args.copilot_folder) if args.copilot_folder else None)
+        settings.save(fs, root)
+        made = sample_demo.load(conn, root, fs, settings, demo, when)
+        _rebuild(conn, root, settings, fs, when)
+        counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("tasks", "people", "captures", "documents")}  # noqa: S608 - table names of DocRepo's own
+    log.info("load-demo: %s loaded as of %s, %s", args.set, when, counts)
+    print(f"Loaded {demo.data['title']} into {root}, as of {when:%Y-%m-%d %H:%M}. All of it is made up.")
+    print(f"  {counts['tasks']} tasks, {counts['people']} people, {counts['captures']} captures, {counts['documents']} files and links.")
+    for line in made.problems:
+        print(f"  Problem: {line}")
+    print(f"Files to drag onto the capture window: {demo.downloads}")
+    for m in demo.meetings():
+        if not m.get("process"):
+            print(f"{m['name']} is {made.meetings[m['folder']]}. With no Copilot, its answers are in: {demo.answers(m)}")
+            there = sorted(p.name for p in Path(settings.copilot_folder).glob(f"{m['id']}-*")) if settings.copilot_folder else []
+            if there:  # another data root's, maybe the owner's own: its meeting would be read as the demo's
+                print(f"  Careful: Copilot's folder already has files for {m['id']}: {', '.join(there)}. Give the demo an empty folder of its own.")
+    print("Quit any DocRepo that's running, then start it on the demo:")
+    print(f'  "{sys.executable}" -m docrepo --data-root "{root}" browse')
     return 0
 
 
@@ -1412,6 +1478,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "init": cmd_init,
     "try-write": cmd_try_write,
     "load-sample": cmd_load_sample,
+    "load-demo": cmd_load_demo,
     "rebuild": cmd_rebuild,
     "report": cmd_report,
     "outlook-check": cmd_outlook_check,

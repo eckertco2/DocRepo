@@ -1,0 +1,12 @@
+{
+  "about": "What the walk-through does with the proposals: Tyler's three asks as one task, Mike's two as another, two kept alone, two left out.",
+  "rejected": ["A8", "A9"],
+  "merges": [
+    {"rows": ["A1", "A2", "A3"], "key": "ask-tyler", "text": "Fines trial: sieve results, the limit and the E-214 calibration", "task": "water"},
+    {"rows": ["A4", "A5"], "key": "ask-mike", "text": "Log knife changes, and check D-220's screen", "task": "knife"}
+  ],
+  "choices": {
+    "A6": {"key": "add-days", "task": "trend"},
+    "A7": {"key": "second-week", "task": "water"}
+  }
+}
