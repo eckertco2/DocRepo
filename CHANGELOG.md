@@ -4,9 +4,9 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
-## Next train
+## Train of 2026-12-26
 
-Release 5.317, built 2026-12-26 and not yet pushed. No schema change (37), no new setting or package.
+Release 5.317, pushed to GitHub on Saturday 2026-12-26, alone, at the owner's word ("Yes, ship it"): a made-up data root for showing DocRepo to someone, with its walk-through, `DEMO.md`. No schema change (37), no new setting or package.
 
 | Release | Date | What |
 |---|---|---|
