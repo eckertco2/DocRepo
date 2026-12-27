@@ -1,0 +1,11 @@
+{
+  "about": "How the kickoff was settled: all four follow-ups kept, the two for the drawings as one task.",
+  "rejected": [],
+  "merges": [
+    {"rows": ["A1", "A2"], "key": "getdrawings", "text": "Get revision B and the anchor bolt template from Corvane", "task": "vdp", "due": -2}
+  ],
+  "choices": {
+    "A3": {"key": "crane", "task": "rig", "due": 5},
+    "A4": {"key": "sealquote", "task": "comp", "due": 9, "text": "Get the quote for a spare seal kit"}
+  }
+}

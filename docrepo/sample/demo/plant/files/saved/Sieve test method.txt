@@ -1,0 +1,14 @@
+Sieve test: how the lab measures fines
+
+"Fines" are the dust and chips that fall through a sieve while the good pellets stay on top.
+
+1. Take 500 g of pellets from the sample point. Don't scoop from the top of a bag: the dust sinks.
+2. Weigh an empty pan. Put the 500 micron sieve on top of it.
+3. Pour the pellets in and shake for ten minutes on the shaker table.
+4. If pellets cling to the mesh, use the antistatic brush and shake for two more minutes.
+5. Weigh the pan again. The gain is the fines.
+6. Fines in wt% = gain in grams / 500 x 100.
+
+Example: the pan gains 1.5 g. 1.5 / 500 x 100 = 0.30 wt%, which is the limit.
+
+Repeat any result over the limit with a fresh 500 g before reporting it.

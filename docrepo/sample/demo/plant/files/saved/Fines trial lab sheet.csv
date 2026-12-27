@@ -1,0 +1,7 @@
+Sample,Trial day,Shift,Pellet water °C,Fines wt% (500 micron sieve),Moisture ppm,Note
+W-01,1,Day,55,0.39,310,Pellets clear
+W-02,1,Night,57,0.36,300,Pellets clear
+W-03,2,Day,58,0.33,290,Knives changed before this sample
+W-04,2,Night,60,0.29,295,Pellets clear
+W-05,3,Day,61,0.27,280,Slight static on the sieve; brushed and repeated
+W-06,3,Night,62,0.25,285,Pellets clear

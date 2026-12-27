@@ -1,0 +1,26 @@
+{
+  "format": "docrepo-meeting-proposals-1",
+  "meeting": "T000101",
+  "items": [
+    {"kind": "follow-up", "id": "A1", "text": "Send revision B of the drawings", "source": "both", "cites": ["T007", "N"],
+     "owner": "P008", "due": null, "explicit": "stated", "notes_backed": true, "task": null,
+     "background": "Revision A doesn't show the new base [T006], and the foundation work depends on it [T009].",
+     "note": "Elena: revision B of the drawings, in under three weeks"},
+    {"kind": "follow-up", "id": "A2", "text": "Send the anchor bolt template with revision B", "source": "both", "cites": ["T010", "T011", "N"],
+     "owner": "P008", "due": null, "explicit": "stated", "notes_backed": true, "task": null,
+     "background": "Laid on the old foundation, it shows whether the bolts line up before the shutdown starts [T012].",
+     "note": "Elena: anchor bolt template, with revision B"},
+    {"kind": "follow-up", "id": "A3", "text": "Check the crane can lift 11 tonnes over the pipe rack", "source": "both", "cites": ["T019", "T021", "N"],
+     "owner": "P003", "due": null, "explicit": "stated", "notes_backed": true, "task": null,
+     "background": "The new machine is two tonnes heavier than the old one [T018] [T019]. The check comes before the rigging plan [T021].",
+     "note": "Tom: can the crane reach over the pipe rack with 11 tonnes"},
+    {"kind": "follow-up", "id": "A4", "text": "Quote for a spare seal kit", "source": "both", "cites": ["T028", "T029", "N"],
+     "owner": "P008", "due": null, "explicit": "stated", "notes_backed": true, "task": null,
+     "background": "If a seal goes in the first year, a new one takes about fourteen weeks to arrive [T027].",
+     "note": "Elena: quote for a spare seal kit"},
+    {"kind": "decision", "id": "D1", "text": "Lift the new compressor in one piece", "source": "both", "cites": ["T022", "T024", "N"], "label": "agreed"},
+    {"kind": "decision", "id": "D2", "text": "Reuse the old vibration sensors, as long as their data sheet checks out", "source": "both", "cites": ["T032", "T033", "N"], "label": "agreed"},
+    {"kind": "spelling", "id": "V1", "text": "C-301 was heard as see three oh one", "source": "both", "cites": ["T001", "N"],
+     "term": "C-301", "term_kind": "tag", "also_written": [], "heard_as": ["see three oh one"]}
+  ]
+}

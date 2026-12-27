@@ -1,0 +1,20 @@
+E-214 pellet water cooler: cleaning record
+
+Job            Open, flush and close, tube side and shell side
+Done by        Maintenance day crew, one shift
+Isolated at    V-110, with P-204A stopped and tagged
+
+Found
+- A thin brown film in the tubes, thicker in the bottom two rows.
+- A handful of pellets behind the inlet baffle.
+- Gasket on the inlet cover flattened. Replaced.
+
+Done
+- Tubes brushed and flushed until the water ran clear.
+- Pressure test held for 30 minutes with no drop.
+
+Left for next time
+- Six tubes in the bottom row wouldn't take the brush. Try a jet wash.
+- The outlet temperature transmitter wasn't checked. It isn't part of this job.
+
+Next cleaning due: twelve months after this one, or sooner if the outlet runs warm.
