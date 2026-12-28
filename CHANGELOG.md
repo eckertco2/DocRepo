@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Third train of 2026-12-28
+
+Release 5.320, pushed to GitHub on Monday 2026-12-28, alone, at the owner's word ("yes, go ahead and plan, build, and then ship"), after the second train of that day: people suggested from the captured emails. The database moves to schema 38. No new setting or package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.320 | 2026-12-28 | **Suggested people…** on the People view and in the command palette (the design workspace's `docs/mods/email-people-plan.md`, decisions 1571 to 1580): the people on the emails you've captured who aren't on your people list, the most emails first, with the address, how many emails and the last one's day. DocRepo reads each saved email's sender and recipients once, while the computer is idle, those captured before too. Nobody is added until you say so. **Add** adds the ticked ones (a name can be corrected first), **Same as…** makes the name an alias of someone already there, and **Not a person** leaves out a group's address or a shared mailbox, until **Bring back** under **Show left out**. Someone on the list with no email address is offered the one on their emails. You, people already on the list, no-reply senders and discarded captures are left out, and an email to more than 50 people gives its sender only. Schema 38 (`email_reads`, `email_people`, `email_people_answers`); no new setting or package. |
+
 ## Second train of 2026-12-28
 
 Releases 5.318 and 5.319, pushed to GitHub on Monday 2026-12-28, together, at the owner's word ("yes"), after the train of 2026-12-28: an agent action on any task, and a meeting processed in one run. No schema change (37), no new setting or package; two new terms, **agent action** and **one run**, and **run file** gains a second kind.

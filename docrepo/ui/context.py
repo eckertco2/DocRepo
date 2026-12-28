@@ -49,6 +49,8 @@ class AppContext:
     reply_report: Callable[[], list[str]] | None = None
     #: The troubleshooting report's Email intake lines (release 5.265): the switch, each folder's progress, the counts.
     intake_report: Callable[[], list[str]] | None = None
+    #: How many people are suggested from the captured emails, kept with docs.db's state (``suggested_people.count``, release 5.320).
+    suggested_people: tuple[tuple, int] | None = None
     #: Opens the quick summary (release 5.131): on a subject's key ("person:P004"), or with its box for None.
     open_summary: Callable[[str | None], None] = lambda key=None: None
     #: Opens Log progress (release 5.139, decision 583) on a task, with no email: the status card's Log progress….

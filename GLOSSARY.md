@@ -184,6 +184,7 @@ These are the words DocRepo's code, docs and AI assistants use, and what each on
 ## 3. People and hours
 
 - **People list**: everyone DocRepo knows, each with an ID such as P001, aliases and available hours per week.
+- **Suggested people**: the people on captured emails who aren't on the people list, for the owner to add, match to someone there, or leave out as not a person.
 - **Lead**: a person driving a task. A task can have several.
 - **Assignee**: a person doing a task's work. A task can have several.
 - **Participants**: a task's leads and assignees together.

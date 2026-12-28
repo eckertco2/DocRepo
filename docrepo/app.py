@@ -36,7 +36,7 @@ from docrepo.panel_rules import OPEN_KEY
 from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_work
 from docrepo.schedule import due_of
-from docrepo.ui import current_ui, follow_run
+from docrepo.ui import current_ui, follow_run, suggested_people
 from docrepo.ui.browse_window import BrowseWindow
 from docrepo.ui.capture_window import CaptureWindow
 from docrepo.ui.context import AppContext
@@ -268,6 +268,9 @@ class CaptureApp(QObject):
         # An unfiled email follows its conversation (release 5.274, decisions 1348 and 1349): a sweep from the minute's
         # tick, once the email filings have changed and DocRepo has been idle for 10 seconds, a capture a step.
         self.follow = follow_run.FollowRun(self.browse, lambda work: QTimer.singleShot(0, work), self.idle.idle_for)
+        # The people on saved emails read for Suggested people… (release 5.320, decision 1572), in short steps at idle.
+        self.people_run = suggested_people.PeopleRun(self.browse, lambda work: QTimer.singleShot(suggested_people.STEP_MS, work),
+                                                     self.idle.idle_for)
         self.timer = QTimer(self)
         self.timer.setInterval(60_000)
         self.timer.timeout.connect(self.tick)
@@ -591,6 +594,7 @@ class CaptureApp(QObject):
         self.tick_sort()
         self.tick_follow()
         self.tick_intake()
+        self.tick_people()
 
     def tick_intake(self) -> None:
         """The email intake (release 5.265): the folders marked due at the first minute and every 15 minutes, and the slices'
@@ -656,6 +660,14 @@ class CaptureApp(QObject):
             self.follow.tick()
         except Exception:  # noqa: BLE001 - a background check must never stop the app
             log.exception("the follow sweep failed")
+
+    def tick_people(self) -> None:
+        """The people on saved emails (release 5.320, decision 1572), read once the computer is idle. Its failures never stop the
+        app."""
+        try:
+            self.people_run.tick()
+        except Exception:  # noqa: BLE001 - a background check must never stop the app
+            log.exception("reading the people on emails failed")
 
     def tick_replies(self) -> None:
         """The replies' watch (release 5.251): join the Inbox when it may, look back every 15 minutes, and let it go when
