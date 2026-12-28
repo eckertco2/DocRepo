@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import builtins
 import io
+import json
 import os
 from collections import Counter
 from dataclasses import replace
@@ -21,6 +22,7 @@ from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD, WHEN
 from docrepo import activity, conversations, edits, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_record
 from docrepo import meeting_state as ms
 from docrepo import meeting_runs, meeting_steps, progress_report, request_pass, tasks
+from docrepo import task_action as ta
 from docrepo.config import Settings
 from docrepo.save import CaptureDraft, save_capture
 
@@ -206,6 +208,61 @@ def test_the_emails_asked_for_opened_logged_and_put_back(w):
     with w.conn:
         w.conn.execute("UPDATE t_mails SET kind = 'progress' WHERE id = ?", (kept,))
     assert in_step(w).key == ms.PACKED_OUT
+
+
+def action_asked(w, task: str, at: datetime) -> None:
+    """An agent action asked on a task, a document, as if at ``at`` (its run file has the computer's own time)."""
+    m = w.model()
+    a = ta.ask(w.conn, w.root, w.fs, m, w.settings, ta.changed(m, ta.load(w.conn, m, "P001", task), kind=ta.DOCUMENT), rq.ASKED)
+    ta.save(w.conn, replace(a, run={**a.run, "asked_ns": int(at.timestamp() * 1e9)}))
+
+
+def test_an_agent_actions_file_is_no_new_draft_of_the_meetings(w):
+    """Release 5.318 (decision 1556; after a separate review): a task's agent action shares its card's file's name, and a
+    meeting's its summary's. No file is opened here, so one written since the action was asked, when that was after what
+    the owner did with the meeting's draft, leaves the meeting packed out."""
+    data = rq.settled(w)
+    a9 = rq.task_of(w, data, "A9")
+    [digest] = rq.asked(w, a9)
+    now = datetime.now()
+    request_pass.kept_saved(w.conn, w.meeting, a9, digest, "abc", "D000001", now + timedelta(minutes=5))
+    assert in_step(w).key == ms.PACKED_OUT
+    path = request_pass.request_path(w.folder, a9)
+    path.write_text("{}", encoding="utf-8")
+    g.at(path, now + timedelta(minutes=10))
+    assert in_step(w).key == ms.PROCESSED  # a file since, and no agent action: a draft written again
+    action_asked(w, a9, now + timedelta(minutes=2))
+    assert in_step(w).key == ms.PROCESSED  # an action asked before the document was saved: still taken as a new draft
+    path.write_text(json.dumps({"format": ta.FORMAT}), encoding="utf-8")  # as the guide reads it: the action's own format
+    g.at(path, now + timedelta(minutes=10))
+    action_asked(w, a9, now + timedelta(minutes=7))
+    assert in_step(w).key == ms.PACKED_OUT  # asked after it, and the file written since: the action's
+    g.at(path, now + timedelta(minutes=6))
+    # Written before that ask: by its time it's not that ask's, so it's taken as a draft. (The guide, which opens the file,
+    # knows it for an action's; the two agree again once the action's answer is in.)
+    assert state(w).key == ms.PROCESSED
+    g.at(path, now + timedelta(minutes=10))
+    ta.save(w.conn, replace(ta.kept(w.conn, a9), run=None))  # no ask kept: nothing to go by
+    assert state(w).key == ms.PROCESSED
+
+
+def test_an_agent_actions_file_on_the_meeting_leaves_its_opened_summary_packed_out(w):
+    te.to_settled(w)
+    asked = te.ask(w)
+    te.drop_email(w, te.email_text(w, asked.digest))
+    po = te.out(w)
+    written = meeting_email.written_of(po.report.emails[0])
+    now = datetime.now()
+    meeting_email.kept_opened(w.conn, w.root, w.fs, w.meeting, asked.digest, po.digest, 0, "summary", written, written,
+                              now + timedelta(minutes=5), [])
+    assert in_step(w).key == ms.PACKED_OUT
+    action_asked(w, w.meeting, now + timedelta(minutes=7))
+    g.at(meeting_email.email_path(w.folder, w.meeting), now + timedelta(minutes=10))
+    assert in_step(w).key == ms.PACKED_OUT  # the action's file, not the summary drafted again
+    assert request_pass.action_asked_ns(None) is None and request_pass.action_asked_ns("{") is None
+    assert request_pass.action_asked_ns('{"run": {"kind": "answer", "asked_ns": 5}}') is None  # an answer writes no file
+    assert request_pass.action_asked_ns('{"run": {"kind": "email", "asked_ns": true}}') is None
+    assert request_pass.action_asked_ns('{"run": {"kind": "email", "asked_ns": 5}}') == 5
 
 
 def test_a_request_whose_task_is_closed_is_finished(w):

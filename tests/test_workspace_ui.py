@@ -181,10 +181,13 @@ def test_done_for_today_shows_while_its_on_today_and_keeps_you_here(setup):
     assert browse.view == "today"
 
 
-def test_the_agent_buttons_place_shows_nothing_yet(setup):
+def test_the_agent_buttons_place_holds_agent_action(setup):
+    """Release 5.318 (the design workspace's agent-action-plan.md, decision 1550): the place decision 666 kept at the bar's
+    end shows, with one button; what it opens is ``test_agent_action_ui.py``'s."""
     browse, work = setup
     w = opened(browse, work.crane)
-    assert w.agents.isHidden()
+    assert not w.agents.isHidden() and w.buttons["agent"].text() == "Agent action"
+    assert w.bar.indexOf(w.agents) == w.bar.indexOf(w.buttons["done"]) + 1
 
 
 # ---- the chain (decisions 664, 684 and 686) ----

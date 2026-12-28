@@ -99,6 +99,12 @@ OPENED_FORMAT = "docrepo-meeting-request-opened-1"
 WHAT = "Request"
 #: A request's draft naming an ask DocRepo didn't make, on its card while it waits.
 STALE_WORDS = "meeting-email's file names an ask DocRepo didn't make: waiting for one written for this run."
+#: An agent action's answer file (release 5.318, ``docrepo/task_action.py``, decision 1556): its format, and why a request or a
+#: card waits past one. A task with both shares the one file's name, and each reads only its own format.
+ACTION_FORMAT = meeting_email.ACTION_FORMAT
+#: Where an agent action is kept in ``app_state``, by its task (``task_action.STATE_KEY``).
+ACTION_STATE_KEY = "task-action:"
+ACTION_WORDS = "The file in Copilot's folder is this task's agent action's draft: waiting for one written for this run."
 
 #: Where a request stands (RQ10): ticked and no run has asked for it yet; asked and waiting for its draft;
 #: its draft can't be used; ready to read; opened in Outlook and not sent; sent and filed; a document saved to the task; set
@@ -676,6 +682,22 @@ def _mtime(path: Path) -> float | None:
         return None
 
 
+_is_action = meeting_email.is_action
+
+
+def action_asked_ns(raw: str | None) -> int | None:
+    """When a task's agent action was last asked, from its ``app_state`` row; None with none asked, or an answer in the
+    chat (it writes no file). For ``meeting_state``, which opens no file: a file of the shared name written since then is
+    taken as the action's, not a new draft for the task's card or the meeting's summary."""
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    run = data.get("run") if isinstance(data, dict) else None
+    at = run.get("asked_ns") if isinstance(run, dict) and run.get("kind") in ("email", "document") else None
+    return at if isinstance(at, int) and not isinstance(at, bool) else None
+
+
 def read_request(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
                  ask: Ask | None, f: FollowUp | None, task_id: str,
                  against: Callable[[FollowUp], RequestContext] | None = None) -> Request:
@@ -709,6 +731,9 @@ def read_request(conn: sqlite3.Connection, data_root: Path, settings: Settings, 
         out.problem = str(e)
         return out
     if text is None:
+        return out
+    if _is_action(text):
+        out.problem = ACTION_WORDS  # its task's agent action's, the same file's name: waited past, never stopped
         return out
     digest = meeting_email.digest(text)
     out.context = against(f) if against is not None else context(model, data_root, meeting_id, f)

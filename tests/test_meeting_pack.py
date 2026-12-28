@@ -457,6 +457,7 @@ def test_kb_meeting_writes_settings_models_into_the_meeting_agents_files(env):
     again = build(env, m)
     assert sorted(again.written) == sorted([f".github/agents/meeting-{n}.agent.md" for n in ("email", "extract", "normalize", "reconcile")]
                                            + [f".github/prompts/meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "reconcile")]
+                                           + [f".github/{n}/task-action.{n[:-1]}.md" for n in ("agents", "prompts")]  # the task agent's (5.318)
                                            + [".github/prompts/sort-email.prompt.md"])  # the sorter's takes the first model too
     assert (agents / "meeting-reconcile.agent.md").read_text(encoding="utf-8") == meeting_agents.RECONCILE
 
@@ -690,7 +691,7 @@ def test_kb_meeting_writes_the_meeting_agents_prompt_files(env):
     build(env, meeting(env))
     prompts = env[1] / ".github" / "prompts"  # the data root's since release 5.288, beside the sorter's (decision 1401)
     assert sorted(p.name for p in prompts.iterdir()) == [
-        f"meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "reconcile")] + ["sort-email.prompt.md"]
+        f"meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "reconcile")] + ["sort-email.prompt.md", "task-action.prompt.md"]
     for name in ("email", "extract", "normalize", "reconcile"):
         text = (prompts / f"meeting-{name}.prompt.md").read_text(encoding="utf-8")
         assert f"agent: meeting-{name}\n" in text and text == meeting_agents.templates()[

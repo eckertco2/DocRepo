@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.318, built 2026-12-27 and not yet pushed. No schema change (37), no new setting or package; one new term, **agent action**, and **run file** gains a second kind.
+
+| Release | Date | What |
+|---|---|---|
+| 5.318 | 2026-12-27 | Agent action on any task (the design workspace's `docs/mods/agent-action-plan.md`, decisions 1549 to 1562). **Agent action…** on a task's right-click menu, its page's More, a work window's bar and More, the palette, and the key **G**: a window for that task where you pick what to make (an email to one person, a document, or an answer in the chat), write what you want in your own words, and say what Copilot may read: this task's own folder, with its project's page if you like, or only the files and email conversations you tick. **Ask Copilot** writes it down for the new `task-action` agent and copies one command, `/task-action T000123`, to paste into a VS Code chat. The draft comes back into the window, checked, with what it says it used and the gaps it left: **Open in Outlook** opens it as a new email to the person you picked, for you to change and send yourself (Log progress logs it and brings it to the front, and never sends it), or **Save to the task** keeps it as a Word document in the task's files. **Ask again** replaces it. One action a task; a restart keeps it. DocRepo can't stop Copilot reading more than you named: it checks what comes back, shows nothing of a draft that fails, and sends nothing. |
+
 ## Train of 2026-12-26
 
 Release 5.317, pushed to GitHub on Saturday 2026-12-26, alone, at the owner's word ("Yes, ship it"): a made-up data root for showing DocRepo to someone, with its walk-through, `DEMO.md`. No schema change (37), no new setting or package.

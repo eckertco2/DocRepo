@@ -249,16 +249,25 @@ class Workspace(QWidget):
         done.clicked.connect(self.done_for_today)
         self.bar.addWidget(done)
         self.buttons["done"] = done
-        # The agent buttons' place (decision 666): at the bar's end, showing nothing until there's an agent button.
+        # The agent buttons' place (decision 666), at the bar's end: since release 5.318 (the design workspace's
+        # agent-action-plan.md, decision 1550) it holds one button, Agent action, on the acting task.
+        from docrepo import task_action
+
         self.agents = QFrame(objectName="wsAgents")
-        QHBoxLayout(self.agents).setContentsMargins(4, 0, 4, 0)
-        self.agents.hide()
+        held = QHBoxLayout(self.agents)
+        held.setContentsMargins(0, 0, 0, 0)
+        agent = QPushButton(task_action.NAME, objectName="subtle")
+        agent.setIcon(icon("wand"))
+        agent.setToolTip(f"{task_action.TIP} (G)")
+        agent.clicked.connect(lambda: self._agent_action())
+        held.addWidget(agent)
+        self.buttons["agent"] = agent
         self.bar.addWidget(self.agents)
         self.bar.addStretch()
         more = QToolButton(objectName="iconOnly")
         more.setIcon(icon("more"))
         more.setAccessibleName("More")
-        more.setToolTip(f"More: the task page, Edit task, {progress_report.NAME}, a handover folder, Add to and its folder")
+        more.setToolTip(f"More: the task page, Edit task, {progress_report.NAME}, a handover folder, Agent action, Add to and its folder")
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._more = QMenu(more)
         self._more.aboutToShow.connect(self._fill_more)
@@ -1390,6 +1399,12 @@ class Workspace(QWidget):
             self._tmail_menu.addAction(a)
         self._held_menu = menu
 
+    def _agent_action(self) -> None:
+        """The bar's Agent action (release 5.318, decision 1550): the acting task's window, over this one."""
+        from docrepo.ui import agent_action
+
+        agent_action.for_task(self.browse, self.acting, parent=self.host.top())
+
     def _fill_more(self) -> None:
         from docrepo.ui import progress_report as report_ui
         from docrepo.ui import handover as handover_ui
@@ -1404,6 +1419,9 @@ class Workspace(QWidget):
         menu.addAction(icon("activity"), progress_report.MENU, lambda: report_ui.for_task(b, self.acting, parent=self.host.top()))
         # A handover folder (release 5.295, decision 1447), said on this window's line.
         menu.addAction(icon("file"), handover_ui.MENU, lambda: handover_ui.for_task(b, self.acting, parent=self.host.top()))
+        from docrepo.ui import agent_action  # Agent action… (release 5.318, decision 1550), over this window
+
+        agent_action.add_menu(b, self.acting, menu, self.host.top(), "\tG")
         menu.addMenu(task_menus.add_to_menu(b, self.acting, menu))
         menu.addAction(icon("folder"), "Open folder", lambda: b.reveal(b.ctx.data_root / "Tasks" / self.acting))
 

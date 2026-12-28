@@ -212,7 +212,8 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
        5.219, decision 950);
     2. the view's ``own`` lines (Today's Done, Later and Remove; an agenda's Discussed; Reminders' Clear; Find files' Show
        what's in it), with Ask for an update first in Waiting on others (``ask_first``);
-    3. State, Add to, Ask for an update (on a task someone else is on);
+    3. State, Add to, Ask for an update (on a task someone else is on), Agent action… (release 5.318, decision 1550; not
+       on a collection);
     4. Note, Update, Discussion or meeting (since release 5.241, decision 1069), New task under this one;
     5. Edit (with Quick edit), Priority and Copy.
 
@@ -299,6 +300,10 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
     menu.addMenu(task_menus.add_to_menu(browse, task_id, menu))
     if not ask_first and others_on(browse, task_id):
         t_mails.add_ask(browse, task_id, menu)
+    # Agent action… (release 5.318, decision 1550), under Ask for an update: one piece of work asked of Copilot on this task.
+    from docrepo.ui import agent_action
+
+    agent_action.add_menu(browse, task_id, menu, anchor.window() if anchor is not None else None, f"{task_menus.key_column()}G")
     add_wait_lines(browse, task_id, menu)
     put = task_commands.put_under(m, task_id)
     if put is not None:
