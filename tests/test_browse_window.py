@@ -848,7 +848,8 @@ def test_one_letter_per_topic(browse, monkeypatch):
     from PySide6.QtGui import QShortcut
 
     keys = {s.key().toString(): s for s in browse.findChildren(QShortcut)}
-    assert {"N", "T", "U", "A", "D", "E", "Ctrl+F", "Ctrl+Shift+F", "F1"} <= set(keys) and "G" not in keys
+    # G, which round 2 took from the agenda for A, is Agent action since release 5.318 (decision 1550).
+    assert {"N", "T", "U", "A", "D", "E", "G", "Ctrl+F", "Ctrl+Shift+F", "F1"} <= set(keys)
     assert browse.tb_new.text() == "New task" and browse.tb_new.isHidden()  # on the command bar, its key in the tooltip
     opened = []
     monkeypatch.setattr(browse, "open_capture", lambda **options: opened.append(options))

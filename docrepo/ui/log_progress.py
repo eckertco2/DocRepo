@@ -467,8 +467,9 @@ class LogProgress(QWidget):
         elif self.request is not None and self.ctx.settings.progress_sends:  # RQ8 (a): why the pass's request isn't sent
             why = request_pass.send_note(self.request, getattr(self.draft, "copy", None))
             self.after.setText(f"Logged here, it comes to the front. {why}")
-        elif self.no_send:  # a request DocRepo opened, found here with no To and Cc kept to check (decision 1501)
-            self.after.setText("A request DocRepo opened: logged here, it comes to the front for you to send.")
+        elif self.no_send:  # a request DocRepo opened, found here with no To and Cc kept to check (decision 1501), or an
+            # agent action's email (release 5.318, decision 1558), which Enter never sends
+            self.after.setText("An email DocRepo opened: logged here, it comes to the front for you to send.")
         else:
             self.after.setText("Then the email comes to the front: press Send.")
 

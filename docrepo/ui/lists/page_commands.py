@@ -166,6 +166,9 @@ class PageCommands:
         from docrepo.ui import request_pass  # Draft the request…, for a meeting's follow-up (release 5.300, RQ11)
 
         request_pass.add_menu(self, task_id, more)
+        from docrepo.ui import agent_action  # Agent action… (release 5.318, decision 1550)
+
+        agent_action.add_menu(self, task_id, more, key=f"{menu_key}G")
         more.addAction(icon("templates"), "Save as template…", lambda: self.templates.save_as(task_id))
         more.addAction(icon("templates"), "Apply template…", lambda: self.templates.apply([task_id]))
         more.addAction("Export tree…", lambda: self.tree_files.export_task(task_id))
@@ -178,7 +181,7 @@ class PageCommands:
             more.addAction(tidy_notes.NAME, lambda: tidy_notes.run(self, task_id))
         more.addAction(icon("folder"), "Open folder", lambda: self.reveal(self.ctx.data_root / "Tasks" / task_id))
         b = self._action("", tip=f"More: New task under this one, Open agenda, Copy, Copy prompt, {progress_report.NAME}, Handover folder, "
-                                 "Save as template, Export tree and Open folder", menu=more,
+                                 "Agent action, Save as template, Export tree and Open folder", menu=more,
                          icon_name="more")
         b.setAccessibleName("More")
         b.setProperty("flowEnd", True)  # at the row's end

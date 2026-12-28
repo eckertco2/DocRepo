@@ -69,7 +69,7 @@ _SETTLED = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}} \d{{4}}) (T\d+) {re.escape(mee
 _CONFIRMED = "-confirmed.json"
 #: ``app_state``'s keys read here, all in one query.
 _KEYS = (meeting_email.ASK_KEY, meeting_email.DONE_KEY, meeting_email.SKIP_KEY, request_pass.REQ_DONE_KEY, meeting_guide.AGAIN_KEY,
-         meeting_runs.CARD_KEY, meeting_runs.SUMMARY_KEY, meeting_runs.DONE_KEY)
+         meeting_runs.CARD_KEY, meeting_runs.SUMMARY_KEY, meeting_runs.DONE_KEY, request_pass.ACTION_STATE_KEY)
 #: The file each agent's step writes in Copilot's folder, after the meeting's ID.
 _WRITES = {meeting_guide.NORMALIZE: "normalize.json", meeting_guide.EXTRACT: "extract.md", meeting_guide.RECONCILE: "record.md"}
 #: The size of a pack's numbered transcript once it's retired: the pack is of the notes only. Its stamp's length never changes.
@@ -282,6 +282,16 @@ def _newer(at: int | None, done: str | None) -> bool:
         return False
 
 
+def _newer_draft(task: str, at: int | None, done: str | None, rows: Mapping[str, str]) -> bool:
+    """``_newer``, but for a file written since the task's own agent action was asked, when that was after what the owner
+    did (release 5.318): no file is opened here, so that one is taken as the action's, which shares the name (decision
+    1556), and what the owner did with the meeting's draft before it stands."""
+    if not _newer(at, done):
+        return False
+    asked = request_pass.action_asked_ns(rows.get(request_pass.ACTION_STATE_KEY + task))
+    return not (asked is not None and at is not None and at >= asked and _newer(asked, done))
+
+
 def _packed_out(conn: sqlite3.Connection, model: Model, meeting_id: str, files: _Files, rows: Mapping[str, str]) -> bool:
     """Whether the meeting's settle is packed out, as ``meeting_runs.Board.finished`` says it of files read."""
     settled = files.settled.get(meeting_id)
@@ -328,7 +338,7 @@ def _summary_done(meeting_id: str, settled: str, ask: meeting_email.Ask | None, 
     if drafted is not None and ask.asked_ns is not None and drafted < ask.asked_ns:
         drafted = None  # older than the ask: waited past
     done = meeting_email.done_of(rows.get(meeting_email.DONE_KEY + meeting_id))
-    if done is not None and (done.asked != ask.digest or _newer(drafted, done.last())):
+    if done is not None and (done.asked != ask.digest or _newer_draft(meeting_id, drafted, done.last(), rows)):
         done = None
     if done is not None and done.opened and (drafted is None or len(done.opened) >= len(emails)):
         return True, True
@@ -342,7 +352,7 @@ def _draft_done(conn: sqlite3.Connection, model: Model, meeting_id: str, task: s
     """Whether a draft asked for is finished: sent and filed, saved to its task, or set aside before there were cards."""
     done = request_pass.done_of(rows.get(request_pass.REQ_DONE_KEY + task))
     if done is None or done.meeting != meeting_id or done.asked != rnd.digest \
-            or _newer(copilot.get(f"{task}-email.json"), done.saved or done.aside or done.opened):
+            or _newer_draft(task, copilot.get(f"{task}-email.json"), done.saved or done.aside or done.opened, rows):
         return False
     return bool(done.saved or done.aside) or request_pass.logged(conn, model, task, done)
 

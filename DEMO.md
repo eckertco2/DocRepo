@@ -93,6 +93,7 @@ Two things are wrong on purpose. Your notes say 62 °C where the meeting says 60
 - **Projects**: the compressor replacement as a project inside the turnaround.
 - **Unfiled**: emails and notes waiting to be filed.
 - **A progress report** from Activity, and a **handover folder** from a project's More.
+- **Agent action** (G on a task): Copilot drafts an email or a document about any task from its own records, and the draft comes back beside the task. It needs VS Code and the demo's Copilot folder, so ask once before the demo and show the draft.
 
 ## Afterwards
 

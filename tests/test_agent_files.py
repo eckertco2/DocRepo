@@ -116,6 +116,10 @@ MODELS = ["Model One 4.5 (copilot)", "Model Two"]
 MEETING_SKILLS = {f"{n}-meeting": f"meeting-{n}" for n in ("normalize", "extract", "reconcile", "email")}  # release 5.310
 MEETING_FILES = [*(f".github/agents/meeting-{n}.agent.md" for n in ("normalize", "extract", "reconcile", "email")),
                  *(f".github/prompts/meeting-{n}.prompt.md" for n in ("normalize", "extract", "reconcile", "email"))]
+#: The task agent's three files (release 5.318, agent action on any task, decision 1555): its own file and its prompt file,
+#: which change with Settings' models, and its skill; ``tests/test_task_action.py`` has their own tests.
+TASK_FILES = [".github/agents/task-action.agent.md", ".github/prompts/task-action.prompt.md", ".github/skills/action-task/SKILL.md"]
+TASK, TASK_WITH_MODELS = len(TASK_FILES), TASK_FILES[:2]
 #: What the meeting agents write at the top of Copilot's folder (decision 1405): a meeting's ID as exactly its shape,
 #: ``T`` and six digits, or seven past T999999, then the file's kind; and the sorter's (decision 1201).
 SIX, SEVEN = "T" + "[0-9]" * 6, "T" + "[0-9]" * 7
@@ -153,7 +157,7 @@ def front_matter(text: str) -> dict[str, str]:
 
 
 def test_twenty_one_files_the_workspace_six_agents_nine_skills_and_five_prompt_files():
-    assert sorted(texts()) == sorted([agent_files.WORKSPACE_FILE, PROMPT_FILE, *PINNED, *MEETING_FILES, *PROCESS_FILES]) and len(texts()) == 21 + ONE_RUN
+    assert sorted(texts()) == sorted([agent_files.WORKSPACE_FILE, PROMPT_FILE, *PINNED, *MEETING_FILES, *TASK_FILES, *PROCESS_FILES]) and len(texts()) == 21 + TASK + ONE_RUN
     assert sorted(texts(FOLDER)) == sorted(texts()) == sorted(texts(models=MODELS))
     assert agent_files.WORKSPACE_FILE == "DocRepo.code-workspace"
     assert agent_files.AGENT_FILE.as_posix() == ".github/agents/docrepo-reader.agent.md"
@@ -419,7 +423,7 @@ def test_a_model_id_that_isnt_plain_is_left_out(models, model):
 
 def test_only_the_prompt_files_and_the_meeting_agents_change_with_the_models():
     with_models, without = texts(models=MODELS), texts()
-    assert sorted(n for n in with_models if with_models[n] != without[n]) == sorted([PROMPT_FILE, *MEETING_FILES, *PROCESS_FILES])
+    assert sorted(n for n in with_models if with_models[n] != without[n]) == sorted([PROMPT_FILE, *MEETING_FILES, *TASK_WITH_MODELS, *PROCESS_FILES])
 
 
 # ---- the meeting agents at the data root (release 5.288, decision 1401) ----
@@ -441,7 +445,7 @@ def test_the_agents_names_are_each_once():
     """Six agents and five prompt files in one window: no two with one name, so the agent menu and ``/`` offer each once."""
     agents = [front_matter(text)["name"] for name, text in texts().items() if name.endswith(".agent.md")]
     prompts = [front_matter(text)["name"] for name, text in texts().items() if name.endswith(".prompt.md")]
-    assert len(agents) == len(set(agents)) == 6 + 1 and len(prompts) == len(set(prompts)) == 5 + 1  # + 1: meeting-process's (5.319)
+    assert len(agents) == len(set(agents)) == 6 + 1 + 1 and len(prompts) == len(set(prompts)) == 5 + 1 + 1  # the task agent's (5.318) and meeting-process's (5.319)
 
 
 # ---- the workspace with Copilot's folder (decision 1201) ----
@@ -654,14 +658,14 @@ class Failing(SafeFS):
 
 
 def test_the_start_writes_the_guide_and_the_agents_files(data_root, fs):
-    assert agent_files.write_at_start(fs, data_root) == 22 + ONE_RUN  # the guide and twenty-one files, the meeting agents' twelve (5.310); 5.319's six
+    assert agent_files.write_at_start(fs, data_root) == 22 + TASK + ONE_RUN  # the guide and twenty-one files, the meeting agents' twelve (5.310); 5.318's three, 5.319's six
     assert agent_guide.path_of(data_root).read_text(encoding="utf-8") == agent_guide.GUIDE
     assert all((data_root / name).exists() for name in texts())
     assert agent_files.write_at_start(fs, data_root) == 0  # ten small files compared, none written
     assert agent_files.write_at_start(fs, data_root, FOLDER) == 1  # Copilot's folder named: the workspace again
     assert json.loads((data_root / agent_files.WORKSPACE_FILE).read_text(encoding="utf-8"))["folders"][1]["path"] == FOLDER_POSIX
     # The models named: the five prompt files and the meeting agents' four files again (release 5.288; 5.299's email prompt).
-    assert agent_files.write_at_start(fs, data_root, FOLDER, models=MODELS) == 9 + 2  # and 5.319's: meeting-process's file and prompt file
+    assert agent_files.write_at_start(fs, data_root, FOLDER, models=MODELS) == 9 + len(TASK_WITH_MODELS) + 2  # and 5.319's: meeting-process's file and prompt file
     assert (data_root / agent_files.SORT_PROMPT_FILE).read_text(encoding="utf-8") == agent_files.sort_prompt(MODELS)
     assert agent_files.write_at_start(fs, data_root, FOLDER, models=MODELS) == 0
 
@@ -680,7 +684,7 @@ def test_the_guide_failing_doesnt_stop_the_agents_files(data_root, fs, monkeypat
         raise PermissionError("held open")
 
     monkeypatch.setattr(agent_guide, "write", refuse)
-    assert agent_files.write_at_start(fs, data_root) == 21 + ONE_RUN
+    assert agent_files.write_at_start(fs, data_root) == 21 + TASK + ONE_RUN
     assert (data_root / agent_files.WORKSPACE_FILE).exists() and not agent_guide.path_of(data_root).exists()
 
 
@@ -702,7 +706,7 @@ def old_files(data_root, fs) -> Path:
 def test_the_start_retires_the_agents_folders_old_files_as_one_line_each(data_root, fs):
     folder = old_files(data_root, fs)
     assert sorted(Path(n).as_posix() for n in agent_pack.OLD_FILES) == sorted(OLD)
-    assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22 + 9 + ONE_RUN  # the guide and twenty-one written, nine retired; 5.319's six
+    assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22 + TASK + 9 + ONE_RUN  # the guide and twenty-one written, nine retired; 5.318's three, 5.319's six
     for name in OLD:
         text = (folder / name).read_text(encoding="utf-8")
         assert text.count("\n") == 1 and agent_pack.is_retired(folder / name), name  # one line, never deleted
@@ -730,7 +734,7 @@ def test_one_old_file_that_cant_be_written_stops_none_of_the_others(data_root, f
     try:
         with caplog.at_level(logging.WARNING, logger="docrepo"):
             done = agent_pack.retire_old_files(fs, data_root, WHEN)
-            assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22 + ONE_RUN  # nothing more retired, nothing raised
+            assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22 + TASK + ONE_RUN  # nothing more retired, nothing raised
     finally:
         os.chmod(held, stat.S_IWRITE | stat.S_IREAD)
     assert sorted(done.retired) == sorted(n for n in OLD if n != "Agent.code-workspace") and done.failed == ["PermissionError"]
@@ -758,7 +762,7 @@ def test_an_old_file_that_cant_be_retired_is_logged_and_never_stops_the_start(da
 
     monkeypatch.setattr(agent_pack, "retire_old_files", refuse)
     with caplog.at_level(logging.WARNING, logger="docrepo.agent_files"):
-        assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22 + ONE_RUN
+        assert agent_files.write_at_start(fs, data_root, when=WHEN) == 22 + TASK + ONE_RUN
     assert [r.getMessage() for r in caplog.records] == ["start: the agent's folder's old files weren't retired (PermissionError)"]
 
 

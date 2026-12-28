@@ -418,7 +418,7 @@ def test_a_request_opened_before_the_release_or_known_only_by_its_subject_is_log
         set_state(w.conn, request_pass.MAILS_KEY, json.dumps(mails))
         lp.open_for(front(lr, copy_of([tom])))
         assert lp.no_send and lp.request is None and not lp.sends() and lp.enter.text() == "Log"
-        assert lp.after.text() == "A request DocRepo opened: logged here, it comes to the front for you to send."
+        assert lp.after.text() == "An email DocRepo opened: logged here, it comes to the front for you to send."
     lp.line.setText("Asked again")
     lp.submit()
     settle()
