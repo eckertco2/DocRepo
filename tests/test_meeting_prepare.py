@@ -229,7 +229,8 @@ def test_after_a_confirmation_the_next_step_never_undoes_the_pick(env, tmp_path)
     assert other.pack.transcript == "transcript-2.md" and not other.pack.normalize_waiting
     assert "--confirm-as-proposed" not in other.next_step
     assert other.next_step == (f"Next: in VS Code, open {agent_files.workspace_file(root)}, and in a new chat, "
-                               f"/meeting-normalize {meeting} (or pick the meeting-normalize agent).")
+                               f"/meeting-process {meeting} (or pick the meeting-process agent). Or step by step: "
+                               f"/meeting-normalize {meeting} first.")
     assert cli._meeting_next(other.pack, settings) == other.next_step  # kb meeting --transcript transcript-2.md says it too
 
 
@@ -294,7 +295,8 @@ def test_the_next_step_is_kb_meetings_own(env):
     done = mp.prepare(root, SETTINGS, fs, meeting, None, None, WHEN)
     assert done.next_step == cli._meeting_next(done.pack, SETTINGS)
     assert done.next_step.startswith(f"Next: in VS Code, open {agent_files.workspace_file(root)}, and in a new chat, "
-                                      f"/meeting-normalize {meeting}")
+                                      f"/meeting-process {meeting}")  # release 5.319 (decision 1567): the one run first
+    assert done.next_step.endswith(f"Or step by step: /meeting-normalize {meeting} first.")
     unset = mp.prepare(root, Settings(me="P001"), fs, meeting, None, None, WHEN)
     assert unset.next_step.startswith("Copilot's folder isn't set in Settings") and unset.pack.folder.is_dir()
 

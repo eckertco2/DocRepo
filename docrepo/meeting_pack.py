@@ -379,7 +379,12 @@ def _readme(meeting_id: str, tier: str, mode: str, when: datetime) -> str:
             f"folder. A task the owner lets Copilot search has a chat of its own: `/meeting-email {meeting_id} <task ID>`. The "
             "owner reads each draft on its card, and opens an email in Outlook from there, to change its words and send it, or "
             "saves a document on its task; nothing is sent but by the owner.", "",
-            "Steps 1 to 3 are skipped when the meeting has no transcript."]
+            "Steps 1 to 3 are skipped when the meeting has no transcript.", "",
+            # Release 5.319 (a meeting processed in one run, decision 1563): the one chat that does steps 1, 3 and 4.
+            f"**In one run:** **meeting-process** (`/meeting-process {meeting_id}` in a new chat) does steps 1, 3 and 4 in "
+            f"one chat, in another order: the extraction first, from `{NUMBERED}`, before it reads the notes; then the "
+            f"speaker map; then the record and its proposals. It writes the same four files. The owner confirms the speaker "
+            f"map (step 2) after it, so while it runs there's no `{CLEAN.as_posix()}` and no `{ANSWERS.as_posix()}`."]
     return "\n".join(out) + "\n"
 
 

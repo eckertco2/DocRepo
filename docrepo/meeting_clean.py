@@ -16,6 +16,11 @@ knows a file meeting-normalize wrote again waits to be confirmed. Since release 
 proposed itself when nothing in it needs the owner (``BY_DOCREPO``), and keeps a confirmation of a transcript with no
 speaker labels used as written (``NO_SPEAKER_MAP``: no speakers, no corrections, no ``source``), whose clean transcript is
 the numbered one's turns.
+
+Since release 5.319 (a meeting processed in one run; the design workspace's ``docs/mods/meeting-one-run-plan.md``, decision
+1566) ``changed_from`` says how a confirmation differs from what its normalize file proposed, and by how many of each:
+meeting-process writes the record before the speaker map is confirmed, so Process with Copilot says so beside a record
+written from the map as proposed.
 """
 from __future__ import annotations
 
@@ -155,6 +160,46 @@ def confirmed(normalize: Normalize, choices: Choices, fingerprint: str, at: date
     answers = {qid: a.strip() for qid, a in choices.answers.items() if qid in asked and a.strip()}
     return Confirmed(normalize.meeting, normalize.transcript, fingerprint, speakers, corrections, answers,
                      choices.degraded_from, f"{at:%Y-%m-%d %H:%M}", how, source)
+
+
+# ---- a confirmation beside what was proposed (release 5.319, decision 1566) ----
+@dataclass(frozen=True)
+class Changed:
+    """How a confirmation differs from what its normalize file proposed (``as_proposed``): the labels named differently
+    (another person, another name, or a label kept or named that wasn't), the corrections proposed and left unticked,
+    those made that weren't proposed, and the answers given. All zero when it's as proposed."""
+
+    names: int = 0
+    unticked: int = 0
+    ticked: int = 0
+    answers: int = 0
+
+    def __bool__(self) -> bool:
+        return bool(self.names or self.unticked or self.ticked or self.answers)
+
+    def words(self) -> str:
+        """"1 name picked differently, 2 corrections unticked and 1 answer given"; "" when nothing differs."""
+        parts = [(self.names, "name", "picked differently"), (self.unticked, "correction", "unticked"),
+                 (self.ticked, "correction", "ticked"), (self.answers, "answer", "given")]
+        said = [f"{n} {word}{'' if n == 1 else 's'} {what}" for n, word, what in parts if n]
+        if len(said) < 2:
+            return "".join(said)
+        return ", ".join(said[:-1]) + " and " + said[-1]
+
+
+def changed_from(report: Report, kept: Confirmed) -> Changed:
+    """How ``kept`` differs from what the normalize file it was made from proposed (decision 1566), ``report`` being that
+    file's check: nothing when the file can't be used. A label is counted when who it is, or the name given, isn't as
+    proposed; a correction by its turn and its words; every answer, since none is proposed."""
+    n = report.normalize
+    if n is None:
+        return Changed()
+    proposed = confirmed(n, as_proposed(report), kept.fingerprint, datetime(2000, 1, 1))
+    labels = {s.label for s in n.speakers if s.ok}
+    names = sum(1 for label in labels if proposed.speakers.get(label) != kept.speakers.get(label))
+    was = {(c.turn, c.original, c.corrected) for c in proposed.corrections}
+    now = {(c.turn, c.original, c.corrected) for c in kept.corrections}
+    return Changed(names, len(was - now), len(now - was), len(kept.answers))
 
 
 # ---- kept in Imports ----

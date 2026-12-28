@@ -71,6 +71,10 @@ that's been processed goes to ``/meeting-email``, whose file DocRepo reads.
 Release 5.318 (agent action on any task; the design workspace's ``docs/mods/agent-action-plan.md``, decision 1555) adds
 the task agent's three, ``task-action``'s own file, its prompt file and its skill (``task_action.templates``), fixed
 templates as the meeting agents' are: three more files than the count above.
+
+Release 5.319 (a meeting processed in one run; the design workspace's ``docs/mods/meeting-one-run-plan.md``, decisions
+1568 and 1569) adds six more through ``meeting_agents.templates``: meeting-process's own file, its prompt file, its skill
+and the three part files beside that skill. Thirty files in all, where the words below say twenty-one.
 """
 from __future__ import annotations
 

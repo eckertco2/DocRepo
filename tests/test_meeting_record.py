@@ -594,7 +594,7 @@ def test_each_meeting_agent_has_a_prompt_file_that_picks_the_agent_and_the_first
     5.299 (decision 1453) /meeting-email too."""
     files = meeting_agents.templates()
     assert {str(k).replace("\\", "/") for k in files if str(k).endswith(".prompt.md")} == {
-        f".github/prompts/meeting-{n}.prompt.md" for n in ("normalize", "extract", "reconcile", "email")}
+        f".github/prompts/meeting-{n}.prompt.md" for n in ("normalize", "extract", "reconcile", "email", "process")}  # 5.319's
     for name, text in prompts(files).items():
         agent = name.removesuffix(".prompt.md")
         head = text.split("\n")
@@ -658,7 +658,7 @@ def test_no_meeting_agent_sends_the_owner_to_a_terminal():
     Process with Copilot, never ``kb meeting``, ``meeting-keep`` or the meeting's bar. Each agent's file, as written to
     the data root, says the same."""
     files = agent_files(meeting_agents.templates())
-    assert len(files) == 4
+    assert len(files) == 5  # release 5.319: meeting-process's too
     for text in (*files.values(), meeting_agents.NORMALIZE, meeting_agents.EXTRACT, meeting_agents.RECONCILE,
                  meeting_agents.EMAIL):
         assert "in a terminal" not in " ".join(text.split()) and "meeting's bar" not in " ".join(text.split())
@@ -678,7 +678,7 @@ def test_a_model_for_the_meeting_agents_is_a_plain_id_only(name, plain):
     """Release 5.280 (decision 1370): only a plain model ID reaches the agents' front matter, quoted."""
     assert meeting_agents.plain_model(name) is plain
     lines = {k: v.split("\n") for k, v in agent_files(meeting_agents.templates([name])).items()}
-    assert len(lines) == 4
+    assert len(lines) == 5  # release 5.319: meeting-process's too
     for text in lines.values():
         assert [line for line in text if line.startswith("model:")] == ([f"model: '{name.strip()}'"] if plain else [])
         assert text[0] == "---" and text[1].startswith("name: meeting-") and text[3].startswith("tools: ")
@@ -710,7 +710,8 @@ def test_with_no_model_the_agents_files_are_as_written(caplog):
         assert meeting_agents.templates() == meeting_agents.templates([]) == meeting_agents.templates(["", "  "])
     assert not caplog.text
     assert list(agent_files(meeting_agents.templates()).values()) == [meeting_agents.NORMALIZE, meeting_agents.EXTRACT,
-                                                                      meeting_agents.RECONCILE, meeting_agents.EMAIL]
+                                                                      meeting_agents.RECONCILE, meeting_agents.EMAIL,
+                                                                      meeting_agents.PROCESS]  # release 5.319
     with caplog.at_level(logging.WARNING):
         assert meeting_agents.templates(["a'b"]) == meeting_agents.templates()
     assert caplog.text.count("isn't a plain model ID") == 1
@@ -1099,8 +1100,9 @@ def test_the_next_line_follows_the_steps(env, tmp_path, capsys):
     notes_only = debrief(env, transcript=None)
     assert main(["--data-root", str(root), "kb", "meeting", notes_only]) == 0
     last = capsys.readouterr().out.strip().split("\n")[-1]
-    assert last == (f"Next: in VS Code, open {root / 'DocRepo.code-workspace'}, and in a new chat, /meeting-reconcile "
-                    f"{notes_only} (or pick the meeting-reconcile agent).")  # the data root's (release 5.288, decision 1406)
+    # The data root's workspace (release 5.288, decision 1406); meeting-process's command first (release 5.319, 1567).
+    assert last == (f"Next: in VS Code, open {root / 'DocRepo.code-workspace'}, and in a new chat, /meeting-process "
+                    f"{notes_only} (or pick the meeting-process agent). Or step by step: /meeting-reconcile {notes_only} first.")
 
 
 # ---- the owner's answers in the pack ----

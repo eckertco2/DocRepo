@@ -137,10 +137,12 @@ def test_copy_puts_exactly_the_command_on_the_clipboard_and_says_copied_for_a_wh
     prepared(w)
     guide = opened(w)
     assert kind(guide) == mg.NORMALIZE and guide.default_button is guide.copy_button
-    assert guide.copy_button.text() == "Copy" and guide.command_label.text() == f"/meeting-normalize {w.meeting}"
-    assert mg.fallback_words("meeting-normalize", w.meeting) in texts(guide) and "Waiting for its file in Copilot's folder…" in texts(guide)
+    # Since release 5.319 (decision 1567) the first agent step's box holds the one-run's command, the step's own under it.
+    assert guide.copy_button.text() == "Copy" and guide.command_label.text() == f"/meeting-process {w.meeting}"
+    assert guide.step_command_label.text() == f"/meeting-normalize {w.meeting}"
+    assert mg.fallback_words("meeting-process", w.meeting) in texts(guide) and "Waiting for its file in Copilot's folder…" in texts(guide)
     QTest.keyClick(guide, Qt.Key.Key_Return)  # Enter: the current step's first button, Copy
-    assert QApplication.clipboard().text() == f"/meeting-normalize {w.meeting}"  # exactly that: nothing after the ID
+    assert QApplication.clipboard().text() == f"/meeting-process {w.meeting}"  # exactly that: nothing after the ID
     assert guide.copy_button.text() == "Copied" and guide.copied_timer.isActive() and mg.COPIED in texts(guide)
     guide.copied_timer.stop()
     guide.copied_timer.timeout.emit()  # its 2 s up
@@ -592,7 +594,10 @@ def test_a_recording_with_no_labels_offers_normalize_first_and_use_it_as_written
     assert kind(guide) == mg.NORMALIZE and guide.default_button is guide.copy_button
     assert guide.copy_button.objectName() == "primary"
     shown = texts(guide)
-    assert mg.NORMALIZE_FIRST in shown and mg.SUMMARY_SAID not in shown and mg.AS_WRITTEN_NOTE in shown
+    # Since release 5.319 the one-run's command is first, and meeting-normalize's under it, said as the other way.
+    assert guide.command_label.text() == f"/meeting-process {w.meeting}" and mg.ONE_RUN_LEAD in shown
+    assert guide.step_command_label.text() == f"/meeting-normalize {w.meeting}" and mg.NORMALIZE_INSTEAD in shown
+    assert mg.NORMALIZE_FIRST not in shown and mg.SUMMARY_SAID not in shown and mg.AS_WRITTEN_NOTE in shown
     use = button(guide, mg.USE_AS_WRITTEN)
     assert use.objectName() == ""
     use.click()

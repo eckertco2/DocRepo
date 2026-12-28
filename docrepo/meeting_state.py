@@ -24,6 +24,11 @@ A settle undone puts the record's description back, so the meeting is in progres
 has gone back a step on (release 5.313): a step marked to be done again, or a file of the run, or the speaker map, newer
 than the record kept.
 
+Since release 5.319 (a meeting processed in one run, decision 1566) one file may be opened after all: an in-progress
+meeting's extraction, when it's older than the confirmation and newer than the pack's numbered transcript, for its first
+line alone (``meeting_guide.extraction_by``, at most 200 bytes), since a one-run's still counts then, as the guide's rule 4
+has it.
+
 ``lines`` makes Activity's rows: one for each meeting held in the window (``held``), whether or not anything was captured.
 Nothing here writes.
 """
@@ -37,8 +42,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
-from docrepo import agent_pack, decisions, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_page, meeting_record
-from docrepo import meeting_rows, meeting_runs, progress, request_pass, transcripts, tree_files
+from docrepo import agent_pack, decisions, meeting_agents, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_page
+from docrepo import meeting_record, meeting_rows, meeting_runs, progress, request_pass, transcripts, tree_files
 from docrepo.activity import Line
 from docrepo.config import Settings
 from docrepo.model import Model
@@ -101,6 +106,8 @@ class _Files:
     settled: dict[str, str] = field(default_factory=dict)
     copilot: dict[str, int] | None = None
     note: str = ""
+    #: Copilot's folder itself, as Settings names it (release 5.319): where a one-run's extraction's first line is read.
+    folder: str = ""
     #: The workspace's cards, by meeting (release 5.315): from ``app_state``, with the rest of what's asked once.
     cards: dict[str, list[meeting_runs.Card]] = field(default_factory=dict)
 
@@ -140,6 +147,7 @@ def _files(data_root: Path, settings: Settings) -> _Files:
     if not folder:
         out.note = FOLDER_UNSET
         return out
+    out.folder = folder
     try:
         out.copilot = _listed(Path(folder))
     except OSError:
@@ -243,7 +251,8 @@ def _in_progress(data_root: Path, meeting_id: str, kept: str | None, files: _Fil
         if again == meeting_guide.EXTRACT:
             return State(IN_PROGRESS, again)
         later = any(t is not None and t >= since for t in (rec, kept_at))
-        if not (ext is not None and ext >= since) and not (ext is None and later):
+        extracted = ext is not None and (ext >= since or _one_run(files.folder, meeting_id, ext, turns.st_mtime_ns))
+        if not extracted and not (ext is None and later):
             return State(IN_PROGRESS, meeting_guide.EXTRACT)
         base = ext if ext is not None else since
     else:
@@ -253,6 +262,13 @@ def _in_progress(data_root: Path, meeting_id: str, kept: str | None, files: _Fil
         return State(IN_PROGRESS, again)
     written = rec >= base if rec is not None else kept_at is not None and kept_at >= base
     return State(IN_PROGRESS, meeting_guide.REVIEW if written else meeting_guide.RECONCILE)
+
+
+def _one_run(folder: str, meeting_id: str, ext: int, numbered: int) -> bool:
+    """Whether an extraction older than the confirmation still counts, as the guide's rule 4 has it since release 5.319
+    (decision 1566): it's meeting-process's, by its first line, and newer than the pack's numbered transcript. The one
+    file opened here, and only when its times leave the question open."""
+    return ext >= numbered and meeting_guide.extraction_by(folder, meeting_id) == meeting_agents.PROCESS_AGENT
 
 
 # ---- packed out ----
