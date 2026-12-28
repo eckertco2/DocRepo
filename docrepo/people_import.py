@@ -4,6 +4,9 @@ people from a ``.csv`` or an ``.xlsx`` file, with a preview before anything chan
 - **Columns** (decision 658): the first row names them, found by name, case and spaces aside: **Name** (needed), **Email**,
   **Role**, **Group** and **Aliases** (split by semicolons). Other columns are left alone, and the window names them. An
   ``.xlsx`` with several sheets uses the first, or the one picked.
+- **An Outlook contacts export** (release 5.316, ``docs/mods/outlook-contacts-plan.md``, decisions 1535 to 1538) is read
+  under its own headers: First Name and Last Name joined as the Name, E-mail Address as Email, Job Title as Role and
+  Department as Group. DocRepo's own column wins when the file has both. Exchange's own address (``/o=…``) is no email.
 - **The preview** (decision 659): each row of the file is a line, **New**, **Update** (with what changes), **Same** or a
   **Problem** (no name, an email that isn't one, two rows for one person, a name or an email that matches two people),
   each New and Update ticked. Import adds and updates the ticked ones in one transaction.
@@ -40,7 +43,15 @@ MAX_CELL = 200
 _READ_CUT = MAX_CELL * 5
 #: The columns read, by their header (case and spaces aside), in the order the window names them.
 COLUMNS = (("name", "Name"), ("email", "Email"), ("role", "Role"), ("group", "Group"), ("aliases", "Aliases"))
-COLUMN_NAMES = dict(COLUMNS)
+#: An Outlook contacts export's headers, read when the file hasn't DocRepo's own (decisions 1535 and 1536).
+OUTLOOK_COLUMNS = (("first", "First Name"), ("last", "Last Name"), ("email", "E-mail Address"), ("role", "Job Title"),
+                   ("group", "Department"))
+#: What a column is called in a Problem; First Name and Last Name are cells of their own until they're joined.
+COLUMN_NAMES = {**dict(COLUMNS), "first": "First Name", "last": "Last Name"}
+#: The columns left alone that the window names, before it counts the rest (decision 1538).
+LEFT_NAMED = 5
+#: How Exchange's own address starts, which Outlook exports for someone from the company's address book (decision 1537).
+_EXCHANGE = "/o="
 SUFFIXES = (".csv", ".xlsx")
 #: The file picker's filter.
 FILE_FILTER = "People lists (*.csv *.xlsx)"
@@ -126,19 +137,41 @@ def _same(a: str, b: str) -> bool:
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
+def _header_key(text: str) -> str:
+    """A header for matching: case, spaces and hyphens aside, so "E-mail" is Email."""
+    return _key(text).replace("-", "")
+
+
 def find_columns(header: list[str]) -> tuple[dict[str, int], list[str]]:
-    """The columns read, as {"name": its index, …}, and the headers of those left alone. A column named twice is read once,
-    the first time; the second is left alone."""
-    wanted = {_key(label): key for key, label in COLUMNS}
+    """The columns read, as {"name": its index, …}, and the headers of those left alone. DocRepo's own headers are found
+    first, then Outlook's for what's missing: "first" and "last" stand in for "name" (decision 1535). A column named twice
+    is read once, the first time; the second is left alone."""
+    keys = [_header_key(text) for text in header]
     found: dict[str, int] = {}
-    left: list[str] = []
-    for i, text in enumerate(header):
-        key = wanted.get(_key(text))
-        if key and key not in found:
-            found[key] = i
-        elif text.strip():
-            left.append(" ".join(text.split()) + (" (a second one)" if key else ""))
+    for key, label in (*COLUMNS, *OUTLOOK_COLUMNS):
+        if key in found or (key in ("first", "last") and "name" in found):
+            continue
+        if _header_key(label) in keys:
+            found[key] = keys.index(_header_key(label))
+    read = {keys[i] for i in found.values()}
+    left = [" ".join(text.split()) + (" (a second one)" if keys[i] in read else "")
+            for i, text in enumerate(header) if text.strip() and i not in found.values()]
     return found, left
+
+
+def _read_as(header: list[str], columns: dict[str, int]) -> list[str]:
+    """The columns read, in words: "Name", or "E-mail Address as Email" when the file calls it something else."""
+    def theirs(key: str) -> str:
+        return " ".join(header[columns[key]].split())
+
+    out: list[str] = []
+    for key, label in COLUMNS:
+        if key in columns:
+            same = _header_key(theirs(key)) == _header_key(label)
+            out.append(label if same else f"{theirs(key)} as {label}")
+        elif key == "name":
+            out.append(" and ".join(theirs(k) for k in ("first", "last") if k in columns) + f" as {label}")
+    return out
 
 
 # ---- the preview ----
@@ -178,6 +211,7 @@ class Line:
     retired: bool = False
     changes: list[Change] = field(default_factory=list)
     added_aliases: list[str] = field(default_factory=list)
+    exchange: bool = False  # its email was Exchange's own address, so it's read as having none (decision 1537)
     ticked: bool = False
 
     @property
@@ -204,6 +238,8 @@ class Line:
                 bits.append("Aliases added: " + ", ".join(self.added_aliases))
         else:
             bits.append("Nothing to change")
+        if self.exchange:
+            bits.append("email not read: it's Exchange's own address")
         if self.retired:
             bits.append("stays retired")
         return " · ".join(bits)
@@ -217,6 +253,7 @@ class Preview:
     columns: dict[str, int]
     left_alone: list[str]
     cut: bool = False
+    read: list[str] = field(default_factory=list)  # the columns read, in words
 
     def count(self, kind: str) -> int:
         return sum(1 for x in self.lines if x.kind == kind)
@@ -226,9 +263,13 @@ class Preview:
         return [x for x in self.lines if x.ticked and x.can_tick]
 
     def columns_words(self) -> str:
-        """ "Read: Name, Email, Role. Left alone: Phone, Notes." """
-        read = [label for key, label in COLUMNS if key in self.columns]
-        return f"Read: {', '.join(read)}." + (f" Left alone: {', '.join(self.left_alone)}." if self.left_alone else "")
+        """ "Read: Name, Email, Role. Left alone: Phone, Notes.", a long list cut to LEFT_NAMED "and 85 more"."""
+        words = f"Read: {', '.join(self.read)}."
+        if self.left_alone:
+            more = len(self.left_alone) - LEFT_NAMED
+            named = ", ".join(self.left_alone[:LEFT_NAMED] if more > 0 else self.left_alone)
+            words += f" Left alone: {named}{f' and {more} more' if more > 0 else ''}."
+        return words
 
     def summary(self) -> str:
         """ "9 rows: 4 new, 2 updates, 1 the same, 2 problems." """
@@ -281,14 +322,21 @@ def _read_line(number: int, cells: list[str], columns: dict[str, int], index: _I
     """A row as a line: its values checked, then matched (decision 660) and compared (decision 661)."""
     raw = {key: (cells[i] if i < len(cells) else "") for key, i in columns.items()}
     values = {key: " ".join(text.split()) for key, text in raw.items()}
-    line = Line(number, values.get("name", ""), values.get("email", ""), values.get("role", ""), index.group(values.get("group", "")))
+    if "name" not in columns:
+        values["name"] = " ".join(values[k] for k in ("first", "last") if values.get(k))
+    exchange = values.get("email", "").casefold().startswith(_EXCHANGE)
+    if exchange:
+        values["email"] = ""
+    line = Line(number, values.get("name", ""), values.get("email", ""), values.get("role", ""), index.group(values.get("group", "")),
+                exchange=exchange)
 
     def problem(words: str) -> Line:
         line.kind, line.problem, line.ticked = PROBLEM, words, False
         return line
 
-    for key, label in COLUMNS:
-        text = values.get(key, "")
+    # First Name and Last Name before the name they make, so a Problem names the cell it's in.
+    for key in sorted(values, key=lambda k: k == "name"):
+        text, label = values[key], COLUMN_NAMES[key]
         if text.startswith("="):
             return problem(f"Its {label} is a formula (it starts with =), and a formula's text is never read.")
         if len(text) > MAX_CELL:
@@ -337,9 +385,9 @@ def preview(model: Model, table: Table) -> Preview:
     if not any(c.strip() for c in header):
         raise WorkbookError("The file's first row is empty. It should name the columns: Name, and Email, Role, Group and Aliases when it has them.")
     columns, left = find_columns(header)
-    if "name" not in columns:
+    if not {"name", "first", "last"} & columns.keys():
         raise WorkbookError("The first row has no Name column. It should name the columns: Name, and Email, Role, Group and Aliases when "
-                            "it has them.")
+                            "it has them. An Outlook contacts export's First Name and Last Name are read too.")
     index = _Index(model)
     lines: list[Line] = []
     claimed: dict[str, int] = {}
@@ -355,7 +403,7 @@ def preview(model: Model, table: Table) -> Preview:
                 for k in _claims(line):
                     claimed[k] = line.row
         lines.append(line)
-    return Preview(lines, columns, left, table.cut)
+    return Preview(lines, columns, left, table.cut, _read_as(header, columns))
 
 
 # ---- importing ----

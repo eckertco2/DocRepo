@@ -64,6 +64,68 @@ def test_a_file_without_a_name_column_is_refused(sample_conn):
         preview_of(sample_conn, [["", ""], ["Lena Fischer", "lena.fischer@example.com"]])
 
 
+# ---- an Outlook contacts export (release 5.316, decisions 1535 to 1538) ----
+OUTLOOK = ["Title", "First Name", "Middle Name", "Last Name", "Suffix", "Company", "Department", "Job Title", "Business Phone",
+           "Categories", "E-mail Address", "E-mail Type", "E-mail Display Name", "E-mail 2 Address"]
+
+
+def outlook_row(first="", last="", email="", job="", department="", **more) -> list[str]:
+    cells = {"First Name": first, "Last Name": last, "E-mail Address": email, "Job Title": job, "Department": department, **more}
+    return [cells.get(h, "") for h in OUTLOOK]
+
+
+def test_an_outlook_export_is_read_under_its_own_headers(sample_conn, tmp_path):
+    rows = [OUTLOOK, outlook_row("Lena", "Fischer", "lena.fischer@example.com", "Lead planner", "maintenance",
+                                 **{"Title": "Dr.", "Middle Name": "Q.", "E-mail 2 Address": "lena.home@example.com"}),
+            outlook_row("Tom", "Becker", "tom.becker@example.com", "Lead planner")]
+    text = "\r\n".join(",".join(f'"{c}"' for c in row) for row in rows) + "\r\n"  # Outlook quotes every cell
+    p = pi.preview(Model(sample_conn), pi.read_file(csv_file(tmp_path, text, encoding="cp1252")))
+    assert p.columns_words() == ("Read: First Name and Last Name as Name, E-mail Address as Email, Job Title as Role, Department as Group. "
+                                 "Left alone: Title, Middle Name, Suffix, Company, Business Phone and 4 more.")
+    lines = by_row(p)
+    assert (lines[2].kind, lines[2].name) == (pi.NEW, "Lena Fischer")  # no title, middle name or suffix
+    assert lines[2].words() == "lena.fischer@example.com · Lead planner · Maintenance"
+    assert (lines[3].person, lines[3].kind, lines[3].words()) == ("P003", pi.UPDATE, "Role: Planner → Lead planner")
+    pi.run_import(sample_conn, p, AT)
+    assert ("Lena Fischer", "lena.fischer@example.com") in {(x.name, x.email) for x in Model(sample_conn).people.values()}
+
+
+def test_docrepos_own_columns_win_over_outlooks():
+    header = ["First Name", "E-mail Address", "Job Title", "Department", "Role", "Name", "E-mail", "Group"]
+    found, left = pi.find_columns(header)
+    assert found == {"name": 5, "email": 6, "role": 4, "group": 7}
+    assert left == ["First Name", "E-mail Address", "Job Title", "Department"]
+    assert pi.find_columns(["Last Name", "E-mail Address", "E-mail Address"]) == ({"last": 0, "email": 1}, ["E-mail Address (a second one)"])
+
+
+def test_either_half_of_a_name_is_enough_and_neither_is_a_problem(sample_conn):
+    lines = by_row(preview_of(sample_conn, [["First Name", "Last Name", "Company"], ["Todd", "", ""], ["", "Haddad", ""], ["", "", "Crane Co"]]))
+    assert (lines[2].name, lines[2].kind) == ("Todd", pi.SAME)
+    assert (lines[3].name, lines[3].kind) == ("Haddad", pi.NEW)
+    assert lines[4].problem == "It has no name."
+    p = preview_of(sample_conn, [["Last Name"], ["Haddad"]])
+    assert p.columns_words() == "Read: Last Name as Name."
+
+
+def test_exchanges_own_address_is_no_email(sample_conn):
+    own = "/o=ExampleOrg/ou=Exchange Administrative Group/cn=Recipients/cn=" + "a" * 200  # past the cap too: never read
+    p = preview_of(sample_conn, [["First Name", "Last Name", "E-mail Address"], ["Tom", "Becker", own], ["Lena", "Fischer", own.upper()]])
+    lines = by_row(p)
+    assert (lines[2].person, lines[2].by, lines[2].kind) == ("P003", "name", pi.SAME)
+    assert lines[2].words() == "Nothing to change · email not read: it's Exchange's own address"
+    assert (lines[3].kind, lines[3].email) == (pi.NEW, "")  # two such addresses don't make two rows one person
+    pi.run_import(sample_conn, p, AT)
+    kept = {x.name: x.email for x in Model(sample_conn).people.values()}
+    assert kept["Tom Becker"] == "tom.becker@example.com" and not kept["Lena Fischer"]
+
+
+def test_half_a_name_is_checked_as_any_cell_is(sample_conn):
+    lines = by_row(preview_of(sample_conn, [["First Name", "Last Name"], ["Lena", "=A1"], ["x" * 201, ""], ["x" * 150, "y" * 150]]))
+    assert lines[2].problem == "Its Last Name is a formula (it starts with =), and a formula's text is never read."
+    assert lines[3].problem == "Its First Name is longer than 200 characters."
+    assert lines[4].problem == "Its Name is longer than 200 characters."
+
+
 # ---- each kind of line (decision 659) ----
 def test_each_kind_of_line(sample_conn):
     p = preview_of(sample_conn, [

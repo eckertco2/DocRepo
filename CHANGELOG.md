@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next
+
+| Release | Date | What |
+|---|---|---|
+| 5.316 | 2026-12-26 | Import people reads an Outlook contacts export as it is (the design workspace's `docs/mods/outlook-contacts-plan.md`, decisions 1535 to 1538): **First Name** and **Last Name** joined as the name, **E-mail Address** as Email, **Job Title** as Role and **Department** as Group. DocRepo's own column wins when a file has both, and a hyphen in a header doesn't matter ("E-mail"). The window says which column is read as what, and names the first five it leaves alone, then counts the rest. Someone exported with Exchange's own address (`/o=…`) in place of an email is imported without one, and the line says so; before, the whole row was a Problem. No schema change (37), no new setting or package. |
+
 ## Third train of 2026-12-23
 
 Release 5.315, pushed to GitHub on Wednesday 2026-12-23, alone, at the owner's word ("Go ahead and commit and push anything that becomes available. No need to wait for my approval this time"), after the second train of 2026-12-23: the meeting workspace's third column, Execute, which finishes the meeting workspace's plan. No schema change (37), no new setting or package; one new term, **card**.
