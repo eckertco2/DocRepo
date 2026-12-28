@@ -94,7 +94,7 @@ class PeopleImportDialog(QDialog):
     def _build(self) -> None:
         lay = QVBoxLayout(self)
         lay.addWidget(Help("A list of people from a .csv or an .xlsx file whose first row names its columns: Name, and Email, Role, "
-                           "Group and Aliases (split by semicolons) when it has them. Someone already here is found by email, then by "
+                           "Group and Aliases (split by semicolons) when it has them. An Outlook contacts export is read as it is. Someone already here is found by email, then by "
                            "name. The file is only read, and nothing changes until Import: nobody is removed or retired, and no field "
                            "is cleared."))
         self._build_file(lay)
