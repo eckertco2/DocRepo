@@ -240,6 +240,17 @@ DocRepo comes with made-up sample data: a few projects, people, captures and age
 
 Quit any other running copy first, since both would want the hotkey. You can also open the sample data root's `Contents.md` in VS Code and press Ctrl+Shift+V to follow its links, or print what DocRepo works out with `report --as-of 2026-10-08`. Delete the folder when you're done.
 
+### Showing DocRepo to someone
+
+The demo plant is a second made-up set, for showing DocRepo without showing your own work: a process engineer's projects at a made-up plastics plant, with emails, files that open, tagged equipment, a processed meeting and one ready to process. Its dates follow the day you load it, so load it that morning. One command makes the data root and fills it; quit any other running copy, then start DocRepo on it:
+
+```
+.venv\Scripts\python.exe -m docrepo --data-root "C:\Users\<you>\DocRepoDemo" load-demo --copilot-folder "C:\Users\<you>\DocRepoDemoCopilot"
+.venv\Scripts\python.exe -m docrepo --data-root "C:\Users\<you>\DocRepoDemo" browse
+```
+
+It only fills a data root that's new or empty and named on the command line, never your own. Its Settings start with everything that reads Outlook by itself turned off, so your real email and meetings stay out of it; a command you give, such as **New T-mail** or **Add selected Outlook email**, still uses your real Outlook. `--copilot-folder` names a new, empty folder you made for the demo's Copilot files: with it the processed meeting reads as Processed and the other can be run with Copilot. Don't give it your everyday Copilot folder: files are named by a meeting's ID, and the demo's could be mixed with your own. `DEMO.md` has what to show, in order. To start again, delete the folder and load it again.
+
 ## Troubleshooting
 
 - **A troubleshooting report to bring to the personal computer.** In **Settings**, click **Troubleshooting report…** (select an email in Outlook first if the problem is with Outlook). It checks each step of reading the selected email, lists recent drags and pastes in the capture window and recent warnings in the log, and leaves out email text, names and addresses. Read it through, then **Copy report**; it's also saved in `System\diagnostics` in your data root. From a console, `.venv\Scripts\python.exe -m docrepo troubleshoot` makes the same report without the drags and pastes.

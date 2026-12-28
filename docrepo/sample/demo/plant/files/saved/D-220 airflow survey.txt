@@ -1,0 +1,17 @@
+D-220 pellet dryer: airflow survey
+Line 2 at its normal rate, dryer warm for two hours before the first reading.
+Measured with a hand-held vane anemometer, three readings at each point, averaged.
+
+Point                      Design m3/h   Measured m3/h   Difference
+1  Fan inlet                    9,000           8,850        -1.7%
+2  Bottom of the drum           4,200           4,110        -2.1%
+3  Top of the drum              4,800           4,690        -2.3%
+4  Dust screen outlet           1,500           1,420        -5.3%
+5  Exhaust stack                8,900           8,760        -1.6%
+
+What it says
+- Every point is within 6% of the design. The dryer has the air it needs.
+- Point 4, at the dust screen, is the lowest. The screen had a light film of dust on it.
+  Brushing it took ten minutes and brought the reading up to 1,480.
+
+Suggested: brush the screen every week, and before any trial.
