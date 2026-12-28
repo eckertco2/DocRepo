@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Not pushed yet.
+
+| Release | Date | What |
+|---|---|---|
+| 5.319 | 2026-12-27 | A meeting processed in one run (the design workspace's `docs/mods/meeting-one-run-plan.md`, decisions 1563 to 1570). One command, `/meeting-process T000123`, in one chat does what took three commands in three chats: a new agent, meeting-process, writes the extraction (from the transcript, before it reads your notes), then the speaker map, then the record and its proposals, the same four files in the same formats, checked the same ways. Process with Copilot offers it first, at the first step that waits on an agent, with that step's own command under it ("Or step by step:"), and says what meeting-process writes next while a run is under way. The speaker map is confirmed after the record is written: by DocRepo when nothing in it needs you, by you otherwise, and when you confirm something other than what was proposed the review says so and offers meeting-reconcile's command to write the record again. The three agents and their commands are unchanged. No schema change (37), no new setting or package; one new term, **one run**. |
+
 ## Train of 2026-12-26
 
 Release 5.317, pushed to GitHub on Saturday 2026-12-26, alone, at the owner's word ("Yes, ship it"): a made-up data root for showing DocRepo to someone, with its walk-through, `DEMO.md`. No schema change (37), no new setting or package.

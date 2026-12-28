@@ -804,6 +804,8 @@ QLabel#mgLine { color: $text; }
 QLabel#mgCode { color: $text3; font-family: 'Cascadia Mono', 'Consolas'; font-size: ${caption}pt; }
 QFrame#mgCommand { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; }
 QLabel#mgCommandText { background: transparent; color: $text; font-family: 'Cascadia Mono', 'Consolas'; }
+/* release 5.319 (a meeting processed in one run, decision 1567): the step's own command, smaller, under the one-run's. */
+QLabel#mgCommandSmall { background: transparent; color: $text2; font-family: 'Cascadia Mono', 'Consolas'; font-size: ${caption}pt; }
 /* release 5.299 (stage J of meeting processing, the design workspace's meeting-emails-plan.md, JE5): the meeting email
    window, on the guide's names (its title, lines, notes, caution box and foot), and each of an email's warnings in words in
    the caution colour. */

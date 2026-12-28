@@ -101,7 +101,8 @@ def old_agent_files(env) -> dict[str, str]:
     agent = root / "System" / "Agent"
     old = {"Agent.code-workspace": '{"folders": [{"path": "."}]}\n', ".github/copilot-instructions.md": "# DocRepo's agent folder\n"}
     old |= {Path(n).as_posix(): "---\nname: old\n---\n" for n in meeting_agents.templates()
-            if Path(n).name not in ("meeting-email.prompt.md", "SKILL.md")}  # 5.299's and 5.310's: never in the agent's folder
+            if Path(n).name not in ("meeting-email.prompt.md", "SKILL.md")  # 5.299's and 5.310's: never in the agent's folder
+            and "meeting-process" not in Path(n).name and Path(n).parent.name != "process-meeting"}  # nor release 5.319's
     for name, text in old.items():
         fs.write_text(agent / name, text)
     return old
@@ -134,8 +135,9 @@ def test_kb_meeting_tells_the_owner_to_open_the_data_roots_workspace(env, capsys
     m = meeting(env)
     assert main(["--data-root", str(root), "kb", "meeting", m]) == 0
     last = capsys.readouterr().out.strip().split("\n")[-1]
-    assert last == (f"Next: in VS Code, open {root / 'DocRepo.code-workspace'}, and in a new chat, /meeting-normalize {m} (or "
-                    "pick the meeting-normalize agent).")
+    # Release 5.319 (decision 1567): meeting-process's command first, the step's own after it.
+    assert last == (f"Next: in VS Code, open {root / 'DocRepo.code-workspace'}, and in a new chat, /meeting-process {m} (or "
+                    f"pick the meeting-process agent). Or step by step: /meeting-normalize {m} first.")
     assert "Agent.code-workspace" not in last.replace("DocRepo.code-workspace", "")
 
 
@@ -450,13 +452,14 @@ def test_kb_meeting_writes_settings_models_into_the_meeting_agents_files(env):
     m = meeting(env)
     agents = env[1] / ".github" / "agents"  # the data root's since release 5.288 (decision 1401)
     build(env, m, settings=replace(SETTINGS, meeting_agents_models=["GPT-6 Sol", "Claude Sonnet 4.5"]))
-    for name in ("normalize", "extract", "reconcile", "email"):
+    for name in ("normalize", "extract", "reconcile", "email", "process"):  # release 5.319: meeting-process's too
         lines = (agents / f"meeting-{name}.agent.md").read_text(encoding="utf-8").split("\n")
         assert lines[4] == "model: ['GPT-6 Sol', 'Claude Sonnet 4.5']"
     assert "model:" not in (agents / "docrepo-reader.agent.md").read_text(encoding="utf-8")
     again = build(env, m)
     assert sorted(again.written) == sorted([f".github/agents/meeting-{n}.agent.md" for n in ("email", "extract", "normalize", "reconcile")]
                                            + [f".github/prompts/meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "reconcile")]
+                                           + [f".github/{n}/meeting-process.{n[:-1]}.md" for n in ("agents", "prompts")]  # the one run's (5.319)
                                            + [".github/prompts/sort-email.prompt.md"])  # the sorter's takes the first model too
     assert (agents / "meeting-reconcile.agent.md").read_text(encoding="utf-8") == meeting_agents.RECONCILE
 
@@ -682,6 +685,10 @@ def test_the_readme_says_how_the_owner_checks_and_confirms(env):
     assert f"**meeting-email** (`/meeting-email {m}` in a new chat) reads `email.md` and the run files it lists" in flat
     assert f"has a chat of its own: `/meeting-email {m} <task ID>`." in flat  # release 5.315 (decision 1528)
     assert "Steps 1 to 3 are skipped when the meeting has no transcript." in flat
+    # Release 5.319 (decision 1563): the one run, after the steps it stands in for.
+    assert (f"**In one run:** **meeting-process** (`/meeting-process {m}` in a new chat) does steps 1, 3 and 4 in one chat, in "
+            "another order: the extraction first, from `transcript_numbered.md`, before it reads the notes") in flat
+    assert flat.index("Steps 1 to 3 are skipped") < flat.index("**In one run:**")
 
 
 def test_kb_meeting_writes_the_meeting_agents_prompt_files(env):
@@ -690,7 +697,7 @@ def test_kb_meeting_writes_the_meeting_agents_prompt_files(env):
     build(env, meeting(env))
     prompts = env[1] / ".github" / "prompts"  # the data root's since release 5.288, beside the sorter's (decision 1401)
     assert sorted(p.name for p in prompts.iterdir()) == [
-        f"meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "reconcile")] + ["sort-email.prompt.md"]
+        f"meeting-{n}.prompt.md" for n in ("email", "extract", "normalize", "process", "reconcile")] + ["sort-email.prompt.md"]
     for name in ("email", "extract", "normalize", "reconcile"):
         text = (prompts / f"meeting-{name}.prompt.md").read_text(encoding="utf-8")
         assert f"agent: meeting-{name}\n" in text and text == meeting_agents.templates()[

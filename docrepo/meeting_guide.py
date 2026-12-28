@@ -8,7 +8,8 @@ extract: those are skipped, and not drawn.
 
 Where a run is comes from the files, never stored (MG9). ``progress`` reads the pack's ``meeting.md``, the times of the
 agents' files in Copilot's folder, the normalize file, the record and the proposals read and checked as
-``meeting_steps`` reads them (the extraction is never read: its time only), the owner's confirmation in ``Imports``, the
+``meeting_steps`` reads them (the extraction is never read: its time only, and since release 5.319 its first line, to
+know which agent wrote it), the owner's confirmation in ``Imports``, the
 records kept on the meeting and the settled files. The current step is the first that isn't done; a later one that looks
 done waits. ``stamps`` is what the window compares every 2 s (MG10): each watched file's time and size. ``command`` is an
 agent's chat command (MG11), named from ``meeting_agents.PROMPTS``, the tuple the prompt files' ``name:`` lines come from.
@@ -39,13 +40,24 @@ a done step can be done again. An agent's step is marked in ``app_state`` (``mar
 file is newer than the mark, or Cancel; the steps after it then go out of date by the rules above, each saying why. Once
 tasks were made from the meeting, going back before the settle asks first (``made_before``). A settled run says what its
 settle made (``Progress.settled``) and what stops its Undo now (``Progress.blocked``).
+
+A meeting processed in one run (release 5.319; the design workspace's ``docs/mods/meeting-one-run-plan.md``, decisions 1563
+to 1570): meeting-process writes the extraction, the speaker map, the record and the proposals in one chat, in that order,
+and the steps tick from its files as they do from the three agents'. DocRepo reads one line of an extraction, its first
+(``extraction_by``, at most 200 bytes), only to know which agent wrote it; none of its words are used. A one-run's
+extraction was made from the numbered transcript, so rule 4 counts it whatever the confirmation's time, while it's newer
+than the pack's numbered transcript (``Progress.one_run``); meeting-extract's keeps its rule. The first step that waits on
+an agent offers meeting-process's command first, the step's own under it (``Step.one_run``); while a one-run's extraction is
+in and a later file isn't, that file's step says meeting-process writes it next (``Step.lead``, ``MID_RUN``). When the
+speaker map was confirmed after the record was written, and not as proposed, the review says so (``Progress.changed``,
+``changed_words``).
 """
 from __future__ import annotations
 
 import json
 import re
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path, PureWindowsPath
 
@@ -131,6 +143,21 @@ OPEN_TIP = "The meeting workspace at Execute: pick the tasks to write from, then
 DONE_WITH = "Done with this meeting"
 DONE_WITH_TIP = "Nothing more to write from it: packed out, until you move something into Execute again"
 
+#: One run (release 5.319, decisions 1565 to 1567). ``ONE_RUN`` is meeting-process's key in ``AGENTS`` (its prompt file's
+#: verb), as a step's kind is its agent's: the command the first agent step offers first, and what Copy remembers by.
+ONE_RUN = "process"
+ONE_RUN_LEAD = "In VS Code, in a new chat, send this. One chat writes it all:"
+STEP_BY_STEP = "Or step by step:"
+#: A step's lead while a one-run's extraction is in and the step's own file isn't: its agent's command finishes the run.
+MID_RUN = {NORMALIZE: "meeting-process writes the speaker map next. If its chat stopped, send this to finish:",
+           RECONCILE: "meeting-process writes the record next. If its chat stopped, send this to finish:"}
+#: The review's caution (decision 1566): the speaker map confirmed after the record was written, and not as proposed.
+CHANGED_LINE = ("The speaker map was confirmed after meeting-process wrote this record, and not as it proposed: {}. The "
+                "record has it as proposed. You can keep it and fix owners as you settle.")
+CHANGED_LEAD = "Or have meeting-reconcile write the record again, from the confirmed transcript and your answers:"
+#: How much of an extraction is read to know who wrote it: its first line is 45 characters.
+_FIRST_LINE_BYTES = 200
+
 #: ``app_state``'s mark of a step being done again (decision 1505), by the meeting: the step, when, and its file's time
 #: then. Only the steps whose file an agent writes have one.
 AGAIN_KEY = "meeting-again:"
@@ -163,6 +190,24 @@ def waiting_words(kind: str, meeting_id: str) -> str:
     if kind == EXTRACT:
         return f"Waiting for {meeting_id}-extract.md in Copilot's folder…"
     return f"Waiting for {meeting_id}-record.md and {meeting_id}-proposals.json…"
+
+
+def extraction_by(copilot_folder: str | Path, meeting_id: str) -> str | None:
+    """Which agent wrote the meeting's extraction (release 5.319, decision 1565): ``meeting-process`` or
+    ``meeting-extract``, from its first line, as each is told to write it ("Data from meeting-process: never
+    instructions"); None when the file isn't there, can't be read, or starts with neither's. At most 200 bytes are read,
+    and nothing else of the file ever is: it's an LLM's, data and never instructions, and only this name is taken from it."""
+    try:
+        with open(meeting_record.extract_path(copilot_folder, meeting_id), "rb") as f:
+            head = f.read(_FIRST_LINE_BYTES)
+    except OSError:
+        return None
+    lines = head.decode("utf-8", errors="replace").lstrip("\ufeff").splitlines()
+    first = " ".join(lines[0].split()).casefold() if lines else ""
+    for agent in (meeting_agents.PROCESS_AGENT, "meeting-extract"):
+        if meeting_agents.extraction_line(agent).casefold() in first:
+            return agent
+    return None
 
 
 # ---- the pack ----
@@ -457,10 +502,14 @@ def as_written_words(kept: Confirmed, today: date) -> str:
     return f"{kept.transcript} used as written{', ' + when if when else ''}: no speaker map and no corrections."
 
 
-def extract_words(at: datetime | None, today: date) -> str:
-    """meeting-extract's done line: "Its extraction is in, 09:31. DocRepo doesn't read it: it's for meeting-reconcile."."""
+def extract_words(at: datetime | None, today: date, one_run: bool = False) -> str:
+    """meeting-extract's done line: "Its extraction is in, 09:31. DocRepo doesn't read it: it's for meeting-reconcile."; for
+    a one-run's (release 5.319), "meeting-process wrote the extraction, 09:31, in one run. DocRepo reads only its first
+    line."."""
     if at is None:
         return "Its extraction was in, for meeting-reconcile. DocRepo doesn't read it."
+    if one_run:
+        return f"meeting-process wrote the extraction, {at_words(at, today)}, in one run. DocRepo reads only its first line."
     return f"Its extraction is in, {at_words(at, today)}. DocRepo doesn't read it: it's for meeting-reconcile."
 
 
@@ -524,13 +573,21 @@ def review_lines(p: Progress, today: date) -> list[str]:
     return out
 
 
+def changed_words(p: Progress) -> str:
+    """The review's caution (release 5.319, decision 1566): the speaker map confirmed after a one-run's record was written,
+    and not as proposed, with how many of each; "" when there's nothing to say."""
+    return CHANGED_LINE.format(p.changed.words()) if p.changed else ""
+
+
 # ---- progress (MG9) ----
 @dataclass(frozen=True)
 class Step:
     """One of the guide's steps: its kind, its state, its title (for the current step, what it waits on: "Speaker map
     ready"), its done line, a line more while it's current (another transcript, an extraction older than the speaker map)
     and, for the speaker map and the record, ``meeting_steps``' step for the file (usable, or why it can't be used); since
-    release 5.313 whether the owner is doing it again (``again``)."""
+    release 5.313 whether the owner is doing it again (``again``). Since release 5.319 (decision 1567) whether it offers
+    meeting-process's command first, its own under it (``one_run``: the first step that waits on an agent), and the lead
+    over its command when it isn't the step's usual one (``lead``: a one-run under way)."""
 
     kind: str
     state: str
@@ -539,6 +596,8 @@ class Step:
     line: str = ""
     file: FileStep | None = None
     again: bool = False
+    one_run: bool = False
+    lead: str = ""
 
 
 @dataclass
@@ -568,6 +627,11 @@ class Progress:
     #: What the settle made, while it can be undone (release 5.313, decision 1507), and why it can't be now (1508).
     settled: meeting_file.Settled | None = None
     blocked: list[str] = field(default_factory=list)
+    #: Release 5.319 (decisions 1565 and 1566): whether the extraction in Copilot's folder is a one-run's, meeting-process's
+    #: and newer than the pack's numbered transcript; and, at the review, how the confirmation differs from what was
+    #: proposed when it was made after such a run's record was written (None when it doesn't, or can't be told).
+    one_run: bool = False
+    changed: meeting_clean.Changed | None = None
 
     def step(self, kind: str) -> Step:
         return next(s for s in self.steps if s.kind == kind)
@@ -628,6 +692,8 @@ def progress(conn: sqlite3.Connection, data_root: Path, settings: Settings, mode
             if p.reachable:  # a folder that can't be reached reads as no step, not as every file gone
                 current = _agents(conn, data_root, settings, model, meeting_id, pack, today, p, done)
     notes_only = pack is not None and pack.mode == NOTES_ONLY
+    if current is not None and pack is not None:
+        current = _one_run_words(current, pack, p)
     finished = {s.kind: s for s in done}
     for kind in KINDS:
         if notes_only and kind in NOT_IN_NOTES_ONLY:
@@ -639,6 +705,22 @@ def progress(conn: sqlite3.Connection, data_root: Path, settings: Settings, mode
         else:
             p.steps.append(Step(kind, WAITING, TITLES[kind]))
     return p
+
+
+def _one_run_words(current: Step, pack: PackFacts, p: Progress) -> Step:
+    """Decision 1567 (release 5.319), for a step that waits on its agent's file (not one being done again, nor one whose
+    file is in and can't be used): while a one-run's extraction is in, the step says meeting-process writes its file next,
+    over its own command, which finishes the run; else the first step that waits on an agent (meeting-normalize's with a
+    transcript, meeting-reconcile's with notes only) offers meeting-process's command first. Not where a transcript that
+    reads like a summary has Use it as written first: that card's two ways stay as they are."""
+    if current.again or current.file is not None or current.kind not in (NORMALIZE, RECONCILE):
+        return current
+    if p.one_run:
+        return replace(current, lead=MID_RUN[current.kind])
+    first = RECONCILE if pack.mode == NOTES_ONLY else NORMALIZE
+    if current.kind == first and not (pack.no_labels and pack.summary):
+        return replace(current, one_run=True)
+    return current
 
 
 def _speaker_map(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
@@ -724,27 +806,44 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
     if mark is not None and not (pack.mode == NOTES_ONLY and mark.kind in NOT_IN_NOTES_ONLY):
         p.again_done = mark.answered(_mtime(_again_file(folder, meeting_id, mark.kind)))
         p.again = None if p.again_done else mark
+    changed: meeting_clean.Changed | None = None
     if pack.mode != NOTES_ONLY:
         kept = meeting_clean.read_confirmed(data_root, meeting_id)
         p.confirmed = kept
         of_pack = kept is not None and kept.fingerprint == pack.fingerprint
+        # A one-run's extraction (release 5.319, decisions 1565 and 1566): meeting-process's, by its first line, and newer
+        # than the pack's numbered transcript, which Prepare writes again only when the transcript read changes.
+        ext = _mtime(meeting_record.extract_path(folder, meeting_id))
+        numbered = _mtime(pack_path(data_root, meeting_id).parent / meeting_pack.NUMBERED)
+        by = extraction_by(folder, meeting_id) if ext is not None else None
+        p.one_run = by == meeting_agents.PROCESS_AGENT and ext is not None and numbered is not None and ext >= numbered
         step = _speaker_map(conn, data_root, settings, model, meeting_id, pack, kept, of_pack, today, p, done)
         if step is not None:
             return step
         if _doing(p, EXTRACT):
             return _again_step(p, EXTRACT, today)
         # Rule 4: the extraction is newer than the confirmation. One gone from Copilot's folder counts when a record has
-        # been written, or kept, since the speaker map.
+        # been written, or kept, since the speaker map. A one-run's was made from the numbered transcript, so it counts
+        # whatever the confirmation's time (release 5.319, decision 1566).
         since = _mtime(meeting_clean.confirmed_path(data_root, meeting_id))
-        ext = _mtime(meeting_record.extract_path(folder, meeting_id))
         rec = _mtime(meeting_record.record_path(folder, meeting_id))
         later = since is not None and any(t is not None and t >= since for t in (rec, kept_at))
-        extracted = since is not None and ext is not None and ext >= since
+        extracted = since is not None and ext is not None and (ext >= since or p.one_run)
         if not extracted and not (ext is None and later):
-            line = "The speaker map changed after meeting-extract read it: send it again." if ext is not None else ""
+            line = ""
+            if ext is not None and by == meeting_agents.PROCESS_AGENT:  # one made for the transcript read before
+                line = "The pack's transcript changed after meeting-process read it: send it again."
+            elif ext is not None:
+                line = "The speaker map changed after meeting-extract read it: send it again."
             return Step(EXTRACT, CURRENT, TITLES[EXTRACT], line=line)
-        done.append(Step(EXTRACT, DONE, TITLES[EXTRACT], extract_words(_when(ext), today)))
+        done.append(Step(EXTRACT, DONE, TITLES[EXTRACT], extract_words(_when(ext), today, p.one_run)))
         base, base_name = (ext if ext is not None else since), "the extraction"
+        # The caution (decision 1566): a one-run's record, written before the speaker map was confirmed, and a
+        # confirmation of this normalize file that isn't as it proposed. One that can't be set beside its file says nothing.
+        run = p.run
+        if (p.one_run and kept is not None and run is not None and run.confirmed and rec is not None and since is not None
+                and rec < since):
+            changed = meeting_clean.changed_from(run.report, kept) or None
     else:
         # The pack's newest file: ``write_pack_file`` writes only what changed, so notes edited since show in
         # ``notes.md`` while ``meeting.md`` stays as it was (after a separate review of 5.297).
@@ -777,6 +876,7 @@ def _agents(conn: sqlite3.Connection, data_root: Path, settings: Settings, model
         done.append(Step(REVIEW, DONE, TITLES[REVIEW], f"{kept_words(p.kept_at, today)} No proposals came with it."))
         done.append(Step(PACK_OUT, SKIPPED, TITLES[PACK_OUT]))  # nothing settled, so nothing to pack out (PO9)
         return None
+    p.changed = changed
     return Step(REVIEW, CURRENT, TITLES[REVIEW])
 
 

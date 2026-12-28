@@ -16,8 +16,8 @@ A run of show for someone seeing DocRepo for the first time, on the made-up data
 
 2. **Quit your everyday DocRepo** from its tray icon (both would want the hotkeys), and start the demo with the command the load printed.
 
-3. **Get the meeting ready.** Three Copilot runs of a minute or more are dead air in front of people. Before the demo, open **Fines trial review** (its name starts with its date) under **Line 2 pellet fines reduction**, click **Process with Copilot…**, and take it as far as the meeting workspace opening on **Screen**. Two ways:
-   - **With Copilot:** follow the window's steps, running each command it gives you in the VS Code window it opens on the demo's data root.
+3. **Get the meeting ready.** A Copilot run of several minutes is dead air in front of people. Before the demo, open **Fines trial review** (its name starts with its date) under **Line 2 pellet fines reduction**, click **Process with Copilot…**, and take it as far as the meeting workspace opening on **Screen**. Two ways:
+   - **With Copilot:** follow the window's steps. Send the first command it gives you, `/meeting-process T000201`, in a new chat in the VS Code window it opens on the demo's data root: that one chat writes the speaker map, the record and its proposals, and the window moves on as each lands. (Each step's own command is under it, "Or step by step:", if you'd rather run them one at a time.)
    - **With no Copilot:** click **Prepare**, then, where the window waits for Copilot, copy that step's file from the answers folder into the demo's Copilot folder: `T000201-normalize.json` first, then `T000201-record.md` and `T000201-proposals.json` together. The window notices each and goes on. This carries you through Make tasks; the drafted emails of the last beat need Copilot.
 
 4. **Set the windows.** The browse tool on the task tree with **Spring turnaround 2027** open down to **Recycle gas compressor replacement**. File Explorer on the downloads folder.

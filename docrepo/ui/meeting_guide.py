@@ -27,6 +27,12 @@ each down a thin rail, a done step a line, the current one a card, a later one i
   the owner, the card says what before Confirm…. A transcript with no speaker labels has Use it as written
   (``meeting_steps.skip_normalize``) and meeting-normalize's command, Use it as written first for a text that reads like
   a summary, the command first for a recording; its speaker map is drawn not needed, a dash on a dashed edge.
+- **One run** (release 5.319; the design workspace's ``docs/mods/meeting-one-run-plan.md``, decisions 1566 and 1567): the
+  first step that waits on an agent (``Step.one_run``) has meeting-process's command in its box, ``/meeting-process
+  T000123``, and under it, smaller, "Or step by step:" and the step's own command with its own Copy. While a one-run is
+  under way a step's lead says meeting-process writes its file next (``Step.lead``). When the speaker map was confirmed
+  after the record was written, and not as proposed, the review says so on the caution ground, with how many of each, and
+  offers meeting-reconcile's command; Keep stays.
 
 - **Pack out** (release 5.299; one line since release 5.315, the design workspace's
   ``docs/mods/meeting-workspace-build-plan.md``, decision 1533) is step 7, once the proposals are settled: "3 of 5 done", the
@@ -244,6 +250,14 @@ class GuideWindow(QWidget):
         #: The buttons the keys press: the current step's first (Enter), Copy and Close.
         self.default_button: QPushButton | None = None
         self.copy_button: QPushButton | None = None
+        #: Each command's Copy as drawn, by what it copies (a step's kind, or ``mg.ONE_RUN``), and the first command's label;
+        #: with the one-run's command offered first (release 5.319), the step's own command's label and Copy under it.
+        self.copy_buttons: dict[str, QPushButton] = {}
+        self.command_label: QLabel | None = None
+        self.step_command_label: QLabel | None = None
+        self.step_copy_button: QPushButton | None = None
+        #: The review's caution line as drawn (release 5.319, decision 1566), None without one.
+        self.changed_line: QLabel | None = None
         #: The current step's card as drawn, and whether it's to be scrolled into view at the next draw: on opening, and when
         #: the current step's kind changes, never while the owner types (after the pictures of 5.299).
         self.current_card: QFrame | None = None
@@ -386,6 +400,8 @@ class GuideWindow(QWidget):
         if self.picks is not None:
             self.kept_picks = (self.picks.picked_transcript(), self.picks.picked_tier(), self.picks.tier_touched)
         self.picks, self.default_button, self.copy_button = None, None, None
+        self.copy_buttons, self.command_label, self.step_command_label, self.step_copy_button = {}, None, None, None
+        self.changed_line = None
         self.current_card = None
         kept = self.scroll.verticalScrollBar().value()  # a body drawn afresh starts at the top: kept, unless it's due
         old = self.scroll.takeWidget()
@@ -716,7 +732,7 @@ class GuideWindow(QWidget):
         elif step.kind in (mg.NORMALIZE, mg.EXTRACT):
             if step.line:
                 lay.addWidget(_label(step.line, "mgLine"))
-            self._command(lay, step.kind, mg.LEADS[step.kind], waiting=True)
+            self._command(lay, step.kind, step.lead or mg.LEADS[step.kind], waiting=True, one_run=step.one_run)
         elif step.kind == mg.SPEAKERS:
             self._speakers(card, lay, step)
         elif step.kind == mg.RECONCILE:
@@ -744,7 +760,9 @@ class GuideWindow(QWidget):
             self._as_written(lay, first=True)
             self._command(lay, mg.NORMALIZE, mg.NORMALIZE_INSTEAD, brief=True)
         else:
-            self._command(lay, mg.NORMALIZE, mg.NORMALIZE_FIRST, waiting=True)
+            # With the one-run's command first (release 5.319), meeting-normalize's is the other way, said as board 7 says it.
+            self._command(lay, mg.NORMALIZE, step.lead or mg.NORMALIZE_FIRST, waiting=True, one_run=step.one_run,
+                          own_lead=mg.NORMALIZE_INSTEAD)
             self._as_written(lay, first=False)
 
     def _as_written(self, lay: QVBoxLayout, first: bool) -> None:
@@ -762,35 +780,50 @@ class GuideWindow(QWidget):
         if first and self.default_button is None:  # Prepare's picks, open above, keep Enter
             self.default_button = go
 
-    def _command(self, lay: QVBoxLayout, kind: str, lead: str, waiting: bool = False, brief: bool = False) -> None:
-        """An agent's command (MG11): the lead, the box with Copy, Copied's line, Open in VS Code, the line for when VS
-        Code offers no prompt file, and what DocRepo waits for; ``brief``, the lead and the box with Copy alone (MG2's
-        other way, as board 7 draws it)."""
+    def _command_box(self, lay: QVBoxLayout, kind: str, small: bool = False) -> tuple[QLabel, QPushButton]:
+        """One command in its box with its Copy, and Copied's line under it once it was copied: ``kind`` is a step's, or
+        ``mg.ONE_RUN`` for meeting-process's. ``small`` (release 5.319) is the step's own command under the one-run's: its
+        words a size down, its Copy never the primary. Returns the command's label and its Copy."""
         agent = mg.AGENTS[kind]
-        lay.addWidget(_label(lead, "mgLine"))
         row = QHBoxLayout()
         row.setSpacing(8)
         box = QFrame(objectName="mgCommand")
         box.setFixedHeight(tokens.FIELD)
         inside = QHBoxLayout(box)
         inside.setContentsMargins(10, 0, 10, 0)
-        self.command_label = _label(mg.command(agent, self.meeting), "mgCommandText", wrap=False)
-        self.command_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        inside.addWidget(self.command_label)
+        label = _label(mg.command(agent, self.meeting), "mgCommandSmall" if small else "mgCommandText", wrap=False)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        inside.addWidget(label)
         row.addWidget(box, 1)
-        copy = QPushButton("Copy", objectName="primary" if self.default_button is None else "")
+        first = self.default_button is None and not small
+        copy = QPushButton("Copy", objectName="primary" if first else "")
         self._copy_look(copy, False)
-        copy.setToolTip("Copy the command, to paste into a new chat in VS Code (Enter)")
+        copy.setToolTip("Copy the command, to paste into a new chat in VS Code" + (" (Enter)" if first else ""))
         copy.clicked.connect(lambda _=False, a=agent, k=kind: self.copy_command(a, k))
         row.addWidget(copy)
         lay.addLayout(row)
-        self.copy_button = copy
-        if self.default_button is None:
+        self.copy_buttons[kind] = copy
+        if first:
             self.default_button = copy
         if self.copied_kind == kind:
             if self.copied_timer.isActive():
                 self._copy_look(copy, True)
             lay.addWidget(_label(mg.COPIED, "mgNote"))
+        return label, copy
+
+    def _command(self, lay: QVBoxLayout, kind: str, lead: str, waiting: bool = False, brief: bool = False,
+                 one_run: bool = False, own_lead: str = mg.STEP_BY_STEP) -> None:
+        """An agent's command (MG11): the lead, the box with Copy, Copied's line, Open in VS Code, the line for when VS
+        Code offers no prompt file, and what DocRepo waits for; ``brief``, the lead and the box with Copy alone (MG2's
+        other way, as board 7 draws it). ``one_run`` (release 5.319, decision 1567): meeting-process's command is the box's,
+        under its own lead, and the step's own command is under it, smaller, after "Or step by step:" (``own_lead``), with
+        its own Copy; the line for when VS Code offers no prompt file is then meeting-process's."""
+        agent = mg.AGENTS[mg.ONE_RUN if one_run else kind]
+        lay.addWidget(_label(mg.ONE_RUN_LEAD if one_run else lead, "mgLine"))
+        self.command_label, self.copy_button = self._command_box(lay, mg.ONE_RUN if one_run else kind)
+        if one_run:
+            lay.addWidget(_label(own_lead, "mgNote"))
+            self.step_command_label, self.step_copy_button = self._command_box(lay, kind, small=True)
         if brief:
             return
         code = QHBoxLayout()
@@ -857,7 +890,7 @@ class GuideWindow(QWidget):
             return
         if step.line:
             lay.addWidget(_label(step.line, "mgLine"))
-        self._command(lay, mg.RECONCILE, mg.LEADS[mg.RECONCILE], waiting=True)
+        self._command(lay, mg.RECONCILE, step.lead or mg.LEADS[mg.RECONCILE], waiting=True, one_run=step.one_run)
 
     def _review(self, card: QFrame, lay: QVBoxLayout) -> None:
         """The review (step 6, MG1): the record's line and the proposals', Read the record and Keep and settle…; Settle…
@@ -867,6 +900,11 @@ class GuideWindow(QWidget):
         r = p.review
         for line in mg.review_lines(p, self.browse.ctx.now().date()):
             lay.addWidget(_label(line, "mgLine"))
+        caution = mg.changed_words(p)  # release 5.319, decision 1566: the speaker map changed after the record was written
+        if caution:
+            card.setProperty("tone", "caution")
+            self.changed_line = _label(caution, "mgLine")
+            lay.addWidget(self.changed_line)
         usable = r.proposals is not None and r.proposals.usable and not r.settled  # settled before a later record: Keep
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -896,6 +934,8 @@ class GuideWindow(QWidget):
             if r.proposals.codes:
                 lay.addWidget(_label(" · ".join(r.proposals.codes), "mgCode"))
             self._command(lay, mg.RECONCILE, mg.AGAIN[mg.RECONCILE])
+        elif caution:  # Keep stays, above; meeting-reconcile's command writes the record again
+            self._command(lay, mg.RECONCILE, mg.CHANGED_LEAD)
 
     # ---- step 7: Pack out (release 5.299, PO9; one line since release 5.315, decision 1533) ----
     def _pack_out(self, lay: QVBoxLayout, step: Step) -> None:
@@ -948,8 +988,8 @@ class GuideWindow(QWidget):
         self.copied_timer.start()
         if first:
             self.draw()  # Copied's line under the box
-        elif self.copy_button is not None:
-            self._copy_look(self.copy_button, True)
+        elif kind in self.copy_buttons:
+            self._copy_look(self.copy_buttons[kind], True)
 
     @staticmethod
     def _copy_look(button: QPushButton, copied: bool) -> None:
@@ -960,8 +1000,8 @@ class GuideWindow(QWidget):
 
     def _copy_again(self) -> None:
         """Copied's 2 s are up: Copy again. Its line under the box stays until the step changes."""
-        if self.copy_button is not None:
-            self._copy_look(self.copy_button, False)
+        for button in self.copy_buttons.values():
+            self._copy_look(button, False)
 
     def copy_id(self) -> None:
         """Copy T000123: the meeting's ID alone, for an agent picked by hand."""

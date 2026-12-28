@@ -297,7 +297,8 @@ def test_each_command_is_its_prompt_files_name_and_the_meeting(w):
         name = re.search(r"^name: (.+)$", text, re.M).group(1).strip().strip("'\"")
         assert mg.command(agent, "T000123") == f"/{name} T000123"
     assert mg.AGENTS == {"normalize": "meeting-normalize", "extract": "meeting-extract", "reconcile": "meeting-reconcile",
-                         "pack-out": "meeting-email"}  # release 5.299: Pack out's agent
+                         "pack-out": "meeting-email",  # release 5.299: Pack out's agent
+                         mg.ONE_RUN: "meeting-process"}  # release 5.319: the one run's, no step's own
     with pytest.raises(ValueError):
         mg.command("meeting-summary", "T000123")  # no prompt file of that name
     assert mg.fallback_words("meeting-email", "T000123") == ("No /meeting-email in the chat? Type /email-meeting T000123, or "

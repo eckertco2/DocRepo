@@ -77,7 +77,7 @@ def test_write_pages_skips_pages_whose_only_change_is_the_date(sample_conn, data
     assert projects == 6
     meetings = [x for x, t in model.tasks.items() if t.meeting]
     assert meetings == ["T000010"]
-    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2 + 3 * projects + 1 + 1 + 4 + 1 + 1 + 1 + 21
+    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2 + 3 * projects + 1 + 1 + 4 + 1 + 1 + 1 + 21 + 6  # + 6: release 5.319's, meeting-process's files
     assert (data_root / "Tasks" / "T000008" / "Task.md").read_text(encoding="utf-8") == example_block("Tasks/T000008/Task.md")
     assert write_pages(model, data_root, fs, TODAY, datetime(2026, 10, 8, 9, 0)) == 0
     tasks.update_task(sample_conn, Settings(), "T000012", at=datetime(2026, 10, 8, 9, 5), via="Browse tool", current_status="Sling drawing done.")
@@ -99,7 +99,7 @@ def test_a_whole_write_writes_the_agents_files_and_a_write_with_ids_doesnt(sampl
     write_pages(Model(sample_conn), data_root, fs, TODAY, SAMPLE_AS_OF, ["T000012", "T000008"])
     assert not any(f.exists() for f in files)
     write_pages(Model(sample_conn), data_root, fs, TODAY, SAMPLE_AS_OF)
-    assert all(f.exists() for f in files) and len(files) == 21
+    assert all(f.exists() for f in files) and len(files) == 21 + 6  # + 6: release 5.319's, meeting-process's files
 
 
 def test_titles_with_brackets_and_pipes_stay_readable(sample_conn):
