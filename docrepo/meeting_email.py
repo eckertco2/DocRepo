@@ -1038,6 +1038,20 @@ def _mtime(path: Path) -> float | None:
         return None
 
 
+#: An agent action's answer file (release 5.318, ``docrepo/task_action.py``, decision 1556). A meeting is a task too, so its
+#: agent action's file has its summary's own name, as a follow-up task's has its request's: each reads only its own format.
+ACTION_FORMAT = "docrepo-task-action-1"
+
+
+def is_action(text: str) -> bool:
+    """Whether a file says it's an agent action's answer (``ACTION_FORMAT``), whatever else is in it."""
+    try:
+        data = json.loads(text.lstrip("\ufeff"))
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(data, dict) and data.get("format") == ACTION_FORMAT
+
+
 def pack_out(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: Model, meeting_id: str,
              found: tuple[Path, dict[str, Any]] | None = None) -> PackOut:
     """Where step 7 is (PO9): not asked; asked and waiting for the draft; the draft in, checked; or done (each email
@@ -1077,6 +1091,11 @@ def pack_out(conn: sqlite3.Connection, data_root: Path, settings: Settings, mode
         out.problem = str(e)
         return out
     if text is None:
+        return out
+    if is_action(text):  # the meeting's own agent action's, the same file's name: waited past, never stopped (after a
+        out.written = None  # separate review of 5.318); a summary opened or set aside before it stays so
+        if done is not None and done.asked == ask.digest and (done.aside or done.opened):
+            out.done = done
         return out
     out.digest = digest(text)
     out.report = check_email(text, context(model, meeting_id), ask)

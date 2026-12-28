@@ -2620,6 +2620,14 @@ class TodayPanel(QWidget):
         if task_id:
             tile_ui.open_discussion(self.browse, task_id)
 
+    def agent_action(self, task_id: str | None) -> None:
+        """G on the keyboard's row (release 5.318, decision 1550): the tile menu's Agent action… on its task. Nothing on a
+        note's row."""
+        if task_id:
+            from docrepo.ui import agent_action
+
+            agent_action.for_task(self.browse, task_id, parent=self)
+
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Enter the detail, Space Done, Delete Remove, W Work on it, M a discussion, Esc back
         key = event.key()
         if self.page_has_keyboard():
@@ -2657,6 +2665,8 @@ class TodayPanel(QWidget):
             self.add_to_now(current.task_id)  # Add to Now, at its bottom (release 5.219, decision 949)
         elif key == Qt.Key.Key_M and not event.modifiers() and current is not None and current.task_id:
             self.discuss(current.task_id)  # Discussion or meeting (release 5.241, decision 1069)
+        elif key == Qt.Key.Key_G and not event.modifiers() and current is not None and current.task_id:
+            self.agent_action(current.task_id)  # Agent action… (release 5.318, decision 1550)
         elif key == Qt.Key.Key_N and not event.modifiers() and self.add_button.isVisible():
             self.open_box()  # "Add a task" from the keyboard (release 5.189)
         elif key == Qt.Key.Key_F5:  # the calendar read again (release 5.127, decision 493)

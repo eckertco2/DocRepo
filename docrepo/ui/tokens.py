@@ -621,7 +621,7 @@ QFrame#wsChainCard:hover { background: $hover; }
 QFrame#wsChainCard[picked="true"] { background: $selected; }
 QLabel#wsBanner { background: $sunken; border-radius: ${radius}px; padding: 7px 10px; margin-bottom: 6px; }
 QLabel#wsOn { color: $text2; background: $sunken; border-radius: ${radius_s}px; padding: 2px 9px; }
-QFrame#wsAgents { border: 1px dashed $stroke_strong; border-radius: ${radius_s}px; }
+QFrame#wsAgents { border: none; }  /* its one button, Agent action (release 5.318): the bar's own look */
 QPushButton#wsLink { color: $text2; border: none; background: transparent; padding: 0; text-align: left; min-height: 0; }
 QPushButton#wsLink:hover { color: $text; text-decoration: underline; }
 QPushButton#wsDay { color: $text; border: none; background: transparent; padding: 2px 0; text-align: left; min-height: 0; }
