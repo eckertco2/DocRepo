@@ -854,7 +854,7 @@ def test_schema_36_comes_up_to_37_with_each_sort_as_its_files_first_row(tmp_path
         old.close()
     conn = db.connect(SafeFS([root]), root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 37
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 38
         rows = [tuple(r) for r in conn.execute("SELECT id, sort, file, digest, sorted_at, found, failed FROM sort_files ORDER BY id")]
         assert rows == [(1, 1, "email-sort-2026-10-08-0742.json", "aa", "2026-10-08T07:42", "2026-10-08 07:45:00", None),
                         (2, 2, "email-sort-2026-10-08-0650.json", "bb", "", "2026-10-08 07:46:00", "not-json")]

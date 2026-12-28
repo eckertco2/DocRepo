@@ -109,6 +109,9 @@ def test_day_one_over_the_sample_as_an_upgrade(sample_conn):
     sample_conn.execute("DROP TABLE follows")  # and schema 36's (release 5.274)
     sample_conn.execute("DROP TABLE sort_files")  # and schema 37's (release 5.281)
     sample_conn.execute("DROP TABLE sort_batches")
+    sample_conn.execute("DROP TABLE email_reads")  # and schema 38's (release 5.320)
+    sample_conn.execute("DROP TABLE email_people")
+    sample_conn.execute("DROP TABLE email_people_answers")
     sample_conn.execute("PRAGMA user_version = 31")
     db._ensure_schema(sample_conn)
     assert marked(sample_conn) == SAMPLE_PROJECTS

@@ -111,7 +111,7 @@ TABLE = {
     "activity": {"Show": "filter", "People": "filter", "Labels": "filter", "What": "filter", "Group by": "display", "Select": "display",
                  "Copy as Markdown": "command", "Make report": "command", **FOLDS},  # Make report since release 5.294 (decision 1443)
     "docs": {"Task": "filter", **FOLDS},
-    "people": {"Show retired": "filter", "Add person": "command", "Import people…": "command"},
+    "people": {"Show retired": "filter", "Add person": "command", "Import people…": "command", "Suggested people…": "command"},
     "labels": {"Show retired": "filter", "Add label": "command", **FOLDS},
     "tagged": {"Mentioned only": "filter", "Import…": "command", "Export…": "command", "Add…": "command", "Patterns…": "command"},
     "glossaries": {"Find in the picked glossary's rows": "tool", "Import…": "command"},

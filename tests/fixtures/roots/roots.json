@@ -210,5 +210,14 @@
    "task_pages": 17,
    "task_dates": 2
   }
+ },
+ "v37": {
+  "commit": "e59d581",
+  "counts": {
+   "tasks": 17,
+   "captures": 24,
+   "task_pages": 17,
+   "task_dates": 2
+  }
  }
 }

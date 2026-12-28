@@ -82,7 +82,7 @@ from docrepo.ui.timeline_view import TimelineView
 from docrepo.ui.state_menu import MAKE_TASK as STATE_MAKE_TASK
 from docrepo.ui.state_menu import UNDO_MS, can_change, open_below, picked_line, state_menu
 from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, OPENS_ROLE, RowTree
-from docrepo.ui import conversation_page, people_import, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings
+from docrepo.ui import conversation_page, people_import, suggested_people, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings
 from docrepo.ui import workspace as workspace_ui
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import page_tasks as page_tasks_ui
@@ -849,6 +849,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         out += [Command("", "New capture", lambda: self.open_capture(), self.ctx.settings.hotkey),
                 Command("", "Import a tree file", self.tree_files.import_tree),
                 Command("", people_import.NAME, lambda: people_import.run(self)),  # release 5.151
+                Command("", suggested_people.NAME, lambda: suggested_people.run(self)),  # release 5.320
                 Command("", "Move follow-ups out of every meeting…", lambda: tidy_follow_ups.run(self, None)),  # release 5.142
                 Command("", tidy_notes.EVERY, lambda: tidy_notes.run(self, None)),  # release 5.150
                 Command("", "Search everything", lambda: open_search(self.search_box), "Ctrl+Shift+F"),

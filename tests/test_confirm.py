@@ -121,13 +121,13 @@ def test_ask_for_takes_the_tables_words(qapp, monkeypatch):
 
 def test_no_stock_message_box_is_left_in_the_windows():
     """No module in ``docrepo/ui`` builds Qt's stock message box, and its text box only where a pick from a list needs one
-    (Later's day, the tagged labels' two picks), which ``Confirm`` can't be. ``tokens.py`` names the class once, for its font."""
+    (Later's day, the tagged labels' two picks, Suggested people's Same as), which ``Confirm`` can't be. ``tokens.py`` names the class once, for its font."""
     for path in UI.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         if path.name == "tokens.py":
             text = text.replace('"QMessageBox", ', "")
         assert "QMessageBox" not in text, path.name
-        if path.relative_to(UI).as_posix() not in ("lists/today.py", "lists/tagged.py"):
+        if path.relative_to(UI).as_posix() not in ("lists/today.py", "lists/tagged.py", "suggested_people.py"):
             assert not re.search(r"\bQInputDialog\b", text), path.name
 
 

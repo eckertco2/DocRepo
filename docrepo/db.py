@@ -26,7 +26,7 @@ from docrepo.safe_fs import SafeFS
 log = logging.getLogger(__name__)
 
 DB_FILE = Path("System") / "docs.db"
-SCHEMA_VERSION = 37
+SCHEMA_VERSION = 38
 #: How long, in seconds, a statement waits for docs.db while another connection holds it (SQLite's busy timeout, release
 #: 5.102) before it gives up with "database is locked". A backup's copy holds it for as long as the copy takes. Python's
 #: own default is 5 seconds.
@@ -895,6 +895,37 @@ CREATE TABLE sort_batches (
     given   TEXT NOT NULL
 );
 CREATE INDEX sort_batches_batch ON sort_batches (batch);
+""",
+    38: """
+-- The people on captured emails (release 5.320, the design workspace's docs/mods/email-people-plan.md, decision 1580): which
+-- of capture_emails have been read for them, and how (read: from its .msg; sender: only its sender's name was known), and who
+-- was on each: from, me (its sender, when the owner sent it), to, cc or bcc, a name and an SMTP address, either blank. Both
+-- can be made again from the saved emails.
+CREATE TABLE email_reads (
+    capture TEXT NOT NULL REFERENCES captures(id),
+    pos     INTEGER NOT NULL,
+    how     TEXT NOT NULL CHECK (how IN ('read', 'sender')),
+    PRIMARY KEY (capture, pos)
+);
+CREATE TABLE email_people (
+    capture TEXT NOT NULL REFERENCES captures(id),
+    pos     INTEGER NOT NULL,
+    n       INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    name    TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (capture, pos, n)
+);
+-- The owner's answers about someone suggested for the people list (decision 1577), by address, or by "name:" and the name's
+-- key: person is who they are, or NULL for Not a person; line is the key of the line answered, whose names
+-- are kept as rows of their own. All three written only by docrepo.email_people.
+CREATE TABLE email_people_answers (
+    key    TEXT PRIMARY KEY,
+    person TEXT REFERENCES people(id),
+    name   TEXT NOT NULL,
+    at     TEXT NOT NULL,
+    line   TEXT NOT NULL
+);
 """,
 }
 

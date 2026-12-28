@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from docrepo.ui.empty_state import FIRST, Empty, say  # empty states (release 5.196)
 from docrepo.detail import chip, esc
-from docrepo.ui import people_import
+from docrepo.ui import people_import, suggested_people
 from docrepo.ui.tree_view import Line
 from docrepo.views import (
     open_count,
@@ -20,6 +20,7 @@ class PeopleAndLabelLists:
 
     def _people_view(self) -> None:
         m = self.model()
+        suggested = suggested_people.count(self.ctx)
         self._set_head("People", "Stored in docs.db. Tasks store a person's ID, so renaming someone changes nothing else.",
                        f"{len(m.active_people())} active")
         self._check("Show retired", self.retired["people"], lambda on: self._set_retired("people", on), chip="Retired shown")
@@ -27,6 +28,11 @@ class PeopleAndLabelLists:
         # Import people… (release 5.151, decision 658): a list from a .csv or an .xlsx, with a preview first.
         self._button(people_import.NAME, lambda: people_import.run(self),
                      tip="Add and update people from a .csv or an .xlsx list with Name, Email, Role, Group and Aliases columns")
+        # Suggested people… (release 5.320, decision 1576): those on captured emails who aren't on the
+        # list. In sight under the heading while there are any, as the header folds its commands under More.
+        self._button(suggested_people.named(suggested), lambda: suggested_people.run(self),
+                     tip="People on the emails you've captured who aren't on this list, to add, match or leave out",
+                     where="tool" if suggested else "command")
         # Group and role (mods log round 2, M0033, M0038): the aliases go under the name.
         self.tree.set_columns(["Name", "Group", "Role", "Hours a week", "Open tasks"], [0, 120, 130, 90, 76])
         for p in m.people.values():
