@@ -65,7 +65,8 @@ OFFSET = 32
 #: The letters that act on its task, as the browse window's do on its selection (decision 968), and what each does there
 #: (``BrowseWindow.capture_for``).
 LETTERS = (("N", "note"), ("T", "new_task"), ("U", "update"), ("A", "agenda"), ("E", "edit"), ("D", "today"),
-           ("M", "meeting"), ("O", "find_files"))
+           ("M", "meeting"), ("O", "find_files"),
+           ("G", "agent"))  # Agent action… (release 5.318, decision 1550)
 #: What a work window's line says as it opens, after what it gathered (decision 1007's status text).
 CLOSES = "Esc closes it."
 
@@ -275,7 +276,7 @@ class WorkWindow(QWidget):
         return t.id if t is not None and not t.discarded else None
 
     def letter(self, mode: str) -> None:
-        """N, T, U, A, E, D, M or O: the browse window's action for that letter (``capture_for``), on this window's task,
+        """N, T, U, A, E, D, M, O or G: the browse window's action for that letter (``capture_for``), on this window's task,
         its words on this window's line. Not while typing in a box."""
         task = self.task()
         if task is None or self.browse._typing():

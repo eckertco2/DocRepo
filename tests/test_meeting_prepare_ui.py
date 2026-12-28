@@ -280,7 +280,9 @@ def test_enter_prepares_and_the_guide_moves_on_to_meeting_normalize(setup):
     # The pack's time is its file's (the real clock) and "today" the test's fixed clock, so the day's words aren't asserted.
     assert any(x.startswith("Prepared ") and x.endswith(" · Full · transcript.md, 40 turns, 5 speakers") for x in shown)
     assert f"Prepared the pack: {meeting}." in shown and mg.WATCH in shown
-    assert guide.command_label.text() == f"/meeting-normalize {meeting}" and guide.default_button is guide.copy_button
+    # Since release 5.319 (decision 1567) the first agent step gives the one-run's command first, its own under it.
+    assert guide.command_label.text() == f"/meeting-process {meeting}" and guide.default_button is guide.copy_button
+    assert guide.step_command_label.text() == f"/meeting-normalize {meeting}"
     guide.copy_path()
     assert QGuiApplication.clipboard().text() == str(folder)
     guide.toggle_whats_in()

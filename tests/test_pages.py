@@ -73,11 +73,12 @@ def test_write_pages_skips_pages_whose_only_change_is_the_date(sample_conn, data
     # email with an email row, so it says so). Since release 5.285 nine, the sorter's prompt file too. Since release
     # 5.288 sixteen, the meeting agents' four files and three prompt files too. Since release 5.310 twenty-one, the email
     # agent's prompt file (5.299) and the meeting agents' four skills too.
+    # Since release 5.318 three more, the task agent's file, its prompt file and its skill.
     projects = len(model.project_ids())
     assert projects == 6
     meetings = [x for x, t in model.tasks.items() if t.meeting]
     assert meetings == ["T000010"]
-    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2 + 3 * projects + 1 + 1 + 4 + 1 + 1 + 1 + 21
+    assert write_pages(model, data_root, fs, TODAY, SAMPLE_AS_OF) == len(model.tasks) + 2 + 3 * projects + 1 + 1 + 4 + 1 + 1 + 1 + 21 + 3 + 6  # + 3: the task agent's (5.318); + 6: meeting-process's (5.319)
     assert (data_root / "Tasks" / "T000008" / "Task.md").read_text(encoding="utf-8") == example_block("Tasks/T000008/Task.md")
     assert write_pages(model, data_root, fs, TODAY, datetime(2026, 10, 8, 9, 0)) == 0
     tasks.update_task(sample_conn, Settings(), "T000012", at=datetime(2026, 10, 8, 9, 5), via="Browse tool", current_status="Sling drawing done.")
@@ -99,7 +100,7 @@ def test_a_whole_write_writes_the_agents_files_and_a_write_with_ids_doesnt(sampl
     write_pages(Model(sample_conn), data_root, fs, TODAY, SAMPLE_AS_OF, ["T000012", "T000008"])
     assert not any(f.exists() for f in files)
     write_pages(Model(sample_conn), data_root, fs, TODAY, SAMPLE_AS_OF)
-    assert all(f.exists() for f in files) and len(files) == 21
+    assert all(f.exists() for f in files) and len(files) == 21 + 3 + 6  # the task agent's three (5.318), meeting-process's six (5.319)
 
 
 def test_titles_with_brackets_and_pipes_stay_readable(sample_conn):

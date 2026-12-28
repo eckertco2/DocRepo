@@ -632,8 +632,11 @@ def _meeting_next(pack: Pack, settings: Settings) -> str:
                 f"/meeting-reconcile {m}.")
     data_root = pack.folder.parents[len(agent_pack.PACK_ROOT.parts) + 1]  # the pack: System\Agent\meetings\<meeting ID>
     workspace = agent_files.workspace_file(data_root)
+    # Release 5.319 (a meeting processed in one run, decision 1567): meeting-process's command first, as the guide offers
+    # it, then the step's own.
     agent = "meeting-reconcile" if pack.mode == meeting_pack.NOTES_ONLY else "meeting-normalize"
-    return f"Next: in VS Code, open {workspace}, and in a new chat, /{agent} {m} (or pick the {agent} agent)."
+    return (f"Next: in VS Code, open {workspace}, and in a new chat, /meeting-process {m} (or pick the meeting-process "
+            f"agent). Or step by step: /{agent} {m} first.")
 
 
 def _kb_meeting_check(args: argparse.Namespace, root: Path, settings: Settings, conn: sqlite3.Connection,

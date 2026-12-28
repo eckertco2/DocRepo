@@ -94,16 +94,19 @@ def start_own_file(path: Path, starter: Callable[[str], None] | None = None) -> 
     return None
 
 
-def start_workspace(data_root: Path, starter: Callable[[str], None] | None = None) -> str | None:
+def start_workspace(data_root: Path, starter: Callable[[str], None] | None = None,
+                    missing: str = "prepare the meeting first") -> str | None:
     """Open in VS Code (release 5.287, decision 1261): the agents' VS Code workspace, DocRepo's own generated file
     (``agent_files.workspace_file``: the data root's ``DocRepo.code-workspace`` since release 5.288), in the program Windows has for a ``.code-workspace`` file, on the owner's click only,
     as ``start_own_file`` opens the wheels' config. Only that file, and only when it's there. Returns what went wrong, in
-    words, or None when it was handed over. Without a program for it, Windows shows its own picker or refuses."""
+    words, or None when it was handed over. Without a program for it, Windows shows its own picker or refuses.
+    ``missing`` is what to do when the file isn't there, in the caller's words (release 5.318, decision 1561: an agent
+    action has no meeting to prepare)."""
     path = agent_files.workspace_file(data_root)
     if path.suffix != ".code-workspace":
         return f"{path.name} isn't a VS Code workspace."
     if not path.is_file():
-        return f"{path.name} isn't in {folder_of(str(path))}: prepare the meeting first."
+        return f"{path.name} isn't in {folder_of(str(path))}: {missing}."
     try:
         let_it_come_forward()
         (starter or os.startfile)(str(path))  # noqa: S606 - Windows' "open", for DocRepo's own workspace file, on a click

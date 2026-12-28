@@ -24,6 +24,11 @@ A settle undone puts the record's description back, so the meeting is in progres
 has gone back a step on (release 5.313): a step marked to be done again, or a file of the run, or the speaker map, newer
 than the record kept.
 
+Since release 5.319 (a meeting processed in one run, decision 1566) one file may be opened after all: an in-progress
+meeting's extraction, when it's older than the confirmation and newer than the pack's numbered transcript, for its first
+line alone (``meeting_guide.extraction_by``, at most 200 bytes), since a one-run's still counts then, as the guide's rule 4
+has it.
+
 ``lines`` makes Activity's rows: one for each meeting held in the window (``held``), whether or not anything was captured.
 Nothing here writes.
 """
@@ -37,8 +42,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
-from docrepo import agent_pack, decisions, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_page, meeting_record
-from docrepo import meeting_rows, meeting_runs, progress, request_pass, transcripts, tree_files
+from docrepo import agent_pack, decisions, meeting_agents, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_page
+from docrepo import meeting_record, meeting_rows, meeting_runs, progress, request_pass, transcripts, tree_files
 from docrepo.activity import Line
 from docrepo.config import Settings
 from docrepo.model import Model
@@ -64,7 +69,7 @@ _SETTLED = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}} \d{{4}}) (T\d+) {re.escape(mee
 _CONFIRMED = "-confirmed.json"
 #: ``app_state``'s keys read here, all in one query.
 _KEYS = (meeting_email.ASK_KEY, meeting_email.DONE_KEY, meeting_email.SKIP_KEY, request_pass.REQ_DONE_KEY, meeting_guide.AGAIN_KEY,
-         meeting_runs.CARD_KEY, meeting_runs.SUMMARY_KEY, meeting_runs.DONE_KEY)
+         meeting_runs.CARD_KEY, meeting_runs.SUMMARY_KEY, meeting_runs.DONE_KEY, request_pass.ACTION_STATE_KEY)
 #: The file each agent's step writes in Copilot's folder, after the meeting's ID.
 _WRITES = {meeting_guide.NORMALIZE: "normalize.json", meeting_guide.EXTRACT: "extract.md", meeting_guide.RECONCILE: "record.md"}
 #: The size of a pack's numbered transcript once it's retired: the pack is of the notes only. Its stamp's length never changes.
@@ -101,6 +106,8 @@ class _Files:
     settled: dict[str, str] = field(default_factory=dict)
     copilot: dict[str, int] | None = None
     note: str = ""
+    #: Copilot's folder itself, as Settings names it (release 5.319): where a one-run's extraction's first line is read.
+    folder: str = ""
     #: The workspace's cards, by meeting (release 5.315): from ``app_state``, with the rest of what's asked once.
     cards: dict[str, list[meeting_runs.Card]] = field(default_factory=dict)
 
@@ -140,6 +147,7 @@ def _files(data_root: Path, settings: Settings) -> _Files:
     if not folder:
         out.note = FOLDER_UNSET
         return out
+    out.folder = folder
     try:
         out.copilot = _listed(Path(folder))
     except OSError:
@@ -243,7 +251,8 @@ def _in_progress(data_root: Path, meeting_id: str, kept: str | None, files: _Fil
         if again == meeting_guide.EXTRACT:
             return State(IN_PROGRESS, again)
         later = any(t is not None and t >= since for t in (rec, kept_at))
-        if not (ext is not None and ext >= since) and not (ext is None and later):
+        extracted = ext is not None and (ext >= since or _one_run(files.folder, meeting_id, ext, turns.st_mtime_ns))
+        if not extracted and not (ext is None and later):
             return State(IN_PROGRESS, meeting_guide.EXTRACT)
         base = ext if ext is not None else since
     else:
@@ -255,6 +264,13 @@ def _in_progress(data_root: Path, meeting_id: str, kept: str | None, files: _Fil
     return State(IN_PROGRESS, meeting_guide.REVIEW if written else meeting_guide.RECONCILE)
 
 
+def _one_run(folder: str, meeting_id: str, ext: int, numbered: int) -> bool:
+    """Whether an extraction older than the confirmation still counts, as the guide's rule 4 has it since release 5.319
+    (decision 1566): it's meeting-process's, by its first line, and newer than the pack's numbered transcript. The one
+    file opened here, and only when its times leave the question open."""
+    return ext >= numbered and meeting_guide.extraction_by(folder, meeting_id) == meeting_agents.PROCESS_AGENT
+
+
 # ---- packed out ----
 def _newer(at: int | None, done: str | None) -> bool:
     """Whether a draft was written after the owner opened or set aside the one before it, so it's offered again."""
@@ -264,6 +280,16 @@ def _newer(at: int | None, done: str | None) -> bool:
         return at // 1_000_000_000 > datetime.fromisoformat(done).timestamp() + 1
     except ValueError:
         return False
+
+
+def _newer_draft(task: str, at: int | None, done: str | None, rows: Mapping[str, str]) -> bool:
+    """``_newer``, but for a file written since the task's own agent action was asked, when that was after what the owner
+    did (release 5.318): no file is opened here, so that one is taken as the action's, which shares the name (decision
+    1556), and what the owner did with the meeting's draft before it stands."""
+    if not _newer(at, done):
+        return False
+    asked = request_pass.action_asked_ns(rows.get(request_pass.ACTION_STATE_KEY + task))
+    return not (asked is not None and at is not None and at >= asked and _newer(asked, done))
 
 
 def _packed_out(conn: sqlite3.Connection, model: Model, meeting_id: str, files: _Files, rows: Mapping[str, str]) -> bool:
@@ -312,7 +338,7 @@ def _summary_done(meeting_id: str, settled: str, ask: meeting_email.Ask | None, 
     if drafted is not None and ask.asked_ns is not None and drafted < ask.asked_ns:
         drafted = None  # older than the ask: waited past
     done = meeting_email.done_of(rows.get(meeting_email.DONE_KEY + meeting_id))
-    if done is not None and (done.asked != ask.digest or _newer(drafted, done.last())):
+    if done is not None and (done.asked != ask.digest or _newer_draft(meeting_id, drafted, done.last(), rows)):
         done = None
     if done is not None and done.opened and (drafted is None or len(done.opened) >= len(emails)):
         return True, True
@@ -326,7 +352,7 @@ def _draft_done(conn: sqlite3.Connection, model: Model, meeting_id: str, task: s
     """Whether a draft asked for is finished: sent and filed, saved to its task, or set aside before there were cards."""
     done = request_pass.done_of(rows.get(request_pass.REQ_DONE_KEY + task))
     if done is None or done.meeting != meeting_id or done.asked != rnd.digest \
-            or _newer(copilot.get(f"{task}-email.json"), done.saved or done.aside or done.opened):
+            or _newer_draft(task, copilot.get(f"{task}-email.json"), done.saved or done.aside or done.opened, rows):
         return False
     return bool(done.saved or done.aside) or request_pass.logged(conn, model, task, done)
 

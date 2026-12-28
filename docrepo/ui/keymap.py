@@ -25,6 +25,8 @@ KEY_MAP = (
                                        "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript; "
                                                                                   "Alt+Down in its name picks the meeting from Outlook"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
+    ("G", "Agent action", "", "Agent action for the selected task: ask Copilot for an email, a document or an answer on it, in a "
+                              "window of its own (release 5.318)", ""),
     ("W", "Work on it", "", "The selected task's work window, a window of its own: the chain of tasks above it, its notes and theirs, "
                             "its dates, and its pages of files, emails, meetings and decisions; it's put first on Now. Enter and a double-click open its work window or its page, "
                             "as Settings' Open a task in says, Shift the other way, and leave Now as it is; Esc closes it. Shift+W: Add "
@@ -192,6 +194,7 @@ PANEL_KEYS = (
     ("W", "Work on it: the task becomes the one you're working on, first under Now, and its work window opens (release 5.199)"),
     ("Shift+W", "Add to Now: the task at the bottom of Now, nothing opened (release 5.219)"),
     ("M", "Discussion or meeting: its notes, summary and transcript; on a task that isn't a meeting, a new discussion under it (release 5.241)"),
+    ("G", "Agent action: ask Copilot for an email, a document or an answer on the task (release 5.318)"),
     ("N", "A quick task, or a note, typed into Today (release 5.189)"),
     ("Esc", "Back from the detail, to the task before after a task's link was followed there; then it contracts, unless it's "
             "docked to stay wide, and the keyboard goes back to the window you were in. While you type in the detail's notes, "
@@ -200,7 +203,7 @@ PANEL_KEYS = (
 #: A work window's keys (release 5.227, the design workspace's docs/mods/work-window-plan.md, decisions 967 and 968): its
 #: letters act on its own task, or the subtask being edited in it, never on the browse window's selection.
 WORK_WINDOW_KEYS = (
-    ("N, T, U, A, E, D, M, O", "As in the browse tool, on this window's task, or the subtask whose notes are being edited here"),
+    ("N, T, U, A, E, D, M, O, G", "As in the browse tool, on this window's task, or the subtask whose notes are being edited here"),
     ("W", "Work on it: this task first on Now; on a subtask being edited here, that subtask's own work window"),
     ("Shift+W", "Add to Now: this task at the bottom of Now"),
     ("Ctrl+K", "The command palette, its Task commands on this window's task"),

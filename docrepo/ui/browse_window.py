@@ -238,6 +238,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         for keys, handler in (("N", lambda: self._key("note")), ("T", lambda: self._key("new_task")), ("U", lambda: self._key("update")),
                               ("A", lambda: self._key("agenda")), ("E", lambda: self._key("edit")), ("D", lambda: self._key("today")),
                               ("M", lambda: self._key("meeting")), ("O", lambda: self._key("find_files")),
+                              # Agent action… (release 5.318, decision 1550): the selected task's, as M's discussion is.
+                              ("G", lambda: self._key("agent")),
                               ("Ctrl+F", self.open_find), ("Ctrl+Shift+F", lambda: open_search(self.search_box)), ("F1", self.show_keys), ("F5", self.read_again),
                               ("Ctrl+B", lambda: self.show_views_pane(not self.views_button.isChecked())), ("Ctrl+K", self.open_palette),
                               # The weekly review (release 5.128): R marks a project reviewed in step 4.
@@ -835,6 +837,11 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
 
             out += [Command("Task", compose.T_MAIL, lambda: compose.email_for(self, tid, self.say)),
                     Command("Task", compose.TITLE[compose.INVITE], lambda: compose.invite_for(self, tid, self.say))]
+            if not task.collection:  # Agent action (release 5.318, decision 1550): not on a collection
+                from docrepo import task_action
+                from docrepo.ui import agent_action
+
+                out.append(Command("Task", task_action.NAME, lambda: agent_action.for_task(self, tid), "G"))
             out += [Command("Task", "Find files", lambda: self.open_task_view(tid), "O"),
                     Command("Task", "Copy prompt", lambda: self.copy_prompt(tid)),
                     Command("Task", "Save as template", lambda: self.templates.save_as(tid)),
@@ -1405,6 +1412,10 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.open_capture(task=task_id, mode="update", agenda_focus=True)
         elif mode == "meeting":  # M: meeting notes for it, its own if it's a meeting (release 5.8)
             self.open_capture(task=task_id, meeting=True)
+        elif mode == "agent":  # G: Agent action… (release 5.318, decision 1550), its window over the one the key was pressed in
+            from docrepo.ui import agent_action
+
+            agent_action.for_task(self, task_id, parent=parent)
         else:
             self.open_capture(task=task_id, mode=mode)
 
