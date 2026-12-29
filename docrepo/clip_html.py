@@ -95,6 +95,7 @@ def words_html(text: str) -> str:
     out = []
     for part, marks, colour in markup._segments(text):
         link = markup.link_of(marks)
+        link = "" if markup.is_file(link) else link  # a link to a file DocRepo keeps means nothing elsewhere: its words (5.324)
         piece = _esc(part) if link else _linked(part)
         for k in reversed(markup.MARKS):  # the highlight innermost, bold outermost, as ``markup.inline_html``
             if k not in marks:

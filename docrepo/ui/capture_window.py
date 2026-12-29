@@ -110,7 +110,7 @@ from docrepo.save import (
 )
 from docrepo.schedule import is_open, length_of, start_of, week_of
 from docrepo.tasks import KeyDateRow, hours_values, stated
-from docrepo.ui import capture_facts, confirm, notes_look, selection_bar, text_pictures, tile_edit, tokens
+from docrepo.ui import capture_facts, capture_file_links, confirm, notes_look, selection_bar, text_links, text_pictures, tile_edit, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
@@ -694,6 +694,7 @@ class CaptureWindow(QWidget):
         self._summary_types: list = []
         self.expanded = False  # Expand (F11): the content text fills the window (mods log round 2, M0046, M0048 phase 1)
         self.pinned = False  # Pin (F12): the small window at the bottom right (mods log round 3, M0053, M0054)
+        self.link_rows: list[FileRow] = []  # the files ``[[``'s list was last given (``capture_file_links``, release 5.324)
         self.pin_window = None  # made the first time it's pinned (docrepo/ui/pin_window.py)
         # DocRepo's own drop target, for emails from Outlook (release 5.33): a cover that's up while one is dragged over.
         self.drop_overlay = DropOverlay(self, self.take_drop)
@@ -986,6 +987,7 @@ class CaptureWindow(QWidget):
         self.content.stock_headings = lambda: [] if getattr(self, "from_capture", None) else self.ctx.settings.stock()  # release 5.169 (790)
         self.content.other_list_open = lambda: self.ref_popup.isVisible()
         self.content.link_pasted = self._paste_link
+        capture_file_links.follow(self, self.content)  # ``[[``: notes linked to a file (release 5.324)
         self.highlighter = OperatorHighlighter(self.content.document())
         self.content.use_selection_bar()  # the bar over the words selected (release 5.282, decision 1314)
         self.format_bar = FormatBar(self.content)
@@ -2232,6 +2234,11 @@ class CaptureWindow(QWidget):
         box, popup = self._ref_box()
         cursor = box.textCursor()
         t = None
+        box.file_links.follow()
+        if box.file_links.showing():  # the list of files ``[[`` opened has the keys (release 5.324)
+            popup.hide()
+            self._typing = None
+            return
         if not cursor.hasSelection() and not self.from_capture and box.hasFocus():
             t = items.typing(cursor.block().text()[:cursor.positionInBlock()], self.names())
             if t and self._pick_end == (id(box), cursor.blockNumber(), cursor.positionInBlock(), t.start):
@@ -2446,6 +2453,8 @@ class CaptureWindow(QWidget):
         lost = draft_ui.restore_pictures(self, draft_id, data)  # before the words that draw them (release 5.255)
         self._restore_state(data)
         lost += draft_ui.restore_files(self, draft_id, data)
+        text_links.settle(self.content)  # links to them, now that they're here (release 5.324)
+        self.content.undo_starts_here()
         draft_ui.restore_transcript(self, draft_id, data)  # release 5.170 (decision 800)
         if not data.get("files") and data.get("file_names"):  # a draft set aside before release 5.77 kept no files
             lost += [str(n) for n in data["file_names"]]
@@ -2575,6 +2584,8 @@ class CaptureWindow(QWidget):
                 for row, src, line in rows:
                     self._add_file(row, src, line=line, focus=False)
                     draft_ui._fill(self, row)
+                text_links.settle(self.content)  # links to them, now that they're back (release 5.324)
+                self.content.undo_starts_here()
                 self.draft_dirty = True
                 self.draft_label.setText("Brought back.")
                 self.refresh()
@@ -2892,6 +2903,8 @@ class CaptureWindow(QWidget):
             box.setChecked(False)
         for w in (self.content, self.summary, self.u_status, self.tabs.transcript):
             w.clear()
+        if self.pin_window is not None:  # the same text, in a box of its own: its link being named is gone too (5.324)
+            self.pin_window.text.file_links.reset()
         for d in (self.n_due, self.n_deadline, self.n_reminder, self.n_repeat, self.u_due, self.u_deadline, self.u_start, self.u_reminder, self.u_repeat):
             d.set_value(None)
         self.n_start.set_value(self.ctx.now().date().isoformat())
@@ -4062,6 +4075,8 @@ class CaptureWindow(QWidget):
             self.marked = {c: f for c, f in self.marked.items() if original_name(f) != entry.row.name}
         if sum(e.desc is not None for e in self.files) < 2:
             self.same_all.setChecked(False)
+        if any(e.row.link_key for e in gone):
+            text_links.settle(self.content)  # links to it are words now (release 5.324)
         if entry.row.email is not None and self._follow_conversation():
             self.read_items()
         self.refresh()

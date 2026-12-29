@@ -93,13 +93,15 @@ class Line:
     level: int = 0   # a heading's level, 1 to 3; a picture's, attachment's or change line's list level, from 1 (0: none)
     ref: str = ""    # a caption's capture, a task or change line's task, or a file line's, picture's or attachment's document
     did: str = ""    # a change or set line's words after its link: what it did, "Due Mon 30 Nov · Lead Tom Becker"
+    marked: str = ""  # a heading's words as the page keeps them, when a link to a file is among them (release 5.324)
 
 
 # ---- reading and writing lines ----
 def read_line(line: str) -> Line:
     m = HEADING.match(line)
     if m:
-        return Line("heading", m.group(2), len(m.group(1)))
+        text = m.group(2)
+        return Line("heading", markup.heading_words(text), len(m.group(1)), marked=text if markup.has_file_links(text) else "")
     m = CHANGE.match(line)
     if m:
         level = len(m.group(1)) // 2 if m.group(1) else 0  # "- " is level 1
@@ -124,8 +126,9 @@ def lines_of(page: str) -> list[Line]:
     return [read_line(line) for line in page.split("\n")] if page else []
 
 
-def heading_line(text: str, level: int) -> str:
-    return f"{'#' * max(1, min(level, 3))} {text}"
+def heading_line(text: str, level: int, marked: str = "") -> str:
+    """A heading's line from its words, or from its words as the page keeps them (``Line.marked``), links to files in them."""
+    return f"{'#' * max(1, min(level, 3))} {marked or markup.escape_heading_words(text)}"
 
 
 def _link_text(text: str) -> str:
@@ -424,7 +427,7 @@ def write(lines: list[Line]) -> str:
     out = []
     for x in lines:
         if x.kind == "heading":
-            out.append(heading_line(x.text, x.level))
+            out.append(heading_line(x.text, x.level, x.marked))
         elif x.kind == "caption":
             out.append(caption_line(x.text, x.ref))
         elif x.kind == "task":
@@ -519,7 +522,9 @@ def note_markup(content: str | None, formatted: bool, title: str = "", own: str 
     text that's only its title isn't repeated (decision 115). Its headings are the page's headings, at the level they
     were typed (release 5.28, the mods log round 4's decision 132). On ``own``'s page, a # heading naming only that task
     is left out (release 5.32). ``rewrite`` gives a page line for a line of the text by its number, written as it is:
-    a change line, or a made task's words without its operators (release 5.150, ``page_lines``)."""
+    a change line, or a made task's words without its operators (release 5.150, ``page_lines``). A line with a link to a
+    file keeps it (release 5.324): a made task's on the words it was on; a line that would be a change line, which can't
+    hold a link, stays as it was typed."""
     if not content:
         return []
     rewrite = rewrite or {}
@@ -530,7 +535,10 @@ def note_markup(content: str | None, formatted: bool, title: str = "", own: str 
     for i, line in enumerate(shown):
         if own and i < len(raw) and own_heading(raw[i], own):
             continue
-        if i in rewrite:
+        if i in rewrite and markup.has_file_links(line):
+            now = read_line(rewrite[i])
+            kept.append((text_line(markup.relink(now.text, line)), True) if now.kind == "text" else (line, False))
+        elif i in rewrite:
             kept.append((rewrite[i], True))
         elif not _file_line(_plain(line).strip()):
             kept.append((line, False))
@@ -541,9 +549,9 @@ def note_markup(content: str | None, formatted: bool, title: str = "", own: str 
     if title and len(kept) == 1:
         line, done = kept[0]
         words = markup.to_plain(read_line(line).text) if done and read_line(line).kind == "text" else None if done else markup.to_plain(line)
-        if words is not None and re.sub(r"\.\Z", "", words.strip()) == title.strip():
-            return []
-    return [line if done else heading_line(h[1], h[0]) if (h := markup.heading_of(line)) else text_line(markup.text_of(line))
+        if words is not None and re.sub(r"\.\Z", "", words.strip()) == title.strip() and not markup.has_file_links(line):
+            return []  # with a link to a file (release 5.324) it says more than the title
+    return [line if done else markup.heading_kept(line) if markup.heading_of(line) else text_line(markup.text_of(line))
             for line, done in kept]
 
 
@@ -818,11 +826,12 @@ def place_note_where(page: str, note: list[str], day: date) -> tuple[str, list[s
     (``add_block``), which is the page's end unless a later day follows. Returns the page, the headings the note went
     under, in order, for Save's message, and where each of its headings went, for the capture window's sentence."""
     loose: list[str] = []
-    sections: list[tuple[int, str, list[str]]] = []  # each of the note's headings: its level, its words, its lines
+    # Each of the note's headings: its level, its words, its lines, and its words as kept when they link to a file (5.324).
+    sections: list[tuple[int, str, list[str], str]] = []
     for x in note:
         line = read_line(x)
         if line.kind == "heading":
-            sections.append((line.level, line.text, []))
+            sections.append((line.level, line.text, [], line.marked))
         elif sections:
             sections[-1][2].append(x)
         else:
@@ -839,12 +848,14 @@ def place_note_where(page: str, note: list[str], day: date) -> tuple[str, list[s
     if loose:
         out = add_block(out, loose, day, True)
         under.append(day_title(day))
-    for level, words, lines in sections:
+    for level, words, lines, marked in sections:
         lines = trimmed(lines)
         parsed = _parsed(out)
         raw, read, heads = list(parsed.raw), parsed.read, parsed.heads
         last = heads[-1] if heads else None
-        if last is not None and _same_words(read[last].text, words):  # the page's last heading: under it, at the page's end
+        # A heading that links to a file covers what's under it (release 5.324), so its lines never go under one that doesn't.
+        same_files = set(markup.file_links(f"# {marked}")) <= set(markup.file_links(f"# {read[last].marked}")) if last is not None else False
+        if last is not None and _same_words(read[last].text, words) and same_files:  # the page's last heading: under it, at the page's end
             end = len(raw)
             while end > last + 1 and not raw[end - 1].strip():
                 end -= 1
@@ -853,7 +864,7 @@ def place_note_where(page: str, note: list[str], day: date) -> tuple[str, list[s
             landed.append(Landing(read[last].text, "under"))
             continue
         higher = any(_same_words(read[i].text, words) for i in heads)
-        out = "\n".join(_trim_end(raw) + [heading_line(words, level)] + lines)
+        out = "\n".join(_trim_end(raw) + [heading_line(words, level, marked)] + lines)
         under.append(words)
         landed.append(Landing(words, "end", higher))
     return out, list(dict.fromkeys(under)), landed
@@ -997,13 +1008,36 @@ def words(page: str) -> str:
     return "\n".join(out)
 
 
+def _file_words(text: str, name: Callable[[str], str], heading: bool = False) -> str:
+    """Some of a page's markup with each link to a file (release 5.324) as its words, then the file's name and its ID, as
+    "the vendor's plan (file: Rigging plan.docx, D000012)": what an agent reading the page needs, as the document has a card
+    of its own (``file_cards``)."""
+    if not markup.has_file_links(text):
+        return text
+    segments = ([(w, frozenset({markup.LINK + t} if t else ()), None) for w, t in markup.heading_segments(text)] if heading
+                else markup._segments_raw(text))
+    out: list[tuple[str, frozenset[str], str | None]] = []
+    for i, (words, marks, colour) in enumerate(segments):
+        target = markup.link_of(marks)
+        if not markup.is_file(target):
+            out.append((words, marks, colour))
+            continue
+        out.append((words, frozenset(k for k in marks if not k.startswith(markup.LINK)), colour))
+        doc = markup.document_of(target)
+        if doc and (i + 1 == len(segments) or markup.link_of(segments[i + 1][1]) != target):
+            out.append((f" (file: {', '.join(x for x in (markup.escape_inline(name(doc)), doc) if x)})", frozenset(), None))
+    return markup.marks_text(out)
+
+
 def task_md(page: str, capture_link: Callable[[str], str | None], document_link: Callable[[str], str | None] = lambda _: None,
-            task_link: Callable[[str], str | None] = lambda _: None, own: str = "") -> list[str]:
+            task_link: Callable[[str], str | None] = lambda _: None, own: str = "",
+            document_name: Callable[[str], str] = lambda _: "") -> list[str]:
     """The page as Task.md prints it, under "## Notes": headings two levels down, captions as links to the capture's
     capture.md, task lines as links to the task's Task.md (``task_link``), pictures as pictures and attachments as
     links to their files (``document_link``), change lines as their words (a link to the task they changed, unless it's
     ``own``, the page's) and what they did in italics, a set line in italics, and the rest as it's kept (its markup, and a
-    table's rows, read as Markdown)."""
+    table's rows, read as Markdown). A link to a file in the words (release 5.324) is its words, then the file it names:
+    "the vendor's plan [file: Rigging plan.docx, D000012]" (``document_name``)."""
     out = []
     for x in lines_of(page):
         if x.kind in ("change", "set"):  # release 5.150 (decisions 653 and 654)
@@ -1018,7 +1052,7 @@ def task_md(page: str, capture_link: Callable[[str], str | None], document_link:
             out.append(head + DOT.join(w for w in (linked, f"_{did}_" if did else "") if w))
             continue
         if x.kind == "heading":
-            out.append(f"{'#' * (x.level + 2)} {x.text}")
+            out.append(f"{'#' * (x.level + 2)} {_file_words(x.marked, document_name, heading=True) if x.marked else x.text}")
         elif x.kind == "caption":
             target = capture_link(x.ref)
             text = markup.escape_inline(x.text).replace("[", "\\[").replace("]", "\\]")
@@ -1045,9 +1079,10 @@ def task_md(page: str, capture_link: Callable[[str], str | None], document_link:
             else:
                 out.append(f"{indent}- {text}")
         elif x.kind == "row":
-            out.append(x.text)
+            out.append(row_line([_file_words(c, document_name) for c in cells_of(x.text)])
+                       if markup.has_file_links(x.text) else x.text)
         else:
-            out.append(text_line(x.text))
+            out.append(text_line(_file_words(x.text, document_name)))
     while out and not out[-1].strip():
         out.pop()
     # Markdown runs lines of text together; each line of the page is its own paragraph or list item.

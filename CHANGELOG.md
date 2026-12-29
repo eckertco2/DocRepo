@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.324 | 2026-12-28 | Notes linked to files (the design workspace's `docs/mods/email-notes-2026-12-28-plan.md`, decisions 1598 to 1603). Type **`[[`** in the capture window or on a notes page and pick a file: this capture's first, then the task's, the project's, and every file once you type. The link takes the file's description, its words selected, so typing gives it your own. **On a heading it covers everything under it; on a bullet, its sub-bullets**; a thin line in the margin shows how far. Ctrl+click opens the file, Ctrl+K changes the link's words. **Notes about this file** lists them by day and task on the file's page, with the newest on its card and in Find files' preview, and says when one was written on a version since replaced. Your notes in `Task.md` name the file, and its `card.md` holds its notes. No schema change, no new setting or package; one new term, **Notes about this file** |
+
 ## Fourth train of 2026-12-28
 
 Releases 5.321 and 5.322, pushed to GitHub on Monday 2026-12-28, together, at the owner's word ("Yes"), after the third train of that day, from the owner's notes of that day: three fixes, and a count of which features are used. No schema change (38), no new package; one new setting (**Count which features I use**) and two new terms.

@@ -1453,6 +1453,10 @@ class TaskView(QWidget):
                     self.list.choose(i)
         elif scheme == "capture":
             self.open_capture_page(rest)
+        elif scheme in ("noteat", "doc"):  # Notes about this file (release 5.324): their place in the notes, or all of them
+            self.browse.show_browse()
+            self.browse.on_link(url)
+            bring_to_front(self.browse)
         elif scheme == "label":
             self.browse.show_browse()
             self.browse.select("label", rest)

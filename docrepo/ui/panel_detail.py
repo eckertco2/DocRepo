@@ -55,7 +55,7 @@ PAGE_LINKS = ("meetrow", "tab", "scope", "order", "history", "innerprojects", "c
 #: The page's folds a ``fold:`` link turns (``page_commands.on_link``'s).
 FOLDS = ("details", "desc", "closed", "conversations", "decisions", "meetings")
 #: Links that show one of the browse window's pages: it comes forward to show it.
-BROWSE_PAGES = ("capture", "doc", "person", "label", "tagged", "agenda", "show", "settings", "conv", "tplrow")
+BROWSE_PAGES = ("capture", "doc", "person", "label", "tagged", "agenda", "show", "settings", "conv", "tplrow", "noteat")
 
 
 class PanelCards:

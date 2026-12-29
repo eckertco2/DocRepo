@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
-from docrepo import drafts, msg
+from docrepo import drafts, markup, msg
 from docrepo.duplicates import ANSWERS
 from docrepo.layer0 import LinkRules, Part
 from docrepo.save import Attachment, EmailItem, FileRow, email_rows
@@ -111,7 +111,8 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
         if row.email is not None:
             i = len(emails)
             emails.append(row.email)
-            rows.append({"kind": "email", "name": row.name, "email": i, "description": row.description, "src": e.src})
+            rows.append({"kind": "email", "name": row.name, "email": i, "description": row.description, "src": e.src,
+                         **({"link_key": row.link_key} if row.link_key else {})})
             continue
         if row.of is not None:
             i = next((k for k, x in enumerate(emails) if x is row.of), None)
@@ -120,13 +121,16 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
             j = email_parts.get(i, 0)
             email_parts[i] = j + 1
             rows.append({"kind": "part", "part_of_email": i, "n": j, "name": row.name, "keep": row.keep, "description": row.description,
-                         "save_a_copy": row.save_a_copy, "extract": row.extract, "path": row.path, **_answer_of(row)})
+                         "save_a_copy": row.save_a_copy, "extract": row.extract, "path": row.path, **_answer_of(row),
+                         **({"link_key": row.link_key} if row.link_key else {})})
             continue
         record: dict[str, Any] = {"kind": "file", "name": row.name, "path": row.path, "description": row.description,
                                   "save_a_copy": row.save_a_copy, "extract": row.extract, "keep": row.keep, "section": row.section,
                                   "src": e.src, "line": e.line, "stored": None, "part": None, **_answer_of(row)}
         if row.placed:  # a file dropped on the text (release 5.255): its line's key
             record["placed"] = row.placed
+        if row.link_key:  # a file the text links to (release 5.324): its links' key
+            record["link_key"] = row.link_key
         if not row.found:  # a path DocRepo couldn't reach (release 5.214): it comes back as it was, not looked for again
             record["found"] = False
         part = row.part
@@ -236,7 +240,7 @@ def restore_files(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list
             # Settings' link lists sort its links as they are now (release 5.146, decision 640): a link put on Never keep since
             # the draft was kept doesn't come back.
             rows = email_rows(email, LinkRules.of(c.ctx.settings))
-            rows[0].description = str(record.get("description") or "")
+            rows[0].description, rows[0].link_key = str(record.get("description") or ""), _key(record)
             mine = [p for p in parts if p.get("part_of_email") == record.get("email")]
             for j, row in enumerate(rows[1:]):
                 # A link by its address (kept since release 5.146), else by its name, else by its place: the email read again
@@ -247,7 +251,7 @@ def restore_files(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list
                 if p is not None:
                     mine.remove(p)
                     row.keep, row.description = bool(p.get("keep")), str(p.get("description") or "")
-                    row.save_a_copy, row.extract = bool(p.get("save_a_copy")), bool(p.get("extract"))
+                    row.save_a_copy, row.extract, row.link_key = bool(p.get("save_a_copy")), bool(p.get("extract")), _key(p)
                     _answer_back(row, p)
             for row in rows:
                 c._add_file(row, str(record.get("src") or "outlook") if row.email else "email", focus=False)
@@ -270,7 +274,7 @@ def restore_files(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> list
         row = FileRow(str(record.get("name") or ""), record.get("path"), description=str(record.get("description") or ""),
                       save_a_copy=bool(record.get("save_a_copy")), extract=bool(record.get("extract")), part=part,
                       keep=bool(record.get("keep", True)), section=record.get("section"), found=record.get("found") is not False,
-                      placed=str(record.get("placed") or ""))
+                      placed=str(record.get("placed") or ""), link_key=_key(record))
         _answer_back(row, record)
         c._add_file(row, str(record.get("src") or "dropped"), line=record.get("line"), focus=False)
         _fill(c, row)
@@ -293,6 +297,12 @@ def restore_pictures(c: CaptureWindow, draft_id: str, data: dict[str, Any]) -> l
         else:
             found[str(record["name"])] = raw
     return lost + c._put_pictures(found)
+
+
+def _key(record: dict[str, Any]) -> str:
+    """The key the text's links to a file name it by (release 5.324), as the draft kept it; "" for anything else."""
+    key = record.get("link_key")
+    return key if isinstance(key, str) and markup.is_file(markup.held_link(key)) else ""
 
 
 def _answer_of(row: FileRow) -> dict[str, Any]:
