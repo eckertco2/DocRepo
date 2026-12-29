@@ -201,16 +201,24 @@ def test_closed_mid_way_and_opened_again_the_cards_are_as_they_were(w):
     assert ev.card(a9).prompt == "Typed, then closed at once" and ev.card(a9).kind == meeting_runs.DOCUMENT
 
 
-def test_an_email_only_offers_the_owner_and_who_was_there_and_waits_for_one(w):
+def rows(to) -> list[str]:
+    """The people the box lists, by ID, in its order; "" is the line between."""
+    return [to.itemData(i) or "" for i in range(to.count())]
+
+
+def test_an_email_offers_the_owner_and_who_was_there_then_everyone_else_and_waits_for_one(w):
     ev = execute(w)
     a1 = task_of(w, "A1")
     ev.bring(a1)
     settle()
     to = ev.cards[a1].to
-    offered = {to.itemData(i) for i in range(to.count())}
-    assert offered == {"", "P002", "P003", "P005"} and to.currentData() == "P003"
-    to.setCurrentIndex(0)
-    to.activated.emit(0)
+    listed = rows(to)
+    assert listed[0] == "P003" and set(listed[1:3]) == {"P002", "P005"} and listed[3] == "" and to.person() == "P003"  # release 5.321
+    people = Model(w.conn).people
+    rest = [people[p].name for p in listed[4:]]
+    assert set(listed) - {""} == {p for p, x in people.items() if x.status == "active"} and rest == sorted(rest, key=str.casefold)
+    to.lineEdit().clear()
+    to.settle()
     settle()
     assert not ev.draft_button.isEnabled() and "Pick who it goes to" in ev.cards[a1].head.says
     assert "Pick who each email goes to first." in ev.foot_label.text() and ev.cards[a1].to is not None
@@ -218,6 +226,131 @@ def test_an_email_only_offers_the_owner_and_who_was_there_and_waits_for_one(w):
     settle()
     assert ev.cards[a1].to is None and ev.draft_button.text() == "Draft with Copilot (1)" and ev.draft_button.isEnabled()
     assert ev.cards[a1].prompt.toPlainText().startswith("Write up")  # untouched, so it follows the kind
+
+
+def typed(ev, task: str, words: str):
+    """``words`` typed over what the card's To box holds."""
+    to = ev.cards[task].to
+    to.setFocus()
+    to.lineEdit().selectAll()
+    QTest.keyClicks(to.lineEdit(), words)
+    return to
+
+
+def test_anyone_in_people_is_found_by_typing_and_is_who_the_draft_may_go_to(w):
+    ev = execute(w)
+    a1 = task_of(w, "A1")
+    outside = next(p for p in Model(w.conn).active_people() if p.id == "P004")
+    ev.bring(a1)
+    settle()
+    to = typed(ev, a1, outside.name.split()[-1][:4])
+    assert ev.card(a1).to == "P003"  # nothing is picked while it's typed
+    assert outside.name in [to.completer().completionModel().index(i, 0).data() for i in range(to.completer().completionCount())]
+    to.completer().popup().hide()
+    QTest.keyClick(to.lineEdit(), K.Key_Return)
+    settle()
+    assert ev.card(a1).to == "P004" and ev.cards[a1].to.currentText() == outside.name
+    assert ev.cards[a1].prompt.toPlainText().startswith(f"Tell {outside.name.split()[0]} ") and ev.draft_button.isEnabled()
+    ev.draft()
+    settle()
+    text = meeting_email.run_path(w.root, w.meeting, a1).read_text(encoding="utf-8")
+    assert "P004" in tr.quoted(text)["may_go_to"] and "P006" not in tr.quoted(text)["may_go_to"]
+
+
+def test_words_that_say_nobody_pick_nobody_and_a_draft_never_goes_to_someone_not_shown(w):
+    ev = execute(w)
+    a1 = task_of(w, "A1")
+    ev.bring(a1)
+    settle()
+    to = typed(ev, a1, "zzz")
+    QTest.keyClick(to.lineEdit(), K.Key_Return)
+    assert to.currentText() == "zzz" and ev.card(a1).to == "P003"  # the words are left to go on with
+    ev.tick()
+    ev.tick()
+    settle()
+    assert ev.cards[a1].to.currentText() == "zzz"  # nor does the check take them
+    ev.draft()  # as Ctrl+Enter does, with the box still typed in
+    settle()
+    assert ev.card(a1).to == "" and not ev.card(a1).run and ev.cards[a1].to.currentText() == ""
+    assert "Pick who it goes to" in ev.cards[a1].head.says and not ev.draft_button.isEnabled()
+
+
+def test_someone_with_no_address_is_said_on_the_card_before_its_drafted(w):
+    ev = execute(w)
+    a1 = task_of(w, "A1")
+    w.conn.execute("UPDATE people SET email = NULL WHERE id = 'P004'")
+    w.conn.execute("UPDATE people SET email = 'tom@example.com' WHERE id = 'P003'")
+    w.conn.commit()
+    ev.bring(a1)
+    settle()
+    assert "no email address" not in " ".join(texts(ev.cards[a1]))
+    ev.change(a1, to="P004")
+    settle()
+    name = Model(w.conn).person_name("P004")
+    assert f"{name} has no email address in People" in " ".join(texts(ev.cards[a1])) and ev.draft_button.isEnabled()
+    ev.cards[a1].kind.buttons[meeting_runs.DOCUMENT].click()
+    settle()
+    assert "no email address" not in " ".join(texts(ev.cards[a1]))
+
+
+def test_an_empty_people_list_says_so_and_how_to_add_someone(w, monkeypatch):
+    ev = execute(w)
+    a1 = task_of(w, "A1")
+    ev.bring(a1)
+    settle()
+    monkeypatch.setattr(Model, "active_people", lambda self: [])
+    ev.board.offered[a1] = []
+    ev.change(a1, to="")
+    settle()
+    assert meeting_runs.NOBODY in texts(ev.cards[a1]) and "Add person" in meeting_runs.NOBODY
+    assert ev.cards[a1].to.count() == 0 and ev.cards[a1].head.says == "Nobody in People"
+
+
+def test_the_summarys_people_the_attendees_first_then_everyone_and_who_has_no_address(w):
+    ev = execute(w)
+    ev.add_summary()
+    settle()
+    w.conn.execute("UPDATE people SET email = NULL WHERE id = 'P004'")
+    w.conn.commit()
+    ev.refresh()
+    settle()
+    card = ev.cards[SUMMARY]
+    everyone = [o.value for o in card.pick_cc._options("", [])]
+    there = set(ev.board.attending)
+    assert there and set(everyone[:len(there & set(everyone))]) <= there and "P004" in everyone
+    card.pick_cc.edit.setFocus()
+    ev.change(SUMMARY, cc=["P004"])
+    settle()
+    assert f"{Model(w.conn).person_name('P004')} has no email address" in " ".join(texts(card)) or "have no email address" in " ".join(texts(card))
+    assert card.pick_cc.edit.hasFocus() and card.pick_cc.values() == ["P004"]  # drawn again with the keys where they were
+
+
+@pytest.mark.parametrize("name", ["pick_to", "pick_cc"])
+def test_picking_someone_with_no_address_keeps_the_box_you_type_in(w, name):
+    ev = execute(w)
+    ev.add_summary()
+    w.conn.execute("UPDATE people SET email = NULL")
+    w.conn.commit()
+    ev.refresh()
+    ev.change(SUMMARY, to=[], cc=[])
+    settle()
+    card = ev.cards[SUMMARY]
+    body, box = card.body, getattr(card, name)
+    assert card.address_note.isHidden()
+    who = Model(w.conn).person_name("P004")
+    box.edit.setFocus()
+    for words, there in ((who, ["P004"]), (Model(w.conn).person_name("P002"), ["P004", "P002"])):  # and straight on to the next
+        QTest.keyClicks(QApplication.focusWidget(), words)
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Return)
+        settle()
+        assert card.body is body and getattr(card, name) is box and QApplication.focusWidget() is box.edit
+        assert box.values() == there and getattr(ev.standing(SUMMARY).card, name[5:]) == there
+    assert who in card.address_note.text() and not card.address_note.isHidden()
+    assert card.height() == card.height_for(card.width())  # room made for the line
+    QTest.keyClick(box.edit, Qt.Key.Key_Backspace)
+    QTest.keyClick(box.edit, Qt.Key.Key_Backspace)
+    settle()
+    assert box.values() == [] and card.address_note.isHidden() and QApplication.focusWidget() is box.edit
 
 
 def test_the_task_above_only_what_is_ticked_ten_at_a_time_then_searched_with_its_own_command(w):

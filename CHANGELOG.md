@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+Release 5.321, built 2026-12-28 and not pushed yet: three fixes from the owner's notes of that day. No schema change (38), no new setting, package or term.
+
+| Release | Date | What |
+|---|---|---|
+| 5.321 | 2026-12-28 | Three fixes (the design workspace's `docs/mods/email-notes-2026-12-28-plan.md`, decisions 1581, 1582, 1584 and 1585). **An email in the meeting workspace's Execute can go to anyone in People**: Who it goes to lists the task's owner and the meeting's attendees first, then everyone else by name, and typing finds a name. Copilot's draft may go to whoever you picked, the owner or an attendee, and nobody else. Someone with no email address is said on the card before you draft. **A file drags out of DocRepo as File Explorer drags it**, so a program such as Outlook is offered the file itself and never its path as text, and a drag never waits on a network drive that isn't answering. **A glossary with many columns can be read**: each column is as wide as its longest word, no word is broken, and the table scrolls sideways by itself, the tag column first past eight columns. Pick a row, on its page or in the glossary lookup, and it's shown as a list: each column's name, then its value. |
+
 ## Third train of 2026-12-28
 
 Release 5.320, pushed to GitHub on Monday 2026-12-28, alone, at the owner's word ("yes, go ahead and plan, build, and then ship"), after the second train of that day: people suggested from the captured emails. The database moves to schema 38. No new setting or package.

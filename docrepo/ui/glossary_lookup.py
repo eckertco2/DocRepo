@@ -17,7 +17,9 @@ its rows alone, or puts "@" in the box for People. With nothing at all, it says 
 A row matches when every word typed is somewhere in it, in any column, case and accents aside, and a word with a digit in
 it matches a tag however it's written ("p204a" finds P-204A); a person when every word starts a word of theirs. At most 50
 are listed, each on one line, the tag column (or the name) first and in bold, and, when its tag is on the tag list, how many
-places mention it ("in 14 places", counted only for the rows listed).
+places mention it ("in 14 places", counted only for the rows listed). Under the results, the current row is shown column by
+column, each column's name then its value, blanks left out (release 5.321, ``docs/mods/email-notes-2026-12-28-plan.md``, decision
+1585): it follows the arrow keys, and scrolls when long, by the wheel or Page Down and Page Up.
 
 - **Enter** (or a click) copies a row's tag, its first cell when its glossary has no tag column, or a person's name, and
   closes: the keyboard goes back to the window you were in, to paste it there.
@@ -54,6 +56,7 @@ from PySide6.QtWidgets import (
 from docrepo import glossaries, items, lookup, tagged
 from docrepo.glossaries import Found, Glossary
 from docrepo.ui import tokens
+from docrepo.ui.glossary_table import RowDetail
 from docrepo.ui.style import style_sheet
 from docrepo.ui.task_list import OPTION_ROLE, Row, TaskList, Words, can_pick
 
@@ -66,6 +69,10 @@ log = logging.getLogger(__name__)
 #: The popup's list: as wide as its widest row, between these; this many rows in view before it scrolls.
 LIST_MIN_W, LIST_MAX_W, ROWS = 520, 860, 12
 WIDTH = LIST_MIN_W + 8
+#: On a short screen the list shows fewer rows, but this many at least.
+LEAST_ROWS = 5
+#: What a person's values are called under the results (release 5.321, decision 1585), as ``lookup.person_cells`` gives them.
+PERSON_COLUMNS = ("Name", "Email", "Role", "Group")
 #: The line under the box (decision 1059): what the keys do over rows of everything, after "@", in one glossary picked from
 #: the list (and in one with no tag column, where Enter copies a row's first cell and there's no tag's page), and in one
 #: glossary named first, where Backspace is the box's own.
@@ -269,6 +276,11 @@ class GlossaryPopup(QFrame):
         self.list.picked.connect(self._picked)
         self.list.refitted.connect(self._place)
         layout.addWidget(self.list)
+        #: The current row, column by column (release 5.321, decision 1585), and the height it holds while the rows are the same.
+        self.detail = RowDetail(tokens.SIZE["gr_lookup"], selectable=False)
+        layout.addWidget(self.detail)
+        self._held, self._filling = 0, False
+        self.list.currentItemChanged.connect(lambda *_: self._show_detail())
 
     # ---- opening ----
     def popup(self, at: QPoint) -> None:
@@ -277,11 +289,39 @@ class GlossaryPopup(QFrame):
         self._hits = None  # counted again for each opening, as the tag list may have changed
         self._people_index = None  # and the people
         self._read_glossaries()
+        self._fit_rows(at)
         self.back_to_list()
         self.show()
         self._place()
         self.raise_()
         self.search.setFocus()
+
+    def _fit_rows(self, at: QPoint) -> None:
+        """Fewer rows before the list scrolls on a short screen, so the current row's values have their room under them."""
+        area = (QGuiApplication.screenAt(at) or QGuiApplication.primaryScreen()).availableGeometry()
+        row = self.list.delegate.row_height()
+        chrome = self.title.sizeHint().height() + self.search.sizeHint().height() + self.note.sizeHint().height() + 2 * row
+        self.list.max_rows = max(LEAST_ROWS, min(ROWS, (area.height() - chrome - tokens.SIZE["gr_lookup"]) // row))
+
+    def _show_detail(self) -> None:
+        """The current row's columns and values under the results (decision 1585), a person's the same way; nothing over the
+        list of people and glossaries. While the rows are the same it only grows, so arrowing down them doesn't jump."""
+        if self._filling:
+            return
+        ref = "" if self.choosing() else getattr(self.list.current(), "ref", None) or ""
+        f, g, p = self.found.get(ref), self.where.get(ref), self.people.get(ref)
+        if f is not None and g is not None:
+            pairs = glossaries.row_pairs(g, f.cells)
+        elif p is not None:
+            pairs = [(n, v) for n, v in zip(PERSON_COLUMNS, lookup.person_cells(p), strict=True) if v]
+        else:
+            pairs = []
+        was = self.detail.height() if not self.detail.isHidden() else 0
+        self.detail.show_pairs(pairs)
+        if pairs:
+            self._held = self.detail.fit(self.list.width(), self._held)
+        if was != (self.detail.height() if pairs else 0):
+            self._place()
 
     def _place(self) -> None:
         if not self.isVisible():
@@ -360,6 +400,14 @@ class GlossaryPopup(QFrame):
         """What the box holds, listed: in one glossary picked from the list, its rows; else, with something typed (if only
         "@"), what ``lookup.find`` finds (people and the glossaries searched by default, people alone, or one glossary named
         first); else People and the glossaries. On every key: the budgets allow it (decisions 932 and 1060)."""
+        self._filling = True
+        try:
+            self._refill()
+        finally:
+            self._filling, self._held = False, 0
+        self._show_detail()
+
+    def _refill(self) -> None:
         typed = self.search.text().strip()
         if self.glossary is not None:
             self._list_rows(self.glossary, typed)
@@ -545,6 +593,10 @@ class GlossaryPopup(QFrame):
                         self.list.setCurrentRow(last)  # into the list from its end
                     return True
                 return self.list.handle_key(key)
+            if key in (Qt.Key.Key_PageDown, Qt.Key.Key_PageUp) and self.detail.pairs:  # the box has no use for them
+                bar = self.detail.verticalScrollBar()
+                bar.setValue(bar.value() + (bar.pageStep() if key == Qt.Key.Key_PageDown else -bar.pageStep()))
+                return True
             if key == Qt.Key.Key_Menu or (shift and key == Qt.Key.Key_F10):  # the box's own menu never opens from here
                 o = None if self.choosing() else self.list.current()
                 if o is not None and self.has_menu(o):

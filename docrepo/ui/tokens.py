@@ -142,6 +142,18 @@ SIZE = {
     "mw_new": 120,
     # release 5.315: the place in Execute to drop another task, at its least
     "mw_drop": 76,
+    # release 5.321 (the design workspace's email-notes-2026-12-28-plan.md, decisions 1584 and 1585): a glossary's table, a
+    # column's width past which even one long word is broken, the width a column of sentences takes before it wraps, the air
+    # beside and over a cell's words, and the table's least height; a row's names and values, the names' widest column, and the
+    # most it stands on the page and in the lookup before it scrolls
+    "gt_word_max": 320,
+    "gt_column": 240,
+    "gt_pad": 8,
+    "gt_air": 6,
+    "gt_least": 120,
+    "gr_names": 200,
+    "gr_page": 260,
+    "gr_lookup": 200,
 }
 
 
@@ -480,6 +492,8 @@ QListWidget#refPopup, QListWidget#headingList, QListWidget#suggestions { backgro
 QListWidget#refPopup::item:selected, QListWidget#headingList::item:selected, QListWidget#suggestions::item:selected { background: $hover; color: $text; }
 QFrame#taskPicker { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_xl}px; }
 QFrame#eventAsk { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }  /* release 5.231 */
+/* A glossary's row, column by column (release 5.321): a line over it, no box and no padding, so its height is its words'. */
+QTextBrowser#glossaryRow, QTextBrowser#glossaryRow:focus { background: $content; border: none; border-top: 1px solid $stroke; border-radius: 0; padding: 0; }
 QListWidget#taskPickerList { background: $content; border: none; padding: 0; }
 QListWidget#taskPickerList::item:selected { background: $hover; color: $text; }
 QFrame#divider { color: $stroke; }

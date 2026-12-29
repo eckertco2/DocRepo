@@ -12,6 +12,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import glossaries  # noqa: E402
@@ -95,7 +97,7 @@ def test_import_keeps_every_column_and_writes_its_page(browse, ctx, tmp_path):
     g = glossaries.all_glossaries(ctx.conn)[0]
     assert g.columns == ("Line", "Tag No.", "Description", "Service", "Area") and g.rows == 3
     assert browse.sel == ("glossary", str(g.id))
-    html = browse.page.toPlainText()
+    html = browse.glossary_page.text()
     assert "Equipment" in html and "Reactor feed pump A" in html and "Knock-out drum" in html
     page = ctx.data_root.joinpath(*GLOSSARY_DIR, "Equipment.md").read_text(encoding="utf-8")
     assert "| Line 2 | P-204A | Reactor feed pump A | Feed | North |" in page
@@ -108,10 +110,102 @@ def test_find_in_rows_narrows_the_picked_glossary(browse, tmp_path):
     import_through_the_form(browse, path)
     glossary_list.import_new(browse)
     glossary_list.set_find(browse, "pump b")
-    text = browse.page.toPlainText()
+    text = browse.glossary_page.text()
     assert "Reactor feed pump B" in text and "Reactor feed pump A" not in text and "1 row with" in text
     glossary_list.set_find(browse, "")
-    assert "Reactor feed pump A" in browse.page.toPlainText()
+    assert "Reactor feed pump A" in browse.glossary_page.text()
+
+
+# ---- read at any number of columns, and a row column by column (release 5.321, decisions 1584 and 1585) ----
+WIDE_COLUMNS = ["Line", "Service", "Tag No.", "Description", "Manufacturer", "Model", "Discharge pressure (kPag)", "Area", "Criticality",
+                "Lubricant", "Spares held", "Remarks"]
+WIDE_ROWS = [["Line 2", "Feed", f"P-{200 + n}A", "Reactor feed pump, horizontal, driven by a made-up motor", "Examplecorp", f"EX-{n}", "1250",
+              "North", "High", "", "Mechanical seal; coupling insert", "Overhauled in the spring turnaround\nBearing changed"] for n in range(40)]
+
+
+@pytest.fixture
+def wide(browse, ctx):
+    gid = glossaries.create(ctx.conn, "Pumps", WIDE_COLUMNS, 2, WIDE_ROWS, "Pumps.xlsx", NOW)
+    browse.resize(1100, 800)
+    browse.view, browse.sel = "glossaries", ("glossary", str(gid))
+    browse.render_all()
+    QApplication.processEvents()
+    browse.glossary_page.table.fit()
+    return browse.glossary_page
+
+
+def test_twelve_columns_each_as_wide_as_its_longest_word_and_no_word_broken(wide):
+    t = wide.table
+    assert t.horizontalScrollBar().maximum() > 0  # the table scrolls sideways, inside the page
+    assert wide.facts.horizontalScrollBar().maximum() == 0
+    for column in range(t.rows.columnCount()):
+        name = t.rows.headerData(column, Qt.Orientation.Horizontal)
+        assert " ".join(t.head_lines(column)).split() == name.split()
+        words, _font = t.words_for(column)
+        for word in {x for r in range(3) for x in t.rows.cell(r, column).split()}:
+            assert words.width(word) <= t.columnWidth(column) - 2 * t.pad
+        for r in range(3):
+            assert " ".join(t.lines(r, column)).split() == t.rows.cell(r, column).split()
+    head = t.horizontalHeader()
+    assert head.height() >= max(len(t.head_lines(c)) for c in range(12)) * t.head_words.step  # every heading whole
+    for r in range(3):
+        assert t.rowHeight(r) >= max(len(t.lines(r, c)) for c in range(12)) * t.body_words.step
+
+
+def test_past_eight_columns_the_tag_comes_first_and_the_facts_stay(wide):
+    t = wide.table
+    assert t.rows.headerData(0, Qt.Orientation.Horizontal) == "Tag No." and t.rows.cell(0, 0) == "P-200A"
+    assert t.verticalScrollBar().value() == 0 and t.horizontalScrollBar().value() == 0
+    at = wide.facts.mapToGlobal(QPoint(0, 0))
+    t.horizontalScrollBar().setValue(t.horizontalScrollBar().maximum())
+    t.verticalScrollBar().setValue(t.verticalScrollBar().maximum())
+    assert wide.facts.mapToGlobal(QPoint(0, 0)) == at and wide.facts.isVisible()
+
+
+def test_eight_columns_or_fewer_keep_the_sheets_order_and_fill_the_page(browse, ctx, tmp_path):
+    path = tmp_path / "Equipment.csv"
+    path.write_text(SHEET, encoding="utf-8")
+    import_through_the_form(browse, path)
+    glossary_list.import_new(browse)
+    t = browse.glossary_page.table
+    assert [t.rows.headerData(c, Qt.Orientation.Horizontal) for c in range(5)] == ["Line", "Tag No.", "Description", "Service", "Area"]
+
+
+def test_a_row_picked_says_what_its_values_are(wide, browse):
+    assert not wide.detail.isVisible() and wide.hint.isVisible()
+    wide.table.pick(1)
+    QApplication.processEvents()
+    pairs = dict(wide.detail.pairs)
+    assert pairs["Tag No."] == "P-201A" and pairs["Discharge pressure (kPag)"] == "1250" and "Lubricant" not in pairs  # blank
+    assert [n for n, _v in wide.detail.pairs] == [c for c in WIDE_COLUMNS if c != "Lubricant"]  # the sheet's order
+    assert "Overhauled in the spring turnaround\nBearing changed" in wide.detail.toPlainText()
+    assert wide.detail.isVisible() and not wide.hint.isVisible() and wide.table.height() >= wide.table.minimumHeight()
+    QTest.keyClick(wide.table, Qt.Key.Key_Down)
+    assert dict(wide.detail.pairs)["Tag No."] == "P-202A"
+    browse.render_detail(keep_scroll=True)  # drawn again as anything is saved: the row stays picked
+    assert wide.table.picked() == 2 and dict(wide.detail.pairs)["Tag No."] == "P-202A"
+    glossary_list.set_find(browse, "p-205a")
+    assert wide.table.rows.rowCount() == 1 and wide.table.picked() == -1 and not wide.detail.pairs
+
+
+def test_a_sheets_words_are_only_words(browse, ctx):
+    gid = glossaries.create(ctx.conn, "Odd", ["Tag", "<b>Note</b>"], 0, [["P-1", "<img src=x> & <i>made up</i>"]], "Odd.csv", NOW)
+    browse.view, browse.sel = "glossaries", ("glossary", str(gid))
+    browse.render_all()
+    p = browse.glossary_page
+    p.table.pick(0)
+    assert "<img src=x> & <i>made up</i>" in p.detail.toPlainText() and "<b>Note</b>" in p.detail.toPlainText()
+
+
+def test_the_facts_of_a_sheet_of_many_columns_leave_the_table_its_room(browse, ctx):
+    columns = [f"A fairly long column name {n}" for n in range(60)]
+    gid = glossaries.create(ctx.conn, "Everything", columns, 0, [[f"P-{n}", *["x"] * 59] for n in range(5)], "Everything.csv", NOW)
+    browse.resize(1000, 700)
+    browse.view, browse.sel = "glossaries", ("glossary", str(gid))
+    browse.render_all()
+    QApplication.processEvents()
+    p = browse.glossary_page
+    assert p.facts.height() <= p.height() * 0.46 and p.table.height() >= p.table.minimumHeight()
 
 
 def test_add_these_to_the_tag_list_too(browse, ctx, tmp_path):
@@ -187,13 +281,13 @@ def test_the_lookup_column_and_the_page_s_switch(browse, ctx, tmp_path):
     gid = glossaries.all_glossaries(ctx.conn)[0].id
     assert browse.tree.headerItem().text(3) == "Lookup"
     assert lookup_cell(browse, gid) == "By default" and ctx.settings.glossary_named_only == []
-    assert "Searched by default" in browse.page.toPlainText()
+    assert "Searched by default" in browse.glossary_page.text()
     assert "Search it only when named" in bar_labels(browse) and "Search it by default" not in bar_labels(browse)
     glossary_list.set_by_default(browse, gid, False)
     assert ctx.settings.glossary_named_only == [str(gid)]
     assert Settings.load(ctx.data_root).glossary_named_only == [str(gid)]  # kept in settings.json
     assert "Only when named" in lookup_cell(browse, gid)
-    assert "Only when named: the lookup searches it when you type “Equipment:” first" in browse.page.toPlainText()
+    assert "Only when named: the lookup searches it when you type “Equipment:” first" in browse.glossary_page.text()
     assert "Search it by default" in bar_labels(browse) and "Search it only when named" not in bar_labels(browse)
     glossary_list.set_by_default(browse, gid, True)
     assert ctx.settings.glossary_named_only == [] and lookup_cell(browse, gid) == "By default"

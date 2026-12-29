@@ -2,7 +2,7 @@
 browse tool's forms' base, ``FormDialog``."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol
@@ -673,14 +673,16 @@ def people_filter(model: Model) -> tuple[list[tuple[str, str]], list[tuple[str, 
     return [(p.name, p.id) for p in model.active_people()], [(f"Group: {g}", model.group_people(g)) for g in model.groups()]
 
 
-def people_options(model: Model, me: str | None, text: str, picked: list[str]) -> list[Option]:
-    """The people a people picker suggests for what's typed: active ones not picked yet, by name or alias."""
+def people_options(model: Model, me: str | None, text: str, picked: list[str], first: Sequence[str] = ()) -> list[Option]:
+    """The people a people picker suggests for what's typed: active ones not picked yet, by name or alias; those in ``first``
+    (a meeting's attendees, release 5.321) ahead of the rest."""
     q = text.strip().lower()
     out = []
     for p in model.active_people():
         names = [p.name, *p.aliases]
         if p.id not in picked and (not q or any(q in n.lower() for n in names)):
             out.append(Option(p.id, p.name + (" (me)" if p.id == me else ""), ", ".join(p.aliases)))
+    out.sort(key=lambda o: o.value not in first)
     return out[:7]
 
 

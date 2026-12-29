@@ -1035,7 +1035,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             html = pages.tagged_page(item)
         elif kind == glossary_list.KIND:  # release 5.171: a glossary and its rows (the glossaries plan's decision 804)
             glossary_list.actions(self, item)
-            html = glossary_list.page(self, item)
+            glossary_list.page(self, item)  # a page of its own since release 5.321: its facts, and a table that scrolls by itself
+            return
         elif kind == conversation_page.KIND:  # release 5.122: an email conversation (the email section plan's decision 459)
             conversation_page.actions(self, item)
             html = conversation_page.page(self, item)
