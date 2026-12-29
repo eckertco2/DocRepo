@@ -163,6 +163,11 @@ class Line:
     #: A ring round the icon (release 5.275, the design workspace's docs/mods/file-navigation-plan.md, decision 1323): a link
     #: to a file the work window's Files lists among the files, which DocRepo doesn't hold. ``icon_tip`` says so.
     ring: bool = False
+    #: In a two-line row, a chip the first line has no room for starts the second line in words, rather than going (release
+    #: 5.330): a meeting's state, which is what its row is for.
+    chips_fall: bool = False
+    #: In a two-line row, its day, which starts the second line while the column after the title is hidden (release 5.330).
+    day: str = ""
 
     @property
     def icon_offset(self) -> int:
@@ -488,7 +493,7 @@ class HtmlDelegate(QStyledItemDelegate):
         font, _small, chip_font = self._fonts(opt)
         fm, chip_fm = QFontMetrics(font), QFontMetrics(chip_font)
         two = line.second is not None and rect.height() >= TWO_LINE_ROW
-        first = QRect(rect.left(), rect.top() + 5, rect.width(), fm.height() + 4) if two and line.second else QRect(rect)
+        first = QRect(rect.left(), rect.top() + 5, rect.width(), fm.height() + 4) if two and (line.second or line.chips_fall or line.day) else QRect(rect)
         x = rect.left() + 2
         ticks = None
         if line.depth >= 0:
@@ -555,12 +560,19 @@ class HtmlDelegate(QStyledItemDelegate):
                 painter.drawText(box, Qt.AlignmentFlag.AlignVCenter, text)
         if marks_right is not None:
             paint_marks(painter, marks_right, mid, line.marks, scale)
-        if two and line.second:
+        words = self.second_words(line, {text for part, text, _box in parts if part.startswith("chip:")}) if two else ""
+        if two and words:
             left = rect.left() + 2 + line.icon_offset + (ROW_ICON + ROW_ICON_GAP if line.icon else 0)
             second = QRect(left, first.bottom() - 1, rect.right() - left, small_fm.height() + 4)
             painter.setFont(small)
             painter.setPen(quiet)
-            painter.drawText(second, Qt.AlignmentFlag.AlignVCenter, small_fm.elidedText(" ".join(line.second.split()), Qt.TextElideMode.ElideRight, second.width()))
+            painter.drawText(second, Qt.AlignmentFlag.AlignVCenter, small_fm.elidedText(" ".join(words.split()), Qt.TextElideMode.ElideRight, second.width()))
+
+    def second_words(self, line: Line, chips_drawn: set[str]) -> str:
+        """A two-line row's second line: its day while the day's column is hidden, a chip that didn't fit, then its own words."""
+        day = line.day if self.view.isColumnHidden(1) else ""
+        fell = [text for text, _kind in line.chips if text not in chips_drawn] if line.chips_fall else []
+        return " · ".join(x for x in (day, *fell, line.second) if x)
 
     def line_tip(self, line: Line, option: QStyleOptionViewItem, index: QModelIndex, pos: QPoint) -> str | None:
         """What the part of a ``Line`` under ``pos`` says: a tile's depth ticks, flag, two-parents mark or a mark; None
@@ -941,8 +953,9 @@ class RowTree(QTreeWidget):
             return
         super().keyPressEvent(event)
 
-    def set_columns(self, labels: list[str], widths: list[int] | None = None) -> None:
-        """The columns: the first stretches, the others keep their widths."""
+    def set_columns(self, labels: list[str], widths: list[int] | None = None, title: int = MIN_TITLE) -> None:
+        """The columns: the first stretches, never under ``title``, the others keep their widths."""
+        self._title_least = title
         self.setColumnCount(len(labels))
         self.setHeaderLabels(labels)
         header = self.header()
@@ -962,7 +975,7 @@ class RowTree(QTreeWidget):
         if not self._widths:
             return
         shown = list(range(1, len(self._widths)))
-        while shown and self.viewport().width() - sum(self._widths[i] for i in shown) < MIN_TITLE:
+        while shown and self.viewport().width() - sum(self._widths[i] for i in shown) < self._title_least:
             shown.pop(0)
         for i in range(1, len(self._widths)):
             if self.isColumnHidden(i) == (i in shown):
@@ -1009,12 +1022,15 @@ class RowTree(QTreeWidget):
         widths = list(self._widths)
         option = QStyleOptionViewItem()
         option.font = self.font()
+        known: dict[str, int] = {}  # many rows say the same day: each is laid out once
         last = self.columnCount() - 1  # the last column's words stop inside the row's ground (release 5.183)
         for item in self.items():
             for i in range(1, self.columnCount()):
                 html = item.data(i, HTML_ROLE)
                 if html and not item.isFirstColumnSpanned():
-                    need = self._cell_width(html, option) + self.cell_pad + 12
+                    if html not in known:
+                        known[html] = self._cell_width(html, option)
+                    need = known[html] + self.cell_pad + 12
                     end = ROW_INSET + ROW_END if i == last else 0
                     widths[i] = max(widths[i], min(MAX_CELL, need) + end)
         if widths != self._widths:

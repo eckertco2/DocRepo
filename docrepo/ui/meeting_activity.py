@@ -1,8 +1,12 @@
 """Activity's Meetings (release 5.312; the design workspace's ``docs/mods/meeting-workspace-build-plan.md``, decisions 1502 to
-1504): its lines while Meetings is ticked in What, the Processing filter beside it, how a meeting's row is drawn, and its
-right-click menu. Where each meeting stands is ``meeting_state``'s. Functions of the browse window, its tree and the model."""
+1504): its lines while Meetings is ticked in What, What's row of chips (release 5.330, decision 1620) and the Processing
+filter, how a meeting's row is drawn, and its right-click menu. The Meetings view (``lists/meetings.py``) draws with these
+too, and has Processing as chips (decision 1621).
+Where each meeting stands is ``meeting_state``'s. Functions of the browse window, its tree and the model."""
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -11,7 +15,8 @@ from PySide6.QtWidgets import QTreeWidgetItem
 from docrepo import activity, meeting_state
 from docrepo.detail import PREPARE
 from docrepo.model import Model
-from docrepo.ui.tree_view import Line
+from docrepo.ui.pick_chips import PickChips
+from docrepo.ui.tree_view import OPENS_ROLE, Line
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -42,8 +47,18 @@ def picked(act: dict) -> tuple[str, ...]:
     return tuple(act["processing"]) if ticked(act) else ()
 
 
+def processing_chips(w: BrowseWindow, picked: list[str], found: Counter, chosen: Callable[[list], None]) -> None:
+    """Processing's row of chips, each state with its count (decision 1621)."""
+    row = PickChips("Processing", meeting_state.STATES, picked, found, {meeting_state.READY: "What's left to do"})
+    row.chosen.connect(chosen)
+    w.head.add_chip_row(row)
+
+
 def controls(w: BrowseWindow) -> None:
-    """The Processing filter, beside What once Meetings is ticked."""
+    """What's row of chips, and the Processing filter, a menu in the Filter panel, once Meetings is ticked."""
+    what = PickChips("What", activity.KINDS, w.act["kinds"])
+    what.chosen.connect(lambda values: set_kinds(w, values))
+    w.head.add_chip_row(what)
     if ticked(w.act):
         w._check_menu("Processing", "any", [(words, key) for key, words in meeting_state.STATES], w.act["processing"], [],
                       lambda values: w._set_act("processing", values), TIP)
@@ -62,15 +77,20 @@ def alone(lines: list[activity.Line]) -> bool:
     return len(lines) == 1 and bool(lines[0].state)
 
 
-def row_line(line: activity.Line, chip: str, where: str, facts: list[str], icon: str) -> Line:
-    """A meeting's row: its title with its state as a chip, then what it waits on and what it made. The state is its first
-    fact (Copy as Markdown's), so it isn't said twice."""
-    return Line(line.text, icon=icon, icon_tip=chip, chips=((meeting_state.WORDS[line.state], CHIPS[line.state]),),
+def row_line(line: activity.Line, chip: str, where: str, facts: list[str], icon: str, day: str = "") -> Line:
+    """A meeting's row: its title with its state as a chip (the second line's first words where there's no room), then what it
+    waits on and what it made. The state is its first fact (Copy as Markdown's), so it isn't said twice. ``day`` starts the
+    second line where When is hidden, unless the title has the date."""
+    return Line(line.text, icon=icon, icon_tip=chip, chips=((meeting_state.WORDS[line.state], CHIPS[line.state]),), chips_fall=True,
+                day="" if line.day.isoformat() in line.text else day,
                 second=" · ".join(x for x in (chip, where, *facts[1:]) if x))
 
 
 def menu(w: BrowseWindow, row: QTreeWidgetItem, line: activity.Line) -> None:
-    """Process with Copilot… on a meeting's row, as its page's menu has it."""
+    """Process with Copilot… on a meeting's row, as its page's menu has it; and what its double-click or Enter opens, the
+    meeting as a task's row anywhere opens (release 5.330)."""
     from docrepo.ui import meeting_prepare  # it brings the guide's modules with it
+    from docrepo.ui import workspace as workspace_ui
 
+    row.setData(0, OPENS_ROLE, lambda: workspace_ui.open_row(w, line.about))
     w.tree.set_menu_lines(row, [(PREPARE, lambda: meeting_prepare.prepare(w, line.about), MENU_TIP)])

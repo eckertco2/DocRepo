@@ -58,6 +58,9 @@ REVIEW_NOTE = ("The weekly review, a step at a time: Unfiled, what's overdue or 
 ACTIVITY_NOTE = ("What happened, under the tasks it happened to: captures, changes, document versions and agenda items. For meeting "
                  "prep, Select, tick tasks or lines, then Add to agenda: a ticked line goes on as its task, with the line as the "
                  "item's note. No grouping lists everything newest first; What's Captures keeps only what captures made.")
+MEETINGS_NOTE = ("The meetings held, newest first, each with where its processing with Copilot stands: Ready to process has a "
+                 "transcript and is waiting for you. A click shows a meeting's page, a double-click opens it. The ones still to come "
+                 "are in Agendas.")
 PRIORITIES_NOTE = ("Open tasks by priority. Drag a card to another column or within its own, or use the keys: 1 to 4 put the selected "
                    "card in a bucket and 0 takes it out, Alt+Up and Alt+Down move it within its bucket, the arrow keys move between "
                    "cards, and Enter opens the task. A move to another column goes into the task's history. Urgent stays a flag "
@@ -80,6 +83,7 @@ VIEWS: tuple[ViewDef, ...] = (
     *(ViewDef(x.id, x.label, "Lists", LIST_NOTES[x.id]) for x in VIEW_LISTS),
     ViewDef("agenda", "Agendas", "Plan"),
     ViewDef("activity", "Activity", "Plan", ACTIVITY_NOTE),  # mods log round 2, M0032 (release 5.23): docrepo/activity.py
+    ViewDef("meetings", "Meetings", "Plan", MEETINGS_NOTE),  # release 5.330, decision 1619: docrepo/ui/lists/meetings.py
     ViewDef("priorities", "Priorities", "Plan", PRIORITIES_NOTE),  # M0029, M0030 (release 5.23): docrepo/priorities.py
     ViewDef("timeline", "Timeline", "Plan"),  # mods log round 1, M0019: docrepo/timeline.py
     ViewDef("capacity", "Capacity", "Plan"),
@@ -100,7 +104,7 @@ LIST_IDS = {x.id: x for x in VIEW_LISTS}
 #: look's sidebar counts only these (the visual overhaul's stage O10, decision 81).
 ASKS = frozenset({"today", "unfiled", *LIST_IDS})
 #: Views that show tasks, so opening a task from them stays in them.
-TASK_VIEWS = ("today", "review", "tasks", *LIST_IDS, "agenda", "activity", "search")
+TASK_VIEWS = ("today", "review", "tasks", *LIST_IDS, "agenda", "activity", "meetings", "search")
 
 
 def view_counts(m: Model, today: date, me: str | None) -> dict[str, int]:

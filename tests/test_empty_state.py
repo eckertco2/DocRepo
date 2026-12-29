@@ -21,7 +21,7 @@ from docrepo.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 #: Every list view drawn in the browse tool's list (Priorities, the Timeline and Settings draw their own).
-LIST_VIEWS = ("today", "unfiled", "tasks", "due", "reminders", "waiting", "mine", "unplanned", "agenda", "activity", "people",
+LIST_VIEWS = ("today", "unfiled", "tasks", "due", "reminders", "waiting", "mine", "unplanned", "agenda", "activity", "meetings", "people",
               "labels", "tagged", "glossaries", "templates", "docs", "discarded")
 
 

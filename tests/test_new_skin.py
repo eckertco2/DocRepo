@@ -61,7 +61,7 @@ def test_both_templates_take_every_scale_by_name_and_end_with_the_lanes_sections
     lane = tokens._QSS.template.replace("/* ---- end lane B ---- */", "QFrame#x { border-radius: ${radius_s}px; font-size: ${label}pt; }\n/* ---- end lane B ---- */")
     from string import Template
     out = Template(lane).substitute(tokens.active(), **tokens._SIZES, arrow="", tick="", marker="", branch_closed="", branch_open="",
-                                    chev_left="", chev_right="")
+                                    chev_left="", chev_right="", arrow_white="")
     assert f"QFrame#x {{ border-radius: {tokens.RADIUS_S}px; font-size: {tokens.LABEL}pt; }}" in out
 
 

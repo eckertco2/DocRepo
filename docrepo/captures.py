@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from docrepo import items, markup
@@ -276,12 +276,13 @@ def held_files(data_root: Path, model: Model, capture: Capture) -> dict[str, Pat
     return out
 
 
-def file_of(data_root: Path, model: Model, document_id: str, skip: Iterable[tuple[str, str]] = ()) -> Path | None:
+def file_of(data_root: Path, model: Model, document_id: str, skip: Iterable[tuple[str, str]] = (),
+            exists: Callable[[Path], bool] = Path.exists) -> Path | None:
     """Where a document's file is (release 5.145, decision 631): its saved file in a task's Files folder, once it has one,
     as that file is the document from then on; else the one an unfiled capture saved in its own folder; else, for a
     linked file, where it is; else an email attachment in its capture's ``attachments`` folder. ``skip`` leaves out saved
     files by (task, name), such as the ones filing is about to make. A link has no file, so None: DocRepo never hands
-    one to File Explorer, which would open it in the browser."""
+    one to File Explorer, which would open it in the browser. ``exists`` answers for a file an unfiled capture may hold."""
     d = model.documents[document_id]
     if is_link(d.original):
         return None
@@ -292,7 +293,7 @@ def file_of(data_root: Path, model: Model, document_id: str, skip: Iterable[tupl
     if d.original and not keeps_no_text(d.original):
         for c in model.saving_captures(document_id):
             held = held_files(data_root, model, c).get(document_id)
-            if held is not None and held.exists():
+            if held is not None and exists(held):
                 return held
     if d.original:
         return Path(d.original)

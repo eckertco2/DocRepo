@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Not yet pushed
+
+| Release | Date | What |
+|---|---|---|
+| 5.330 | 2026-12-29 | Finding meetings and pictures (the design workspace's `docs/mods/email-notes-2026-12-29-plan.md`, decisions 1619 to 1623). **Meetings is a view of its own**, under Activity in the sidebar and in the command palette: the last 30 days' meetings, newest first, each with where its processing with Copilot stands, a **Process…** button on one that's ready, and chips for each state with their counts. Show, under Filter, goes further back. **Activity's What is a row of chips**: a click shows one kind alone, Ctrl+click adds or takes one. **Pictures beside the files:** on a work window's Files page, **Preview** (V) shows the picture picked, fitted, with its size in pixels; drag it wider, and Up and Down go from file to file, and one changed on disk is read again when you come back to the window. One over 60 MB isn't read, and a slow or missing drive never holds the window. No schema change, no new setting or package; two new terms, **Meetings view** and **Picture preview**. |
+
 ## Train of 2026-12-29
 
 Releases 5.323, 5.324 and 5.325, pushed to GitHub on Tuesday 2026-12-29, together, at the owner's word ("commit, merge to main and push 5.323, 5.324 and 5.325 to GitHub, with Enter sending Copilot's drafts too"), from the owner's notes of 2026-12-28: windows told apart, notes linked to files, and Enter in Log progress sending the draft in front. No schema change (38), no new setting or package; one new term. The hard rules' Outlook words change with 5.325 (decision 1583).

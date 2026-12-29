@@ -215,6 +215,8 @@ WORK_WINDOW_KEYS = (
     ("Ctrl+Enter (Files)", "Shows the file in File Explorer"),
     ("Ctrl+Shift+C (Files)", "Copies its path, or a link's address"),
     ("P (Files)", "Pins it on the task picked, or unpins it: pinned files come first in Files and in At hand"),
+    ("V (Files)", "Shows or hides the picture beside the files: the file picked, when it's a picture"),
+    ("Up, Down (the picture)", "The next picture, past any other file. Enter opens it; Esc goes back to the files"),
     ("Space (Files)", "Its card, at once; Space again takes it away"),
     ("Right and Left (Files)", "Shows a file's older versions under it, and folds them again; on a group's head, opens or folds it"),
     # Release 5.277 (the design workspace's docs/mods/file-navigation-plan.md, release C, decision 1332): the Emails page's tree.

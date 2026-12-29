@@ -33,7 +33,7 @@ NESTING_VIEWS = ("today", *LIST_IDS, "agenda", "activity", "docs", "labels", "te
 #: second line.
 ROW_DENSITY = {"tasks": (tokens.TREE_ROW, False), **{v: (tokens.TREE_ROW, False) for v in LIST_IDS}, "labels": (tokens.TREE_ROW, False),
                "templates": (tokens.TREE_ROW, False), "docs": (tokens.TREE_ROW, True), "agenda": (tokens.LIST_ROW, True),
-               "activity": (tokens.LIST_ROW, True), "search": (tokens.LIST_ROW, True)}
+               "activity": (tokens.LIST_ROW, True), "meetings": (tokens.LIST_ROW, True), "search": (tokens.LIST_ROW, True)}
 #: The views with column heads (release 5.183, the redesign's decision 856): the real tables only. Every other list's
 #: columns say what they hold (decision L6).
 HEADINGS = ("people", "tagged", "glossaries")

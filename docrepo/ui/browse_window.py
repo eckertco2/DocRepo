@@ -54,6 +54,7 @@ from docrepo.ui.browse_cards import BrowseCards
 from docrepo.ui.dialogs import LabelDialog, PersonDialog
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.lists import glossaries as glossary_list
+from docrepo.ui.lists import meetings as meetings_list
 from docrepo.ui.lists import tagged as tagged_list
 from docrepo.ui.rich_edit import RichEdit
 from docrepo.ui.explorer import show_in_explorer
@@ -196,6 +197,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                           "processing": [],  # where a meeting stands, only while Meetings is ticked in What (release 5.312)
                           "select": False, "picked": set(), "target": None, "line": None}
         self._act_lines: dict[str, activity.Line] = {}
+        self.meetings_picks: meetings_list.Picks | None = None  # the Meetings view's own (release 5.330)
         #: With No grouping (release 5.273, decision 1344), each row's key and the keys of every line it stands for.
         self._act_rows: dict[str, list[str]] = {}
         #: Select mode (mods log round 1, M0009): tick boxes on the task tree's and the lists' rows, for Edit selected.
@@ -974,7 +976,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         builder = {"today": self._today_view, "review": lambda: review_list.view(self), "tasks": self._tasks_view, "unfiled": self._unfiled_view, "agenda": self._agenda_view,
                    "people": self._people_view, "templates": self.templates.render_list,
                    "labels": self._labels_view, "tagged": lambda: tagged_list.view(self), "glossaries": lambda: glossary_list.view(self), "docs": self._docs_view, "search": self._search_view,
-                   "discarded": self._discarded_view, "activity": self._activity_view}.get(self.view)
+                   "discarded": self._discarded_view, "activity": self._activity_view,
+                   "meetings": lambda: meetings_list.view(self)}.get(self.view)
         self.tree.stop_row_moves()  # the Templates view turns it back on
         self.tree.begin()
         self.tree.set_density(*ROW_DENSITY.get(self.view, (tokens.LIST_ROW, False)))
@@ -1308,7 +1311,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         elif v == "agenda":
             target = current_target(m, self.target)
             new = (("person" if is_person(target) else "task"), target) if target else None
-        elif v in ("activity", "priorities"):  # release 5.23: what was open stays open, if it's a page these views show
+        elif v in ("activity", "meetings", "priorities"):  # release 5.23: what was open stays open, if it's a page these views show
             new = self.sel if self.sel and self.sel[0] in (("task",) if v == "priorities" else ("task", "capture", "doc")) else None
         elif v in LIST_IDS:
             ts = self._matching(LIST_IDS[v])

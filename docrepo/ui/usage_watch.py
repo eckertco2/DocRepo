@@ -183,7 +183,8 @@ class UsageWatch:
             return
         window = kind_of(b)[0]
         self.counter.begin("button", window)
-        self._count(usage_names.button_feature(window, b.text() or b.accessibleName()))
+        own = b.property("usage")  # a button whose words change (a chip with its count) names its feature itself (5.330)
+        self._count(own if own in usage_names.FEATURES else usage_names.button_feature(window, b.text() or b.accessibleName()))
 
     def _menu(self, menu: QMenu, action: QAction | None) -> None:
         if action is None or not action.isEnabled() or action.isSeparator() or action.menu() is not None:

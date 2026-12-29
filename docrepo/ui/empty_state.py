@@ -153,7 +153,7 @@ def settle(w: BrowseWindow) -> None:
     tree = w.tree
     showing = tree.shows_a_row()
     words = w.find_box.text().split() if not w.find_bar.isHidden() else []
-    chips = list(getattr(w.head, "_chips", []))
+    chips = w.head.narrowing()
     wanted: Empty | None = tree.wanted_empty
     empty: Empty | None = None
     if not showing and words and any(k is not None for k in tree.keys()):

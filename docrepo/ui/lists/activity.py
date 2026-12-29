@@ -109,9 +109,7 @@ class ActivityList:
         self._check_menu("People", "anyone", choices, a["people"], sets, lambda values: self._set_act("people", values))
         choices, sets = label_filter(m)
         self._check_menu("Labels", "any", choices, a["labels"], sets, lambda values: self._set_act("labels", values))
-        self._check_menu("What", "anything", [(label, key) for key, label in activity.KINDS], a["kinds"], [],
-                         lambda values: meeting_activity.set_kinds(self, values))
-        meeting_activity.controls(self)  # Processing, once Meetings is ticked (release 5.312)
+        meeting_activity.controls(self)  # What's chips, and Processing once Meetings is ticked
         select = QPushButton("Done selecting" if a["select"] else "Select")
         select.setCheckable(True)
         select.setAccessibleName("Select")  # its words change; its name doesn't
@@ -207,7 +205,7 @@ class ActivityList:
         """One line's row, two lines of words (decision L1): its kind's icon and its words, then what kind it is, where it is
         and its facts. A meeting's (release 5.312) has its state as a chip, only its day, and Process with Copilot…."""
         icon = ACT_ICONS.get(line.kinds[0], "note")
-        what = meeting_activity.row_line(line, chip, where, facts, icon) if line.state else \
+        what = meeting_activity.row_line(line, chip, where, facts, icon, short(line.day, today)) if line.state else \
             Line(line.text, icon=icon, icon_tip=chip, second=" · ".join(x for x in (chip, where, *facts) if x))
         time = f' <span class="sub">{esc(line.when)}</span>' if line.when else ""
         row = self.tree.add_row(parent, ("actline", line.key), [what, f'<p align="right">{esc(short(line.day, today))}{time}</p>'],

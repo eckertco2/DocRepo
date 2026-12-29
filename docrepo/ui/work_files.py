@@ -14,7 +14,8 @@ decisions 1318 to 1321 and 1323): every file of what's gathered for the task pic
   shows them, Left folds them again.
 - **Keys:** Enter or a double-click opens a file (``opener``, as Find files' Open does; a link in the browser; a folder in
   File Explorer), keeping a use so Last opened fills; Ctrl+Enter shows it in File Explorer; Ctrl+Shift+C copies its path or
-  a link's address; P pins or unpins it on the task picked; Space shows its card (``file_card``).
+  a link's address; P pins or unpins it on the task picked; Space shows its card (``file_card``); V shows
+  or hides the picture beside the table, in the work window.
 - **The right-click menu:** Open, Show in File Explorer, Copy path (Copy link), Pin or Unpin, then ``file_menu.add_lines``'
   Rename…, Remove and Move.
 - **A drag out** carries the file as a copy, as Resources' rows did (release 5.243, decision 1081), marked as the work
@@ -22,7 +23,8 @@ decisions 1318 to 1321 and 1323): every file of what's gathered for the task pic
 
 The rows are ``docrepo.file_list``'s; the page draws them and acts on them for its ``owner`` (``FilesOwner``): the work
 window's ``Workspace``, or since release 5.279 (file navigation's release E, decision 1360) Find files' Files tab, through
-``task_view_files.FindOwner``. For Find files it also draws a search's finds (``show``'s ``found``): one head, Found, with
+``task_view_files.FindOwner``. The work window's has the picture panel beside the table (release 5.330, ``picture_panel``: V, or
+Preview at the top). For Find files it also draws a search's finds (``show``'s ``found``): one head, Found, with
 its count, never folded, the best match first; Group and Sort hidden, and the header's sort clicks ignored, while it does.
 """
 from __future__ import annotations
@@ -40,7 +42,7 @@ from PySide6.QtGui import QFontMetrics, QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QLineEdit, QMenu, QPushButton, QSizePolicy,
                                QStyleOptionViewItem, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from docrepo import db, edits, file_edits, file_list, opener, pins, usage_count
+from docrepo import captures, db, edits, file_edits, file_list, opener, pins, usage_count
 from docrepo.file_list import FileRow
 from docrepo.ui import file_drag, file_menu, tokens
 from docrepo.ui.empty_state import FIRST, Empty
@@ -564,6 +566,13 @@ class FilesTree(RowTree):
                 event.accept()
                 self.page.pin_row(r)
                 return
+            if key == Qt.Key.Key_V and mods == Qt.KeyboardModifier.NoModifier and self.page.preview is not None:
+                event.accept()
+                usage_count.step("file.preview")
+                if not item.isSelected():  # the keyboard's place when nothing was picked yet: picked now, to be shown
+                    self.setCurrentItem(item)
+                self.page.preview.toggle()
+                return
             if key == Qt.Key.Key_Space and mods == Qt.KeyboardModifier.NoModifier:
                 event.accept()
                 self.page.card_now(item)
@@ -603,8 +612,10 @@ class FilesPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 8, 0)
         lay.setSpacing(8)
-        top = QHBoxLayout()
+        self.top = top = QHBoxLayout()
         top.setSpacing(8)
+        #: The picture beside the table (release 5.330), which the work window adds (``picture_panel.attach``); None in Find files.
+        self.preview = None
         self.filter = filter_box("Filter files")
         self.filter.textChanged.connect(lambda _t: self.draw())
         self.chips = KindChips()
@@ -713,6 +724,8 @@ class FilesPage(QWidget):
                 else:
                     t.setCurrentItem(first, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
         t.show_sort("" if searching else self.sort)
+        if self.preview is not None:
+            self.preview.picked()
         QTimer.singleShot(0, t, lambda: t.verticalScrollBar().setValue(y))  # not once the table is gone
 
     def text(self) -> str:
@@ -787,6 +800,16 @@ class FilesPage(QWidget):
         if r.document and r.kind not in ("Link",):
             return edits.source_of(root, m, r.document)
         return None
+
+    def paths_of(self, r: FileRow) -> list[Path]:
+        """Where a file may be, the likeliest first, without asking any drive (release 5.330): the first that's there is the
+        file, else the last. ``_path_of`` for a thread to finish."""
+        held: list[Path] = []
+        root, m = self.owner.browse.ctx.data_root, self.model()
+        saved = r.copy is not None and any(x.id == r.copy for x in m.copies)
+        last = self._path_of(r) if saved or not r.document or r.kind == "Link" else \
+            captures.file_of(root, m, r.document, exists=lambda p: held.append(p))
+        return [*held, last] if last is not None else held
 
     def _use(self, r: FileRow, action: str) -> None:
         """A use kept, so Last opened fills (decision 1318), on the task picked."""
