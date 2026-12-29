@@ -13,6 +13,9 @@ this draws the list and takes the picks.
   Up and Down; Ctrl+Down and Ctrl+Up by day; Enter or a click picks.
 - **The read** (980, as 1336 and 1340 settle it): ``ctx.upcoming``, 5.272's week's read, when the list opens and its last try
   is 5 minutes old. With Settings' Today's meetings off nothing is read, and the list says so.
+- **Another date** (release 5.328, decision 1615): the list's foot, Another date…, and a date typed whole, "Events on Thu 14
+  Jan", as the meeting's name list has them, from today on: that day alone is read (``ctx.days``) and listed, with Back to
+  this week, until the scope is switched off. A pick there links, names and asks as the week's do, by its own day.
 - **A pick** (1001): a linked event's chip is its task or person; one not linked is a meeting task made at Save
   (``save._event_meeting``): a one-off named by its day; one that repeats asks first (``EventAsk``): Link… (written at once,
   as the Today view's Link… writes it) or a new regular meeting. Picking switches the scope off.
@@ -24,6 +27,7 @@ A part of the capture window, as ``docrepo.ui.meeting_pick`` is: its hooks there
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QPoint, Qt
@@ -31,7 +35,7 @@ from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QPushButto
 
 from docrepo import items, meetings
 from docrepo.db import RECURRENCES
-from docrepo.ui.meeting_pick import DayList
+from docrepo.ui.meeting_pick import DayList, acts_for
 from docrepo.ui.task_list import Row, Words
 from docrepo.ui.widgets import Chip, ChipPicker, Scope
 
@@ -56,13 +60,13 @@ PAST = f"{NO_MATCH}: only today and the next {meetings.WEEK_DAYS - 1} days are r
 NOT_LINKED_TEXT = "Not linked: pick it in the agenda box"
 
 
-def event_line(cal: meetings.TodayCalendar, shown: int) -> str:
+def event_line(cal: meetings.UpcomingCalendar, shown: int, today: date) -> str:
     """The list's own line (998): why there's nothing to pick, or how old the list is when the last read failed; "" when
     all's well and there's something to show. ``shown``: how many events it lists, before typing."""
     if cal.kind:
         why = meetings.PROBLEM_WORDS[cal.kind]
         return f"{why} now; these are the events read at {cal.read_at:%H:%M}" if cal.read_at else f"{why}, so there are no events to pick"
-    return "" if shown else f"No events in Outlook today or the next {meetings.WEEK_DAYS - 1} days"
+    return "" if shown else f"No events in Outlook {cal.where(today)}"
 
 
 def event_tip(r: meetings.PickRow) -> str:
@@ -82,14 +86,18 @@ class CalendarScope(QObject):
     def __init__(self, window: CaptureWindow, picker: ChipPicker) -> None:
         super().__init__(window)
         self.window, self.picker = window, picker
-        self.list = DayList(window, picker.box, self._picked, event_tip)
+        self.list = DayList(window, picker.box, self._picked, event_tip, self.go)
         self.list.most = LIST_MOST
+        self.list.on_left = self._back
         self.scope = Scope(meetings.CALENDAR_WORDS, TAG, PLACEHOLDER, "calendar", TIP, self)
         picker.add_scope(self.scope)
         #: The events read when the list opened, before typing narrows them; and what the read gave.
         self.rows: list[meetings.PickRow] = []
         self.appointments: list[meetings.Appointment] = []
         self.now = window.ctx.now()
+        #: The day picked with Another date… (release 5.328), or None for this week's list; and whose rows they are.
+        self.day: date | None = None
+        self.cal: meetings.UpcomingCalendar = window.ctx.upcoming
         self.off = False  # Settings' Today's meetings off: nothing read
         self.ask: EventAsk | None = None
 
@@ -102,8 +110,9 @@ class CalendarScope(QObject):
 
     def switched_off(self) -> None:
         """The scope switched off (the tag's ×, the button, Backspace or Esc in the empty box, a pick): the list hidden and
-        the question put away."""
+        the question put away; the next time it's on, it's on this week."""
         self.list.hide()
+        self.day = None
         self.cancel_ask()
 
     def cancel_ask(self) -> None:
@@ -121,15 +130,38 @@ class CalendarScope(QObject):
         return self.list.key(key, mods)
 
     def read(self) -> None:
-        """The week's events, when the list opens (980): ``ctx.upcoming``, read again when its last try is 5 minutes old."""
+        """The week's events, when the list opens (980): ``ctx.upcoming``, read again when its last try is 5 minutes old; or the
+        day's picked with Another date… (``ctx.days``, release 5.328)."""
         ctx = self.window.ctx
         self.now = ctx.now()
         self.off = not ctx.settings.today_meetings
         if self.off:
             self.rows, self.appointments = [], []
             return
-        self.appointments = list(ctx.upcoming.get(self.now).appointments)
-        self.rows = meetings.event_rows(self.appointments, ctx.model(), meetings.links(ctx.conn), self.now)
+        if self.day is not None and self.day < self.now.date():  # left open past midnight
+            self.day = None
+        self.cal = ctx.upcoming.get(self.now) if self.day is None else ctx.days.get(self.day, self.now)
+        self.appointments = list(self.cal.appointments)
+        self.rows = meetings.event_rows(self.appointments, ctx.model(), meetings.links(ctx.conn), self.now,
+                                        *(() if self.day is None else (1, self.day)))
+
+    def go(self, day: date | None) -> None:
+        """Another date…'s day, or a typed one, read alone and listed (release 5.328, decision 1615), or this week again
+        (None). What was typed to search goes."""
+        edit = self.picker.edit
+        self.day = day
+        self.list.hide()  # so the list reads as it opens
+        edit.clear()
+        if not edit.hasFocus():
+            edit.setFocus(Qt.FocusReason.OtherFocusReason)  # which shows the list
+        if not self.list.isVisible():
+            self.show_for("")
+
+    def _back(self) -> None:
+        """Esc in the calendar: the list as it was, and the box."""
+        self.picker.edit.setFocus(Qt.FocusReason.OtherFocusReason)
+        if not self.list.isVisible():
+            self.show_for(self.picker.edit.text())
 
     def show_for(self, text: str) -> None:
         """The list for what's typed in the box: read when it opens, then narrowed as it's typed."""
@@ -137,11 +169,13 @@ class CalendarScope(QObject):
             self.read()
         today = self.now.date()
         shown = meetings.narrow_events(self.rows, text, today)
-        lines = [OFF] if self.off else [x for x in (event_line(self.window.ctx.upcoming, sum(1 for r in self.rows if r.appointment)),) if x]
-        if self.rows and not any(r.appointment for r in shown):
-            lines.append(PAST if meetings.reaches_past(text) else NO_MATCH)
+        acts = [] if self.off else acts_for("Events", meetings.typed_day(text, today), self.day, today)
+        lines = [OFF] if self.off else [x for x in (event_line(self.cal, sum(1 for r in self.rows if r.appointment), today),) if x]
+        if self.rows and not any(r.appointment for r in shown) and acts[0].day is None:
+            lines.append(PAST if meetings.reaches_past(text) and self.day is None else NO_MATCH)
         chosen = next((i for i, r in enumerate(shown) if r.appointment is not None), -1)
-        self.list.show(shown, lines, chosen, today)
+        self.list.start_day, self.list.least_day = self.day or today, today
+        self.list.show(shown, lines, chosen, today, acts)
 
     # ---- a pick (1001) ----
     def _picked(self, r: meetings.PickRow) -> None:
@@ -160,6 +194,7 @@ class CalendarScope(QObject):
         """What a pick in the list does, asked from outside it (release 5.232: Coming up's Add to agenda…): the event's
         chip, or for a recurring one not linked the question. True when it asks, so the caller leaves the keyboard there.
         The week is read first (kept 5 minutes, so it's the one the caller showed), for the question's repeat."""
+        self.day = None
         self.read()
         self._picked(r)
         return bool(r.appointment is not None and not r.target and r.appointment.recurring)
@@ -193,25 +228,28 @@ class CalendarScope(QObject):
         ctx.today_changed()
         self.finish(Chip(target, ctx.model().target_name(target)))
 
-    def regular(self, a: meetings.Appointment, recurrence: str) -> None:
-        """A new regular meeting: its chip, made at Save with that recurrence and the day it next meets."""
-        new = meetings.new_meeting(a, self.appointments, self.now, recurrence)
+    def regular(self, ask: EventAsk, recurrence: str) -> None:
+        """A new regular meeting: its chip, made at Save with that recurrence and the day it next meets, from the events
+        listed when the question opened: a day picked with Another date… starts it on that day."""
+        new = meetings.new_meeting(ask.appointment, ask.appointments, ask.now, recurrence)
         self.finish(Chip(new.value, new.title, new=True))
 
     # ---- the content text's **agenda, list (981) ----
     def text_rows(self, typed: str) -> list[Row]:
         """``**agenda, cal …``: the events for what's typed after "cal ", by day. A linked event is picked as its task or
         person (``items.Option``: the target's name goes in, its ID kept); one not linked is grey, to pick in the agenda
-        box, where its meeting is made."""
-        if not self.list.isVisible() or not self.rows:
-            self.read()
-        today = self.now.date()
-        if self.off:
+        box, where its meeting is made. Always this week's, in rows of its own, so the box's list, the day picked in it and its
+        question stay as they are (release 5.328)."""
+        ctx = self.window.ctx
+        if not ctx.settings.today_meetings:
             return [Words(OFF, heading=False)]
-        shown = meetings.narrow_events(self.rows, typed, today)
-        m = self.window.ctx.model()
-        out: list[Row] = [Words(x, heading=False) for x in (event_line(self.window.ctx.upcoming, sum(1 for r in self.rows if r.appointment)),) if x]
-        if self.rows and not any(r.appointment for r in shown):
+        now, m = ctx.now(), ctx.model()
+        today, cal = now.date(), ctx.upcoming.get(now)
+        rows = meetings.event_rows(cal.appointments, m, meetings.links(ctx.conn), now)
+        shown = meetings.narrow_events(rows, typed, today)
+        line = event_line(cal, sum(1 for r in rows if r.appointment), today)
+        out: list[Row] = [Words(line, heading=False)] if line else []
+        if rows and not any(r.appointment for r in shown):
             out.append(Words(PAST if meetings.reaches_past(typed) else NO_MATCH, heading=False))
         for r in shown:
             a = r.appointment
@@ -227,11 +265,14 @@ class CalendarScope(QObject):
 class EventAsk(QFrame):
     """A recurring event not linked yet (decision 1001): "Spring outage review repeats. Put it on:" with **Link…** (the
     meeting and people picker, the link written at once) and **A new regular meeting** (its Recurrence preset from the gap
-    between the occurrences read: ``meetings.repeat_guess``). Esc cancels the pick, the box keeping the keyboard."""
+    between the occurrences read in the week, whichever day this one's on: ``meetings.repeat_guess``). Esc cancels the pick,
+    the box keeping the keyboard. It keeps the events and the time it was asked from, whatever is listed after (release
+    5.328)."""
 
     def __init__(self, scope: CalendarScope, a: meetings.Appointment) -> None:
         super().__init__(scope.window)
         self.scope, self.appointment = scope, a
+        self.appointments, self.now = list(scope.appointments), scope.now
         self.setObjectName("eventAsk")
         self.setFrameShape(QFrame.Shape.NoFrame)
         lay = QVBoxLayout(self)
@@ -254,7 +295,7 @@ class EventAsk(QFrame):
         self.new_button.clicked.connect(self._regular)
         self.recurrence = QComboBox()
         self.recurrence.addItems(list(RECURRENCES))
-        self.recurrence.setCurrentText(meetings.repeat_guess(scope.appointments, a))
+        self.recurrence.setCurrentText(meetings.repeat_guess(scope.window.ctx.upcoming.appointments, a))
         self.recurrence.setAccessibleName("Recurrence")
         row.addWidget(self.new_button)
         row.addWidget(self.recurrence)
@@ -302,7 +343,7 @@ class EventAsk(QFrame):
 
     def _regular(self) -> None:
         self.hide()
-        self.scope.regular(self.appointment, self.recurrence.currentText())
+        self.scope.regular(self, self.recurrence.currentText())
 
 
 def label(window: CaptureWindow, value: str) -> str:

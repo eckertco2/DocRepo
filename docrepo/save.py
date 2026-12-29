@@ -277,6 +277,9 @@ class CaptureDraft:
     #: meeting of a regular meeting, or a new meeting, is made, named ``meeting_name`` (empty: the name it starts with).
     meeting: bool = False
     meeting_name: str = ""
+    #: The past day the meeting was picked from (release 5.328, Another date…), "2026-10-02": a meeting Save makes starts then,
+    #: as its notes are written late. Empty, or not a day gone by: it starts today.
+    meeting_day: str = ""
     #: The meeting's agenda items ticked or unticked as discussed by hand, by ID; the rest follow the notes.
     agenda_ticks: dict[int, bool] = field(default_factory=dict)
     #: The agenda a new meeting's notes work through (release 5.223, decision 984): a person's or a task's ID, brought by
@@ -477,6 +480,16 @@ def follow_up_home(model: Model, task_id: str | None) -> str | None:
 #: A new meeting under a task that isn't a meeting starts named by today's date and this word, "2026-12-03 Discussion"
 #: (release 5.241, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decision 1070).
 DISCUSSION = "Discussion"
+
+
+def held_day(typed: str, today: date) -> date | None:
+    """The past day a meeting was held, as the capture kept it (``CaptureDraft.meeting_day``): None when there's none, or it
+    isn't a day before ``today``."""
+    try:
+        day = date.fromisoformat(typed)
+    except ValueError:
+        return None
+    return day if day < today else None
 
 
 def meeting_name(model: Model, task_id: str | None, today: date) -> str:
@@ -844,13 +857,16 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         # Meeting notes (release 5.8): this time's meeting of a regular meeting, or a new meeting, is made first, and
         # the notes go on it. It stays In progress until it's closed by hand. Its day is its Start, and it has no Due
         # (release 5.82): a meeting isn't something to get done, so it stays off Today and the due lists.
+        # One picked from a past day in Outlook starts on that day (release 5.328).
         # The agenda the notes worked through: the meeting's own, or, for a new meeting, the one its row brought (5.223).
         agenda_task = meeting_agenda(model0, t, draft.agenda_from) if draft.meeting else None
         meeting_made = None
         if draft.meeting and case != "oneoff":
+            held = held_day(draft.meeting_day, at.date()) or at.date()
             meeting_made = tasks.create_task(
-                conn, settings, title=meet_name, at=at, created_by=via, parents=[t] if t else [], state="In progress", meeting=True, start=day,
-                description=f"{task_row['title'] + ', ' if task_row else ''}{long_date(at.date(), at.date())}. Its notes are in its raw text log.")
+                conn, settings, title=meet_name, at=at, created_by=via, parents=[t] if t else [], state="In progress", meeting=True,
+                start=held.isoformat(),
+                description=f"{task_row['title'] + ', ' if task_row else ''}{long_date(held, at.date())}. Its notes are in its raw text log.")
             t = meeting_made
             holder_title = meet_name
         if source_capture and created:
@@ -1172,11 +1188,12 @@ def _save_chain(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
     1305): the tasks are made top down, each with its title only and no capture of its own, the top one under the
     draft's task (top level with none), each next one under the one before; then the capture is saved as if the lowest
     were picked. All in one transaction: Save's own joins it, so a failure anywhere, before or after the tasks are made,
-    makes none of them."""
+    makes none of them. Meeting notes too (release 5.328, decision 1616): the chain is made, then the meeting under its
+    lowest, as a new meeting under a task that was there, with its follow-ups under that task."""
     names = [" ".join(n.split()) for n in draft.chain]
     if any(not n for n in names):
         raise SaveError("A task to make needs a name.", "task")
-    if "update" in draft.types:
+    if "update" in draft.types and not draft.meeting:  # a meeting's save is a note's, whatever types it's given
         raise SaveError("An update is to a task that's there: pick it in the task box.", "task")
     if draft.from_capture:
         raise SaveError("Make it a task makes one task: pick its parent in the task box.", "task")

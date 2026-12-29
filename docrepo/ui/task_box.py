@@ -16,7 +16,8 @@ the empty box takes the chain's last link off; typing over a finished chain star
 parent first; picking an existing task, or No parent, ends the chain, as Enter with nothing typed does (No parent). A path
 typed with ``>`` ("reactor > pump trials > order seals") is one row, the whole chain: its first part matched as the list
 matches, each next part among the task before's subtasks by a title starting with its words, and the parts that match
-nothing to make. Nothing is made until Save (``save.save_capture``, ``CaptureDraft.chain``).
+nothing to make. Nothing is made until Save (``save.save_capture``, ``CaptureDraft.chain``). In meeting notes (release
+5.328, decision 1616) it's kept and typed the same way, and Save makes the meeting under its lowest task.
 
 The existing task at the chain's top is the capture window's picked task (``CaptureWindow.task``), which the window shows
 here (``show_task``); the tasks to make are the box's (``makes``, the lowest first).
@@ -101,7 +102,7 @@ class TaskBox(QFrame):
         self.note = ""
         self.none_words = ""
         self.ghost: str | None = None
-        self.make = True  # whether + Make is offered: not in meeting notes, nor for Make it a task
+        self.make = True  # whether + Make is offered: not for Make it a task (in meeting notes too since release 5.328)
         #: The meeting workspace's hooks (release 5.314): rows of its own for the words typed, and what makes a task to make.
         self.extra_rows: Callable[[str], list[items.Option]] | None = None
         self.made_words = MADE

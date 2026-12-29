@@ -498,7 +498,7 @@ QFrame#itemCard QLabel#itemValue:disabled { color: $disabled; }
 QListWidget#refPopup, QListWidget#headingList, QListWidget#suggestions { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; padding: 2px; }
 QListWidget#refPopup::item:selected, QListWidget#headingList::item:selected, QListWidget#suggestions::item:selected { background: $hover; color: $text; }
 QFrame#taskPicker { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_xl}px; }
-QFrame#eventAsk { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }  /* release 5.231 */
+QFrame#eventAsk, QFrame#dayPopover { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }  /* release 5.231; Another date…, 5.328 */
 /* A glossary's row, column by column (release 5.321): a line over it, no box and no padding, so its height is its words'. */
 QTextBrowser#glossaryRow, QTextBrowser#glossaryRow:focus { background: $content; border: none; border-top: 1px solid $stroke; border-radius: 0; padding: 0; }
 QListWidget#taskPickerList { background: $content; border: none; padding: 0; }

@@ -2268,8 +2268,15 @@ def upcoming_appointments(start: date, days: int = 7) -> list[Appointment]:
     return _appointments(start, days, CALENDAR_RANGE_LIMIT, "reading the week's calendar", "the week's")
 
 
+def day_appointments(day: date) -> list[Appointment]:
+    """The appointments of one day the owner picked, any day (release 5.328, decision 1614), from the running Outlook: that day
+    alone, read, failing and kept for the troubleshooting report as ``todays_appointments``'s is, with the same nine
+    fields, never starting Outlook and writing nothing to it."""
+    return _appointments(day, 1, CALENDAR_LIMIT, "reading a day's calendar", "a picked day's")
+
+
 def _appointments(start: date, days: int, limit: int, step: str, whose: str) -> list[Appointment]:
-    """The read both share: connect without starting Outlook, read the ``days`` from ``start`` in one Restrict (``read_range``;
+    """The read they share: connect without starting Outlook, read the ``days`` from ``start`` in one Restrict (``read_range``;
     one day is ``read_calendar``'s read), and keep it in ``CALENDAR_READS`` with its filter, items, kept and milliseconds.
     Raises CalendarProblem with its kind, a problem other than "closed" kept once under ``step``."""
     began = perf_counter()

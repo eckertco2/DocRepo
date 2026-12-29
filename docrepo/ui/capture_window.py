@@ -71,7 +71,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo import captures, conversations, current, diagnose, drafts, edits, items, key_dates, meeting_topics, meetings, msg, notes_page, outlook, timeline, topics, usage_count
-from docrepo.dates import short, workday_numbers
+from docrepo.dates import long_date, short, workday_numbers
 from docrepo.duplicates import REPLACE, USE
 from docrepo.db import RECURRENCES, STATES
 from docrepo.extract import extract_text, to_unc
@@ -97,6 +97,8 @@ from docrepo.save import (
     default_description,
     email_layer0_line,
     email_rows,
+    DISCUSSION,
+    held_day,
     follow_up_home,
     item_names,
     meeting_agenda,
@@ -1634,8 +1636,8 @@ class CaptureWindow(QWidget):
                 self.toggle_meeting(focus=False)
             if meeting_name and self.meeting_on:
                 self.meet_name.setText(meeting_name)
-                self._meet_name_typed = True
-            if mode:
+                self._meet_name_typed, self.meet_day = True, ""
+            if mode and not self.meeting_on:  # meeting notes have no types: the switch is hidden (release 5.328)
                 self.types, self.note_auto = {mode}, mode == "note"
                 if mode == "update":
                     self.prefill()
@@ -1704,7 +1706,10 @@ class CaptureWindow(QWidget):
         Note and New task open with that type checked. Update and Add to agenda need a task: with the open capture's task,
         Update is checked at once (and for Add to agenda, the cursor goes there); with none, the task picker opens,
         and picking a task does the same. While the window is open they change its type, keeping what it holds
-        (decision 334)."""
+        (decision 334); with meeting notes in it, which have no types, they only bring it forward (release 5.328)."""
+        if self.meeting_on:
+            self.show_capture(keep=True)
+            return
         if kind in ("note", "new_task"):
             self.show_capture(mode=kind, keep=True)
             return
@@ -1723,7 +1728,11 @@ class CaptureWindow(QWidget):
         """Ctrl+Shift+D's command, the keyboard way to a quick task (release 5.99, the consolidation plan's decision 393),
         which the wheels' quick-task slots run too: New task with Today on and the cursor in Title, in quick-task mode, so
         with no task picked Save makes a quick task, under Quick tasks. The window says so where the task picker is. Ticking
-        New task and Today by hand makes an ordinary new task on Today instead."""
+        New task and Today by hand makes an ordinary new task on Today instead. With meeting notes in the window it only comes
+        forward (release 5.328)."""
+        if self.meeting_on:
+            self.show_capture(keep=True)
+            return
         self.show_capture(mode="new_task", agenda=[TODAY, *self.agenda.values()], keep=True)
         self.quick_mode = True
         self.refresh()
@@ -1863,7 +1872,8 @@ class CaptureWindow(QWidget):
     def toggle_meeting(self, focus: bool = True) -> None:
         """Meeting notes (Alt+M): Expand, plus the meeting's name and its agenda. The task picked at the top decides the
         meeting (``save.meeting_case``). Files, folders, links, emails and pasted pictures are added as in any capture, and
-        their rows stay in view under the notes (release 5.135): Save keeps them on the notes, on the meeting."""
+        their rows stay in view under the notes (release 5.135): Save keeps them on the notes, on the meeting. A chain of tasks
+        to make stays, on and off (release 5.328, decision 1616): Save makes it, then the meeting under its lowest."""
         if self.pages.currentIndex() == 1:
             return
         if self.from_capture:
@@ -1873,11 +1883,10 @@ class CaptureWindow(QWidget):
         self.agenda.set_scope(None)  # the agenda box's Outlook events off, its question put away (release 5.231)
         self.agenda_scope.cancel_ask()
         if self.meeting_on:
-            self.task_box.clear_chain()  # meeting notes go on a meeting under a task that's there (release 5.268)
             self.types, self.note_auto, self.today_on = {"note"}, True, False
             self.agenda.set_chips([])
             self.agenda_ticks: dict[int, bool] = {}
-            self._meet_name_typed = False
+            self._meet_name_typed, self.meet_day = False, ""
             self._fill_meet_name()
         if self.expanded != self.meeting_on:
             self._set_expanded(self.meeting_on)
@@ -1892,29 +1901,38 @@ class CaptureWindow(QWidget):
             else:
                 self.content.setFocus()
 
+    def meeting_task(self) -> str | None:
+        """The task that decides which meeting the notes go on (``save.meeting_case``): the picked one; none while the task box
+        has tasks to make (release 5.328, decision 1616), as the new meeting goes under the lowest of those."""
+        return None if self.task_box.makes else self.task
+
     def _meet_name_first(self) -> bool:
         """The name box takes the cursor: empty, or a new meeting's name as it started ("2026-12-03 Discussion"), not typed
         (release 5.241, decision 1070). A regular or one-off meeting's starts in the notes, as before."""
         return self.meeting_on and (not self.meet_name.text()
-                                    or (not self._meet_name_typed and meeting_case(self.ctx.model(), self.task) == "new"))
+                                    or (not self._meet_name_typed and meeting_case(self.ctx.model(), self.meeting_task()) == "new"))
 
     def _fill_meet_name(self) -> None:
         """The meeting's name, unless you typed one: a regular meeting's by today's date ("2026-10-08 Business team meeting",
         release 5.216), a one-off's own, a new meeting's under a task that isn't a meeting by today's date and Discussion
-        ("2026-12-03 Discussion", release 5.241, decision 1070) until you name it, else empty."""
-        m = self.ctx.model()
-        case = meeting_case(m, self.task)
+        ("2026-12-03 Discussion", release 5.241, decision 1070) until you name it, as one under a task to make is (release
+        5.328), else empty."""
+        m, makes, task, today = self.ctx.model(), self.task_box.makes, self.meeting_task(), self.ctx.now().date()
+        case = meeting_case(m, task)
         if not self._meet_name_typed:
-            self.meet_name.setText(meeting_name(m, self.task, self.ctx.now().date()))
+            self.meet_name.setText(meetings.name_with_day(today, DISCUSSION) if makes else meeting_name(m, task, today))
         self.meet_name.setReadOnly(case == "oneoff")
-        t = m.tasks.get(self.task) if self.task else None
+        t = m.tasks.get(task) if task else None
         self.meet_what.setText(f"This time's meeting: a new subtask of {t.title}, In progress until you close it." if case == "regular" else
                                "This meeting, as it is." if case == "oneoff" else
+                               f"A new meeting under {makes[0]}, which Save makes first, named by today's date until you name it." if makes else
                                f"A new meeting under {t.title}, named by today's date until you name it." if t else
                                "A new top-level meeting. Pick a task at the top to put it under one.")
 
-    def _meet_typed(self, _: str) -> None:
+    def _meet_typed(self, text: str) -> None:
         self._meet_name_typed = True
+        if not text:
+            self.meet_day = ""  # a past day's pick taken back (release 5.328)
         self.refresh()
 
     def _agenda_ticked(self, item_id: int, on: bool) -> None:
@@ -1925,7 +1943,7 @@ class CaptureWindow(QWidget):
         """The agenda the meeting notes work through (``save.meeting_agenda``): a picked meeting task's own, or, for a new
         meeting, the one its Today row brought (release 5.223, decision 984: a one-to-one's person, or the task it's
         under); else none."""
-        return meeting_agenda(m, self.task, self.agenda_from)
+        return meeting_agenda(m, self.meeting_task(), self.agenda_from)
 
     def _show_agenda(self) -> None:
         """The agenda panel: the meeting's open agenda items, each ticked once it's discussed."""
@@ -2189,6 +2207,8 @@ class CaptureWindow(QWidget):
         meeting itself when it has none above it. None outside Meeting notes."""
         if not self.meeting_on:
             return None
+        if self.task_box.makes:  # the chain's lowest task to make (release 5.328, decision 1616)
+            return self.task_box.makes[0]
         m = self.ctx.model()
         home = follow_up_home(m, self.task)
         return m.task(home).title if home and home in m.tasks else (self.meet_name.text().strip() or "the meeting")
@@ -2315,6 +2335,7 @@ class CaptureWindow(QWidget):
                 "types": sorted(self.types), "title": self.title.text(),
                 "content": content, "formatted": formatted, "meeting": self.meeting_on,
                 "meeting_name": self.meet_name.text() if self._meet_name_typed else "", "refs": self.ref_ids,
+                "meeting_day": self.meet_day,
                 "quick": self.quick_mode,
                 # The task box's chain, the lowest first, and the words typed there and not picked (release 5.268, decision 1305).
                 "chain": self.task_box.chain(), "task_words": self.task_box.words()}
@@ -2533,7 +2554,7 @@ class CaptureWindow(QWidget):
             self.toggle_meeting(focus=False)
             if data.get("meeting_name"):
                 self.meet_name.setText(str(data["meeting_name"]))
-                self._meet_name_typed = True
+                self._meet_name_typed, self.meet_day = True, str(data.get("meeting_day") or "")
 
     def drop_if_untouched(self, task_id: str, opened_with: str) -> str:
         """Discussed's Undo (release 5.91): the Update capture it opened goes, if it's still as it was opened, on that task,
@@ -2956,6 +2977,8 @@ class CaptureWindow(QWidget):
         self._originals_kept = {}
         self._names = None
         self._meet_name_typed = False
+        # The past day a meeting was picked from with Another date…, its Start at Save (release 5.328); "" is today.
+        self.meet_day = ""
         self.meet_name.clear()
         if self.meeting_on:
             self.meeting_on = False
@@ -3007,7 +3030,7 @@ class CaptureWindow(QWidget):
             self.prefill()
         if self.meeting_on:  # another task picked: another meeting, and another agenda's ticks start afresh
             m = self.ctx.model()  # the same agenda keeps them: a one-to-one put under a task is still the person's (release 5.223)
-            if meeting_agenda(m, before, self.agenda_from) != meeting_agenda(m, task_id, self.agenda_from):
+            if not self.task_box.makes and meeting_agenda(m, before, self.agenda_from) != meeting_agenda(m, task_id, self.agenda_from):
                 self.agenda_ticks = {}
             self._fill_meet_name()
             meeting_start.follow(self)  # its meeting's start, while the notes are empty or only the last one's (release 5.260)
@@ -3166,7 +3189,7 @@ class CaptureWindow(QWidget):
         self.files_label.setVisible(bool(self.files))
         self.same_all.setVisible(sum(e.desc is not None for e in self.files) > 1)
         self._apply_same_all()  # the placeholders name the task, or the meeting
-        case = meeting_case(m, self.task) if self.meeting_on else ""
+        case = meeting_case(m, self.meeting_task()) if self.meeting_on else ""
         # Where saved files go (release 5.145, decision 630): "Saved files go in Pump trial's Files folder."
         where = ("go in the meeting's Files folder, once Save makes the meeting" if case in ("regular", "new") else
                  "go in the new task's Files folder" if new else f"go in {t.title}'s Files folder" if t else
@@ -3236,7 +3259,7 @@ class CaptureWindow(QWidget):
         kind = "update" if self._after_pick or "update" in self.types else "new_task" if new else "note"
         ghost = (self.title.text().strip() or "the new task") if new and not self.meeting_on else None
         self.task_box.show_task(t.id if t else None, path, note, none, kind, quick=self.quick_mode, ghost=ghost,
-                                make=not self.meeting_on and not self.from_capture,
+                                make=not self.from_capture,
                                 tip=self.conv_note if t and self.task_conv else "")
         self.join_word.setText("under" if new and not self.meeting_on else "on")
 
@@ -3258,14 +3281,22 @@ class CaptureWindow(QWidget):
         counts = [f"{n} {label.lower()}{'s' if n > 1 else ''}" for k, label in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in its))]
         items_text = f" From its items it makes {and_list(counts)}." if counts else ""
         if self.meeting_on:
-            case, typed = meeting_case(m, self.task), self.meet_name.text().strip()
+            asks = self._box_asks()  # words not picked, or a chain's top still to say (release 5.328)
+            if asks:
+                return asks
+            makes = self.task_box.makes
+            case, typed = meeting_case(m, self.meeting_task()), self.meet_name.text().strip()
             meeting = f"<b>{esc(typed)}</b>" if typed else "the meeting (name it first)"
             target = self.notes_agenda(m)  # a new meeting's too, when its row brought one (release 5.223)
             done = sum(self._discussed(a) for a in m.open_items_for(target)) if target else 0
             held = held_text(self._all_rows())  # the notes' files go with them, on the meeting (release 5.135)
             with_files = f", with {held}" if held else ""
+            day = held_day(self.meet_day, self.ctx.now().date())  # picked from a past day (release 5.328)
+            stays = (f"starting {long_date(day, self.ctx.now().date())}, " if day else "") + "In progress until you close it"
             return (f"Save keeps these notes on {name}{with_files}." if case == "oneoff" else
-                    f"Save makes {meeting}, a meeting {'under ' + name if t else 'at the top level'}, In progress until you close it, and keeps "
+                    f"Save makes {len(makes)} task{'s' if len(makes) > 1 else ''}, then {meeting}, a meeting under <b>{esc(makes[0])}</b>, "
+                    f"{stays}, and keeps these notes on it{with_files}." if makes else  # decision 1616
+                    f"Save makes {meeting}, a meeting {'under ' + name if t else 'at the top level'}, {stays}, and keeps "
                     f"these notes on it{with_files}.") + items_text + (f" {done} agenda item{'s close' if done > 1 else ' closes'} as Discussed." if done else "")
         chain = self._chain_does(m, items_text)
         if chain:
@@ -3319,14 +3350,23 @@ class CaptureWindow(QWidget):
             return "Pick a task, or uncheck Update."
         return "Save " + parts[0] + "." + (" It also " + and_list(parts[1:]) + "." if len(parts) > 1 else "") + items_text
 
-    def _chain_does(self, m: Model, items_text: str) -> str:
-        """The Save line for the task box (release 5.268, decisions 1304 and 1305): words typed and not picked, a chain still
-        asking what it goes under, an update with no task, or what a chain makes; "" when none of those."""
-        box, new = self.task_box, "new_task" in self.types
+    def _box_asks(self) -> str:
+        """The Save line while the task box waits for something: words typed and not picked, or a chain still asking what it
+        goes under; else ""."""
+        box = self.task_box
         if box.words() and not box.edit.hasFocus():
             return f"“{esc(box.words())}” isn't picked: Enter in the task box picks it."
         if box.asking():
             return f"Still to say what “{esc(box.makes[-1])}” goes under. Enter with nothing typed: top level."
+        return ""
+
+    def _chain_does(self, m: Model, items_text: str) -> str:
+        """The Save line for the task box (release 5.268, decisions 1304 and 1305): words typed and not picked, a chain still
+        asking what it goes under, an update with no task, or what a chain makes; "" when none of those."""
+        box, new = self.task_box, "new_task" in self.types
+        asks = self._box_asks()
+        if asks:
+            return asks
         if "update" in self.types and not self.task:
             return "Pick the task to update."
         if not box.makes:
@@ -3372,9 +3412,13 @@ class CaptureWindow(QWidget):
         self.refresh()
 
     def _links_changed(self) -> None:
-        """The chain's tasks to make changed (decision 1305): a pick by hand, so the text's # no longer picks the task."""
+        """The chain's tasks to make changed (decision 1305): a pick by hand, so the text's # no longer picks the task. In
+        meeting notes the meeting is another one with it (release 5.328, decision 1616): its name and its start follow."""
         if self.task_box.makes:
             self.by_hand = True
+        if self.meeting_on:
+            self._fill_meet_name()
+            meeting_start.follow(self)
         self.draft_dirty = True
         self.error.hide()
         self.read_items()
@@ -4548,7 +4592,7 @@ class CaptureWindow(QWidget):
             # day are "Discussion" and "Discussion 2" (release 5.253, decision 1159).
             meeting=self.meeting_on, meeting_name=self.meet_name.text() if self.meeting_on and self._meet_name_typed else "",
             agenda_ticks=dict(self.agenda_ticks),
-            agenda_from=self.agenda_from, transcript=self.tabs.transcript_text(),
+            meeting_day=self.meet_day if self.meeting_on else "", agenda_from=self.agenda_from, transcript=self.tabs.transcript_text(),
             item_overrides={k: dict(v) for k, v in self.item_ov.items()}, refs=dict(self.ref_ids), waiting_on=self.waiting_on(),
             chain=list(reversed(self.task_box.makes)),  # top down (release 5.268, decision 1305)
         )

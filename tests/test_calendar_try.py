@@ -16,6 +16,7 @@ from docrepo.outlook import TriedRead
 
 #: The week's real read (release 5.272), kept before the tests' own stand-in (conftest's ``no_outlook_calendar``) replaces it.
 REAL_WEEK = outlook.upcoming_appointments
+REAL_DAY = outlook.day_appointments
 
 START = date(2026, 11, 25)  # a Wednesday: its 14 days run into December, to Tuesday 8 December
 STAMP = "%Y-%m-%d %H:%M"
@@ -344,3 +345,27 @@ def test_the_weeks_read_never_starts_outlook_and_a_busy_one_says_so(made_up, mon
         REAL_WEEK(START)
     assert caught.value.kind == "busy" and outlook.CALENDAR_READS[-1].problem == "busy"
     assert outlook.CALENDAR_READS[-1].filter == outlook.calendar_range_filter(START, 7)
+
+
+# ---- one other day's read (release 5.328, decision 1614) ----
+def test_another_days_read_is_that_day_alone_with_only_the_nine_fields(made_up, monkeypatch):
+    log, private_log, cal = made_up
+    monkeypatch.setattr(outlook, "connect", lambda quiet=False: (cal, "GetActiveObject"))
+    day = date(2026, 12, 1)
+    found = REAL_DAY(day)
+    assert cal.restricts == [outlook.calendar_range_filter(day, 1)] and set(cal.sets) == {("IncludeRecurrences", True)}
+    assert set(log) <= set(outlook.CALENDAR_FIELDS) and "Subject" not in private_log
+    assert {a.subject for a in found} == {"Morning safety huddle", "Contractors on site", "Spring outage review"}
+    read = outlook.CALENDAR_READS[-1]
+    assert read.filter == outlook.calendar_range_filter(day, 1) and read.kept == 3  # timed in the troubleshooting report
+
+
+def test_another_days_read_never_starts_outlook(monkeypatch):
+    def closed(quiet=False):
+        assert quiet  # never starting one
+        raise outlook.OutlookError("Outlook isn't open.", "finding Outlook", "not running")
+
+    monkeypatch.setattr(outlook, "connect", closed)
+    with pytest.raises(outlook.CalendarProblem) as caught:
+        REAL_DAY(date(2026, 12, 1))
+    assert caught.value.kind == "closed"

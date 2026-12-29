@@ -9,16 +9,16 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from datetime import datetime, timedelta  # noqa: E402
+from datetime import date, datetime, timedelta  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QDate, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QTableView  # noqa: E402
 
 from docrepo import meetings, outlook, tasks  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
-from docrepo.meetings import FREE, Appointment, UpcomingCalendar  # noqa: E402
+from docrepo.meetings import FREE, Appointment, DayCalendars, UpcomingCalendar  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.ui import meeting_pick, today_meetings  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
@@ -45,6 +45,12 @@ WEEK = [
     Appointment(WEEKLY, on(12, 12), on(12, 13), "Conf room B", recurring=True),
     Appointment("Pump trial wrap-up", on(14, 9), on(14, 10)),
 ]
+#: Days outside the week, for Another date… (release 5.328).
+FAR = [
+    Appointment("Seal vendor visit", datetime(2027, 1, 14, 9), datetime(2027, 1, 14, 10), "Gate 2"),
+    Appointment(WEEKLY, datetime(2027, 1, 14, 12), datetime(2027, 1, 14, 13), "Conf room B", recurring=True),
+    Appointment("Crane lift debrief", datetime(2026, 10, 2, 15), datetime(2026, 10, 2, 16)),
+]
 
 
 @pytest.fixture(scope="module")
@@ -61,6 +67,8 @@ def ctx(qapp, sample_root):
     c.reads = []  # type: ignore[attr-defined]
     c.clock, c.messages = clock, messages  # type: ignore[attr-defined]
     c.upcoming = UpcomingCalendar(read=lambda day: c.reads.append(day) or list(WEEK))
+    c.day_reads = []  # type: ignore[attr-defined]
+    c.days = DayCalendars(read=lambda day: c.day_reads.append(day) or [a for a in FAR if a.start.date() == day])
     meetings.set_link(conn, ONE_TO_ONE, TOM, NOW)
     meetings.set_link(conn, REVIEW, RIGGING, NOW)  # Rigging plan isn't a meeting
     meetings.set_link(conn, WEEKLY, BUSINESS, NOW)
@@ -88,7 +96,9 @@ def key(window, k, mods=Qt.KeyboardModifier.NoModifier) -> None:
 def shown(window) -> list[str]:
     """The list's rows: a day's head or a line as its words, a meeting as its time and subject."""
     pick = window.meet_pick
-    return [o.label if isinstance(o, Words) else f"{pick.row_of(o).time} {o.label}" for o in pick.popup.rows()]
+    out = [o.label if isinstance(o, Words) or pick.row_of(o) is None else f"{pick.row_of(o).time} {o.label}" for o in pick.popup.rows()]
+    assert out.pop() == "Another date…" and pick.popup.foot.isVisibleTo(window)  # always its foot (release 5.328)
+    return out
 
 
 def current(window) -> str:
@@ -314,3 +324,240 @@ def test_the_week_is_read_again_when_five_minutes_old_and_after_f5(window, ctx):
     today_meetings.read_again(ctx)  # F5
     alt(window)
     assert len(ctx.reads) == 3
+
+
+# ---- another date (release 5.328, decision 1614) ----
+def pick_foot(window) -> None:
+    QTest.mouseClick(window.meet_pick.popup.foot, Qt.MouseButton.LeftButton)
+
+
+def test_another_date_is_the_lists_foot_reached_by_up_and_opens_the_calendar(window, ctx):
+    window.toggle_meeting()
+    alt(window)
+    pick = window.meet_pick
+    popup = pick.popup
+    assert popup.foot.geometry().bottom() <= popup.height() and popup.foot.y() > popup.viewport().geometry().bottom()
+    pick.list.by_day(-1)
+    key(window, Qt.Key.Key_Up)  # from the first meeting, round to the foot
+    key(window, Qt.Key.Key_Up)
+    popup.setCurrentRow(popup.count() - 1)
+    assert current(window) == "Another date…"
+    key(window, Qt.Key.Key_Return)
+    cal = pick.list.calendar
+    assert cal.isVisible() and not popup.isVisible() and ctx.day_reads == []  # nothing read until a day is picked
+    assert cal.calendar.selectedDate() == QDate(2026, 10, 8)
+    QTest.keyClick(cal.calendar, Qt.Key.Key_Escape)  # back to the list
+    assert pick.list.calendar is None and popup.isVisible() and window.isVisible() and ctx.day_reads == []
+
+
+def test_a_day_picked_in_the_calendar_is_read_alone_and_listed_with_a_way_back(window, ctx):
+    window.toggle_meeting()
+    alt(window)
+    pick_foot(window)
+    window.meet_pick.list.calendar.calendar.clicked.emit(QDate(2027, 1, 14))
+    assert ctx.day_reads == [date(2027, 1, 14)] and ctx.reads == [NOW.date()]
+    assert shown(window) == ["Thu 14 Jan 2027", "09:00–10:00 Seal vendor visit", "12:00–13:00 Business team meeting", "Back to this week"]
+    assert current(window) == "Seal vendor visit"
+    QTest.keyClicks(window.meet_name, "business")
+    assert shown(window) == ["Thu 14 Jan 2027", "12:00–13:00 Business team meeting", "Back to this week"]
+    key(window, Qt.Key.Key_Return)  # what its link brings, and its own day in its name
+    assert window.task == BUSINESS and window.meet_name.text() == "2027-01-14 Business team meeting"
+
+
+def test_back_to_this_week(window, ctx):
+    window.toggle_meeting()
+    alt(window)
+    window.meet_pick.go(date(2027, 1, 14))
+    popup = window.meet_pick.popup
+    popup.setCurrentRow(popup.count() - 2)
+    key(window, Qt.Key.Key_Return)
+    assert shown(window)[0] == "Today" and current(window) == REVIEW and len(ctx.reads) == 1  # kept, not read again
+
+
+def test_a_whole_date_typed_offers_its_day_and_reads_it_only_when_picked(window, ctx):
+    window.toggle_meeting()
+    alt(window)
+    QTest.keyClicks(window.meet_name, "14 jan")
+    assert shown(window) == ["Meetings on Thu 14 Jan 2027"] and current(window) == "Meetings on Thu 14 Jan 2027"
+    assert ctx.day_reads == []
+    key(window, Qt.Key.Key_Return)
+    assert ctx.day_reads == [date(2027, 1, 14)] and shown(window)[0] == "Thu 14 Jan 2027"
+    assert window.meet_name.text() == "" and not window._meet_name_typed  # the date was a search, not the name
+    assert window.does.text().startswith("Save makes the meeting (name it first)")
+    key(window, Qt.Key.Key_Return)
+    assert window.meet_name.text() == "2027-01-14 Seal vendor visit" and window._meet_name_typed
+
+
+def test_a_past_day_can_be_picked_for_notes_written_late(window, ctx):
+    window.show_capture(task=INSTALLATION, meeting=True)
+    alt(window)
+    QTest.keyClicks(window.meet_name, "2 oct")  # the nearest, so last week's
+    assert shown(window) == ["Meetings on Fri 2 Oct"]
+    key(window, Qt.Key.Key_Return)
+    assert window.meet_name.text() == "2026-10-08 Discussion"  # as it was
+    assert shown(window) == ["Fri 2 Oct", "15:00–16:00 Crane lift debrief", "Back to this week"]
+    key(window, Qt.Key.Key_Return)
+    window.content.setPlainText("Lift plan closed out.")
+    window.save()
+    assert "Made the meeting 2026-10-02 Crane lift debrief, under Installation." in ctx.messages[-1][1]
+
+
+def test_a_date_inside_the_week_narrows_to_its_day(window, ctx):
+    window.toggle_meeting()
+    alt(window)
+    QTest.keyClicks(window.meet_name, "9 oct")
+    assert shown(window) == ["Tomorrow", "09:00–10:00 Spring outage review"] and ctx.day_reads == []
+
+
+def test_an_empty_day_and_a_closed_outlook_say_so(window, ctx):
+    window.toggle_meeting()
+    alt(window)
+    window.meet_pick.go(date(2027, 1, 15))
+    assert shown(window) == ["No meetings in Outlook on Fri 15 Jan 2027", "Back to this week"]
+    assert window.meet_pick.popup.current() is None
+
+    def closed(day):
+        raise outlook.CalendarProblem("closed", "Outlook isn't open.", "finding Outlook", "")
+
+    ctx.days = DayCalendars(read=closed)
+    window.meet_pick.go(date(2027, 1, 14))
+    assert shown(window) == ["Outlook isn't open, so there are no meetings to pick: type the name", "Back to this week"]
+
+
+def test_a_day_is_kept_five_minutes_f5_forgets_it_and_the_list_opens_on_this_week(window, ctx):
+    window.toggle_meeting()
+    day = date(2027, 1, 14)
+    alt(window)
+    window.meet_pick.go(day)
+    window.meet_pick.go(day)
+    assert ctx.day_reads == [day]
+    alt(window, Qt.Key.Key_Up)
+    alt(window)
+    assert shown(window)[0] == "Today"  # opened again, this week's
+    today_meetings.read_again(ctx)  # F5
+    window.meet_pick.go(day)
+    ctx.clock["now"] = NOW + timedelta(minutes=5)
+    window.meet_pick.go(day)
+    assert ctx.day_reads == [day] * 3
+
+
+def test_enter_in_the_calendar_picks_once(window, ctx):
+    window.toggle_meeting()
+    alt(window)
+    pick_foot(window)
+    cal = window.meet_pick.list.calendar
+    cal.calendar.setSelectedDate(QDate(2027, 1, 14))
+    view = cal.calendar.findChild(QTableView)
+    QTest.keyClick(view, Qt.Key.Key_Return)
+    assert ctx.day_reads == [date(2027, 1, 14)] and shown(window)[0] == "Thu 14 Jan 2027"
+
+
+# ---- with tasks to make in the task box (release 5.328, decision 1616) ----
+def test_a_pick_with_a_chain_names_the_meeting_only(window, ctx):
+    window.task_box.edit.setFocus()
+    QTest.keyClicks(window.task_box.edit, "order seals")
+    QTest.keyClick(window.task_box.edit, Qt.Key.Key_Return)
+    QTest.keyClick(window.task_box.edit, Qt.Key.Key_Return)
+    window.toggle_meeting()
+    alt(window)
+    QTest.keyClicks(window.meet_name, "mon")
+    key(window, Qt.Key.Key_Return)  # linked to a regular meeting, but the new meeting goes under the chain
+    assert window.task is None and window.task_box.makes == ["order seals"]
+    assert window.meet_name.text() == "2026-10-12 Business team meeting"
+
+
+# ---- the name DocRepo gave stays to type over, and a past day's meeting starts on it (release 5.328's review) ----
+@pytest.mark.parametrize("how", ["typed", "calendar", "back", "esc"])
+def test_typing_after_another_day_replaces_the_name_docrepo_gave(window, ctx, how):
+    window.show_capture(task=INSTALLATION, meeting=True)
+    alt(window)
+    if how == "typed":
+        QTest.keyClicks(window.meet_name, "2 oct")
+        key(window, Qt.Key.Key_Return)
+    elif how == "back":
+        window.meet_pick.go(date(2026, 10, 2))
+        window.meet_pick.go(None)
+    else:
+        pick_foot(window)
+        cal = window.meet_pick.list.calendar.calendar
+        if how == "esc":
+            QTest.keyClick(cal, Qt.Key.Key_Escape)
+        else:
+            cal.clicked.emit(QDate(2026, 10, 2))
+    assert window.meet_name.selectedText() == "2026-10-08 Discussion"
+    QTest.keyClicks(window.meet_name, "crane")
+    assert window.meet_name.text() == "crane"
+
+
+def test_a_name_the_owner_typed_isnt_selected(window, ctx):
+    window.show_capture(task=INSTALLATION, meeting=True)
+    QTest.keyClicks(window.meet_name, "Lift")
+    alt(window)
+    window.meet_pick.go(date(2026, 10, 2))
+    QTest.keyClicks(window.meet_name, "s")
+    assert window.meet_name.text() == "Lifts"
+
+
+def pick_past(window) -> None:
+    window.show_capture(task=INSTALLATION, meeting=True)
+    alt(window)
+    window.meet_pick.go(date(2026, 10, 2))
+    key(window, Qt.Key.Key_Return)
+    window.content.setPlainText("Lift plan closed out.")
+    QApplication.processEvents()
+
+
+def starts(ctx, title: str) -> tuple[str | None, str]:
+    from docrepo.model import Model
+
+    t = next(t for t in Model(ctx.conn).tasks.values() if t.title == title)
+    return t.start, t.description
+
+
+def test_a_meeting_picked_from_a_past_day_starts_on_it_and_says_so(window, ctx):
+    from docrepo import drafts
+
+    pick_past(window)
+    says = "a meeting under <b>Installation</b>, starting Fri 2 Oct, In progress until you close it"
+    assert says in window.does.text()
+    window.meet_name.setCursorPosition(99)
+    QTest.keyClicks(window.meet_name, " 2")  # a change to the name keeps the day
+    window.hide()  # and so does a draft
+    (kept,) = drafts.listed(ctx.data_root)
+    window.show_capture()
+    assert window.meet_day == ""
+    window.open_draft(kept.id)
+    assert says in window.does.text()
+    window.save()
+    start, description = starts(ctx, "2026-10-02 Crane lift debrief 2")
+    assert start == "2026-10-02" and "Fri 2 Oct. Its notes" in description
+
+
+def test_the_past_day_goes_with_its_name(window, ctx):
+    pick_past(window)
+    window.meet_name.selectAll()
+    key(window, Qt.Key.Key_Backspace)
+    assert window.meet_day == "" and "starting" not in window.does.text()
+    alt(window)
+    window.meet_pick.go(date(2026, 10, 2))
+    key(window, Qt.Key.Key_Return)
+    assert window.meet_day == "2026-10-02"
+    alt(window)  # then one of this week's instead
+    QTest.keyClicks(window.meet_name, "outage")
+    key(window, Qt.Key.Key_Return)
+    assert window.meet_day == ""
+    pick_past(window)
+    window.toggle_meeting()
+    window.toggle_meeting()
+    assert window.meet_day == ""
+
+
+def test_a_meeting_picked_from_a_day_to_come_is_made_today(window, ctx):
+    window.show_capture(task=INSTALLATION, meeting=True)
+    alt(window)
+    window.meet_pick.go(date(2027, 1, 14))
+    key(window, Qt.Key.Key_Return)
+    window.content.setPlainText("Ready for the visit.")
+    assert "starting" not in window.does.text()
+    window.save()
+    assert starts(ctx, "2027-01-14 Seal vendor visit")[0] == "2026-10-08"

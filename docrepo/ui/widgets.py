@@ -468,6 +468,18 @@ def fit_dialog(dialog: QWidget, body: QWidget, width: int, chrome: int = 140) ->
     dialog.resize(width, min(limit, body.sizeHint().height() + chrome))
 
 
+def month_calendar() -> QCalendarWidget:
+    """The app's calendar for picking a date: a date field's, and Another date…'s in the lists of Outlook's meetings
+    (release 5.328, ``docrepo.ui.day_popover``)."""
+    calendar = QCalendarWidget()
+    calendar.setGridVisible(False)
+    weekend = QTextCharFormat()  # Qt's weekends are red, and red means something's wrong
+    weekend.setForeground(QColor(C.text2))
+    calendar.setWeekdayTextFormat(Qt.DayOfWeek.Saturday, weekend)
+    calendar.setWeekdayTextFormat(Qt.DayOfWeek.Sunday, weekend)
+    return calendar
+
+
 class DateField(QWidget):
     """A date, typed or picked from a calendar. Empty means none. Its value is always YYYY-MM-DD.
 
@@ -489,12 +501,7 @@ class DateField(QWidget):
         self.line.setPlaceholderText("YYYY-MM-DD")
         self.line.textEdited.connect(self._typed)
         menu = QMenu(self)
-        self.calendar = QCalendarWidget()
-        self.calendar.setGridVisible(False)
-        weekend = QTextCharFormat()  # Qt's weekends are red, and red means something's wrong
-        weekend.setForeground(QColor(C.text2))
-        self.calendar.setWeekdayTextFormat(Qt.DayOfWeek.Saturday, weekend)
-        self.calendar.setWeekdayTextFormat(Qt.DayOfWeek.Sunday, weekend)
+        self.calendar = month_calendar()
         self.calendar.clicked.connect(self._picked)
         action = QWidgetAction(menu)
         action.setDefaultWidget(self.calendar)

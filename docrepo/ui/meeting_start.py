@@ -29,7 +29,7 @@ def follow(c: CaptureWindow) -> None:
     if current.strip() and not untouched:
         return  # the owner's words: never over them
     m = c.ctx.model()
-    s = meeting_topics.start(m, c.task, c.ctx.now().date()) if c.meeting_on else None
+    s = meeting_topics.start(m, c.meeting_task(), c.ctx.now().date()) if c.meeting_on else None
     c.topics_start = None
     if s is None:
         if untouched:

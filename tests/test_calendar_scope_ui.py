@@ -10,17 +10,17 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from datetime import datetime  # noqa: E402
+from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QDate, Qt  # noqa: E402
 from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import meetings  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
-from docrepo.meetings import FREE, Appointment, UpcomingCalendar  # noqa: E402
+from docrepo.meetings import FREE, Appointment, DayCalendars, UpcomingCalendar  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.ui import calendar_scope  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
@@ -31,6 +31,15 @@ from docrepo.ui.widgets import EDIT_LEAST, Chip  # noqa: E402
 NOW = datetime(2026, 10, 8, 10, 40)  # a Thursday
 TOM, RIGGING, BUSINESS, INSTALLATION = "P003", "T000012", "T000010", "T000008"
 ONE_TO_ONE, WEEKLY, OUTAGE, HUDDLE = "Tom / Me: weekly 1:1", "Business team meeting", "Spring outage review", "Morning safety huddle"
+
+
+#: Another day's, for Another date… (release 5.328): a weekly one a fortnight on, and one not linked.
+FAR = [
+    Appointment(WEEKLY, datetime(2027, 1, 14, 12), datetime(2027, 1, 14, 13), "Conf room B", recurring=True),
+    Appointment("Seal vendor visit", datetime(2027, 1, 14, 9), datetime(2027, 1, 14, 10), "Gate 2"),
+    Appointment(HUDDLE, datetime(2027, 1, 14, 7, 30), datetime(2027, 1, 14, 7, 45), "Control room", recurring=True),
+    Appointment("Turnaround forum", datetime(2027, 1, 14, 15), datetime(2027, 1, 14, 16), recurring=True),
+]
 
 
 def on(d: int, h: int, m: int = 0) -> datetime:
@@ -63,6 +72,8 @@ def ctx(qapp, sample_root):
     c = AppContext(conn, root, fs, Settings(me="P001"), now=lambda: NOW)
     c.reads = []  # type: ignore[attr-defined]
     c.upcoming = UpcomingCalendar(read=lambda day: c.reads.append(day) or list(WEEK))
+    c.day_reads = []  # type: ignore[attr-defined]
+    c.days = DayCalendars(read=lambda day: c.day_reads.append(day) or [a for a in FAR if a.start.date() == day])
     meetings.set_link(conn, ONE_TO_ONE, TOM, NOW)
     meetings.set_link(conn, WEEKLY, BUSINESS, NOW)
     return c
@@ -95,7 +106,10 @@ def key(window, k, mods=Qt.KeyboardModifier.NoModifier) -> None:
 
 def shown(window) -> list[str]:
     s = window.agenda_scope.list
-    return [o.label if isinstance(o, Words) else f"{s.row_of(o).time} {o.label}" for o in s.popup.rows()]
+    out = [o.label if isinstance(o, Words) or s.row_of(o) is None else f"{s.row_of(o).time} {o.label}" for o in s.popup.rows()]
+    if not window.agenda_scope.off:
+        assert out.pop() == "Another date…" and s.popup.foot.isVisibleTo(window)  # always its foot (release 5.328)
+    return out
 
 
 def current(window) -> str:
@@ -357,3 +371,98 @@ def test_the_typing_shares_the_chips_line_when_theres_room(window):
     p.set_chips([Chip(BUSINESS, "Business team meeting with the vendor and the night shift leads")])
     QApplication.processEvents()
     assert p.edit.width() == line and p.edit.geometry().top() > p._flow.itemAt(0).widget().geometry().top()  # a line of its own
+
+
+# ---- another date (release 5.328, decision 1615) ----
+def far(window) -> None:
+    """The agenda box on Outlook's events of Thu 14 Jan 2027, by its foot and the calendar."""
+    type_in(window, "cal ")
+    QTest.mouseClick(window.agenda_scope.list.popup.foot, Qt.MouseButton.LeftButton)
+    cal = window.agenda_scope.list.calendar
+    assert cal.isVisible() and cal.calendar.minimumDate() == QDate(2026, 10, 8)  # from today on only
+    cal.calendar.clicked.emit(QDate(2027, 1, 14))
+
+
+def test_another_dates_events_are_read_alone_and_listed(window, ctx):
+    far(window)
+    assert ctx.day_reads == [date(2027, 1, 14)] and ctx.reads == [NOW.date()] and window.agenda.scope is not None
+    assert shown(window) == ["Thu 14 Jan 2027", "07:30 Morning safety huddle", "09:00 Seal vendor visit", "12:00 Business team meeting",
+                             "15:00 Turnaround forum", "Back to this week"]
+    popup = window.agenda_scope.list.popup
+    popup.setCurrentRow(popup.count() - 2)
+    key(window, Qt.Key.Key_Return)
+    assert shown(window)[0] == "Today" and len(ctx.reads) == 1
+
+
+def test_a_typed_date_offers_its_events_and_a_past_one_only_next_years(window, ctx):
+    type_in(window, "cal thu 14 jan")
+    assert shown(window) == ["Events on Thu 14 Jan 2027"] and ctx.day_reads == []
+    key(window, Qt.Key.Key_Return)
+    assert ctx.day_reads == [date(2027, 1, 14)] and box(window).text() == "" and shown(window)[0] == "Thu 14 Jan 2027"
+    type_in(window, "2 oct")
+    assert shown(window) == ["Events on Sat 2 Oct 2027", "Back to this week"]
+    box(window).clear()
+    type_in(window, "2026-10-02")  # past: nothing to offer
+    assert shown(window) == [calendar_scope.NO_MATCH, "Back to this week"]
+
+
+def test_a_far_days_picks_link_name_and_ask_by_its_own_day(window, ctx):
+    far(window)
+    QTest.keyClicks(box(window), "business")
+    key(window, Qt.Key.Key_Return)
+    assert chips(window) == [(BUSINESS, "Business team meeting", False)] and window.agenda.scope is None
+    far(window)
+    QTest.keyClicks(box(window), "seal")
+    key(window, Qt.Key.Key_Return)
+    assert chips(window)[-1] == ("event:2027-01-14::Seal vendor visit", "2027-01-14 Seal vendor visit", True)
+    far(window)
+    key(window, Qt.Key.Key_Return)  # the huddle: it repeats, daily by the week read
+    ask = window.agenda_scope.ask
+    assert ask.recurrence.currentText() == "Daily"
+    ask.new_button.click()
+    assert chips(window)[-1] == ("event:2027-01-14:Daily:Morning safety huddle", HUDDLE, True)
+    far(window)
+    QTest.keyClicks(box(window), "forum")
+    key(window, Qt.Key.Key_Return)
+    ask = window.agenda_scope.ask
+    assert ask.recurrence.currentText() == "Weekly"  # none in the week to tell by
+    ask.new_button.click()
+    window.content.setPlainText("Bring the V-110 seal list.")
+    window.save()
+    m = Model(ctx.conn)
+    made = {t.title: t for t in m.tasks.values()}
+    assert (made["2027-01-14 Seal vendor visit"].start, made["Turnaround forum"].start, made[HUDDLE].start) == ("2027-01-14",) * 3
+
+
+def test_the_scope_switched_off_comes_back_on_this_week_and_esc_in_the_calendar_keeps_the_list(window, ctx):
+    far(window)
+    window.agenda.set_scope(None)
+    type_in(window, "cal ")
+    assert shown(window)[0] == "Today"
+    QTest.mouseClick(window.agenda_scope.list.popup.foot, Qt.MouseButton.LeftButton)
+    QTest.keyClick(window.agenda_scope.list.calendar.calendar, Qt.Key.Key_Escape)
+    assert window.agenda_scope.isVisible() and window.agenda.scope is not None and shown(window)[0] == "Today"
+
+@pytest.mark.parametrize("then", ["text", "week"])
+def test_an_open_question_keeps_the_events_it_was_asked_from(window, ctx, then):
+    far(window)
+    key(window, Qt.Key.Key_Return)  # the huddle of 14 January, which repeats
+    s, ask = window.agenda_scope, window.agenda_scope.ask
+    if then == "text":  # **agenda, cal in the content text lists this week's
+        window.content.setFocus()
+        QTest.keyClicks(window.content, "- @Tom Becker x **agenda, cal hud")
+        QApplication.processEvents()
+        assert s.day == date(2027, 1, 14)  # the box's list as it was
+    else:
+        s.day = None
+        s.read()
+    assert s.ask is ask
+    ask.new_button.click()
+    assert chips(window)[-1][0].startswith("event:2027-01-14")
+
+
+def test_the_text_lists_this_week_whatever_day_the_box_is_on(window, ctx):
+    week = [r.label for r in window.agenda_scope.text_rows("")]
+    far(window)
+    assert [r.label for r in window.agenda_scope.text_rows("")] == week
+    assert shown(window)[0] == "Thu 14 Jan 2027"

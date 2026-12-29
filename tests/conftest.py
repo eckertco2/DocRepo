@@ -149,9 +149,9 @@ def verify_model_carry(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 
 @pytest.fixture(autouse=True)
 def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Today's meetings (release 5.127) and the week's (release 5.272) read as if Outlook weren't open, so no test asks the
-    computer's own Outlook, and Today draws the same everywhere. ``tests/test_meetings.py`` and the windows' tests stand in
-    for a calendar of their own."""
+    """Today's meetings (release 5.127), the week's (release 5.272) and another day's (release 5.328) read as if Outlook weren't
+    open, so no test asks the computer's own Outlook, and Today draws the same everywhere. ``tests/test_meetings.py`` and
+    the windows' tests stand in for a calendar of their own."""
     from docrepo import outlook
 
     def closed(day, days=1):
@@ -159,6 +159,7 @@ def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(outlook, "todays_appointments", closed)
     monkeypatch.setattr(outlook, "upcoming_appointments", closed)
+    monkeypatch.setattr(outlook, "day_appointments", closed)
 
 
 @pytest.fixture(autouse=True)

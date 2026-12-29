@@ -23,7 +23,7 @@ KEY_MAP = (
     ("P", "Parse, Plan", "", "On the timeline: Plan mode, to drag dates (Ctrl+Z undoes a drop)", "Alt+P runs Parse and populate"),
     ("M", "Discussion or meeting", "", "Notes of a discussion or meeting for the selected task: its meeting, or a new one under it, "
                                        "named by today's date until you name it", "Alt+M turns it on or off; Alt+1, 2 and 3 its Notes, Summary and Transcript; "
-                                                                                  "Alt+Down in its name picks the meeting from Outlook"),
+                                                                                  "Alt+Down in its name picks the meeting from Outlook, another date's too"),
     ("O", "Open (Find files)", "", "Find files for the selected task: a window of its own for finding and opening its files", ""),
     ("G", "Agent action", "", "Agent action for the selected task: ask Copilot for an email, a document or an answer on it, in a "
                               "window of its own (release 5.318)", ""),
