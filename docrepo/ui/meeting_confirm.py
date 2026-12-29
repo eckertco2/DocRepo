@@ -49,6 +49,7 @@ from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
 from docrepo.ui.meeting_guide import changed
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.task_list import TaskList, Words
 from docrepo.ui.toast import Toast
 
@@ -186,6 +187,7 @@ class ConfirmWindow(QWidget):
         self.browse = browse
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
+        dress(self, "meeting", "Confirm")
         self.resize(860, 820)
         self.meeting = ""
         self.run: NormalizeRun | None = None
@@ -207,7 +209,7 @@ class ConfirmWindow(QWidget):
         self.meeting, self.done = meeting_id, False
         ctx, model = self.browse.ctx, self.browse.model()
         t = model.tasks.get(meeting_id)
-        self.setWindowTitle(f"Confirm · {t.title if t is not None else meeting_id} · DocRepo")
+        self.setWindowTitle(window_title("meeting", "Confirm", t.title if t is not None else meeting_id))
         try:
             run = meeting_steps.read_run(self.browse.conn, ctx.data_root, ctx.settings, model, meeting_id)
         except PackError as e:

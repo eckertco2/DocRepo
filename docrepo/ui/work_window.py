@@ -14,7 +14,7 @@ to 1008): a task laid out for doing the work, in a window of its own, beside the
   subtask opens that subtask's window. Ctrl+F is the page shown's filter box (since release 5.275, decision 1317; Files'
   on Notes), Alt+1 to Alt+5 show its pages, F5 reads docs.db again, F1 shows the keys, and Ctrl+Shift+F brings the browse
   window forward with Search everything.
-- **The window** (1006): its title is its task's, kept as the task's title changes; it shows in Windows' taskbar. Its
+- **The window** (1006): its title is "Work" and its task's, kept as the task's title changes; it shows in Windows' taskbar. Its
   message line and Undo are its own (the browse window's toast); its dialogs, menus and the task card on its chain's tiles
   are its own (the card arms while it's the active window, ``BrowseCards(browse, window=...)``).
 - **Leaving it** (1007): Task page, a link to another task or capture and Edit there bring the browse window forward at
@@ -44,6 +44,7 @@ from docrepo.ui.front import bring_to_front
 from docrepo.ui.palette import Command, CommandPalette
 from docrepo.ui.state_menu import UNDO_MS
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.toast import Toast
 from docrepo.ui.work_host import WorkHost
 from docrepo.ui.workspace import Workspace
@@ -150,6 +151,7 @@ class WorkWindow(QWidget):
         self.setObjectName("browse")  # the app's sheet, as Find files' (the browse window's grey frame is its own)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(style_sheet())
+        dress(self, "work")
         #: Asks for a line of text, over this window. Tests replace it.
         self.ask_text: Callable[[str, str, str], str | None] = lambda title, label, text: confirm.ask_text(self, title, label, text)
         self.host = WindowHost(self)
@@ -216,8 +218,8 @@ class WorkWindow(QWidget):
 
     def _title(self) -> None:
         t = self.browse.model().tasks.get(self.task_id)
-        if t is not None and self.windowTitle() != t.title:
-            self.setWindowTitle(t.title)  # the taskbar and Alt+Tab name it by its task (decision 1006)
+        if t is not None and self.windowTitle() != (name := window_title("work", t.title)):
+            self.setWindowTitle(name)  # the taskbar and Alt+Tab name it by its kind and its task (decisions 1006 and 1595)
 
     # ---- where it opens (decision 967) ----
     def place(self, last: WorkWindow | None) -> None:

@@ -9,7 +9,7 @@ window as it was.
   Outlook won't take its index, and in ``Imports``; what it gives back is what Log progress opens on (RQ5, RQ6).
 
 Each is reached only from the owner's own click, on a draft that was read and checked again just before (the caller's).
-**Nothing here sends anything**: the owner does, in Outlook, or by Enter in Log progress as ``request_pass.may_send`` allows.
+**Nothing here sends anything**: the owner does, in Outlook, or by Enter in Log progress, which sends the draft in front to whom it showed (release 5.325).
 """
 from __future__ import annotations
 
@@ -91,6 +91,8 @@ def summary(browse: BrowseWindow, meeting: str, po: me.PackOut, index: int, w: m
     asked, words = filled(browse, email, w, to, cc, me.WHAT)
     said: list[tuple[str, bool]] = []
     t_mails._kept(browse, lambda text, error: said.append((text, error)), meeting, "new", asked.opened)
+    # Known when Log progress finds it, however long after (release 5.325, decision 1592).
+    rp.remember_mail(browse.conn, "", meeting, None, asked.opened.index, asked.opened.entry_id, asked.opened.store_id, w.subject)
     problems: list[str] = []
     me.kept_opened(browse.conn, ctx.data_root, ctx.fs, meeting, po.ask.digest if po.ask is not None else po.report.asked, po.digest,
                    index, email.kind, me.written_of(email), w, ctx.now(), problems)
@@ -128,16 +130,11 @@ def request(browse: BrowseWindow, meeting: str, req: rp.Request, w: me.Written, 
         out.lines.append(f"Outlook didn't attach {me.listed(list(asked.not_attached))}: attach them there.")
         out.trouble = True
     _said(out, m, w, to, cc, asked, words, problems)
-    named = [(m.person_name(x), (m.people[x].email or "").strip()) for x in w.to if x in m.people]
-    # The email as Outlook holds it, read back for its recipients: Log progress shows them, and sends only while they're
-    # exactly People's addresses for To and Cc (RQ8 (a), after a separate review of 5.300).
+    # The email as Outlook holds it, read back for who it goes to: Log progress shows them, and Enter sends it only while
+    # they're the ones shown (release 5.325, decisions 1583 and 1592; ``docrepo.recipients``).
     copy = outlook.read_draft(asked.item, outlook.copy_path(ctx.fs, ctx.data_root)) if asked.item is not None else None
     draft = outlook.FrontDraft(asked.item, False, w.subject.strip(), opened.index, opened.entry_id, opened.store_id, copy)
-    to_set, to_all = rp.addresses(m, w.to)
-    cc_set, cc_all = rp.addresses(m, w.cc)
-    log = rp.LogRequest(draft, req.task, line, rp.STATES.get(state, rp.STATES[rp.ASKS]), kept, list(w.to),
-                        "; ".join(f"{name} <{address}>" if address else name for name, address in named), w.subject.strip(), to_set,
-                        cc_set, bool(to) and asked.to_filled and (not cc or asked.cc_filled), to_all and cc_all)
+    log = rp.LogRequest(draft, req.task, line, rp.STATES.get(state, rp.STATES[rp.ASKS]), kept, list(w.to), w.subject.strip())
     browse.last_request = log
     out.request = log if asked.item is not None else None
     return out

@@ -594,8 +594,18 @@ def card_facts(r: FileRow, pages: Pages) -> CardFacts:
         lines.append(("Opened", opened_words(r.opened, today) or "not from DocRepo yet"))
     if r.older:
         lines.append(("Older", "\n".join(older_words(o, today) for o in r.older)))
+    if r.document and (notes := notes_words(pages, r.document)):
+        lines.append(("Notes", notes))
     words = r.description if r.description and r.description != r.second else ""
     return CardFacts(r.name, words, lines)
+
+
+def notes_words(pages: Pages, document_id: str) -> str:
+    """The newest notes about a file for its card (release 5.324, decision 1601), a line each; "" with none."""
+    from docrepo import file_notes
+
+    shown, more = file_notes.newest(pages.m, document_id, pages.today)
+    return "\n".join([*(words for _, _, words in shown), *([f"and {more} more, in its Details"] if more else [])])
 
 
 def find(rows: list[FileRow], key: str) -> FileRow | None:
@@ -611,4 +621,4 @@ def find(rows: list[FileRow], key: str) -> FileRow | None:
 
 __all__ = ["AtHand", "CardFacts", "FileRow", "GROUPS", "Group", "HandRow", "KINDS", "KIND_OF", "KIND_ORDER", "RING_TIP", "SORTS",
            "at_hand", "card_facts", "chip_of", "day_words", "find", "from_words", "grouped", "img_of", "is_words", "kinds", "links_to_a_file", "mark_of",
-           "found", "matches", "month_of", "older_words", "opened_by", "opened_words", "pin_rows", "rows", "type_words"]
+           "found", "matches", "month_of", "notes_words", "older_words", "opened_by", "opened_words", "pin_rows", "rows", "type_words"]

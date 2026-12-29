@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from docrepo import meeting_rows
 from docrepo.meeting_rows import MeetingRow
 from docrepo.meetings import name_without_day
+from docrepo.markup import heading_words
 from docrepo.model import Model
 from docrepo.stock_headings import StockHeading, same
 
@@ -54,7 +55,7 @@ def headings(lines: Iterable[str]) -> list[tuple[int, str]]:
     out = []
     for line in lines:
         m = _HEADING.match(line)
-        out.append((len(m.group(1)), " ".join(m.group(2).split())) if m else (0, ""))
+        out.append((len(m.group(1)), " ".join(heading_words(m.group(2)).split())) if m else (0, ""))
     return out
 
 

@@ -176,7 +176,7 @@ def test_the_files_group_opens_find_files(browse):
     assert 'href="taskview:T000008"' in parts["files_summary"] and "Find files" in parts["files_summary"]
     browse.on_link(QUrl("taskview:T000008"))
     view = browse.task_views["T000008"]
-    assert view.windowTitle() == "Find files: Installation"
+    assert view.windowTitle() == "Look up · Find files · Installation"
 
 
 def test_find_files_has_one_task_page_button_and_no_task_letters(browse):

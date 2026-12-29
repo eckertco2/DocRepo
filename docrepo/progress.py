@@ -80,8 +80,10 @@ log = logging.getLogger(__name__)
 #: this kind's sent copy by a switch of its own (release 5.237, decision 1046) and can't import this module.
 KIND = sent_watch.PROGRESS_KIND
 #: The T-mails Log progress takes over on their own draft (release 5.296, RQ7): each kind DocRepo opens an email for the
-#: owner to send as (New T-mail, Reply all, Ask for an update), and its own, from an earlier log on that draft.
-TAKES_OVER = ("new", "reply", "ask", KIND)
+#: owner to send as (New T-mail, Reply all, Ask for an update, and since release 5.325 a progress report on one task), and
+#: its own, from an earlier log on that draft. A report's was left out, so its sent copy went to the report's T-mail,
+#: which has no category, and Log progress's was never captured (decision 1593).
+TAKES_OVER = ("new", "reply", "ask", "report", KIND)
 #: The command's name and the window's title.
 LABEL = "Log progress"
 #: Follow up (decision 588), from ``docrepo.waits``.

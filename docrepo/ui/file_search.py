@@ -28,6 +28,7 @@ from docrepo.ui.filter_chips import FilterChips
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.result_list import ResultList, Row
 from docrepo.ui.style import page_css, style_sheet
+from docrepo.ui.window_kinds import dress
 
 if TYPE_CHECKING:
     from docrepo.app import CaptureApp
@@ -53,7 +54,7 @@ class FileSearch(QWidget):
         self.app, self.ctx, self.browse = app, app.ctx, app.browse
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
-        self.setWindowTitle("File search")
+        dress(self, "lookup", "File search")
         self.resize(WIDTH, HEIGHT)
         #: Opens a file in its own program. Tests replace it.
         self.starter = None

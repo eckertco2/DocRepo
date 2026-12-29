@@ -22,6 +22,7 @@ from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import EmailItem  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
+from docrepo.ui import log_progress  # noqa: E402
 from docrepo.ui.log_progress import LogProgress  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
@@ -44,6 +45,8 @@ def window(qapp, sample_root, monkeypatch):
     w = LogProgress(app)
     w.said = said
     monkeypatch.setattr(outlook, "send_draft", lambda draft: None, raising=False)
+    monkeypatch.setattr(log_progress, "HOLD_SECONDS", 0)  # Enter at once, with nobody at the keys (release 5.325)
+    monkeypatch.setattr(outlook, "read_draft", lambda item, scratch: getattr(item, "copy", None))  # as Outlook holds it at Enter
     monkeypatch.setattr(outlook, "show_draft", lambda draft: True, raising=False)
     yield w
     QApplication.processEvents()
@@ -55,7 +58,7 @@ def window(qapp, sample_root, monkeypatch):
 
 def draft(to: str = "Mike Ortiz <mike.ortiz@example.com>"):
     copy = EmailItem(subject="RE: Crane quote", sender="", sent="", to=to, body="", conversation_index="")
-    return types.SimpleNamespace(item=object(), inline=False, subject="RE: Crane quote", index="", entry_id="D1", store_id="S1", copy=copy)
+    return types.SimpleNamespace(item=types.SimpleNamespace(copy=copy), inline=False, subject="RE: Crane quote", index="", entry_id="D1", store_id="S1", copy=copy)
 
 
 def put_on_today(window, task: str = RIGGING) -> int:
@@ -81,7 +84,7 @@ def test_state_is_a_dropdown_under_what_you_did(window):
     box = window.state_box
     assert [box.itemText(i) for i in range(box.count())] == ["In progress", "Waiting on a reply", "Parked", "Closed"]
     assert box.itemData(3, Qt.ItemDataRole.ToolTipRole) == "Finished: off Today too"
-    grid = window.layout().itemAt(1).layout()
+    grid = next(x for x in (window.layout().itemAt(i).layout() for i in range(window.layout().count())) if hasattr(x, "itemAtPosition"))
     rows = {grid.itemAtPosition(r, 0).widget().text(): r for r in range(grid.rowCount()) if grid.itemAtPosition(r, 0)}
     assert rows["What you did"] < rows["State"] < rows["Waiting on"] < rows["Today"] and "Follow up" not in rows  # 5.166: one row
 

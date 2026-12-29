@@ -979,7 +979,7 @@ def page_body(notes: str) -> str:
         lines.pop(0)
     while lines and not lines[-1].strip():
         lines.pop()
-    return "\n".join(notes_page.heading_line(h[1], h[0]) if (h := markup.heading_of(line)) else notes_page.text_line(markup.text_of(line))
+    return "\n".join(markup.heading_kept(line) if markup.heading_of(line) else notes_page.text_line(markup.text_of(line))
                      for line in lines)
 
 
@@ -1634,7 +1634,7 @@ def take_out(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Se
         words.append(f"{plural(len(kept), 'task')} made from it stay{'' if len(kept) != 1 else 's'}, no longer following")
     out = edits.Outcome("Taken out." + (f" {'; '.join(words).capitalize()}." if words else ""))
     if kept or gone:
-        edits.write_all_pages(conn, data_root, fs, at, out.problems)
+        edits.write_all_pages(conn, data_root, fs, at, out.problems, gone)
     return out
 
 

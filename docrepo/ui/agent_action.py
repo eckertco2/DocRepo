@@ -14,8 +14,8 @@
   file's time and size alone, and reads it once two looks agree. F5 reads now.
 - **Open in Outlook** (decision 1558) reads the file and the ask again first, and opens nothing when either changed.
   Then a new email as ``ui/meeting_open.py`` fills one: To the person picked, by People's address, the subject, and the
-  words with their formatting; kept as a T-mail of kind ``new`` on the task. No attachment, no Cc, and nothing is sent:
-  this adds no way for Enter to send, and Log progress's Enter never sends this email. The draft's line is shown with Copy, for Log progress.
+  words with their formatting; kept as a T-mail of kind ``new`` on the task. No attachment, no Cc, and nothing is sent
+  here: the owner sends it, in Outlook or with Enter in Log progress (release 5.325, decision 1583). The draft's line is shown with Copy, for Log progress.
 - **Save to the task** (decision 1559): a Word file in the task's ``Files``.
 
 A draft's words are an LLM's, and a file's or an email's name someone's: data, shown as plain text or ``mail_words``' few
@@ -43,6 +43,7 @@ from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_email import WordsView, _people
 from docrepo.ui.run_card import Pick, Prompt, Tick, label, link
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.widgets import Chip
 
 if TYPE_CHECKING:
@@ -93,7 +94,7 @@ class ActionWindow(QWidget):
         self.setObjectName("browse")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
         self.setStyleSheet(style_sheet())
-        self.setWindowTitle(ta.NAME)
+        dress(self, "copilot", ta.NAME)
         self.resize(tokens.SIZE["report_width"], tokens.SIZE["report_height"])
         self.setMinimumWidth(tokens.SIZE["report_min_width"])
         #: The action as the window has it, where it stands as read last, and what was drawn from it.
@@ -283,7 +284,7 @@ class ActionWindow(QWidget):
             title = " ".join(head[0].split()) or self.task
             self.title_label.setText(title)
             self.under_label.setText(f"{self.task} · in {' '.join(head[1].split())}" if head[1] else self.task)
-            self.setWindowTitle(f"{ta.NAME}: {title}")
+            self.setWindowTitle(window_title("copilot", ta.NAME, title))
         for key, b in self.kind.buttons.items():
             b.setChecked(key == a.kind)
         for key, b in self.reads.buttons.items():
@@ -647,9 +648,8 @@ class ActionWindow(QWidget):
 
     def open_in_outlook(self) -> None:
         """Open in Outlook (decision 1558): a new email, filled in, kept as a T-mail of kind ``new`` on the task. Nothing is
-        sent, here or by Log progress: the email is kept among the ones DocRepo opened with no one to send it to
-        (``request_pass.remember_mail``), so Log progress's Enter logs it and brings it to the front, never sends it (after
-        a separate review: an email Copilot wrote is sent by the owner's own Send, until the owner says otherwise)."""
+        sent here. It's kept among the emails DocRepo opened (``request_pass.remember_mail``): since release 5.325 (decision
+        1583) Log progress's Enter sends it to whom its window shows, or logs it only when Outlook won't say who."""
         s = self._checked()
         d = s.draft if s is not None else None
         if s is None or d is None or d.kind != ta.EMAIL:

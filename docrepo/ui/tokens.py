@@ -16,6 +16,12 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 # the windows is read from it when it's drawn ----
 from docrepo.colours import DARK, LIGHT, THEMES, C, LiveList, LiveMap, active, colour, theme, use  # noqa: F401 - re-exported: docrepo.ui reads them here
 
+
+def on_windows(name: str) -> str:
+    """A colour as Windows' title bar and taskbar have it (release 5.323, decision 1597): the light theme's in both themes,
+    since what it's drawn on is Windows' and not the theme's. For a window's icon only."""
+    return LIGHT[name]
+
 GROUP_KEYS = ("g1", "g2", "g3", "g4")
 #: A conversation's branches (release 5.277, lane C, the file navigation plan's decision 1329), in turn: ``branch_colour``.
 BRANCH_KEYS = ("branch1", "branch2", "branch3", "branch4")
@@ -456,6 +462,7 @@ QToolButton#linkMark { border: none; background: transparent; padding: 0 3px; co
 QToolButton#linkMark:hover { background: $hover; color: $accent; }
 QLabel#linkLeaving { color: $caution; font-size: ${caption}pt; }
 QLabel#progressProblem { color: $caution; font-size: ${caption}pt; }
+QScrollArea#progressToBox, QScrollArea#progressToBox > QWidget > QWidget { background: transparent; border: none; }
 QLineEdit[worked="true"] { color: $text2; font-style: italic; }
 QWidget#checkRow QCheckBox { spacing: 0; padding-top: 3px; }
 QWidget#checkRow QCheckBox::indicator { width: 13px; height: 13px; }

@@ -101,7 +101,7 @@ from docrepo.task_tile import page_title
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import notes_look, page_extras, text_links, tile_drawer, tile_edit, tokens, topic_zoom
 from docrepo.ui.icons import icon, tinted
-from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, LEVEL_3_RETIRED, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup
+from docrepo.ui.rich_edit import FOLDED, HEADING_SIZES, LEVEL_3_RETIRED, MARKER, MARKUP_MIME, NUMBERED, RichEdit, block_markup, heading_words_of
 
 LEFT = 28   # the gutter beside the page, where the fold arrows and the captures' marks go
 MARK = 14
@@ -395,6 +395,15 @@ class NotesEdit(RichEdit):
         file's, a tile's or a table's."""
         return self.kind(block) == "text"
 
+    def files_here(self, block) -> bool:
+        """Whether a line's words can link to a file (release 5.324, decision 1599): text's, a table cell's, and a heading's
+        that isn't a day's."""
+        kind = self.kind(block)
+        return kind in ("text", "cell") or (kind == "heading" and not self.is_day(block))
+
+    def line_kind(self, block) -> str:
+        return self.kind(block)
+
     # ---- only the notes (release 5.201, the notes history plan's decisions 890 to 896) ----
     @property
     def quiet(self) -> bool:
@@ -667,7 +676,12 @@ class NotesEdit(RichEdit):
             fmt = self._char_format(kind, bf.headingLevel(), f"{ref[0]}:{ref[1]}" if ref else "", day)
             if kind == "heading" and not day:  # a heading that stops being a day heading gets its colour back
                 fmt.clearForeground()
+                files = text_links.file_runs(block)
                 c.setCharFormat(fmt)
+                for start, end, target in files:  # its links to files stay links (release 5.324)
+                    c.setPosition(start)
+                    c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+                    c.setCharFormat(self._file_format(fmt, target))
             else:
                 c.mergeCharFormat(fmt)
             if kind == "file":
@@ -676,6 +690,14 @@ class NotesEdit(RichEdit):
                 self._quiet_change_words(block)
             elif kind == "task":
                 self._tile_words(block)
+
+    def _file_format(self, base: QTextCharFormat, target: str) -> QTextCharFormat:
+        """``base`` as a link to a file, drawn as plain words when the file isn't there any more (release 5.324)."""
+        f = text_links.as_link(QTextCharFormat(base), target)
+        facts = self.file_facts(target) if self.file_facts is not None else None
+        if self.file_facts is not None and (facts is None or not facts.live):
+            f.clearForeground()
+        return f
 
     def place_stock(self, block, option) -> bool:
         """The heading list's pick of a stock heading a project's page lacks (release 5.266, decision 1104): written in its
@@ -1023,7 +1045,11 @@ class NotesEdit(RichEdit):
         else:
             c.setBlockFormat(bf)
             c.setBlockCharFormat(cf)
-        c.insertText(shown, cf)
+        if line.kind == "heading" and line.marked:  # its links to files (release 5.324)
+            for words, target in markup.heading_segments(line.marked):
+                c.insertText(words, self._file_format(cf, target) if target else cf)
+        else:
+            c.insertText(shown, cf)
         if line.kind == "file":
             self._quiet_file_words(c.block())
             c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
@@ -1052,7 +1078,7 @@ class NotesEdit(RichEdit):
             link = markup.link_of(marks)
             if link:
                 text_links.as_link(f, link)
-                if link != link_now and not markup.is_web(link):
+                if link != link_now and text_links.has_icon(link):
                     c.insertImage(text_links.icon_format(link, f))
             link_now = link
             c.insertText(text, f)
@@ -1404,6 +1430,7 @@ class NotesEdit(RichEdit):
             self._write_lines(c, lines, True)
         for b in list(self.blocks()):
             self.style_block(b)
+        text_links.settle(self)  # a discarded file's link is words (release 5.324)
         c.endEditBlock()
         wanted = set(folds)
         for b in self.blocks():
@@ -1416,6 +1443,10 @@ class NotesEdit(RichEdit):
         self._blocks = doc.blockCount()
         self.refold()
         self.extras.page_set(folds)  # a project's Add a heading line and Meetings heading (release 5.266)
+        if self.file_links is not None:
+            self.file_links.reset()  # a link being named on the page before isn't on this one (release 5.324)
+        if self.file_marks is not None:
+            self.file_marks.refresh()
         self.page_set.emit()
 
     def page(self) -> str:
@@ -1452,7 +1483,7 @@ class NotesEdit(RichEdit):
             return notes_page.item_line(kind, text, ref[1], level)
         stored = self.stored_line(b) if kind in ("change", "set", "task") else None
         if kind == "heading":
-            return notes_page.heading_line(" ".join(b.text().split()), b.blockFormat().headingLevel())
+            return notes_page.heading_line("", b.blockFormat().headingLevel(), heading_words_of(b))
         if stored:  # release 5.150: the line as it's kept, a change line at the list level it's at now
             if kind == "change":
                 x = notes_page.read_line(stored)
@@ -1605,7 +1636,7 @@ class NotesEdit(RichEdit):
         self._making = True
         try:
             # Each with its fields when it has any (release 5.248, decision 1088): its making sets them.
-            made = self.make_tiles([(x.name, x.parent, x.fields) if x.fields else (x.name, x.parent) for x in pend])
+            made = self.make_tiles([x.given() for x in pend])
         finally:
             self._making = False
         if page != self._pages:  # the page was put in again meanwhile: its lines are as docs.db has them
@@ -2281,6 +2312,8 @@ class NotesEdit(RichEdit):
         self._moving = False
 
     def event(self, event) -> bool:  # noqa: D102 - Qt's
+        if self.file_links is not None and self.file_links.handle(event):  # ``[[``'s list and its keys, before the rest (5.324)
+            return True
         if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and self.drawers.claims(event):
             # Alt+Down, Alt+Up and Esc on a made tile (release 5.259, decision 1092): its drawers, before any shortcut.
             if event.type() == QEvent.Type.KeyPress:
@@ -2552,16 +2585,17 @@ class NotesEdit(RichEdit):
             return self.table_lines(table)
         cut = start > block.position() or end < block.position() + block.length() - 1
         if cut and kind == "heading":
-            words = " ".join(block_markup(block, span=(start, end))[0].partition(" ")[2].split())
-            return [notes_page.heading_line(words, block.blockFormat().headingLevel())]
+            return [notes_page.heading_line("", block.blockFormat().headingLevel(), heading_words_of(block, (start, end)))]
         if cut and kind == "text":
             return [notes_page.text_line(block_markup(block, span=(start, end))[0])]
         return [self._line_out(block, kind)]
 
     def _words_line(self, block, start: int, end: int) -> str:
         """Part of one line, copied: its words, with their marks on a line of text or a tile's name, as a line of text."""
-        from docrepo.ui.rich_edit import words_between
+        from docrepo.ui.rich_edit import heading_as_words, words_between
 
+        if self.kind(block) == "heading":
+            return notes_page.text_line(markup.escape_line_start(heading_as_words(block, start, end)))
         marked = self.kind(block) in ("text", "tile")
         return notes_page.text_line(markup.escape_line_start(words_between(block, start, end, marks=marked)))
 
@@ -2933,7 +2967,8 @@ class NotesEdit(RichEdit):
                                    else tile[2] if tile is not None
                                    else tile_edit.TO_MAKE_TIP if to_make
                                    else link_tip if link_tip
-                                   else f"Ctrl+click opens it in your browser: {address}" if address else "")
+                                   else f"Ctrl+click opens it in your browser: {address}" if address
+                                   else self.file_marks.tip_at(pos) if self.file_marks is not None else "")
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if hand else Qt.CursorShape.IBeamCursor)
         QTextEdit.mouseMoveEvent(self, event)  # the cursor's shape is set here, for the arrows and links too
 

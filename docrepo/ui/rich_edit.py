@@ -181,6 +181,19 @@ def _segments_of(block, span: tuple[int, int] | None = None, bold: bool = False,
     return segments
 
 
+def heading_words_of(block, span: tuple[int, int] | None = None) -> str:
+    """A heading's words as its line keeps them, or those ``span`` covers: no marks, and its links to files (release 5.324)."""
+    return markup.heading_marked([(text, t if markup.is_file(t := markup.link_of(marks)) else "")
+                                  for text, marks, _ in _segments_of(block, span)])
+
+
+def heading_as_words(block, start: int, end: int) -> str:
+    """Part of a heading, copied: its words as a line of text's, its links to files kept (release 5.324)."""
+    return markup.marks_text([(markup.escape_inline(text), frozenset({k for k in marks if k.startswith(markup.LINK)
+                                                                     and markup.is_file(k[len(markup.LINK):])}), None)
+                              for text, marks, _ in _segments_of(block, (start, end))]).lstrip()
+
+
 def words_between(block, start: int, end: int, marks: bool = True) -> str:
     """The words of ``block`` between ``start`` and ``end`` (positions in its document) as markup, for a copy of part of a
     line (release 5.249): with their marks, or without them (a heading's, whose bold is its look; a link's)."""
@@ -216,11 +229,9 @@ def _block_markup(block, headings: bool = True, deepest: int | None = None,
         return line, bool(line)
     level = block.blockFormat().headingLevel()
     kept = headings and (deepest is None or level <= deepest)
-    if level and kept and block.textList() is None:  # a heading's words, without marks (release 5.28)
-        lo, hi = _span_of(block, span)
-        text = block.text()[lo - block.position():hi - block.position()]
-        words = " ".join(text.replace("￼", "").replace("\xa0", " ").split())
-        return (markup.heading_line(words, level), True) if words else ("", False)
+    if level and kept and block.textList() is None:  # a heading's words, without marks (release 5.28), its files' links kept
+        words = heading_words_of(block, span)
+        return (f"{'#' * max(1, min(level, 3))} {words}", True) if words else ("", False)
     segments = _segments_of(block, span, bold=bool(level) and block.textList() is None)
     formatted = any(marks for _, marks, _ in segments)
     line = markup.marks_text([(markup.escape_inline(text), marks, colour) for text, marks, colour in segments])
@@ -325,6 +336,15 @@ class RichEdit(QTextEdit):
     tile_today: Callable[[], object] | None = None
     #: Task details (release 5.248, decision 1091): every tile's people and Due at its line's end. The notes page's switch.
     task_details = False
+    #: ``[[`` opens the list of files here (release 5.324, the design workspace's email-notes-2026-12-28-plan.md, decision
+    #: 1598), and the margin's marks beside what a file covers (1602): ``ui.file_links``'s, given by the box's window. What a
+    #: link's file is (``file_notes.FileFacts``), given its target; None for one that isn't known.
+    file_links = None
+    file_marks = None
+    file_facts: Callable[[str], object] | None = None
+    #: Opens a link's file on the owner's Ctrl+click, given its target.
+    open_file: Callable[[str], None] | None = None
+    _said_tip = False
     #: The box's own extra selections, and the hovered link's underline drawn with them (release 5.257).
     _own_extras: tuple = ()
     _link_hover: tuple = ()
@@ -405,6 +425,8 @@ class RichEdit(QTextEdit):
         return self._keys.get(QKeySequence(event.keyCombination()).toString())
 
     def event(self, event) -> bool:  # noqa: D102 - Qt's
+        if self.file_links is not None and self.file_links.handle(event):  # the list ``[[`` opened, or a link being named
+            return True
         if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and self.bubbles is not None and self.bubbles.claims(event):
             # Ctrl+Tab and Ctrl+Shift+Tab on a tile (release 5.248, decision 1088): its bubbles, before Qt's focus chain
             # or a window's tabs; elsewhere they're as they were.
@@ -506,7 +528,7 @@ class RichEdit(QTextEdit):
         block = cursor.block()
         level = self.topic_level(block)
         typed = " ".join(block.text().split())
-        if (self.heading_options is None or not level or cursor.hasSelection() or (not typed and not force) or not self.hasFocus()
+        if (self.file_links is not None and self.file_links.showing()) or (self.heading_options is None or not level or cursor.hasSelection() or (not typed and not force) or not self.hasFocus()
                 or (self.other_list_open is not None and self.other_list_open()) or (self._heading_shut and not force)):
             self.hide_heading_list()
             return
@@ -568,6 +590,8 @@ class RichEdit(QTextEdit):
         if block.length() > 1:
             keep.movePosition(QTextCursor.MoveOperation.NextCharacter)
         fmt = keep.charFormat()
+        if text_links.target_of(fmt):  # a line that starts with a link: the row's words aren't part of it (release 5.324)
+            fmt = text_links.plain(fmt)
         c = QTextCursor(block)
         c.beginEditBlock()
         c.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
@@ -584,12 +608,16 @@ class RichEdit(QTextEdit):
     def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().focusOutEvent(event)
         self.hide_heading_list()
+        if self.file_links is not None:
+            self.file_links.hide()
 
     def clear(self) -> None:
         """Empty the box, and start the next text with no formatting."""
         if self.bubbles is not None:
             self.bubbles.close()
         super().clear()
+        if self.file_links is not None:
+            self.file_links.reset()  # a link being named went with the text (release 5.324)
         text_pictures.forget(self)  # its pictures went with the document's resources (release 5.255)
         self.setCurrentCharFormat(QTextCharFormat())
         self._space_first()
@@ -631,6 +659,7 @@ class RichEdit(QTextEdit):
                 self.tiles_from_lists()
             self.style_spacing()  # the notes' spacing (release 5.282, decision 1312)
             text_links.dress(self.document())  # a path link's icon (release 5.257)
+            text_links.settle(self)  # a discarded file's link is words (release 5.324)
         else:
             self.setPlainText(text)
             self.style_spacing()
@@ -640,6 +669,10 @@ class RichEdit(QTextEdit):
         cursor = self.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.setTextCursor(cursor)
+        if self.file_links is not None:
+            self.file_links.reset()  # the text before it, and any link being named there, are gone
+        if self.file_marks is not None:
+            self.file_marks.refresh()
 
     def remove_line(self, line: str) -> None:
         """Delete the first line (block) whose text is ``line``, in any case, keeping the rest of the formatting."""
@@ -1350,8 +1383,10 @@ class RichEdit(QTextEdit):
         pos = event.position().toPoint()
         link_tip = text_links.hover(self, pos)  # a link's underline and address (release 5.257)
         ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-        if link_tip or self.viewport().toolTip().startswith("Ctrl+click opens it"):
-            self.viewport().setToolTip(link_tip)
+        shown = link_tip or (self.file_marks.tip_at(pos) if self.file_marks is not None else "")  # the margin's mark (5.324)
+        if shown or self._said_tip:
+            self.viewport().setToolTip(shown)
+            self._said_tip = bool(shown)
         if not self.isReadOnly():
             on_box = self.checkbox_at(pos) is not None
             if on_box or (link_tip and ctrl) or self.viewport().cursor().shape() == Qt.CursorShape.PointingHandCursor:
@@ -1381,6 +1416,14 @@ class RichEdit(QTextEdit):
         """Whether a line's words can be a link: a tile's name and a heading's words are kept without marks, so not
         theirs. The notes page takes lines of text only."""
         return not tile_edit.is_tile(block) and not block.blockFormat().headingLevel()
+
+    def files_here(self, block) -> bool:
+        """Whether a line's words can link to a file (release 5.324, decision 1599): a heading's can too."""
+        return not tile_edit.is_tile(block)
+
+    def line_kind(self, block) -> str:
+        """What a line is, for the margin's marks: the notes page says more."""
+        return "text"
 
     def link_key_applies(self) -> bool:
         """Whether Ctrl+K is the link's key here: words selected, or the caret on a link, in a box that can be typed in.
@@ -1412,6 +1455,10 @@ class RichEdit(QTextEdit):
             if run is None:
                 return
             start, end = run[0], run[1]
+        if run is not None and markup.is_file(run[2]) and start >= run[0] and end <= run[1]:
+            self._edit_file_link(run)
+            return
+        run = None if run is not None and markup.is_file(run[2]) else run
         answer = link_box.ask(self, text_links.words_of(doc, start, end), run[2] if run else "")
         if answer is None:
             return
@@ -1420,8 +1467,35 @@ class RichEdit(QTextEdit):
         text_links.apply(self, start, end, answer or None)
         self.setFocus()
 
+    def _edit_file_link(self, run: tuple[int, int, str]) -> None:
+        """Ctrl+K on a link to a file (release 5.324): its words changed, or the link taken off them. Which file it is
+        doesn't change here, nor the file's own name and description."""
+        from docrepo.ui import link_box
+
+        doc, (start, end, target) = self.document(), run
+        facts = self.file_facts(target) if self.file_facts is not None else None
+        was = text_links.words_of(doc, start, end)
+        words = link_box.ask_file(self, was, facts.name if facts is not None else "")
+        if words is None:
+            return
+        if not words:
+            text_links.apply(self, start, end, None)
+        elif words != was:
+            c = QTextCursor(doc)
+            c.setPosition(start + 1)
+            fmt = QTextCharFormat(c.charFormat())
+            c.setPosition(start)
+            c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+            c.insertText(words, fmt)
+        self.setFocus()
+
     def open_link_target(self, target: str) -> None:
-        """Open a link the owner Ctrl+clicked (``text_links.open_target``), saying only what went wrong."""
+        """Open a link the owner Ctrl+clicked (``text_links.open_target``), saying only what went wrong. A link to a file
+        (release 5.324) is opened by the box's window (``open_file``)."""
+        if markup.is_file(target):
+            if self.open_file is not None:
+                self.open_file(target)
+            return
         text_links.open_target(target, lambda text, error: self.message.emit(text) if error else None, self)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
@@ -1468,6 +1542,8 @@ class RichEdit(QTextEdit):
             self.bubbles.paint(p)
         if p is not None:
             p.end()
+        if self.file_marks is not None:
+            self.file_marks.paint(event.rect())
 
     def _paint_box(self, p: QPainter, b) -> None:
         """A checklist line's box over Qt's (release 5.282, decision 1313: 14 px, 4 px corners): the accent with its white
@@ -1857,8 +1933,9 @@ class RichEdit(QTextEdit):
 
     def _words_line(self, block, start: int, end: int) -> str:
         """Part of one line, copied: its words as a line of text."""
-        heading = bool(block.blockFormat().headingLevel())
-        return markup.escape_heading(markup.escape_line_start(words_between(block, start, end, marks=not heading)))
+        if block.blockFormat().headingLevel():
+            return markup.escape_heading(markup.escape_line_start(heading_as_words(block, start, end)))
+        return markup.escape_heading(markup.escape_line_start(words_between(block, start, end)))
 
     # ---- pasting ----
     def _own_copy(self, source) -> str | None:
@@ -2062,7 +2139,8 @@ class RichEdit(QTextEdit):
         head, sep, rest = text.partition("\n")
         h = markup.heading_of(head)
         if h and left.strip():
-            text = markup.marks_text([(markup.escape_inline(h[1]), frozenset({"b"}), None)]) + sep + rest
+            text = markup.marks_text([(markup.escape_inline(words), frozenset({"b", *([markup.LINK + t] if t else [])}), None)
+                                      for words, t in markup.heading_segments(head.partition(" ")[2])]) + sep + rest
         c.beginEditBlock()
         first = here.blockNumber()
         if markup.heading_of(text) and "\n" not in text:  # one heading: a line of its own, not words in the line

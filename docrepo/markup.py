@@ -18,6 +18,10 @@ A formatted capture's content text is kept in its capture.md as a small, readabl
   web address or a path is kept as a link (``link_target``), never one of DocRepo's own schemes; the href's ``&`` and
   ``"`` are written ``&amp;`` and ``&quot;``. Its words are its plain text. A page written before keeps "Pump spec
   \\<https://…>" as it was: a typed ``<`` is still escaped, so it never reads as a tag;
+- a link to a file DocRepo keeps (release 5.324, the design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``,
+  decision 1599): the same tag, naming the document by its ID, ``<a href="document:D000012">its words</a>``, or, while
+  the capture window holds a file that isn't saved yet, by the file's key there, ``<a href="capfile:9a1c3f20">``, which
+  Save makes the document's (``swap_files``). It's the one mark a heading's words can have (``heading_segments``);
 - any other line is a line of text, and an empty line stays empty.
 
 A backslash keeps a character as itself: ``\\*``, ``\\~``, ``\\<``, and ``\\-`` or ``1\\.`` at a line's start, so a line of
@@ -111,13 +115,97 @@ def escape_heading(line: str) -> str:
 
 def heading_line(words: str, level: int) -> str:
     """A heading's line, from its words: they're kept as typed, on one line."""
-    return f"{'#' * max(1, min(level, 3))} {' '.join(words.split())}"
+    return f"{'#' * max(1, min(level, 3))} {escape_heading_words(' '.join(words.split()))}"
 
 
 def heading_of(line: str) -> tuple[int, str] | None:
-    """A heading line's level and words, or None for any other line."""
+    """A heading line's level and words, or None for any other line. A link to a file in it (release 5.324) is its words
+    alone; ``heading_segments`` reads the links."""
     m = HEADING.match(line)
-    return (len(m.group(1)), m.group(2)) if m else None
+    return (len(m.group(1)), heading_words(m.group(2))) if m else None
+
+
+def heading_kept(line: str) -> str:
+    """A heading's line written afresh from what it reads as, its links to files kept (release 5.324)."""
+    m = HEADING.match(line)
+    return f"{m.group(1)} {heading_marked(heading_segments(m.group(2)))}" if m else line
+
+
+# ---- a heading's links to files (release 5.324, decision 1599) ----
+#: What reads as a link to a file in a heading, or ends one, with the backslashes before it. An odd number of them keeps it
+#: words; before a real link's tag each backslash of the owner's is doubled, so none is lost.
+_HEADING_TAG = re.compile(r'(\\*)(<a href="(?:document|capfile):|</a>)')
+_HEADING_OPEN = re.compile(r'<a href="(document:D\d+|capfile:[0-9a-f]+)">')
+
+
+def escape_heading_words(words: str) -> str:
+    """A heading's typed words as its line keeps them: as they are, but that words that would read as a link to a file
+    get a backslash, so they stay words (and each backslash just before them is doubled)."""
+    if '<a href="' not in words and "</a>" not in words:
+        return words
+    return _HEADING_TAG.sub(lambda m: m.group(1) * 2 + "\\" + m.group(2), words)
+
+
+def heading_segments(text: str) -> list[tuple[str, str]]:
+    """A heading's text (after its hashes) as (words, the file it links to or "") pieces, in order."""
+    if '<a href="' not in text and "</a>" not in text:
+        return [(text, "")] if text else []
+    out: list[tuple[str, str]] = []
+    words, at = "", 0  # the words read since the last link's end
+    opened: tuple[str, str, str] | None = None  # the link being read: the words before it, its tag as it's written, its file
+    for m in _HEADING_TAG.finditer(text):
+        if m.start(2) < at:
+            continue
+        slashes = len(m.group(1))
+        words += text[at:m.start()] + "\\" * (slashes // 2)
+        at = m.end()
+        link = _HEADING_OPEN.match(text, m.start(2))
+        if slashes % 2:
+            words += m.group(2)
+        elif m.group(2) == "</a>" and opened is not None:
+            out += [(opened[0], ""), (words, opened[2])]
+            words, opened = "", None
+        elif link is not None:
+            if opened is not None:  # the one before it never ended: its tag is words
+                words = opened[0] + opened[1] + words
+            opened, words, at = (words, link.group(0), link.group(1)), "", link.end()
+        else:
+            words += m.group(2)
+    words += text[at:]
+    out.append((opened[0] + opened[1] + words if opened is not None else words, ""))
+    return [(w, target) for w, target in out if w]
+
+
+def heading_words(text: str) -> str:
+    """A heading's text as its words alone."""
+    if '<a href="' not in text and "</a>" not in text:
+        return text
+    return "".join(words for words, _ in heading_segments(text))
+
+
+def heading_marked(pieces: list[tuple[str, str]]) -> str:
+    """A heading's text from its (words, the file it links to or "") pieces, spaces run together as ``heading_line`` has
+    them: what ``heading_segments`` reads back."""
+    kept: list[tuple[str, str]] = []
+    for words, target in pieces:
+        words, target = re.sub(r"\s+", " ", words), target if is_file(target) else ""
+        if not kept or kept[-1][0].endswith(" "):  # nothing before it, or a space there already
+            words = words.lstrip()
+        if words and kept and kept[-1][1] == target:
+            kept[-1] = (kept[-1][0] + words, target)
+        elif words:
+            kept.append((words, target))
+    while kept and not kept[-1][0].strip():
+        kept.pop()
+    if kept:
+        kept[-1] = (kept[-1][0].rstrip(), kept[-1][1])
+    out: list[str] = []
+    for n, (words, target) in enumerate(kept):
+        text = escape_heading_words(words)
+        if target or n + 1 < len(kept):  # just before a tag, a backslash would keep it as words: doubled, it's itself
+            text += "\\" * (len(text) - len(text.rstrip("\\")))
+        out.append(f"{link_tag(target)}{text}</a>" if target else text)
+    return "".join(out)
 
 
 def text_of(line: str) -> str:
@@ -139,12 +227,139 @@ def link_of(marks: frozenset[str] | set[str]) -> str:
     return next((m[len(LINK):] for m in marks if m.startswith(LINK)), "")
 
 
+#: The scheme of a link to a file DocRepo keeps, or to one the capture window holds (release 5.324), in the editor and on
+#: the pages: never ``document:``, which is a page's file line there. By the target's own scheme in the markup.
+FILE_SCHEMES = {"document": "openfile", "capfile": "openrow"}
+_FILE_TARGET = re.compile(r"document:D\d+|capfile:[0-9a-f]+")
+
+
+def file_link(document_id: str) -> str:
+    """The target of a link to a document (release 5.324, decision 1599): ``document:D000012``."""
+    return f"document:{document_id}"
+
+
+def held_link(key: str) -> str:
+    """The target of a link to a file the capture window holds, not saved yet, by its key there."""
+    return f"capfile:{key}"
+
+
+def is_file(target: str) -> bool:
+    """Whether a link's target is a file DocRepo keeps, or one the capture window holds: not an address."""
+    return bool(_FILE_TARGET.fullmatch(target or ""))
+
+
+def document_of(target: str) -> str:
+    """The document a link's target names, or ""."""
+    return target.partition(":")[2] if is_file(target) and target.startswith("document:") else ""
+
+
+def has_file_links(text: str) -> bool:
+    """Whether some markup may have a link to a file among its words: a quick look, before anything is read."""
+    return '<a href="document:D' in text or '<a href="capfile:' in text
+
+
+def file_links(text: str) -> list[str]:
+    """The files a line of markup links to, in order, each once: its text after any list marker, or a heading's line."""
+    if not has_file_links(text):
+        return []
+    m = HEADING.match(text)
+    if m:
+        return list(dict.fromkeys(t for _, t in heading_segments(m.group(2)) if t))
+    return list(dict.fromkeys(t for _, marks, _ in _segments(text) if is_file(t := link_of(marks))))
+
+
+def swap_files(text: str, documents: Mapping[str, str]) -> str:
+    """The markup with each link to a file the capture window held (by its key) made one to its document, from
+    ``documents`` ({key: document ID}), as Save keeps it (release 5.324). One whose file wasn't saved is its words."""
+    if '<a href="capfile:' not in text:
+        return text
+    out = []
+    for line in text.split("\n"):
+        if '<a href="capfile:' not in line:
+            out.append(line)
+            continue
+        m = HEADING.match(line)
+        if m:
+            pieces = [(w, _swapped(t, documents)) for w, t in heading_segments(m.group(2))]
+            out.append(f"{m.group(1)} {heading_marked(pieces)}")
+            continue
+        segments = []
+        for words, marks, colour in _segments_raw(line):
+            target = link_of(marks)
+            if target:
+                now = _swapped(target, documents)
+                marks = frozenset({k for k in marks if not k.startswith(LINK)} | ({LINK + now} if now else set()))
+            segments.append((words, marks, colour))
+        now = marks_text(segments)
+        if not (_LIKE_LIST.match(line) or _HEADING_LIKE.match(line)):  # words at its start that were a link's stay words
+            now = escape_heading(escape_line_start(now))
+        out.append(now)
+    return "\n".join(out)
+
+
+def relink(text: str, line: str) -> str:
+    """``text``, a line's words written afresh without its operators, with ``line``'s links to files put back on their
+    words (release 5.324): a bullet that becomes a task keeps the file its note is about. A link whose words aren't there
+    as they were is on all of the line's words, or after them when another link is there."""
+    want = [(" ".join(words.split()), t) for words, t in _joined(line) if is_file(t) and words.strip()]
+    if not want:
+        return text
+    m = LIST_LINE.match(text)
+    head, body = (text[:m.end()], text[m.end():]) if m else ("", text_of(text))
+    plain = "".join(words for words, _, _ in _segments(body))
+    spans: list[tuple[int, int, str]] = []
+    lost: list[tuple[str, str]] = []
+    at = 0
+    for words, target in want:
+        found = plain.casefold().find(words.casefold(), at) if len(plain.casefold()) == len(plain) else plain.find(words, at)
+        if found < 0:
+            lost.append((words, target))
+            continue
+        at = found + len(words)
+        spans.append((found, at, target))
+    if lost and not spans and plain.strip():
+        spans.append((0, len(plain), lost.pop(0)[1]))
+    pieces: list[tuple[str, frozenset[str], str | None]] = []
+    at = 0
+    for start, end, target in spans:
+        pieces += [(escape_inline(plain[at:start]), frozenset(), None), (escape_inline(plain[start:end]), frozenset({LINK + target}), None)]
+        at = end
+    pieces.append((escape_inline(plain[at:]), frozenset(), None))
+    for words, target in lost:
+        pieces += [(" ", frozenset(), None), (escape_inline(words), frozenset({LINK + target}), None)]
+    made = marks_text([p for p in pieces if p[0]])
+    return head + made if head else escape_heading(escape_line_start(made))
+
+
+def _joined(line: str) -> list[tuple[str, str]]:
+    """A line's words and what each piece links to, the pieces of one link (bold and not) joined."""
+    out: list[tuple[str, str]] = []
+    for words, marks, _ in _segments(line):
+        target = link_of(marks)
+        if out and out[-1][1] == target:
+            out[-1] = (out[-1][0] + words, target)
+        else:
+            out.append((words, target))
+    return out
+
+
+def _swapped(target: str, documents: Mapping[str, str]) -> str:
+    if not target.startswith("capfile:"):
+        return target
+    doc = documents.get(target.partition(":")[2], "")
+    return file_link(doc) if doc else ""
+
+
 def link_target(href: str) -> str:
     """The web address or path an anchor's ``href`` names, tidied by ``links.read_address``: the address itself, as the
     markup and pasted HTML have it, or as the editor and the pages give it (``openurl:`` or ``openpath:``, then the address
     encoded). "" for anything else, so DocRepo's own schemes (``document:``, ``task:``, ``capimg:`` and the rest), and
-    ``mailto:`` and the like, are never kept as a link."""
+    ``mailto:`` and the like, are never kept as a link. A link to a file in the editor and on the pages (``openfile:`` and
+    ``openrow:``, release 5.324) is its target; pasted HTML's never is (``text_links.keep_links``)."""
     scheme, sep, rest = (href or "").partition(":")
+    if sep and scheme in FILE_SCHEMES.values():
+        target = f"{next(k for k, v in FILE_SCHEMES.items() if v == scheme)}:{rest}"
+        return target if is_file(target) else ""
     if sep and scheme in OPEN_SCHEMES.values():
         href = unquote(rest)
     if not (href or "").strip():
@@ -160,7 +375,11 @@ def is_web(target: str) -> bool:
 
 def link_href(target: str) -> str:
     """A link's anchor in the editor and on the pages: ``openurl:`` for a web address, ``openpath:`` for a path, then the
-    address, encoded, which a click hands to ``opener.start_link`` or ``opener.start``."""
+    address, encoded, which a click hands to ``opener.start_link`` or ``opener.start``; ``openfile:`` and the document's ID
+    for a link to a file (release 5.324), ``openrow:`` and its key for one the capture window holds."""
+    if is_file(target):
+        scheme, _, rest = target.partition(":")
+        return f"{FILE_SCHEMES[scheme]}:{rest}"
     return f"{OPEN_SCHEMES['link' if is_web(target) else 'path']}:{quote(target, safe='')}"
 
 
@@ -311,6 +530,23 @@ def _close(mark: str) -> str:
 
 
 # ---- reading ----
+#: The editor's own schemes for a link to a file, which the markup never keeps (it keeps the target itself).
+_FILE_ANCHORS = tuple(f"{s}:" for s in FILE_SCHEMES.values())
+
+
+def _segments_raw(line: str) -> list[tuple[str, frozenset[str], str | None]]:
+    """A whole line of markup as segments whose words are markup still (escaped), its list marker or the backslash that
+    keeps it from reading as a heading first, so ``marks_text`` writes the same line back."""
+    m = LIST_LINE.match(line)
+    head = line[:m.end()] if m else ""
+    rest = line[m.end():] if m else line
+    if not m and _ESCAPED_HEADING.match(line):
+        head, rest = "\\", line[1:]
+    if not m and not head and (like := re.match(r"^\s*(?:\\-|\d+\\\.)", line)):  # words that start as a list item would
+        head, rest = like.group(0), line[like.end():]
+    return [(head, frozenset(), None)] * bool(head) + [(escape_inline(t), marks, colour) for t, marks, colour in _segments(rest)]
+
+
 def _segments(text: str) -> list[tuple[str, frozenset[str], str | None]]:
     """A line's text (after any list marker) as (text, marks, highlight colour) segments."""
     out: list[tuple[str, frozenset[str], str | None]] = []
@@ -339,7 +575,8 @@ def _segments(text: str) -> list[tuple[str, frozenset[str], str | None]]:
         if ch == "<":
             m = _TAG.match(text, i)
             if m and m.group(0).startswith("<a "):  # a link (release 5.257): only a web address or a path is one
-                target = link_target(html.unescape(m.group(2)))
+                href = html.unescape(m.group(2))
+                target = href if is_file(href) else "" if href.startswith(_FILE_ANCHORS) else link_target(href)
                 if target:
                     flush()
                     marks = {k for k in marks if not k.startswith(LINK)} | {LINK + target}
@@ -467,6 +704,12 @@ def inline_html(text: str) -> str:
     return "".join(out)
 
 
+def heading_html(text: str) -> str:
+    """A heading's text as HTML: its words, a link to a file in it (release 5.324) an anchor, as ``inline_html`` has one."""
+    return "".join(f'<a href="{esc(link_href(t))}" style="color:{colours.colour("accent")}; text-decoration:none">{html.escape(w, quote=False)}</a>'
+                   if t else html.escape(w, quote=False) for w, t in heading_segments(text))
+
+
 def to_html(markup: str) -> str:
     """The markup as HTML, for the editor and the pages: a paragraph per line, and lists nested by level."""
     out: list[str] = []
@@ -481,9 +724,9 @@ def to_html(markup: str) -> str:
         h = heading_of(line)
         if h:  # a heading (release 5.28): Qt's heading, a little larger than the text rather than its default sizes
             close_to(0)
-            level, words = h
+            level = h[0]
             out.append(f'<h{level} style="margin-top:{8 if level == 1 else 6}px; margin-bottom:2px; font-size:{HEADING_SIZES[level]}; '
-                       f'font-weight:600; white-space:pre-wrap">{html.escape(words, quote=False) or "<br>"}</h{level}>')
+                       f'font-weight:600; white-space:pre-wrap">{heading_html(HEADING.match(line).group(2)) or "<br>"}</h{level}>')
             continue
         p = placed_of(line)
         if p:  # release 5.255: the window's own picture or file drawn, by its resource; a saved one in words
@@ -527,7 +770,7 @@ def to_line_html(markup: str) -> str:
     for line in markup.split("\n"):
         h = heading_of(line)
         if h:
-            out.append(f"<b>{html.escape(h[1], quote=False)}</b>")
+            out.append(f"<b>{heading_html(HEADING.match(line).group(2))}</b>")
             continue
         p = placed_of(line)
         if p:  # a picture or a file among the words (release 5.255), in words

@@ -122,7 +122,7 @@ class EmailItem:
     sender_route: str = ""
     recipients: list[Recipient] = field(default_factory=list)
     #: Rows of the recipient table that couldn't be read, or 1 when the table couldn't be listed (release 5.300, after a
-    #: separate review): a request's recipients aren't known whole then, so Log progress never sends it (RQ8 (a)).
+    #: separate review): who it goes to isn't known whole then, and Log progress says so (release 5.325).
     recipients_unread: int = 0
     from_me: bool | None = None
 
@@ -177,6 +177,10 @@ class FileRow:
     #: the picture it was first made from: another row of the same capture (the capture window's "… (original).png") or a
     #: document's ID (a notes page's picture). Save names it in capture.md's ``marked_from``. None for any other.
     marked_from: FileRow | str | None = None
+    #: Release 5.324 (the design workspace's docs/mods/email-notes-2026-12-28-plan.md, decision 1599): the key a link to this
+    #: file in the content text names it by (``<a href="capfile:9a1c3f20">``), "" until something links to it. Save makes
+    #: each such link one to the file's document.
+    link_key: str = ""
 
     @property
     def described(self) -> bool:
@@ -615,6 +619,12 @@ def split_parts(draft: CaptureDraft, reading: items.Reading, read_part: Callable
     task_ids = list(dict.fromkeys(t for sec in secs for t in sec.tasks or [sec.task]))
     lines_of = {sec.task: sec.lines for sec in secs}
     goes = {id(r): goes_with(r, draft.files, task_ids) for r in draft.files}
+    if draft.formatted:  # a file a part's lines link to goes with that part too, so its link has its document (release 5.324)
+        for task, numbers in [*lines_of.items(), (None, rest)]:
+            text = "\n".join(source[n] for n in numbers if n < len(source))
+            for r in draft.files:
+                if r.link_key and markup.held_link(r.link_key) in text and task not in goes[id(r)]:
+                    goes[id(r)] = [*goes[id(r)], task]
     shared: dict[int, str | None] = {key: None for key, where in goes.items() if len(where) > 1}
 
     def part(task: str | None, numbers: list[int]) -> CaptureDraft:
@@ -726,6 +736,10 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     # A picture or a file line among the words (release 5.255) is markup, with words or not.
     formatted = draft.formatted and (bool(words) or markup.has_placed(draft.content))
     content = draft.content.strip() if formatted else words
+    if formatted and not any(r.link_key for r in draft.files):
+        # A link to a file taken off again is its words, on every path a save takes (release 5.324): one that keeps a
+        # capture gives the others their documents below.
+        content = markup.swap_files(content, {})
     emails = [f.email for f in draft.files if f.email]
     # Items (release 5.8): read from the content text's words, never from an email. capture.md keeps each @ and # with
     # its ID; titles read the words without the operators.
@@ -880,10 +894,13 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             being_replaced = {a.doc for a in answers.values() if a.place is not None}
             # Each line of the content text a picture or a file holds (release 5.255): its document, and its name.
             placed: dict[str, tuple[str, str]] = {}
+            linked: dict[str, str] = {}  # each file the text links to by its key, and its document (release 5.324)
             row_docs: dict[int, str] = {}  # each row's document, by the row (release 5.256: a marked-up copy's marked_from)
 
             def put_in_place(row: FileRow, doc: str) -> None:
                 row_docs[id(row)] = doc
+                if row.link_key:
+                    linked[row.link_key] = doc
                 if row.placed:
                     placed[row.placed] = (doc, str(conn.execute("SELECT name FROM documents WHERE id = ?", (doc,)).fetchone()["name"]))
 
@@ -972,10 +989,14 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                 captures.link_document(conn, capture_id, doc, save_a_copy=row.save_a_copy, extract=row.extract)
                 documents.append((doc, row, None))
             marked = marked_from_of(draft.files, row_docs)
+            as_typed = content
             if markup.has_placed(content):
                 # Release 5.255 (the design workspace's notes plan, release G, step 3): each picture's and file's line in the
                 # text names its document now, as capture.md keeps it; one whose file wasn't saved goes.
                 content = markup.swap_placed(content, placed)
+            if formatted:  # each link to one of the capture's files names its document (release 5.324, decision 1599)
+                content = markup.swap_files(content, linked)
+            if content != as_typed:
                 full_content = "\n\n".join([items.store(content, names, formatted)] * bool(content)
                                            + [markup.escape(e.text()) if formatted else e.text() for e in emails])
             # A saved file goes into the task's Files folder now (decision 631), or into an unfiled capture's own folder,

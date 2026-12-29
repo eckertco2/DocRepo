@@ -58,6 +58,7 @@ from docrepo.glossaries import Found, Glossary
 from docrepo.ui import tokens
 from docrepo.ui.glossary_table import RowDetail
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress
 from docrepo.ui.task_list import OPTION_ROLE, Row, TaskList, Words, can_pick
 
 if TYPE_CHECKING:
@@ -238,6 +239,7 @@ class GlossaryPopup(QFrame):
     def __init__(self, parent: QWidget | None, app: CaptureApp, done) -> None:
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("taskPicker")  # the task picker's frame and list, so they look alike
+        dress(self, "lookup", "Glossary lookup")
         self.app = app
         self.done = done
         self._at = QPoint()

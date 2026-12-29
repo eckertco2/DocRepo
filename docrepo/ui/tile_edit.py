@@ -42,7 +42,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen, QTextBlockFormat
 
 from docrepo import markup, notes_page, tile_fields
 from docrepo.tile_fields import Fields
-from docrepo.ui import tokens
+from docrepo.ui import text_links, tokens
 
 #: A tile block's properties: what it is (``TO_MAKE``, or its task's ID once made), its depth (0 at the left) and, for a
 #: made tile, its page line as the page kept it, written back as it was until the tile is renamed or moved in or out.
@@ -429,12 +429,20 @@ def names_of(edit):
 @dataclass
 class Pending:
     """A tile the page makes at this save: its block, its name, its parent (a made tile's task, the number of a tile
-    before it in this save, or None for the page's home) and its fields (release 5.248)."""
+    before it in this save, or None for the page's home), its fields (release 5.248), and its name as markup when it links
+    to a file (release 5.324), else ""."""
 
     block: object
     name: str
     parent: str | int | None
     fields: Fields = field(default_factory=Fields)
+    linked: str = ""
+
+    def given(self) -> tuple:
+        """What ``edits.make_tiles`` takes for it: its fields and its markup only when it has them."""
+        if self.linked:
+            return self.name, self.parent, self.fields or None, self.linked
+        return (self.name, self.parent, self.fields) if self.fields else (self.name, self.parent)
 
 
 def pending(edit, caret=None) -> list[Pending]:
@@ -456,7 +464,8 @@ def pending(edit, caret=None) -> list[Pending]:
             if task:
                 stack.append((d, task))
             elif not waits and name_of(b) and touched(b) and (caret is None or b != caret):
-                out.append(Pending(b, name_of(b), parent, fields_of(b)))
+                words = words_markup(b)
+                out.append(Pending(b, name_of(b), parent, fields_of(b), words if markup.has_file_links(words) else ""))
                 stack.append((d, len(out) - 1))
             else:
                 stack.append((d, None))
@@ -476,6 +485,13 @@ def mark_made(blocks: list, task_ids: list[str]) -> None:
         if b.isValid() and to_make(b):
             QTextCursor(b).setBlockFormat(tile_format(b.blockFormat(), task_id, depth_of(b), None, name_of(b)))
             b.setUserState(-1)
+            for start, end, _ in text_links.file_runs(b):  # its link is on its task's notes now (release 5.324)
+                c = QTextCursor(b)
+                c.setPosition(end)
+                f = text_links.plain(c.charFormat())
+                c.setPosition(start)
+                c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+                c.setCharFormat(f)
 
 
 def untouch(blocks: list) -> None:

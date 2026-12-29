@@ -487,8 +487,9 @@ class ProgressForm(QObject):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         if watched is self.who and event.type() == QEvent.Type.KeyPress:
             enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
-            if enter:  # decision 753: adds the person typed, or with the box empty logs
-                self.add_person()
+            if enter:  # decision 753: adds the person typed, or with the box empty logs; never by a key held down (5.325)
+                if not event.isAutoRepeat():
+                    self.add_person()
                 return True
             if event.key() == Qt.Key.Key_Backspace and not self.who.text() and self.people:
                 self.people.pop()

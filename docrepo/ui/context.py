@@ -43,6 +43,8 @@ class AppContext:
     #: Log progress is about to send the owner's draft (release 5.237, decision 1043): the app joins Outlook and hears its
     #: sends and Sent Items first, reading nothing, so its own send is heard. True when it's listening.
     t_mail_sending: Callable[[], object] = lambda: False
+    #: That send was refused, or stopped (release 5.325, decision 1593), with the draft's EntryID: the send heard is dropped.
+    t_mail_refused: Callable[[str], None] = lambda entry_id: None
     #: The troubleshooting report's T-mail lines (release 5.123): the waiting T-mails, the watch and the last sweep.
     t_mail_report: Callable[[], list[str]] | None = None
     #: The troubleshooting report's Replies line (release 5.251, decision 1145): the switch, the Inbox watch and its last mark.
@@ -58,7 +60,7 @@ class AppContext:
     #: the state menu's Waiting on a reply, decision 762).
     log_progress: Callable[..., None] = lambda task=None, state=None: None
     #: Opens Log progress on a request DocRepo just opened (release 5.300, RQ6): a ``request_pass.LogRequest``, its draft,
-    #: task, line and state; Enter there may send it (RQ8 (a), decision 1468).
+    #: task, line and state; Enter there sends it (release 5.325, decision 1583).
     log_request: Callable[[Any], None] = lambda request: None
     #: Opens Recent captures (release 5.158, decision 723) from a window's command palette.
     open_recent: Callable[[], None] = lambda: None

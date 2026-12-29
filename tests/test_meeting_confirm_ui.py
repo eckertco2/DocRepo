@@ -118,7 +118,7 @@ def test_a_refused_file_says_why_and_the_window_shows_its_empty_state(w, monkeyp
 def test_the_window_starts_as_proposed_with_its_parts_and_footer(w):
     w.drop("normalize.json", NORMALIZE)
     win = opened(w)
-    assert win.windowTitle() == "Confirm · 2026-12-10 Pump trip debrief · DocRepo"
+    assert win.windowTitle() == "Meeting · Confirm · 2026-12-10 Pump trip debrief"
     assert list(win.speaker_rows) == ["Speaker 1", "Speaker 2", "Speaker 3", "Speaker 4", "Speaker 5"]
     assert [win.speaker_rows[x].pick.text() for x in ("Speaker 1", "Speaker 2")] == ["Priya Shah", "Keep as Speaker 2"]
     assert all(t.isChecked() for t in win.ticks.values()) and len(win.spelling_ticks) == 3

@@ -46,6 +46,7 @@ from docrepo.ui.page_tasks import WhoEdit
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.state_menu import UNDO_MS
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress
 from docrepo.ui.task_list import Words
 from docrepo.ui.task_picker import TaskPicker
 from docrepo.ui.toast import Toast
@@ -466,7 +467,7 @@ class SortReview(QWidget):
         self.ctx = browse.ctx
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
-        self.setWindowTitle("Review the sort · DocRepo")
+        dress(self, "copilot", "Review the sort")
         self.resize(WIDTH, HEIGHT)
         self.sort: sort_apply.Sort | None = None
         self.found: list[Item] = []

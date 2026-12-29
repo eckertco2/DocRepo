@@ -11,7 +11,8 @@ before, which the guard can refuse; then, when the capture is saved, Outlook's
 SaveAs writes its .msg file (email.msg, then email 2.msg and so on) and its
 attachments into the capture's folder.
 
-It never sends, moves or deletes an email. With Settings' "Mark filed emails in
+It never moves or deletes an email, and sends one only on the owner's Enter in
+Log progress (below). With Settings' "Mark filed emails in
 Outlook" on (release 5.33, the knowledge base's decisions 24 to 26), it adds the
 task's name to each email it files as a category (``mark_filed``), and changes
 nothing else on it. Since release 5.33.1 (decision 26 as the owner changed it),
@@ -32,7 +33,7 @@ the email's EntryID, subject and index and never cancelling a send, so the email
 is known when it's sent (``docrepo.sent_watch``). Since release 5.125
 Ask for an update (``ask_t_mail``) makes a new T-mail with its To, Subject and
 words filled in: it writes those fields, shows the email so Outlook adds the
-owner's signature, puts the words before it, and still never sends it. Since
+owner's signature, puts the words before it; opening it never sends it. Since
 release 5.299 (stage J of meeting processing, decision 1456) a meeting's summary
 email opens the same way from DocRepo's email window, with Cc filled too, the
 addresses People's; never sent.
@@ -46,7 +47,10 @@ it's shown, and never saved, sent or read back.
 Log progress (release 5.139, the email progress plan's decisions 584 and 590)
 finds the email being written in Outlook's active window (``front_draft``) and,
 on the owner's Enter in its window, sends that draft (``send_draft``), setting
-nothing on it first (release 5.164). Since release 5.198 (decision 878) a reply
+nothing on it first (release 5.164); since release 5.325 (decisions 1583 and
+1592) an email DocRepo itself opened too, and only to the people the window
+showed, read again at Enter and once more on the very item it sends
+(``read_draft``). That's the one place the app sends an email: opening one, below or above, never sends it. Since release 5.198 (decision 878) a reply
 in the reading pane, which Outlook won't let a program send there, is popped out
 into a window of its own first (``pop_out``) and sent from it; a send Outlook
 refuses, or a reply that won't pop out, is brought back to the front
@@ -102,7 +106,7 @@ from pathlib import Path
 from time import perf_counter, sleep
 from typing import TYPE_CHECKING
 
-from docrepo import foreground
+from docrepo import foreground, recipients
 from docrepo.layer0 import Part
 from docrepo.save import Attachment, EmailItem, FileRow
 
@@ -152,6 +156,11 @@ class OutlookError(Exception):
         super().__init__(message)
         self.step = step
         self.detail = detail
+
+
+class NotChecked(OutlookError):
+    """A draft DocRepo didn't send, because who it goes to wasn't the same, or couldn't be read, on the very item about to
+    be sent (release 5.325, decision 1592). Outlook refused nothing: its words are DocRepo's own, whole sentences."""
 
 
 @dataclass(frozen=True)
@@ -438,16 +447,16 @@ def copy_whole(app: object, item: object, scratch: Path) -> EmailItem:
 
 
 def read_draft(item: object, scratch: Path | None) -> EmailItem | None:
-    """A new email DocRepo opened, read back as Outlook holds it now (release 5.300, RQ8 (a), after a separate review):
-    copied whole as Log progress copies any draft (``copy_whole``), for its recipients as Outlook resolved them. None
-    when there's no item or scratch file, or Outlook won't copy it (kept for the troubleshooting report, never raised)."""
+    """A draft read back as Outlook holds it now (release 5.300, RQ8 (a), after a separate review; since release 5.325,
+    decision 1592, any draft Log progress is to send, read at Enter): copied whole as Log progress copies any draft
+    (``copy_whole``), for its recipients as Outlook resolved them. None when there's no item or scratch file, or Outlook won't copy it (kept for the troubleshooting report, never raised)."""
     if item is None or scratch is None:
         return None
     try:
         app, _how = connect()
         return copy_whole(app, item, scratch)
-    except Exception as e:  # noqa: BLE001 - COM or the .msg reader: then it isn't sent, only brought to the front
-        record_problem("reading a request back from Outlook (copied whole)", e)
+    except Exception as e:  # noqa: BLE001 - COM or the .msg reader: the caller says who it goes to couldn't be read
+        record_problem("reading a draft back from Outlook (copied whole)", e)
         return None
 
 
@@ -614,7 +623,7 @@ def filled_email(subject: str, words: str) -> str:
     written, shown, and the words put before what Outlook wrote, its signature, as Ask for an update's are
     (``put_words_first``). Nothing else is written on it; it's never saved, given no conversation index and kept nowhere,
     so it isn't a T-mail. Returns how the words went in, or "" when Outlook took none, for the owner to paste. A
-    ``Display`` Outlook refuses closes it unsaved. It never starts Outlook, and DocRepo never sends it."""
+    ``Display`` Outlook refuses closes it unsaved. It never starts Outlook, and this never sends it."""
     app, _how = connect()
     try:
         item = app.CreateItem(OL_MAIL_ITEM)  # type: ignore[attr-defined]
@@ -798,7 +807,7 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
     (decisions 482 to 486). Outlook writes the owner's signature when it shows a new email, so DocRepo shows it first and
     then puts the words before what Outlook wrote. Then it's tagged by its conversation as New T-mail's is: the index
     Outlook gives, else the one it has once saved to Drafts, else one DocRepo writes (KB decision 39). Filling To,
-    Subject and the body only writes fields; DocRepo reads no address and never sends one.
+    Subject and the body only writes fields; DocRepo reads no address, and this sends nothing.
 
     Since release 5.294 (decision 1446) a progress report on one task comes this way too, with no To and ``what`` its
     name for the log and the foreground: Subject and words only. Since release 5.299 (decision 1456) a meeting's summary
@@ -914,6 +923,9 @@ def reply_all(entry_id: str, store_id: str, saved: Path | None) -> Opened:
 
 
 # ---- T-mails captured when sent (K8's release C, as release 5.123) ----
+OL_FOLDER_DRAFTS = 16  # olFolderDrafts
+#: How many drafts ``in_drafts`` looks at, the last changed first: the one it's asked about was being written minutes ago.
+DRAFTS_LOOKED_AT = 500
 OL_FOLDER_SENT_MAIL = 5  # olFolderSentMail: the default Sent Items folder
 
 
@@ -1329,6 +1341,25 @@ class DraftState:
     index: str = ""
 
 
+def in_drafts(app: object, entry_id: str, store_id: str) -> bool:
+    """Whether a draft is still in its mailbox's Drafts folder (release 5.325, decision 1593): a send heard and then
+    refused or stopped leaves it there. Only EntryIDs in Drafts are read. The email isn't fetched by its place, which could
+    open it in the Outbox and stop its send (decision 751). Raises when Outlook can't say."""
+    session = app.Session  # type: ignore[attr-defined]
+    try:
+        folder = session.GetStoreFromID(store_id).GetDefaultFolder(OL_FOLDER_DRAFTS)
+    except Exception:  # noqa: BLE001 - no such store any more, or one with no Drafts: the default mailbox's
+        folder = session.GetDefaultFolder(OL_FOLDER_DRAFTS)
+    items = folder.Items
+    items.Sort("[LastModificationTime]", True)
+    item, seen = items.GetFirst(), 0
+    while item is not None and seen < DRAFTS_LOOKED_AT:
+        if where_kept(item)[0] == entry_id:
+            return True
+        item, seen = items.GetNext(), seen + 1
+    return False
+
+
 def draft_state(app: object, entry_id: str, store_id: str) -> DraftState:
     """Find a new T-mail's draft by its place and read only its subject and index. Gone when Outlook can't find it there
     any more or it's been sent or handed to the Outbox. Any other failure (Outlook busy, closed) is raised, so the watch
@@ -1399,7 +1430,9 @@ class FrontDraft:
     can't send there (since release 5.198 it's popped out first, decision 878); and what DocRepo could read of it. ``copy``
     is the email read from its copy without Outlook, for To and what it answers, or None when it couldn't be copied.
     ``popped_out`` and ``window`` are the pop-out's: whether Outlook was asked to show the reply in its own window, and
-    that window (its Inspector), once found, for ``show_draft``."""
+    that window (its Inspector), once found, for ``show_draft``. ``shown`` (release 5.325, decision 1592) is who it goes to
+    as the owner last saw it, and ``scratch`` where it's copied to be read again: ``send_draft`` sends only an item that
+    still goes to the same people."""
 
     item: object
     inline: bool
@@ -1410,6 +1443,8 @@ class FrontDraft:
     copy: EmailItem | None
     popped_out: bool = False
     window: object | None = None
+    shown: recipients.Held = recipients.UNREAD
+    scratch: Path | None = None
 
 
 def _front_item(app: object) -> tuple[object | None, bool]:
@@ -1463,16 +1498,59 @@ def front_draft(scratch: Path | None) -> FrontDraft | None:
             record_problem("copying the draft whole for Log progress (attached to a new email, never saved)", e)
     log.info("Outlook: a draft for Log progress, %s, its index %s, copied %s", "inline" if inline else "in its own window",
              "yes" if index_of(item) else "none", "yes" if copy else "no")
-    return FrontDraft(item, inline, _subject(item), index_of(item), entry_id, store_id, copy)
+    return FrontDraft(item, inline, _subject(item), index_of(item), entry_id, store_id, copy, shown=recipients.of(copy), scratch=scratch)
+
+
+def look_again(draft: FrontDraft) -> None:
+    """The draft's subject, conversation index and place read again at Enter, just before it's logged (release 5.325, the
+    design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``, decision 1593): the owner may have typed another
+    subject in Outlook since the window opened, and the sent copy is known by its subject when nothing else says. Read as
+    ``front_draft`` reads them, nothing written; one Outlook won't give stays as it was."""
+    try:
+        subject = draft.item.Subject  # type: ignore[attr-defined]
+        if isinstance(subject, str):
+            draft.subject = subject
+    except Exception:  # noqa: BLE001, S110 - COM: what the window opened with
+        pass
+    draft.index = index_of(draft.item) or draft.index
+    entry_id, store_id = where_kept(draft.item)
+    if entry_id:
+        draft.entry_id, draft.store_id = entry_id, store_id or draft.store_id
+
+
+def error_codes(error: BaseException) -> str:
+    """A failure in codes only (release 5.325, decision 1593), for the troubleshooting report: the COM codes of the error
+    and of what it came from ("0x80004004"), else its kind. Never Outlook's words, which can name someone."""
+    seen: list[str] = []
+    at: BaseException | None = error
+    while at is not None and len(seen) < 4:
+        seen += [x for x in (f"0x{c:08X}" for c in sorted(_codes(at))) if x not in seen]
+        at = at.__cause__
+    return " ".join(seen) or type(error.__cause__ or error).__name__
+
+
+def _check_recipients(draft: FrontDraft, item: object) -> None:
+    """Straight before ``Send``, on the very item about to be sent (release 5.325, decision 1592): it still goes to the
+    people the owner was shown (``draft.shown``). A popped-out reply is fetched again by its place, so it can be another
+    object than the one read at Enter, holding the draft as it was last stored. Raises ``NotChecked`` when they differ, or
+    can't be read when they could be; one the owner was told couldn't be read, and still can't, goes on."""
+    now = recipients.of(read_draft(item, draft.scratch))
+    if now.same(draft.shown):
+        return
+    if not now.whole and (draft.shown.whole or now.blank):
+        raise NotChecked("DocRepo didn't send it: it couldn't read who it goes to just before sending.", "checking who it goes to", "not read")
+    raise NotChecked("DocRepo didn't send it: who it goes to wasn't what the window showed just before sending.", "checking who it goes to", "changed")
 
 
 def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Callable[[str], None] | None = None) -> None:
-    """Send the owner's own draft, the one the Log progress window named, on their Enter there (decision 590 A). Nothing
+    """Send the draft the Log progress window named, on the owner's Enter there (decision 590 A): since release 5.325
+    (decision 1583) whoever filled it in, once who it goes to is the same as the window showed (1592). Nothing
     is set on it first (release 5.164, decision 750): its deferred delivery, a local time pywin32 handed Outlook as UTC,
     held it in the Outbox for hours, and the owner's own rule holds mail anyway. A reply in the reading pane, which
     Outlook won't let a program send there, is popped out into its own window and sent from it (``pop_out``, release
     5.198, decision 878). Raises OutlookError when Outlook refuses or the reply won't pop out; the caller then brings the
-    draft to the front for the owner to send. Since release 5.237 (the design workspace's
+    draft to the front for the owner to send. Since release 5.325 who it goes to is read once more, on the item about to be
+    sent (``_check_recipients``): a different answer raises ``NotChecked``, and nothing is sent. Since release 5.237 (the design workspace's
     ``docs/mods/group-b-2026-12-03-plan.md``, decision 1047) any failure on the way is an OutlookError, kept for the
     troubleshooting report, so the draft always comes back. ``wait`` and ``say`` are the pop-out's (its pause, and each
     step in words, for ``try_out``)."""
@@ -1486,6 +1564,7 @@ def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Ca
             raise OutlookError(f"Outlook didn't pop the reply out of the reading pane ({detail}).", "popping the reply out", detail) from e
     else:
         item = draft.item
+    _check_recipients(draft, item)  # the last thing before the send, with nothing between
     try:
         item.Send()  # type: ignore[attr-defined]
     except Exception as e:  # noqa: BLE001
@@ -1534,7 +1613,8 @@ def _window_for(app: object, entry_id: str) -> object | None:
 def pop_out(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Callable[[str], None] | None = None) -> object:
     """A reply in the reading pane moved into a window of its own, and taken afresh, so it can be sent (decision 878):
     Microsoft lists ``Send`` among what can't be used on the item ``ActiveInlineResponse`` gives, but not ``Save`` or
-    ``Display``. It's saved (so a fresh copy has its latest words), shown (``Display``, which pops it out), waited for until
+    ``Display``. It's saved (so a fresh copy has its latest words and people; since release 5.325 a save that fails stops
+    here, as the older stored draft would go), shown (``Display``, which pops it out), waited for until
     the reading pane holds no reply (at most two seconds, ``wait`` between looks), then found again by its place
     (``GetItemFromID``), else as the new window's email with the same EntryID. Raises OutlookError when a step fails; since
     release 5.237 (decision 1047) joining Outlook and reading its Session are inside the steps' ``try`` too."""
@@ -1549,8 +1629,9 @@ def pop_out(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Calla
     try:
         draft.item.Save()  # type: ignore[attr-defined]
         tell("saved")
-    except Exception as e:  # noqa: BLE001 - it still pops out; its last words may only be in the window
-        record_problem("saving the reply before popping it out", e)
+    except Exception as e:  # noqa: BLE001 - what's stored may be older than what's written: never sent
+        detail = record_problem("saving the reply before popping it out", e)
+        raise OutlookError(f"Outlook couldn't save the reply first, so an older version might have gone ({detail})", "saving the reply", detail) from e
     entry_id, store_id = where_kept(draft.item)
     entry_id, store_id = entry_id or draft.entry_id, store_id or draft.store_id
     try:
@@ -1687,6 +1768,9 @@ def try_out(desk: foreground.Desktop, click: Callable[[Callable[[], None]], bool
          f"To from its copy: {len(to)} address(es)")
     if to and (not me or any(a != me.casefold() for a in to)):
         note("its To isn't you alone (or People has no address for you): not sent. Write a reply to yourself and run it again")
+        return "\n".join([*lines, ""])
+    if any(r.kind != "to" and r.address.lower() != me.lower() for r in recipients.of(draft.copy).rows):  # release 5.325
+        note("someone else is in its Cc or Bcc: not sent. Write a reply to yourself and run it again")
         return "\n".join([*lines, ""])
     who = "to you alone" if to else "DocRepo couldn't read its To, so check it's to you alone"
     if ask(f"A reply is open in the reading pane, “{draft.subject or '(no subject)'}”, {who}. Pop it out and send it? "

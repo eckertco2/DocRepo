@@ -95,6 +95,20 @@ def problem(words: str) -> str:
     return ""
 
 
+def _heading(words: str, level: int, files: Sequence[str]) -> str:
+    """A renamed heading's line. The files it linked to (release 5.324) stay linked, as they say what the notes under it are
+    about: the first by its new words, any other by one of the last of them."""
+    kept = markup.escape_inline(words)  # read back as these very words
+    if not files:
+        return markup.heading_line(kept, level)
+    each = kept.split()
+    last = each[max(1, len(each) - len(files) + 1):]
+    pieces = [(" ".join(each[:len(each) - len(last)]), files[0])]
+    for word, target in zip(last, files[1:]):
+        pieces += [(" ", ""), (word, target)]
+    return f"{'#' * level} {markup.heading_marked(pieces)}"
+
+
 def renamed(page: str, found: Sequence[Found], words: str) -> tuple[str, int]:
     """A page with these headings given ``words``, each at its own level; a line that's no longer that heading (the page
     changed since) is left. The page, and how many headings changed."""
@@ -106,7 +120,7 @@ def renamed(page: str, found: Sequence[Found], words: str) -> tuple[str, int]:
         x = notes_page.read_line(lines[f.line])
         if x.kind != "heading" or x.level != f.level or topics.heading_words(x.text) != f.words:
             continue
-        new = markup.heading_line(markup.escape_inline(words), f.level)  # read back as these very words
+        new = _heading(words, f.level, markup.file_links(lines[f.line]))
         if new != lines[f.line]:
             lines[f.line] = new
             n += 1

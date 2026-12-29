@@ -1,6 +1,6 @@
 """Ask for an update (release 5.125, the cold-eyes plan's section 4, decisions 481 to 487): a new T-mail to the people
-doing a task, with its To, Subject and words filled in, for the owner to change and send in Outlook. DocRepo never sends
-it. It's kept as a T-mail of kind ``ask`` (schema 25), so the reply files itself on the task, as any T-mail's does
+doing a task, with its To, Subject and words filled in, for the owner to change and send in Outlook. Opening it never
+sends it (Log progress's Enter may, release 5.325). It's kept as a T-mail of kind ``ask`` (schema 25), so the reply files itself on the task, as any T-mail's does
 (release 5.105).
 
 - **To** (decision 482): the task's assignees, then its leads, except the owner, each once, who have an email address in
@@ -37,7 +37,7 @@ KIND = "ask"
 #: The command's name, on New T-mail's arrow and a task row's right-click menu in Waiting on others (decision 481).
 LABEL = "Ask for an update"
 TIP = ("A new email in Outlook to the people on this task, asking where it stands, with the latest update, the due date and "
-       "the open subtasks filled in for you to change. You send it; DocRepo never sends email. The reply comes back to this "
+       "the open subtasks filled in for you to change. You send it, there or with Enter in Log progress. The reply comes back to this "
        "task when you capture it.")
 #: How many open subtasks the words name before "and n more".
 SUBTASKS_NAMED = 5

@@ -5,13 +5,10 @@ tree, as ``test_no_network.py`` does for networking modules, so the rule holds b
 from __future__ import annotations
 
 import ast
-import json
 import re
 from pathlib import Path
 
-import pytest
 
-from docrepo.safe_fs import SafeFS
 
 PACKAGE = Path(__file__).resolve().parent.parent / "docrepo"
 
@@ -263,107 +260,26 @@ def test_only_log_progress_sends_and_only_two_outlook_functions_attach():
     assert "however old, never sends" not in rules
 
 
-def test_a_request_is_sent_only_when_every_one_of_rq8_as_conditions_holds():
-    """Release 5.300 (RQ8 (a), decision 1468), after a separate review: Log progress's Enter sends a request only with
-    Settings' Log progress sends on, on the very email the pass opened, To filled by Outlook, everyone with an address, and
-    To, Cc and Bcc as Outlook holds them exactly People's addresses (case aside). Each condition alone stops it; Log
-    progress asks ``may_send`` and reads the recipients again just before ``send_draft``. Made-up addresses only."""
-    from types import SimpleNamespace
-
-    from docrepo.request_pass import LogRequest, may_send
-    from docrepo.save import Recipient
-
-    draft = SimpleNamespace(item=object())
-
-    def held(to=("tom@example.com",), cc=(), bcc=()):
-        return SimpleNamespace(recipients=[Recipient("", k, a, "smtp") for k, xs in (("to", to), ("cc", cc), ("bcc", bcc))
-                                           for a in xs])
-
-    def request(**kw):
-        base = dict(draft=draft, task="T000001", line="", state="", t_mail=1, to=["P003"], to_line="", subject="",
-                    to_addresses=frozenset({"tom@example.com"}), cc_addresses=frozenset(), to_filled=True, complete=True)
-        return LogRequest(**{**base, **kw})
-
-    assert may_send(True, request(), draft, held()) and may_send(True, request(), draft, held(("TOM@example.com",)))
-    stopped = [
-        may_send(False, request(), draft, held()),  # Settings' Log progress sends off
-        may_send(True, None, draft, held()),  # not opened by the pass
-        may_send(True, request(), SimpleNamespace(item=object()), held()),  # another email
-        may_send(True, request(to_filled=False), draft, held()),  # Outlook didn't take To
-        may_send(True, request(complete=False), draft, held()),  # someone without an address
-        may_send(True, request(to_addresses=frozenset()), draft, held(())),  # nobody in To
-        may_send(True, request(used=True), draft, held()),  # logged already
-        may_send(True, request(), draft, None),  # Outlook's recipients unread
-        may_send(True, request(), draft, held(("someone@example.com",))),  # To changed in Outlook
-        may_send(True, request(), draft, held(cc=("priya@example.com",))),  # Cc added
-        may_send(True, request(), draft, held(bcc=("priya@example.com",))),  # Bcc added
-    ]
-    assert stopped == [False] * len(stopped)
+def test_enter_reads_who_it_goes_to_before_anything_is_kept():
+    """Release 5.325 (decision 1592), a rule: Log progress's Enter reads the recipients again before it logs, and sends only
+    after; nothing between decides a send by what DocRepo itself filled in. The branches are ``test_enter_sends_ui.py``'s."""
     source = (PACKAGE / "ui" / "log_progress.py").read_text(encoding="utf-8")
-    sends = source[source.index("    def sends(self)"):source.index("    def ", source.index("    def sends(self)") + 10)]
-    assert "request_pass.may_send(" in sends and "self.email.to" not in sends  # never DocRepo's own To
-    after = source[source.index("    def _after(self"):source.index("    def _not_as_written")]
-    assert after.index("_not_as_written(") < after.index("outlook.send_draft(")
+    submit = source[source.index("    def submit(self)"):source.index("    def _still_goes_to(self)")]
+    assert submit.index("self._still_goes_to()") < submit.index("self._keep()") < submit.index("self._after(")
+    check = source[source.index("    def _still_goes_to(self)"):source.index("    def _shows(self")]
+    assert "outlook.read_draft(" in check and "now.same(shown)" in check and "send_draft" not in check
+    after = source[source.index("    def _after(self"):source.index("    def _mark(self")]
+    assert after.count("outlook.send_draft(") == 1 == source.count("outlook.send_draft(draft)")
+    outlook_source = (PACKAGE / "outlook.py").read_text(encoding="utf-8")
+    send = outlook_source[outlook_source.index("def send_draft("):outlook_source.index("#: How long the pop-out waits")]
+    checked, sent = send.index("    _check_recipients(draft, item)"), send.index("item.Send()")
+    assert checked < sent and "\n    item" not in send[checked:sent] and "pop_out(" not in send[checked:]  # the very item, with nothing between
+    pass_source = (PACKAGE / "request_pass.py").read_text(encoding="utf-8")
+    assert "may_send" not in pass_source and "may_send" not in source
 
 
-@pytest.fixture
-def found(tmp_path):
-    """The Log progress hotkey on a request's email: ``send(copy, **kept)`` is whether Enter would send it, ``kept``
-    changing what was kept of it when it was opened. Made-up people only."""
-    from types import SimpleNamespace
-
-    from docrepo import db, progress, request_pass
-
-    conn = db.connect(SafeFS([tmp_path]), tmp_path)
-    people = {p: SimpleNamespace(id=p, name=n, email=e) for p, n, e in (
-        ("P002", "Priya Shah", "priya@example.com"), ("P003", "Tom Becker", "tom@example.com"))}
-    model = SimpleNamespace(people=people, person_name=lambda p: people[p].name)
-    index = "01" + "0A" * 21
-
-    def send(copy, by: str = "index", **kept) -> bool:
-        db.set_state(conn, request_pass.MAILS_KEY, json.dumps([{
-            "meeting": "T000123", "task": "T000460", "t_mail": 1, "index": index if by == "index" else "", "entry_id": "",
-            "store_id": "", "subject": "Pump history", "to": ["P003"], "cc": ["P002"], **kept}]))
-        draft = SimpleNamespace(item=object())
-        email = progress.Email("Pump history", index, "", "", False)
-        assert request_pass.is_request_email(conn, email)  # known, whether or not it's sent
-        request = request_pass.found_request(conn, model, draft, email)
-        return request_pass.may_send(True, request, draft, copy)
-
-    yield send
-    conn.close()
-
-
-def _held(to=("tom@example.com",), cc=("priya@example.com",), bcc=(), unread=0):
-    from types import SimpleNamespace
-
-    from docrepo.save import Recipient
-
-    return SimpleNamespace(recipients_unread=unread, recipients=[Recipient("", k, a, "smtp") for k, xs in (
-        ("to", to), ("cc", cc), ("bcc", bcc)) for a in xs])
-
-
-def test_a_request_edited_in_outlook_is_sent_from_the_hotkey(found):
-    """Release 5.311 (decision 1501), a rule change in the owner's words of 2026-12-23. Its words aren't looked at: only
-    who it goes to, as Outlook holds it, against People's addresses for whom it was opened to."""
-    assert found(_held()) and found(_held(("TOM@example.com",)))
-
-
-@pytest.mark.parametrize("held", [_held(("someone@example.com",)), _held(("tom@example.com", "someone@example.com")), _held(cc=()),
-                                  _held(cc=("priya@example.com", "someone@example.com")), _held(bcc=("someone@example.com",)), _held(())])
-def test_a_request_whose_recipients_changed_is_never_sent_from_the_hotkey(found, held):
-    assert not found(held)
-
-
-@pytest.mark.parametrize("held", [None, _held(unread=1)])
-def test_a_request_whose_recipients_cant_be_read_is_never_sent_from_the_hotkey(found, held):
-    assert not found(held)
-
-
-@pytest.mark.parametrize("kept", [{"to": None}, {"cc": None}, {"to": []}, {"to": "P003"}, {"to": ["P999"]}])
-def test_a_request_with_no_recipients_kept_is_never_sent_from_the_hotkey(found, kept):
-    assert not found(_held(), **kept)
-
-
-def test_a_request_known_only_by_its_subject_is_never_sent_from_the_hotkey(found):
-    assert not found(_held(), by="subject")
+def test_the_rules_say_enter_sends_the_draft_in_front():
+    """Release 5.325 (decision 1583), a rule change in the owner's words, and no sentence left saying otherwise."""
+    rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+    assert '"Log progress as your Send button: Take as recommended."' in rules and "decision 1583" in rules
+    assert "never an email of DocRepo's own" not in rules and "still never sends one" not in rules

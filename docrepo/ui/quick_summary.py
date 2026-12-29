@@ -62,6 +62,7 @@ from docrepo.ui import clip, confirm, conversation_page, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.icons import icon
 from docrepo.ui.style import page_css, style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.task_header import Expander, fit_view
 from docrepo.ui.task_picker import TaskPicker
 
@@ -429,7 +430,7 @@ class QuickSummary(QWidget):
         self.app, self.ctx = app, app.ctx
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet() + window_css())
-        self.setWindowTitle("Quick summary")
+        dress(self, "lookup", "Quick summary")
         self.resize(WIDTH, HEIGHT)
         self.css = summary_css()
         self.subject: Subject | None = None
@@ -1246,7 +1247,7 @@ class QuickSummary(QWidget):
         self.save_button.setVisible(on and (saved or self.subject.kind == summary.MANY))
         self.save_button.setText("Rename…" if saved else "Save as…")
         self.save_button.setToolTip(f"Rename {self.subject.name} (Ctrl+S)" if saved else "Give it a name, and pin it (Ctrl+S)")
-        self.setWindowTitle(f"{self.subject.name}: quick summary" if self.subject and on else "Quick summary")
+        self.setWindowTitle(window_title("lookup", "Quick summary", self.subject.name if self.subject and on else ""))
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         """/ goes to the box, A to the agenda's add box, Esc closes (the box and the lines have their own keys first)."""

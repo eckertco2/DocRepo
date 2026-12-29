@@ -274,21 +274,28 @@ class Wheels(QObject):
 
         if self._log_progress is None:
             self._log_progress = LogProgress(self.app)
-        draft, problem = None, ""
-        if with_email:
+        draft, problem, looked, unseen = None, "", "", ""
+        if with_email:  # what looking found, in a code for the report and in words for Enter (release 5.325, decision 1593)
             try:
                 draft = outlook.front_draft(outlook.copy_path(self.ctx.fs, self.ctx.data_root))
+                if draft is None and not outlook.outlook_window_open():
+                    looked, unseen = "Outlook not open", "Outlook wasn't open, so nothing was sent."
+                elif draft is None:
+                    looked, unseen = "none in front", "DocRepo saw no draft in front in Outlook, so nothing was sent."
             except outlook.OutlookError as e:
-                problem = str(e)
+                problem, looked = str(e), f"not seen: {outlook.error_codes(e)}"
             except Exception as e:  # noqa: BLE001 - COM or pywin32: the window still opens, for a call or a talk
-                problem = outlook.record_problem("finding the email for Log progress", e)
-        self._log_progress.open_for(draft, task, self._screen_for(self.snapshot.hwnd if self.snapshot else 0), state=state)
+                problem, looked = outlook.record_problem("finding the email for Log progress", e), f"not seen: {outlook.error_codes(e)}"
+            if problem:
+                unseen = f"Outlook didn't give DocRepo the email ({problem.rstrip('.')}), so nothing was sent."
+        self._log_progress.open_for(draft, task, self._screen_for(self.snapshot.hwnd if self.snapshot else 0), state=state,
+                                    looked=looked, unseen=unseen)
         if problem:
             self._log_progress.message.setText(f"Outlook didn't give DocRepo the email ({problem}).")
 
     def log_request(self, request) -> None:
         """Log progress on a request DocRepo just opened (release 5.300, RQ6): the pass's, on its draft and task, its line
-        and state ready; Enter there sends it only while the window names it (RQ8 (a), decision 1468)."""
+        and state ready; Enter there sends it, to whom the window shows (release 5.325, decision 1583)."""
         from docrepo.ui.log_progress import LogProgress
 
         if self._log_progress is None:

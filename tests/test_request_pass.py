@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import types
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -306,39 +305,29 @@ def test_a_card_alone_and_a_hotkey_draft_of_a_request_is_known(w):
     asked(w, a1, at=ASKED + timedelta(minutes=5))
     second = opened(2, ASKED)
     for index in (first, second):
-        assert request_pass.is_request_email(w.conn, progress.Email("Pump work order history", index, "", "", False))
-    assert request_pass.is_request_email(w.conn, progress.Email("Pump work order history", "", "E-FIRST", "S1", False))
-    assert not request_pass.is_request_email(w.conn, progress.Email("x", "", "E-FIRST", "S2", False))  # another store
+        assert request_pass.opened_by_docrepo(w.conn, progress.Email("Pump work order history", index, "", "", False))
+    assert request_pass.opened_by_docrepo(w.conn, progress.Email("Pump work order history", "", "E-FIRST", "S1", False))
+    assert not request_pass.opened_by_docrepo(w.conn, progress.Email("x", "", "E-FIRST", "S2", False))  # another store
     other = progress.Email("Something else", conversations.new_index(ASKED, bytes(range(1, 17))), "", "", False)
-    assert not request_pass.is_request_email(w.conn, other)
+    assert not request_pass.opened_by_docrepo(w.conn, other)
     reply = progress.Email("RE: Pump work order history", first + "0A0B0C0D0E", "", "", False)
     assert conversations.key(reply.index) == conversations.key(first)  # the same conversation, a reply's own index
-    assert not request_pass.is_request_email(w.conn, reply)
+    assert not request_pass.opened_by_docrepo(w.conn, reply)
     assert len(request_pass.request_mails(w.conn)) == 2  # kept for good, never replaced
 
 
 def test_a_request_outlook_gave_no_index_or_place_is_known_by_its_subject(w):
     """After the recheck of 5.300: Outlook refused both Save and the written index, so the request is kept by its
-    subject; a draft of that subject is a request (never sent by Enter), another subject or none isn't."""
+    subject; a draft of that subject is one DocRepo opened, another subject or none isn't."""
     data = settled(w)
     a1 = task_of(w, data, "A1")
     asked(w, a1)
     r = request_of(w, a1)
     opened = meeting_email.Written(("P003",), (), "Pump work order history", "Hi Tom,")
     request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", opened, opened, {}, None, ASKED, [])
-    assert request_pass.is_request_email(w.conn, progress.Email(" pump work order history ", "", "", "", False))
-    assert not request_pass.is_request_email(w.conn, progress.Email("Something else", "", "", "", False))
-    assert not request_pass.is_request_email(w.conn, progress.Email("", "", "", "", False))
-
-
-def test_an_email_with_a_recipient_that_couldnt_be_read_has_no_recipients_known():
-    """After the recheck of 5.300: one row of the recipient table unread, and the set compared would miss it."""
-    from docrepo.save import Recipient
-
-    copy = types.SimpleNamespace(recipients=[Recipient("Tom", "to", "Tom@example.com", "smtp")], recipients_unread=1)
-    assert request_pass.recipients_of(copy) is None
-    copy.recipients_unread = 0
-    assert request_pass.recipients_of(copy) == (frozenset({"tom@example.com"}), frozenset(), frozenset())
+    assert request_pass.opened_by_docrepo(w.conn, progress.Email(" pump work order history ", "", "", "", False))
+    assert not request_pass.opened_by_docrepo(w.conn, progress.Email("Something else", "", "", "", False))
+    assert not request_pass.opened_by_docrepo(w.conn, progress.Email("", "", "", "", False))
 
 
 def test_logged_counts_a_progress_t_mail_only_on_the_requests_own_task(w):

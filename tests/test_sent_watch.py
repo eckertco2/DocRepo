@@ -50,6 +50,8 @@ class FakeOutlook:
         self.send_handler = None
         self.drafts: dict[str, DraftState] = {}  # a new T-mail's draft, by its EntryID (release 5.141)
         self.looked: list[str] = []  # the drafts looked at
+        self.still_drafts: set[str] = set()  # EntryIDs still in the Drafts folder (release 5.325)
+        self.drafts_refuse = False
         self.no_send_event = False
         self.marked = 0
         self.mark_problems: list[str] = []  # what mark_filed says it couldn't do (release 5.237)
@@ -76,6 +78,11 @@ class FakeOutlook:
     def draft_state(self, app, entry_id, store_id):
         self.looked.append(entry_id)
         return self.drafts.get(entry_id, DraftState(True))
+
+    def in_drafts(self, app, entry_id, store_id):
+        if self.drafts_refuse:
+            raise OSError("RPC server unavailable")
+        return entry_id in self.still_drafts
 
     def sent_items(self, app):
         return "Sent Items"
@@ -1106,3 +1113,173 @@ def test_log_progress_twice_on_one_draft_keeps_one_t_mail(env):
     again = log_on(env, email)
     assert first.t_mail == again.t_mail and len(new_rows(conn, before)) == 1
     assert sent_watch.drafts(conn)[first.t_mail] == sent_watch.Draft("D1", "S1", "Crane quote")
+
+
+# ---- why a sent email missed its category (release 5.325, decision 1593) ----
+def test_a_progress_reports_t_mail_is_taken_over_and_marked(env):
+    """Log progress left a report's T-mail beside its own: the sent copy went to the report's, which has no category."""
+    conn = env[0]
+    before = {t.id for t in Model(conn).t_mails}
+    tid = conversations.record_t_mail(conn, RIGGING, "report", "2026-10-08 08:50:00", index())
+    done_id = logged(env, progress.Email(SUBJECT, index(), "D1", "S1"))
+    assert done_id == tid and [(t.id, t.kind) for t in new_rows(conn, before)] == [(tid, "progress")]
+    sent_watch.sent_by_docrepo(conn, tid, SUBJECT, AT)
+    out = FakeOutlook()
+    w, _, told = watcher(env, out)
+    w.ensure()
+    out.send(index(), SUBJECT, "E1", AT + timedelta(minutes=1))
+    assert len(told) == 1 and out.marked == 1
+
+
+def test_a_reply_logged_and_sent_by_the_owner_is_found_with_another_index(env):
+    """A send refused, or the switch off: the owner presses Send, and Outlook files the copy under an index the draft never
+    had. Its send heard says when, so it's found by its conversation, subject and time, as one DocRepo sent is."""
+    conn = env[0]
+    tid = logged(env, progress.Email(SUBJECT, index(replies=1), "D1", "S1"))
+    out = FakeOutlook()
+    w, clock, told = watcher(env, out)
+    assert w.ensure()
+    out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
+    w.tick()
+    assert sent_watch.drafts(conn)[tid].how == "send"
+    clock["now"] = AT + timedelta(minutes=7)
+    out.send(index(replies=3), SUBJECT, "E1", AT + timedelta(minutes=1))
+    w.sweep()
+    assert t_mail(conn, tid).capture is not None and out.marked == 1 and len(told) == 1
+
+
+def test_a_send_stopped_then_made_later_is_heard_again(env):
+    conn = env[0]
+    tid = logged(env, progress.Email(SUBJECT, index(replies=1), "D1", "S1"))
+    out = FakeOutlook()
+    w, clock, _ = watcher(env, out)
+    assert w.ensure()
+    out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
+    w.tick()
+    clock["now"] = AT + timedelta(hours=2)
+    out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
+    w.tick()
+    assert sent_watch.drafts(conn)[tid].gone == "2026-10-08 11:00:00"
+
+
+def test_an_email_with_no_subject_is_found_by_its_index_and_never_by_being_blank(env):
+    """Any blank email fitted one with no conversation. When in doubt it's left, and the late notice says so."""
+    conn = env[0]
+    tid = logged(env, progress.Email("", "", "D1", "S1"))
+    sent_watch.sent_by_docrepo(conn, tid, "", AT)
+    out, late = FakeOutlook(), []
+    out.sent.append((SentCopy(index(OTHER), "E1", "S1", "", AT + timedelta(minutes=1)), ""))
+    w, clock, told = watcher(env, out, now=AT + timedelta(minutes=2), late=late)
+    w.ensure()
+    w.sweep()
+    clock["now"] = AT + timedelta(minutes=31)
+    w.tick()
+    assert t_mail(conn, tid).capture is None and told == [] and "(no subject)" in late[0][1]
+    # its send heard with an index: known by it
+    tid = logged(env, progress.Email("", "", "D2", "S1"))
+    sent_watch.sent_by_docrepo(conn, tid, "", AT)
+    out.send_handler(SendSeen("D2", "", NEW))
+    out.send(NEW, "", "E2", AT + timedelta(minutes=1))
+    assert t_mail(conn, tid).capture is not None and out.copied == ["E2"]
+
+
+# ---- when in doubt, never filed on a task (release 5.325, after a separate review) ----
+def test_a_send_outlook_refused_isnt_taken_for_one(env):
+    """ItemSend is heard inside a Send that then fails; its work ran after the mark was cleared, so another reply with the
+    same subject, sent later, was captured on the task."""
+    conn = env[0]
+    tid = logged(env, progress.Email(SUBJECT, index(replies=1), "D1", "S1"))
+    out = FakeOutlook()
+    later: list = []
+    w, clock, told = watcher(env, out)
+    w.schedule = later.append  # run after the event has returned, as the app does
+    assert w.listen()
+    sent_watch.sent_by_docrepo(conn, tid, SUBJECT, AT)
+    out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
+    w.refused("D1")
+    sent_watch.not_sent(conn, tid)
+    for work in later:
+        work()
+    assert sent_watch.drafts(conn)[tid] == sent_watch.Draft("D1", "S1", SUBJECT)
+    out.sent.append((SentCopy(index(replies=4), "E1", "S1", SUBJECT, AT + timedelta(minutes=6)), SUBJECT))
+    clock["now"] = AT + timedelta(minutes=8)
+    w.sweep()
+    assert told == [] and t_mail(conn, tid).capture is None
+
+
+@pytest.mark.parametrize("sender", ["DocRepo", "the owner"])
+def test_a_send_heard_isnt_one_while_the_draft_is_still_in_drafts(env, sender):
+    conn = env[0]
+    tid = logged(env, progress.Email(SUBJECT, index(replies=1), "D1", "S1"))
+    out = FakeOutlook()
+    w, clock, told = watcher(env, out)
+    assert w.listen()
+    if sender == "DocRepo":
+        sent_watch.sent_by_docrepo(conn, tid, SUBJECT, AT)
+    out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
+    out.still_drafts.add("D1")  # one of Outlook's prompts stopped it
+    out.sent.append((SentCopy(index(replies=4), "E1", "S1", SUBJECT, AT + timedelta(minutes=6)), SUBJECT))
+    clock["now"] = AT + timedelta(minutes=8)
+    w.sweep()
+    assert told == [] and out.looked == []  # never fetched by its place
+    out.still_drafts.clear()
+    out.drafts_refuse = True  # Outlook can't say: not on a guess
+    w.sweep()
+    assert told == [] and w.watching()
+    out.drafts_refuse = False
+    w.sweep()
+    assert len(told) == 1
+
+
+@pytest.mark.parametrize("idx", [index(replies=1), ""])
+def test_an_earlier_reply_in_the_thread_is_never_taken_for_the_one_logged(env, idx):
+    conn = env[0]
+    sent_reply(env, idx=idx)
+    waits, kept = sent_watch.waiting(Model(conn), AT, sent_watch.drafts(conn)), sent_watch.drafts(conn)
+
+    def at(seconds: int) -> SentCopy:
+        return SentCopy(index(replies=2), "E1", "S1", SUBJECT, AT + timedelta(seconds=seconds))
+
+    assert sent_watch.match_drafts(waits, kept, [at(-60)]) == ([], [])
+    assert [c.sent for _, c in sent_watch.match_drafts(waits, kept, [at(-3)])[0]] == [AT - timedelta(seconds=3)]  # the clocks
+
+
+def test_a_draft_seen_leaving_drafts_takes_no_copy_from_before_it_was_opened(env):
+    conn = env[0]
+    tid = open_untagged(env)
+    sent_watch._save(conn, tid, sent_watch.Draft("D1", "S1", "Seal drawings", AT.strftime("%Y-%m-%d %H:%M:%S"), "draft"))
+    waits, kept = sent_watch.waiting(Model(conn), AT, sent_watch.drafts(conn)), sent_watch.drafts(conn)
+    opened = datetime.fromisoformat(next(t for t in waits if t.id == tid).opened)
+    before = SentCopy(NEW, "E1", "S1", "Seal drawings", opened - timedelta(minutes=1))
+    after = SentCopy(NEW, "E1", "S1", "Seal drawings", opened + timedelta(minutes=1))
+    assert sent_watch.match_drafts(waits, kept, [before]) == ([], [])
+    assert len(sent_watch.match_drafts(waits, kept, [after])[0]) == 1
+
+
+def test_a_send_heard_with_an_index_waits_for_that_index_first(env):
+    """Another reply in the thread, sent a minute after, was taken by its subject before the logged one was filed."""
+    conn = env[0]
+    tid = sent_reply(env)
+    out = FakeOutlook()
+    w, clock, told = watcher(env, out)
+    assert w.listen()
+    final = varied(index(replies=1))
+    out.send_handler(SendSeen("D1", SUBJECT, final))
+    clock["now"] = AT + timedelta(minutes=2)
+    out.send(index(replies=2), SUBJECT, "E1", AT + timedelta(minutes=1))  # the other: heard first
+    assert told == []
+    out.send(final, SUBJECT, "E2", AT + timedelta(minutes=2))
+    assert len(told) == 1 and out.copied == ["E2"] and t_mail(conn, tid).capture == told[0].capture
+
+
+def test_after_a_few_minutes_its_subject_and_time_will_do(env):
+    out = FakeOutlook()
+    sent_reply(env)
+    w, clock, told = watcher(env, out)
+    assert w.listen()
+    out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
+    out.send(index(replies=2), SUBJECT, "E1", AT + timedelta(minutes=1))
+    assert told == []
+    clock["now"] = AT + timedelta(minutes=6)
+    w.tick()
+    assert len(told) == 1 and out.copied == ["E1"]

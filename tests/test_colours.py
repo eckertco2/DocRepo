@@ -2,6 +2,8 @@
 is read by the pages made outside ``docrepo.ui`` too, so it imports no Qt, and nor do they."""
 from __future__ import annotations
 
+import itertools
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -139,3 +141,43 @@ def test_a_task_lines_words_are_a_faint_blue_that_reads(theme):
     assert t["task_words"] not in (t["text"], t["accent"])
     r, g, b = _rgb(t["task_words"])
     assert b > r and b > g  # blue, not a grey
+
+
+# ---- release 5.323 (windows told apart, the design workspace's docs/mods/email-notes-2026-12-28-plan.md, decision 1596) ----
+KIND_COLOURS = [n for n in colours.LIGHT if n.startswith("kind_")]
+#: How red-green colour blindness sees a colour, on linear light (Machado, Oliveira and Fernandes, 2009, at full strength).
+SEEN_AS = {
+    "full colour": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+    "protanopia": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    "deuteranopia": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+}
+
+
+def _oklab(value: str, seen: str) -> tuple[float, float, float]:
+    """A colour as an eye of that kind sees it, in OKLab, where equal steps look about equally far apart."""
+    light = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in (c / 255 for c in _rgb(value))]
+    r, g, b = (min(1.0, max(0.0, sum(m * x for m, x in zip(row, light, strict=True)))) for row in SEEN_AS[seen])
+    long, medium, short = ((x * r + y * g + z * b) ** (1 / 3) for x, y, z in (
+        (0.4122214708, 0.5363325363, 0.0514459929), (0.2119034982, 0.6806995451, 0.1073969566), (0.0883024619, 0.2817188376, 0.6299787005)))
+    return (0.2104542553 * long + 0.7936177850 * medium - 0.0040720468 * short,
+            1.9779984951 * long - 2.4285922050 * medium + 0.4505937099 * short,
+            0.0259040371 * long + 0.7827717662 * medium - 0.8086757660 * short)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_kinds_of_window_are_seen_on_a_window_and_told_apart(theme):
+    """Seven colours, each 3:1 or more on the frame and on the surface, and every two of them well apart (0.1 in OKLab,
+    where 0.02 is about the least that shows), as red-green colour blindness sees them too."""
+    t = colours.THEMES[theme]
+    assert len(KIND_COLOURS) == 7
+    for name in KIND_COLOURS:
+        for ground in ("base", "content"):
+            assert _contrast(t[name], t[ground]) >= 3, (theme, name, ground)
+    for seen in SEEN_AS:
+        for a, b in itertools.combinations(KIND_COLOURS, 2):
+            assert math.dist(_oklab(t[a], seen), _oklab(t[b], seen)) >= 0.1, (theme, seen, a, b)
+
+
+def test_white_shows_on_each_kinds_icon():
+    """The icons' grounds are light's in both themes, with the glyph in ``brand_ink``."""
+    assert all(_contrast(colours.LIGHT[n], colours.LIGHT["brand_ink"]) >= 3 for n in KIND_COLOURS)

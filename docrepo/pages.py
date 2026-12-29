@@ -299,7 +299,7 @@ class Pages:
         from docrepo import notes_months, notes_page
 
         page = self.m.pages.get(t.id, "")
-        notes = notes_page.task_md(page, *self._note_links(t, here), t.id)
+        notes = notes_page.task_md(page, *self._note_links(t, here), t.id, self.document_name)
         on_page = notes_page.on_page(self.m, t.id, page)
         entries = self.m.raw_log_of(t.id)
         raw = [self._raw_line(here, e, on_page) for e in reversed(entries)]
@@ -404,6 +404,13 @@ class Pages:
             return rel_link(here, [*task_dir(task_id), TASK_FILE]) if task_id in self.m.tasks else None
 
         return capture_link, document_link, task_link
+
+    def document_name(self, document_id: str) -> str:
+        """A document's name as it's listed, for a link to it in the notes (release 5.324); "" for one DocRepo hasn't."""
+        from docrepo.links import listed_name
+
+        d = self.m.documents.get(document_id)
+        return listed_name(d) if d is not None else ""
 
     def _raw_line(self, here: list[str], e: RawEntry, on_page: set[str]) -> str:
         """One raw text log entry as Task.md's Captures lists it: a capture, its types and title, and whether its block is
@@ -559,17 +566,19 @@ def reference_links_of(data_root: Path) -> dict[str, str]:
         return {}
 
 
-def write_task_page(model: Model, data_root: Path, fs: SafeFS, task_id: str, today: date, generated_at: datetime) -> bool:
+def write_task_page(model: Model, data_root: Path, fs: SafeFS, task_id: str, today: date, generated_at: datetime,
+                    also_cards: Iterable[str] = ()) -> bool:
     """Write one task's Task.md, as an edit of its notes page does (release 5.25). Says whether it was written. Since
     release 5.254 its other pages are written with it: its notes by month when it's long, its project page when it's a
     project, its meeting page when it's a meeting (each retired when it no longer is), and its files' cards. The pages
-    that list it (a regular meeting's, the views) follow at the next ``write_pages``."""
+    that list it (a regular meeting's, the views) follow at the next ``write_pages``. ``also_cards`` (release 5.324): files
+    the page no longer links to, whose cards had its notes."""
     from docrepo import file_cards
 
     pages = Pages(model, today, generated_at, reference_links_of(data_root), _reader(model, data_root))
     pages.data_root = data_root
     wrote, _ = _write_task_files(pages, data_root, fs, model.task(task_id))
-    file_cards.write_cards(pages, data_root, fs, [task_id])
+    file_cards.write_cards(pages, data_root, fs, [task_id], also=also_cards)
     return wrote
 
 
@@ -836,7 +845,7 @@ def reach_of(task_ids: Iterable[str], *models: Model | None, today_only: bool = 
 
 def write_pages(
     model: Model, data_root: Path, fs: SafeFS, today: date, generated_at: datetime, task_ids: Iterable[str] | None = None,
-    all_cards: bool = False, reach: Reach | None = None,
+    all_cards: bool = False, reach: Reach | None = None, also_cards: Iterable[str] = (),
 ) -> int:
     """Write Task.md for every task (or only ``task_ids``) and Contents.md. Returns how many files were written. Contents.md
     is one page listing every task: it's made each time, and written only when its text changed, as every page is. So are
@@ -860,7 +869,9 @@ def write_pages(
     daily work after that leaves them alone.
 
     ``reach`` (release 5.305, ``Reach``), given only with ``task_ids``, says which of the pages every write makes the change
-    can reach; the others aren't made at all. None, as every caller but ``edits.write_touched_pages`` has it, makes them all."""
+    can reach; the others aren't made at all. None, as every caller but ``edits.write_touched_pages`` has it, makes them all.
+
+    ``also_cards`` (release 5.324): files whose cards are written whatever else is, as notes about them came or went."""
     from docrepo import agent_files, agent_guide, file_cards, meeting_page, project_page, unfiled_page
 
     reach = reach if task_ids is not None and reach is not None else Reach()
@@ -882,7 +893,7 @@ def write_pages(
     if ids or not reach.today_only:
         written += meeting_page.write_more(pages, data_root, fs, None if task_ids is None else ids)
     if not reach.today_only:
-        written += file_cards.write_cards(pages, data_root, fs, None if task_ids is None else ids, all_cards)
+        written += file_cards.write_cards(pages, data_root, fs, None if task_ids is None else ids, all_cards, also_cards)
         written += write_tagged_page(model, data_root, fs, generated_at)
         written += write_stock_page(data_root, fs, stock)
     if task_ids is None:

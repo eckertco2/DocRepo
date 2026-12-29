@@ -21,7 +21,7 @@ import sys
 import traceback
 from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from time import perf_counter
@@ -102,6 +102,52 @@ def note_drag(stage: str, formats: Sequence[str], urls: int, local_files: int, t
 
 #: This session's links the capture window didn't keep (release 5.66): when, and the address's shape, never the address.
 REFUSED_LINKS: deque[tuple[str, str]] = deque(maxlen=12)
+
+
+@dataclass
+class ProgressTry:
+    """One time Log progress looked for a draft (release 5.325, the design workspace's
+    ``docs/mods/email-notes-2026-12-28-plan.md``, decision 1593), in codes: what it saw, whose the email was, whether who it
+    goes to was read, and what came of each Enter. Never a subject, a name or an address."""
+
+    at: str
+    draft: str  # "own window", "reading pane", "none in front", "Outlook not open", or a failure's codes
+    whose: str = ""  # "yours" or "DocRepo's"
+    recipients: str = ""  # "read", "partly read" or "not read"
+    came: list[str] = field(default_factory=list)  # each Enter's outcome, with its time
+
+
+#: This session's last Log progress attempts from the hotkey, the wheel or an email DocRepo opened, newest last.
+PROGRESS_TRIES: deque[ProgressTry] = deque(maxlen=10)
+
+
+def note_progress(draft: str, whose: str = "", recipients: str = "") -> ProgressTry:
+    """Remember that Log progress opened, for the troubleshooting report; ``note_enter`` adds what Enter did."""
+    made = ProgressTry(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), draft, whose, recipients)
+    PROGRESS_TRIES.append(made)
+    log.info("Log progress opened: draft %s, %s, recipients %s", draft, whose or "no email", recipients or "none")
+    return made
+
+
+def note_enter(tried: ProgressTry | None, came: str) -> None:
+    """What an Enter in Log progress did, in a code of DocRepo's own ("sent", "refused 0x80004004")."""
+    if tried is not None:
+        tried.came.append(f"{datetime.now():%H:%M:%S} {came}")
+        log.info("Log progress, Enter: %s", came)
+
+
+def progress_lines(here: bool) -> list[str]:
+    """The report's Log progress section; ``here`` False from the command line, which has no window."""
+    lines = ["", "## Log progress: the last attempts", "",
+             "Each time Log progress looked for an email to send (release 5.325): whether it saw the draft and where, whose it was, "
+             "whether DocRepo could read who it goes to, and what each Enter did. Codes and times only.", ""]
+    if not here:
+        return [*lines, "Not available from the command line (they're kept by the running app)."]
+    if not PROGRESS_TRIES:
+        return [*lines, "None since DocRepo started. Press Log progress's hotkey with a draft in front, then make the report again."]
+    return [*lines, "| Opened | Draft | Whose | Who it goes to | Enter |", "|---|---|---|---|---|",
+            *[f"| {t.at} | {_cell(t.draft)} | {t.whose or 'none'} | {t.recipients or 'none'} | {_cell('; '.join(t.came)) or 'not pressed'} |"
+              for t in PROGRESS_TRIES]]
 
 
 def link_shape(text: str) -> str:
@@ -787,6 +833,7 @@ def build_report(data_root: Path | None, now: datetime, drags: Sequence[DragNote
               "Each T-mail DocRepo opened that it hasn't captured yet, by ID and age, whether DocRepo is watching Outlook's Sent "
               "Items for them, and the last sweep (release 5.123). A T-mail is looked for 14 days.", ""]
     lines += [f"- {_cell(x)}" for x in t_mails] if t_mails is not None else ["Not available from the command line (the running app watches)."]
+    lines += progress_lines(drags is not None)
     lines += ["", "## Replies categorised as they arrive", "",
               "Replies to an email Log progress sent, given its task's name as a category as they arrive in the Inbox (release "
               "5.251): the switch, the watch on the default Inbox, the conversations, and the last mark and problem. Counts, "

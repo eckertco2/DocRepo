@@ -420,3 +420,16 @@ def test_the_try_out_says_so_when_its_window_is_closed_unclicked(tried, monkeypa
     monkeypatch.setattr(outlook, "front_draft", lambda scratch: None)
     text = _try(tried, clicked=False)
     assert "not tried" in text and ("display",) not in tried.calls
+
+
+def test_the_try_out_never_sends_a_reply_with_someone_else_in_cc_or_bcc(tried, monkeypatch):
+    """Release 5.325: only To was looked at, while the hard rules say never to anyone but the owner."""
+    from docrepo.save import Recipient
+
+    draft = tried.reply()
+    draft.copy.recipients = [Recipient("Me", "to", "me@example.com", "smtp"), Recipient("Tom", "bcc", "tom@example.com", "smtp")]
+    monkeypatch.setattr(outlook, "front_draft", lambda scratch: draft)
+    assert "someone else is in its Cc or Bcc: not sent" in _try(tried) and tried.sent == [] and tried.asked == []
+    draft.copy.recipients[1] = Recipient("Me", "cc", "ME@example.com", "smtp")
+    _try(tried)
+    assert tried.sent == ["RE: Crane quote"]

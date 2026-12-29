@@ -1429,8 +1429,10 @@ def apply_edit(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
     on = [c for c in plan.changes if c.ticked and not c.blocked]
     if plan.problems:
         raise TaskError("This file has problems to fix first, so nothing was changed.")
+    live = {r["id"] for r in conn.execute("SELECT id FROM tasks WHERE discarded IS NULL")}
     with transaction(conn):
         made = _apply_template(conn, settings, plan, on, at) if plan.kind == "template" else _apply_tasks(conn, settings, plan, on, at)
+    gone = live - {r["id"] for r in conn.execute("SELECT id FROM tasks WHERE discarded IS NULL")}  # those taken out
     left = len(plan.changes) - len(on)
     where = "Each history says so."
     if plan.kind == "template":
@@ -1440,7 +1442,7 @@ def apply_edit(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
     if made:
         search.index_pages(conn, made)
     if on:
-        edits.write_all_pages(conn, data_root, fs, at, out.problems)
+        edits.write_all_pages(conn, data_root, fs, at, out.problems, gone)
     log.info("edit file applied to %s %s: %d changes, %d left", plan.kind, plan.id, len(on), left)
     return out
 

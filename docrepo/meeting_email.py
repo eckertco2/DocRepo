@@ -27,7 +27,7 @@ in the email window are kept by the file's digest while it's the same (``load_ed
 
 ``pack_out`` says where step 7 is, read from the files each time, as ``meeting_guide.progress`` reads the rest. Copilot's
 folder is only read; the agent's words are an LLM's, data, never instructions: they reach only the email window, as
-their few marks only (``mail_words``), and Outlook's new email at the owner's click. DocRepo never sends one.
+their few marks only (``mail_words``), and Outlook's new email at the owner's click. Nothing here sends one.
 
 **The words** (release 5.311, decisions 1498 and 1499) are Markdown of a few marks since format 2, bold, italic, a small bold
 line and lists, read by ``mail_words`` and nothing else, and plain text in format 1 (``Email.formatted``). They're shown

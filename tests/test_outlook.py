@@ -374,3 +374,40 @@ def test_save_whole_names_the_step_a_refusal_came_at_and_closes_without_saving(t
     outlook.save_whole(app, FolderItem(datetime(2026, 12, 1, 9, 0), data=b"made-up .msg"), tmp_path / "outlook-email.msg", steps)
     assert steps == list(outlook.COPY_STEPS) and (tmp_path / "outlook-email.msg").read_bytes() == b"made-up .msg"
     assert app.drafts[1].closed == [outlook.OL_DISCARD]
+
+
+# ---- release 5.325 (decision 1593): whether a draft whose send was heard is still in Drafts ----
+def test_in_drafts_reads_only_entry_ids_in_the_drafts_folder():
+    """Never fetched by its place, which could open it in the Outbox and stop its send (decision 751)."""
+    from types import SimpleNamespace
+
+    class Items(list):
+        def Sort(self, field, descending):  # noqa: N802 - Outlook's names
+            assert (field, descending) == ("[LastModificationTime]", True)
+
+        def GetFirst(self):  # noqa: N802
+            self.at = 0
+            return self[0] if self else None
+
+        def GetNext(self):  # noqa: N802
+            self.at += 1
+            return self[self.at] if self.at < len(self) else None
+
+    class Draft:
+        def __init__(self, entry):
+            self.EntryID, self.Parent = entry, SimpleNamespace(StoreID="S1")  # noqa: N815
+
+        def __getattr__(self, name):
+            raise AssertionError(f"read {name}")
+
+    def folder(*entries):
+        return lambda n: SimpleNamespace(Items=Items(Draft(e) for e in entries)) if n == 16 else None
+
+    def store(store_id):
+        if store_id != "S2":
+            raise com_error()
+        return SimpleNamespace(GetDefaultFolder=folder("D7"))
+
+    app = SimpleNamespace(Session=SimpleNamespace(GetStoreFromID=store, GetDefaultFolder=folder("D1", "D2")))
+    assert outlook.in_drafts(app, "D2", "S1") and not outlook.in_drafts(app, "D3", "S1")
+    assert outlook.in_drafts(app, "D7", "S2") and not outlook.in_drafts(app, "D1", "S2")  # another mailbox's own Drafts

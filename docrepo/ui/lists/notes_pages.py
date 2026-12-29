@@ -27,7 +27,7 @@ from docrepo.turns import Turn
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import SaveError
 from docrepo.tasks import TaskError
-from docrepo.ui import file_menu, rename_topic, transcript_view
+from docrepo.ui import file_links, file_menu, rename_topic, transcript_view
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.notes_edit import OLD_DAYS
 from docrepo.ui.state_menu import UNDO_MS
@@ -66,6 +66,7 @@ class NotesPages:
         notes.open_ref.connect(open_ref)
         notes.open_link.connect(lambda href: self.on_link(QUrl(href)))  # Ctrl+click on a link (release 5.67)
         notes.message.connect(say)
+        file_links.follow_page(notes, self.model)  # ``[[``, and the margin's marks beside notes about a file (release 5.324)
         notes.folds_changed.connect(lambda: self._save_folds(pane))
         # Pictures pasted and files dropped on the page (release 5.27, decisions 124 to 126), and where a picture's file is.
         notes.picture_path = lambda doc: edits.source_of(self.ctx.data_root, self.model(), doc) if doc in self.model().documents else None
@@ -980,6 +981,7 @@ class NotesPages:
         right = QVBoxLayout()
         shown = NotesEdit()
         shown.setReadOnly(True)
+        shown.file_facts = self.task_pane.notes.file_facts  # its links to files, as they'd be drawn (release 5.324)
         shown.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         shown.setSizePolicy(shown.sizePolicy().horizontalPolicy(), shown.sizePolicy().Policy.Expanding)
         shown.setMinimumHeight(360)

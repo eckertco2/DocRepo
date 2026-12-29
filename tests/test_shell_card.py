@@ -175,7 +175,7 @@ def test_the_frame_reaches_this_window_alone(browse):
 
     rect, img = _card_in_window(browse)
     bar = browse.views_button.parentWidget()
-    in_bar = bar.mapTo(browse, QPoint(bar.width() // 2, 2))
+    in_bar = bar.mapTo(browse, QPoint(bar.width() // 2, 5))  # under the window's line (release 5.323)
     assert _hex(img.pixelColor(in_bar)) == _colour("base")
     gutter = QPoint(rect.left() - 2, rect.center().y())  # under the sidebar's right edge, beside the card
     assert _hex(img.pixelColor(gutter)) == _colour("base")

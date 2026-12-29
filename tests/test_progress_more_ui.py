@@ -22,6 +22,7 @@ from docrepo.save import EmailItem  # noqa: E402
 from docrepo.ui import capture_waiting  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
+from docrepo.ui import log_progress  # noqa: E402
 from docrepo.ui.log_progress import LogProgress  # noqa: E402
 from docrepo.ui.state_menu import WAITING, state_menu  # noqa: E402
 
@@ -51,6 +52,8 @@ def window(qapp, sample_root, monkeypatch):
     w = LogProgress(app)
     w.said, w.edited = said, edited
     monkeypatch.setattr(outlook, "send_draft", lambda draft: None, raising=False)
+    monkeypatch.setattr(log_progress, "HOLD_SECONDS", 0)  # Enter at once, with nobody at the keys (release 5.325)
+    monkeypatch.setattr(outlook, "read_draft", lambda item, scratch: getattr(item, "copy", None))  # as Outlook holds it at Enter
     monkeypatch.setattr(outlook, "show_draft", lambda draft: True, raising=False)
     monkeypatch.setattr(outlook, "copy_path", lambda fs, root: None, raising=False)
     yield w
@@ -116,7 +119,7 @@ def test_attach_is_off_with_a_draft_in_front(window, monkeypatch):
     calls = []
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: calls.append(1) or [email()], raising=False)
     copy = EmailItem(subject="RE: Crane quote", sender="", sent="", to="", body="", conversation_index="")
-    window.open_for(types.SimpleNamespace(item=object(), inline=False, subject="RE: Crane quote", index="", entry_id="D1", store_id="S1",
+    window.open_for(types.SimpleNamespace(item=types.SimpleNamespace(copy=copy), inline=False, subject="RE: Crane quote", index="", entry_id="D1", store_id="S1",
                                           copy=copy), task=RIGGING)
     assert not window.attach_button.isVisibleTo(window)
     window.attach()

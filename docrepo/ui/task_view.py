@@ -60,14 +60,15 @@ from docrepo.ui.save_link import SaveLinkZones
 from docrepo.ui.state_menu import UndoButton
 from docrepo.ui import file_drag, file_menu, t_mails, task_view_files, work_files
 from docrepo.ui.style import page_css
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.tree_view import HEAD_ROLE, KEY_ROLE
 
 log = logging.getLogger(__name__)
 
 GEOMETRY_KEY = "task_view_geometry"
 FOOT = "Enter opens · Ctrl+Enter shows in File Explorer · Ctrl+Shift+C copies the path · P pins · Esc clears · Ctrl+O another task · F1 every key"
-#: Its title bar: "Find files: Installation" (decision 389).
-TITLE = "Find files: {}"
+#: Its name in its title bar: "Look up · Find files · Installation" (decisions 389 and 1595).
+TITLE = "Find files"
 KIND_ORDER = ("all", *KINDS)
 #: The tabs: the kinds, with no Notes page since release 5.98 (decision 391).
 TABS = KIND_ORDER
@@ -140,6 +141,7 @@ class TaskView(QWidget):
         self.browse, self.ctx, self.task_id = browse, browse.ctx, task_id
         self.setObjectName("browse")
         self.setStyleSheet(_QSS.format(radius=tokens.RADIUS, **tokens.active()))
+        dress(self, "lookup", TITLE)
         self.setAcceptDrops(True)
         # Files from File Explorer: Save in DocRepo or Link (release 5.145, decision 633), raised over the rest while dragged.
         self.zones = SaveLinkZones(self, lambda zone, paths: self.take_drop("files", paths, zone))
@@ -416,7 +418,7 @@ class TaskView(QWidget):
         if self.scope not in overview.family(m, self.task_id):
             self.scope = self.task_id
         t = m.task(self.task_id)
-        self.setWindowTitle(TITLE.format(t.title))
+        self.setWindowTitle(window_title("lookup", TITLE, t.title))
         self.box.setPlaceholderText(f"Search {t.title}: files, emails, notes and updates")
         self._commands()
         self.render_head()
@@ -1453,6 +1455,10 @@ class TaskView(QWidget):
                     self.list.choose(i)
         elif scheme == "capture":
             self.open_capture_page(rest)
+        elif scheme in ("noteat", "doc"):  # Notes about this file (release 5.324): their place in the notes, or all of them
+            self.browse.show_browse()
+            self.browse.on_link(url)
+            bring_to_front(self.browse)
         elif scheme == "label":
             self.browse.show_browse()
             self.browse.select("label", rest)

@@ -1858,6 +1858,14 @@ def store(text: str, names: Names, formatted: bool = False) -> str:
     out = []
     for line in text.split("\n"):
         h = markup.heading_of(line) if formatted else None
+        if h and markup.has_file_links(line):  # a heading that links to a file (release 5.324): its links are kept
+            segs = []
+            for words, target in markup.heading_segments(line[h[0] + 1:]):
+                for x in reversed(scan(words, names)):
+                    words = words[:x.start] + (_stored(x, names) or words[x.start:x.end]) + words[x.end:]
+                segs.append((words, target))
+            out.append(f"{'#' * h[0]} {markup.heading_marked(segs)}")
+            continue
         if h:  # a heading's words are kept as typed, without marks (release 5.28)
             level, words = h
             parts, at = [], 0

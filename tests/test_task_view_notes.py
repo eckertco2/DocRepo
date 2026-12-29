@@ -64,7 +64,7 @@ def test_the_kinds_are_the_five_with_no_notes_page_tab(view):
     assert [view.kinds.tabText(i).split("  ")[0] for i in range(view.kinds.count())] == ["All", "Files", "Emails", "Notes and updates", "Subtasks"]
     keys = {s.key().toString() for s in view.findChildren(QShortcut)}
     assert {"Ctrl+1", "Ctrl+5"} <= keys and "Ctrl+6" not in keys
-    assert not hasattr(task_view, "PAGE") and view.windowTitle() == "Find files: Reactor impeller upgrade"
+    assert not hasattr(task_view, "PAGE") and view.windowTitle() == "Look up · Find files · Reactor impeller upgrade"
     assert view.browse.note_panes() == [view.browse.task_pane]  # the task page's notes are the only notes page open
 
 

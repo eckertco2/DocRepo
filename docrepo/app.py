@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObject, QTimer, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
 from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, intake, notes_page, people, prompts, reply_watch,
                      search, sent_watch, system_idle, tagged, usage_count)
@@ -51,7 +51,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 LOCK_FILE = Path("System") / "capture-app.lock"
-WINDOW_TITLE = "DocRepo Capture"
+#: The title of the window a second copy of DocRepo finds the first by (``wake_running_copy``): one never shown, made for
+#: that alone since release 5.323, when capture window 1, which had it, became "Capture", a title any program might have.
+FOUND_BY = "DocRepo Capture"
 SHOW_MESSAGE = "DocRepo.ShowCapture"
 SHOW_BROWSE_MESSAGE = "DocRepo.ShowBrowse"
 HOTKEY_ID = hotkey.HOTKEY_IDS["hotkey"]
@@ -77,7 +79,7 @@ def wake_running_copy(browse: bool = False) -> bool:
     """Ask the copy that's already running to show its capture window, or its browse tool. True if one was found."""
     if os.name != "nt":
         return False
-    hwnd = ctypes.windll.user32.FindWindowW(None, WINDOW_TITLE)
+    hwnd = ctypes.windll.user32.FindWindowW(None, FOUND_BY)
     if not hwnd:
         return False
     ctypes.windll.user32.PostMessageW(hwnd, show_message_id(SHOW_BROWSE_MESSAGE if browse else SHOW_MESSAGE), 0, 0)
@@ -190,9 +192,12 @@ class CaptureApp(QObject):
         self.daily_due_since: float | None = None
         self.backup_finished.connect(self._backup_done)
         # Window 1, made at start-up and never deleted (release 5.253, decision 1157): every global hotkey is registered on
-        # its handle, and its title is what a second copy finds. The others, up to four, are the host's to make on need.
+        # its handle. The others, up to four, are the host's to make on need.
         self.window = CaptureWindow(ctx)
         self.hwnd = int(self.window.winId())
+        self.found_by = QWidget()  # what a second copy finds: never shown, its handle made here
+        self.found_by.setWindowTitle(FOUND_BY)
+        self.found_by.winId()
         self.browse = BrowseWindow(ctx, self.window)
         self.host = self.browse.capture_host  # the capture windows (``capture_host.CaptureHost``), made around window 1
         self.wheels = Wheels(self)  # the navigation wheels (release 5.41)
@@ -258,6 +263,7 @@ class CaptureApp(QObject):
                                        lambda work: QTimer.singleShot(0, work), told_late=self.t_mail_late)
         ctx.t_mail_opened = self.sent.started
         ctx.t_mail_sending = self.sent.listen  # release 5.237, decision 1043: Log progress's own send heard
+        ctx.t_mail_refused = self.sent.refused  # release 5.325, decision 1593
         ctx.t_mail_report = self.sent.report
         # Replies categorised as they arrive (release 5.251, decisions 1139 to 1145): the default Inbox watched while a
         # conversation Log progress sent on is kept, the switch is on and Outlook's window is open.

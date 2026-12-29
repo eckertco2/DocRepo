@@ -15,7 +15,7 @@ state are kept while the window is open.
 
 **Open in Outlook** (Ctrl+Enter) reads the draft and the ask again first, and opens nothing when they changed, with **Read
 the draft again** (after a separate review of 5.299); then ``ui/meeting_open.py`` fills the new email and keeps it, and one
-from a task closes the window and opens Log progress on it (``ctx.log_request``), where Enter may send it (decision 1468).
+from a task closes the window and opens Log progress on it (``ctx.log_request``), where Enter sends it (decision 1583).
 **Set aside** puts its card back; **Close** (Esc).
 
 Since release 5.311 (``docs/mods/meeting-workspace-build-plan.md``, decisions 1498 to 1500) the words are shown as they'll
@@ -45,6 +45,7 @@ from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_guide import changed
 from docrepo.ui.meeting_prepare import repolish
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.widgets import Chip, ChipPicker, people_options
 
 if TYPE_CHECKING:
@@ -105,6 +106,7 @@ class MeetingEmail(QWidget):
         self.browse = browse
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
+        dress(self, "meeting", "Email")
         self.setMinimumSize(WIDTH, 480)
         self.resize(WIDTH, HEIGHT)
         self.meeting = ""
@@ -181,7 +183,7 @@ class MeetingEmail(QWidget):
         row.addWidget(close)
         self.open_button = QPushButton("Open in Outlook", objectName="primary")
         self.open_button.setToolTip("A new email in Outlook with To, Cc, the subject and the words filled in, for you to send "
-                                    "there; DocRepo never sends it (Ctrl+Enter)")
+                                    "there or with Enter in Log progress; opening it sends nothing (Ctrl+Enter)")
         self.open_button.clicked.connect(lambda _=False: self.open_in_outlook())
         row.addWidget(self.open_button)
         lay.addWidget(foot)
@@ -203,8 +205,8 @@ class MeetingEmail(QWidget):
         opened = po.done.opened if po.done is not None else {}
         self.index = next((i for i in usable if i not in opened), usable[0] if usable else 0)
         t = self.browse.model().tasks.get(task or meeting_id)
-        what = "Request" if task else "Meeting email"
-        self.setWindowTitle(f"{what} · {t.title if t is not None else task or meeting_id} · DocRepo")
+        what = "Request" if task else "Email"
+        self.setWindowTitle(window_title("meeting", what, t.title if t is not None else task or meeting_id))
         if task and self.height() < REQUEST_HEIGHT:
             self.resize(self.width(), REQUEST_HEIGHT)
         self.said_words = None
@@ -522,7 +524,7 @@ class MeetingEmail(QWidget):
 
     def _open_request(self, w: me.Written) -> None:
         """Open in Outlook on an email from a task (RQ5, RQ6; ``meeting_open.request``): then the window closes and Log progress
-        opens on it, its line and state ready, where Enter may send it (decision 1468). Nothing here sends it."""
+        opens on it, its line and state ready, where Enter sends it (decision 1583). Nothing here sends it."""
         b, req, po = self.browse, self.req, self.po
         assert req is not None and po is not None
         try:
