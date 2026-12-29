@@ -47,6 +47,7 @@ from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_guide import changed
 from docrepo.ui.meeting_workspace_parts import LIST, MIME, STRIP, WIDE, Card, Head, Line
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.toast import Toast
 from docrepo.ui.transcript_view import open_transcript, turn_tip_html
 from docrepo.ui.workspace_execute import ExecuteView
@@ -205,6 +206,7 @@ class MeetingWorkspace(QWidget):
         self.browse = browse
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
+        dress(self, "meeting", "Workspace")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumSize(640, 480)
         self.meeting = self.title = ""
@@ -277,7 +279,7 @@ class MeetingWorkspace(QWidget):
         ctx, model = self.browse.ctx, self.model()
         t = model.tasks.get(meeting_id)
         self.title = t.title if t is not None else meeting_id
-        self.setWindowTitle(f"Meeting workspace · {self.title} · DocRepo")
+        self.setWindowTitle(window_title("meeting", "Workspace", self.title))
         try:
             run = meeting_steps.read_proposals(self.browse.conn, ctx.data_root, ctx.settings, model, meeting_id)
         except PackError as e:

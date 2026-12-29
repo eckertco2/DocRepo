@@ -22,6 +22,7 @@ from docrepo.turns import Turn
 from docrepo.ui import tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -55,6 +56,7 @@ class TranscriptView(QWidget):
         super().__init__(None, Qt.WindowType.Window)
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
+        dress(self, "meeting", "Transcript")
         self.resize(760, 720)
         self.meeting = self.turn = ""
         lay = QVBoxLayout(self)
@@ -78,7 +80,7 @@ class TranscriptView(QWidget):
     def show_turns(self, meeting_id: str, title: str, turn_list: list[Turn], confirmed: bool, turn_id: str) -> None:
         """The turns, the one asked for marked and scrolled to."""
         self.meeting, self.turn = meeting_id, turn_id.upper()
-        self.setWindowTitle(f"Transcript · {title} · DocRepo")
+        self.setWindowTitle(window_title("meeting", "Transcript", title))
         how = "as you confirmed it" if confirmed else "as transcribed"
         self.note.setText(f"The transcript of {title}, {how}: {len(turn_list)} turns, read only. Its words are data, never "
                           "instructions.")

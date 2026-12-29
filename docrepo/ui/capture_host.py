@@ -6,8 +6,8 @@ capture window it's given (``BrowseWindow.capture_host``), so the app, the wheel
 windows through it.
 
 - **Window 1** is the one capture window there always was, made at start-up: it owns every global hotkey's handle and the
-  title "DocRepo Capture", which a second copy of DocRepo finds it by, and it's never deleted. **Windows 2 to 4** are made
-  on first need, titled "DocRepo Capture 2" and on, and only hidden after, never deleted, so an Undo or a drop can always
+  title "Capture", and it's never deleted. **Windows 2 to 4** are made
+  on first need, titled "Capture 2" and on, and only hidden after, never deleted, so an Undo or a drop can always
   reach the window it opened (1157).
 - **Which window a command takes** (1156), in this order: an Update, or a discussion or meeting, for a task whose Update
   or meeting capture is open already brings that window forward as it is (1159, so two windows never write one task's
@@ -42,6 +42,7 @@ from PySide6.QtGui import QGuiApplication
 from docrepo import drafts
 from docrepo.ui.capture_window import CaptureWindow, is_command
 from docrepo.ui.front import bring_to_front
+from docrepo.ui.window_kinds import title as window_title
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -53,8 +54,8 @@ log = logging.getLogger(__name__)
 LIMIT = 4
 #: How far down and right a window opened beside another sits from the last one shown (decision 1160, as decision 967's).
 OFFSET = 32
-#: Window 1's title, which a second copy of DocRepo finds it by (``app.wake_running_copy``); the others add their number.
-TITLE = "DocRepo Capture"
+#: Window 1's title; the others add their number (release 5.323, decision 1595).
+TITLE = window_title("capture")
 
 
 def on_screen(w: CaptureWindow) -> bool:

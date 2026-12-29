@@ -135,6 +135,7 @@ from docrepo.ui.mods_panel import ModsPanel
 from docrepo.ui.palette import GLOSSARY_LOOKUP, RECENT_CAPTURES, Command, CommandPalette, summary_commands
 from docrepo.ui.rich_edit import KEYS as FORMAT_KEYS, FormatBar, RichEdit
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress
 from docrepo.ui.task_forms import BAD_DURATION, HoursRow, days_valid, typed_days
 from docrepo.ui.task_box import TaskBox
 from docrepo.ui.task_list import projects_first, subtask_options, task_mark
@@ -686,7 +687,7 @@ class CaptureWindow(QWidget):
         #: window on its own, as the tests make them.
         self.host = None
         self.setObjectName("capture")
-        self.setWindowTitle("DocRepo Capture")
+        dress(self, "capture")  # the host numbers the second to the fourth
         self.setStyleSheet(style_sheet())
         self.setAcceptDrops(True)
         self._setting = False  # True while the window fills fields itself, so it doesn't count as typing

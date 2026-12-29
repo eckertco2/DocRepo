@@ -43,6 +43,7 @@ from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_email import WordsView, _people
 from docrepo.ui.run_card import Pick, Prompt, Tick, label, link
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.widgets import Chip
 
 if TYPE_CHECKING:
@@ -93,7 +94,7 @@ class ActionWindow(QWidget):
         self.setObjectName("browse")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
         self.setStyleSheet(style_sheet())
-        self.setWindowTitle(ta.NAME)
+        dress(self, "copilot", ta.NAME)
         self.resize(tokens.SIZE["report_width"], tokens.SIZE["report_height"])
         self.setMinimumWidth(tokens.SIZE["report_min_width"])
         #: The action as the window has it, where it stands as read last, and what was drawn from it.
@@ -283,7 +284,7 @@ class ActionWindow(QWidget):
             title = " ".join(head[0].split()) or self.task
             self.title_label.setText(title)
             self.under_label.setText(f"{self.task} · in {' '.join(head[1].split())}" if head[1] else self.task)
-            self.setWindowTitle(f"{ta.NAME}: {title}")
+            self.setWindowTitle(window_title("copilot", ta.NAME, title))
         for key, b in self.kind.buttons.items():
             b.setChecked(key == a.kind)
         for key, b in self.reads.buttons.items():

@@ -143,7 +143,7 @@ def test_the_summary_heads_link_opens_the_guide_on_its_first_step(setup):
     browse = setup
     meeting = debrief(browse)
     guide = open_guide(browse, meeting)
-    assert guide.windowTitle() == f"Process with Copilot · {NAME} · DocRepo" and guide.width() == meeting_guide.WIDTH
+    assert guide.windowTitle() == f"Meeting · Process with Copilot · {NAME}" and guide.width() == meeting_guide.WIDTH
     assert guide.picks.go.text() == "Prepare" and guide.default_button is guide.picks.go
     assert [s.state for s in guide.progress.steps] == [mg.CURRENT] + [mg.WAITING] * 6  # Pack out since release 5.299
     assert guide.lead.text() == f"<b>{NAME}.</b> {escape(mg.LEAD_UNPREPARED)}"

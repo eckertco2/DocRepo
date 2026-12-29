@@ -69,7 +69,7 @@ def shortcut(win, keys: str) -> QShortcut:
 def test_one_window_per_task_brought_forward_when_opened_again(setup):
     browse, work = setup
     win = open_(browse, work.crane)
-    assert win.isWindow() and win.isVisible() and win.objectName() == "browse" and win.windowTitle() == "Crane for the fan lift"
+    assert win.isWindow() and win.isVisible() and win.objectName() == "browse" and win.windowTitle() == "Work · Crane for the fan lift"
     assert browse.work_windows == {work.crane: win} and browse.workspaces() == [win.workspace]
     win.workspace.pick(work.rig)
     again = open_(browse, work.crane)
@@ -276,7 +276,7 @@ def test_its_title_follows_a_rename(setup):
     win = open_(browse, work.crane)
     browse._do(lambda: edits.change_task(browse.conn, browse.ctx.data_root, browse.ctx.fs, browse.ctx.settings, work.crane, AT,
                                          browse.model(), title="Crane for the fan lift, 90 t"))
-    assert win.windowTitle() == "Crane for the fan lift, 90 t" and win.workspace.title.text() == "Crane for the fan lift, 90 t"
+    assert win.windowTitle() == "Work · Crane for the fan lift, 90 t" and win.workspace.title.text() == "Crane for the fan lift, 90 t"
 
 
 def test_a_discarded_task_closes_its_window_saying_so(setup):

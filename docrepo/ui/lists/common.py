@@ -17,7 +17,6 @@ from docrepo.views import (
 
 log = logging.getLogger("docrepo.ui.browse_window")  # the window's own logger, as it was before the move
 
-WINDOW_TITLE = "DocRepo"
 VIEWS_HIDDEN_KEY = "browse_views_hidden"
 TODAY_MINE_KEY = "today_due_mine"  # Mine only, on Today's Due in the next 7 days (mods log round 2, M0050)
 NAV_FOLDED_KEY = "browse_nav_folded"  # the sidebar's folded groups (the visual overhaul's decision 10)

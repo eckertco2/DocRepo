@@ -14,10 +14,10 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QMenu, QWidget
+from PySide6.QtWidgets import QAbstractButton, QApplication, QDialog, QLabel, QMenu, QWidget
 from shiboken6 import isValid
 
-from docrepo.ui import tokens
+from docrepo.ui import tokens, window_kinds
 
 
 @dataclass
@@ -226,6 +226,8 @@ def dress_window(window: QWidget) -> None:
         dwm_set(window, DWMWA_BORDER_COLOR, _colorref("stroke_strong"))
     else:
         dwm_set(window, DWMWA_CAPTION_COLOR, _colorref("base"))
+        if isinstance(window, QDialog):
+            window_kinds.follow(window)  # the icon and line of the window it's over (release 5.323, decision 1594)
 
 
 class _TipsHub(QObject):

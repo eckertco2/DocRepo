@@ -42,6 +42,7 @@ from docrepo.ui.save_link import SaveLinkZones, zone_at
 from docrepo.ui.items_panel import RefPopup
 from docrepo.ui.look import floating, tip
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress
 
 if TYPE_CHECKING:
     from docrepo.ui.capture_window import CaptureWindow
@@ -119,7 +120,7 @@ class PinWindow(QWidget):
         self.setObjectName("pinWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # so the style sheet draws its background and edge
         floating(self)  # Windows' round corners and edge (release 5.187, decision 862)
-        self.setWindowTitle("DocRepo Capture, pinned")
+        dress(self, "capture", "Pinned")
         self.setStyleSheet(style_sheet())
         self.setAcceptDrops(True)
         self.setFixedSize(WIDTH, HEIGHT)

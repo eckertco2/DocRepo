@@ -389,7 +389,7 @@ docrepo_app.set_identity(app)
 sizes = sorted(s.width() for s in docrepo_app.make_icon().availableSizes())
 print(json.dumps([QWidget().windowIcon().isNull(), sizes]))
 """, "offscreen")
-    assert got[0] is False and got[1][0] == 16 and 32 in got[1] and got[1][-1] == 64
+    assert got[0] is False and got[1][0] == 16 and 32 in got[1] and got[1][-1] == 256
 
 
 

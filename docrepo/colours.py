@@ -91,6 +91,11 @@ LIGHT = {
     # page, their rails and dots, four in turn: the accent first, then the mock's orange, a teal and a violet, each 3:1 or
     # more on ``content``, ``now`` (an opened conversation's ground) and ``selected``. Lines and dots only, never text.
     "branch1": "#4a54d1", "branch2": "#d4583a", "branch3": "#1d8a6e", "branch4": "#9a4fc4",
+    # Release 5.323 (the design workspace's docs/mods/email-notes-2026-12-28-plan.md, decision 1596): the seven kinds of
+    # window, for the line across each one's top and its icon's ground (light's in both themes, white on it). 3:1 or more on
+    # ``base`` and ``content``, and apart by lightness as well as hue, for red-green colour blindness (``test_colours``).
+    "kind_capture": "#1f8378", "kind_browse": "#4a54d1", "kind_work": "#d26607", "kind_progress": "#7a5200",
+    "kind_meeting": "#8f1a86", "kind_copilot": "#967dd2", "kind_lookup": "#3c3e45",
 }
 #: The dark theme's values (decision 14): the same names. Not offered yet; release 5.194 settles how dark looks.
 DARK = {
@@ -128,6 +133,9 @@ DARK = {
     "type_teams": "#6a6fd6", "type_onenote": "#9248c6", "type_powerbi": "#a07f00", "type_sharepoint": "#2b7ccc", "type_onedrive": "#2f8fd2",
     # Release 5.277: a conversation's branches, 5:1 or more on ``content``, ``now`` and ``selected``.
     "branch1": "#8f97f7", "branch2": "#f08a69", "branch3": "#56c2b0", "branch4": "#c08ef0",
+    # Release 5.323: the kinds of window's lines, 3:1 or more on ``base`` and ``content``.
+    "kind_capture": "#84ead9", "kind_browse": "#7682f7", "kind_work": "#d9641f", "kind_progress": "#f2cf3a",
+    "kind_meeting": "#b04a90", "kind_copilot": "#c4a8fb", "kind_lookup": "#9b9b9f",
 }
 
 #: The themes by name.

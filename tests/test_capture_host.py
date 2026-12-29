@@ -94,7 +94,7 @@ def four_holding(host: CaptureHost) -> list[CaptureWindow]:
 def test_window_1_is_the_capture_window_there_always_was(browse, host):
     first = host.windows[0]
     assert host.windows == [first] and host.last is first and browse.capture is first and first.host is host
-    assert first.windowTitle() == capture_host.TITLE == "DocRepo Capture"
+    assert first.windowTitle() == capture_host.TITLE == "Capture"
 
 
 def test_what_starts_a_capture_afresh_is_a_command():
@@ -114,7 +114,7 @@ def test_a_command_takes_the_last_used_window_when_it_holds_nothing(host):
 def test_a_window_holding_words_keeps_them_and_the_command_opens_window_2(ctx, browse, host):
     first = typed(host.open(task=INSTALLATION, mode="note"), "Walkdown notes about the guards")
     second = host.open(task=RIGGING, mode="note")
-    assert second is not first and host.windows == [first, second] and second.windowTitle() == "DocRepo Capture 2"
+    assert second is not first and host.windows == [first, second] and second.windowTitle() == "Capture 2"
     assert first.isVisible() and words(first) == "Walkdown notes about the guards" and first.task == INSTALLATION
     assert second.isVisible() and second.task == RIGGING and words(second) == "" and second.draft_label.text() != FILED
     assert listed(ctx) == [] and host.last is second and browse.capture is second
@@ -134,8 +134,8 @@ def test_a_hidden_window_holding_nothing_comes_before_a_new_one(ctx, host):
 def test_four_at_most_and_the_fifth_command_files_the_last_used_ones_capture(ctx, host):
     windows = four_holding(host)
     fourth = windows[3]
-    assert host.last is fourth and [w.windowTitle() for w in windows][1:] == ["DocRepo Capture 2", "DocRepo Capture 3",
-                                                                              "DocRepo Capture 4"]
+    assert host.last is fourth and [w.windowTitle() for w in windows][1:] == ["Capture 2", "Capture 3",
+                                                                              "Capture 4"]
     assert host.open(task=INSTALLATION, mode="note") is fourth and len(host.windows) == 4
     assert fourth.task == INSTALLATION and words(fourth) == "" and fourth.draft_label.text() == FILED
     assert listed(ctx) == ["Ask Mike for the lift plan"]
@@ -266,7 +266,7 @@ def test_window_1_keeps_its_title_and_handle_and_none_is_deleted(host):
     for w in windows:
         w.close()  # the X hides it
     assert all(shiboken6.isValid(w) and not w.isVisible() for w in windows) and host.windows == windows
-    assert int(first.winId()) == handle and first.windowTitle() == "DocRepo Capture"
+    assert int(first.winId()) == handle and first.windowTitle() == "Capture"
 
 
 # ---- a save heard by every window (decision 1159) ----

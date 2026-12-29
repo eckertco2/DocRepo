@@ -108,6 +108,7 @@ from docrepo.ui.state_menu import UNDO_MS, UndoButton
 from docrepo.ui.style import page_css, style_sheet
 from docrepo.ui.tokens import C
 from docrepo.ui.wheel_window import animations_on
+from docrepo.ui.window_kinds import kind_icon
 from docrepo.ui.workspace import WORK_ON_IT
 from docrepo.views import DueCell, due_cell, project_text, since_text, today_bands, today_due_entries
 
@@ -716,6 +717,7 @@ class TodayPanel(QWidget):
         look.floating(self)  # Windows' round corners and edge while it floats (release 5.187, decision 862)
         self.setStyleSheet(style_sheet() + panel_qss())
         self.setWindowTitle("Today")
+        self.setWindowIcon(kind_icon("today"))  # its icon only (release 5.323, decision 1594)
         self.setAccessibleName("Today side panel")
         self.setMouseTracking(True)
         self.clock = lambda: int(time.perf_counter() * 1000)

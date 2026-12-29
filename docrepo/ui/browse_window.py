@@ -76,6 +76,7 @@ from docrepo.ui.tree_import import TreeFilesPane
 from docrepo.ui.priorities_view import PrioritiesView
 from docrepo.ui.palette import GLOSSARY_LOOKUP, RECENT_CAPTURES, Command, CommandPalette, summary_commands
 from docrepo.ui.style import page_css, style_sheet
+from docrepo.ui.window_kinds import dress
 from docrepo.ui.task_forms import LabelMatchDialog, TaskEditDialog
 from docrepo.ui.task_picker import TaskPicker
 from docrepo.ui.timeline_view import TimelineView
@@ -136,7 +137,6 @@ from docrepo.ui.lists.common import (  # noqa: F401 - the helpers, here as befor
     TODAY_MINE_KEY,
     UNFILED_NOTE,
     VIEWS_HIDDEN_KEY,
-    WINDOW_TITLE,
 )
 
 #: What other modules and the tests read from here (release 5.95): the window, and names that lived here before the move.
@@ -165,7 +165,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         # The grey frame (release 5.182, decision 851): this window alone, as four others share its object name.
         self.setProperty("frame", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setWindowTitle(WINDOW_TITLE)
+        dress(self, "browse")  # "DocRepo", its icon and its line (release 5.323)
         self.setStyleSheet(style_sheet())
         #: Shows a file in File Explorer. Tests replace it.
         self.reveal: Callable[[Path], bool] = show_in_explorer

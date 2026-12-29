@@ -163,7 +163,7 @@ def test_agent_action_is_on_the_tiles_menu_with_g_and_opens_the_tasks_window(b, 
     mine = labels(tile_ui.tile_menu(b, INSTALL, None))  # the owner's own: no ask, and the action all the same
     assert "Ask for an update" not in mine and mine.index(ta.MENU) == mine.index("Add to") + 1
     a.trigger()
-    assert [w.task for w in shown] == [PLAN] and shown[0].windowTitle() == "Agent action: Draft monitoring plan"
+    assert [w.task for w in shown] == [PLAN] and shown[0].windowTitle() == "Copilot · Agent action · Draft monitoring plan"
     assert agent_action.for_task(b, PLAN) is shown[0] and len(shown) == 1  # one a task: asked for again, the same window
     assert agent_action.for_task(b, INSTALL) is not shown[0]
 
