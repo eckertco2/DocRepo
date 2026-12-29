@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 
 #: The most rows the view draws of a glossary (decision 804), as the Tagged labels view draws at most 2,000.
 SHOWN = 2000
+#: Past this many columns, a glossary's page shows its tag column first (release 5.321, decision 1584).
+WIDE = 8
 #: The longest a glossary's name may be.
 NAME_MAX = 80
 #: What separates a row's cells in its folded text, so a word is never matched across two cells.
@@ -434,6 +436,27 @@ def tag_of(g: Glossary, cells: Sequence[str]) -> str:
 def row_text(cells: Sequence[str]) -> str:
     """What Ctrl+C copies (decision 807): the row's cells, tab-separated, as a sheet takes them."""
     return "\t".join(" ".join(c.split()) for c in cells)
+
+
+def row_pairs(g: Glossary, cells: Sequence[str]) -> list[tuple[str, str]]:
+    """A row as its columns' names and its values, in the sheet's order, blanks left out (release 5.321, decision 1585): what
+    says which value is which. A column with no name is called by its place ("Column 3"); a value keeps its own lines."""
+    out = []
+    for i, cell in enumerate(cells):
+        name = " ".join(g.columns[i].split()) if i < len(g.columns) else ""
+        if cell.strip():
+            out.append((name or f"Column {i + 1}", cell.strip()))
+    return out
+
+
+def table_order(g: Glossary) -> list[int]:
+    """The order a glossary's page shows its columns in (release 5.321, decision 1584): the sheet's, but past ``WIDE`` columns
+    the tag column first, so a row can be told by its tag before anything scrolls."""
+    order = list(range(len(g.columns)))
+    if len(order) > WIDE and g.tag_column is not None and g.tag_column in order:
+        order.remove(g.tag_column)
+        order.insert(0, g.tag_column)
+    return order
 
 
 def shown_cells(g: Glossary, cells: Sequence[str]) -> list[tuple[str, bool]]:

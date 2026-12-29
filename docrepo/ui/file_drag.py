@@ -14,6 +14,9 @@ drag out into another program (an email, a folder, a Teams chat, a browser) as a
 - **DocRepo's mark** (``FROM``): a drag carries the key of the window it came from, in a format only DocRepo reads, so that
   window doesn't take it back (Find files from its own list, a work window's drop box from its own Files and At hand). DocRepo's other
   targets take it as they take a file from File Explorer.
+- **As File Explorer drags it** (release 5.321, decision 1582): on Windows a file or a folder goes with the shell's own
+  data object (``shell_drag``), so Outlook, Teams and the rest take the file and not its path as text. A link still drags
+  as its address, and a path the shell can't make an object for drags through Qt, as before.
 
 Nothing here writes or opens anything: a drag hands a path or an address to the program it's dropped on, which copies it.
 """
@@ -24,11 +27,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
-from PySide6.QtCore import QByteArray, QMimeData, Qt, QUrl
+from PySide6.QtCore import QByteArray, QDir, QMimeData, Qt, QUrl
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QWidget
 
 from docrepo.links import is_folder, is_link
+from docrepo.ui import shell_drag
 
 if TYPE_CHECKING:
     from docrepo.model import Model
@@ -39,20 +43,34 @@ ACTIONS = Qt.DropAction.CopyAction
 #: DocRepo's mark on its drags: the key of the window a drag came from ("findfiles:T000008", "workspace:T000008").
 FROM = "application/x-docrepo-from"
 
+#: A drag's own note that it's a folder's, so a network one needn't be looked at to know. Not one of its formats.
+FOLDER = "folder"
+
 
 def _exec(drag: QDrag) -> None:
     drag.exec(ACTIONS, ACTIONS)  # its answer (what the target did) is never read
 
 
-#: Runs a drag: Qt's own loop until it's dropped. Tests replace it.
+#: Runs Qt's drag, its own loop until it's dropped. Tests replace it.
 run: Callable[[QDrag], None] = _exec
 
 
 def start(source: QWidget, mime: QMimeData) -> None:
-    """Drag ``mime`` out of ``source``, offering the copy action only."""
+    """Drag ``mime`` out of ``source``, offering the copy action only: files and folders through the shell, as File
+    Explorer does (decision 1582), and everything else, or a file the shell can't, through Qt."""
+    paths = local_paths(mime)
+    marks = {FROM: bytes(mime.data(FROM))} if mime.hasFormat(FROM) else None
+    if paths and shell_drag.drag(source, paths, marks, folder=bool(mime.property(FOLDER))):
+        return
     drag = QDrag(source)
     drag.setMimeData(mime)
     run(drag)
+
+
+def local_paths(mime: QMimeData) -> list[str]:
+    """The files and folders a drag carries, as Windows writes their paths; none when any of it is a web address."""
+    urls = mime.urls()
+    return [QDir.toNativeSeparators(u.toLocalFile()) for u in urls] if urls and all(u.isLocalFile() for u in urls) else []
 
 
 # ---- what a drag carries ----
@@ -112,7 +130,9 @@ def _local(data_root: Path, path: str | Path | None, folder: bool = False) -> QM
     text = _folder(str(path)) if folder else str(path)
     if _in(data_root, Path(text)) and not _there(Path(text)):
         return None
-    return file_mime(text)
+    mime = file_mime(text)
+    mime.setProperty(FOLDER, folder)
+    return mime
 
 
 def mark(mime: QMimeData, key: str) -> QMimeData:
@@ -123,10 +143,11 @@ def mark(mime: QMimeData, key: str) -> QMimeData:
 
 
 def came_from(mime: QMimeData | None) -> str:
-    """The key of the DocRepo window a drag came from, or "" for any other drag."""
+    """The key of the DocRepo window a drag came from, or "" for any other drag. The shell's object hands its bytes back
+    with a zero after them (release 5.321)."""
     if mime is None or not mime.hasFormat(FROM):
         return ""
-    return bytes(mime.data(FROM)).decode("utf-8", errors="replace")
+    return bytes(mime.data(FROM)).rstrip(b"\0").decode("utf-8", errors="replace")
 
 
 def href_mime(m: Model, data_root: Path, href: str, key: str = "") -> QMimeData | None:

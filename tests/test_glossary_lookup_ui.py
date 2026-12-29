@@ -626,3 +626,49 @@ def test_a_browse_wheel_you_changed_or_whose_ne_is_taken_stays(data_root, fs):
         assert path.read_bytes().decode("utf-8") == mine
 
 
+# ---- the current row, column by column (release 5.321, decision 1585) ----
+def test_the_current_row_is_shown_column_by_column_and_follows_the_arrows(host, ctx):
+    add(ctx, "Equipment")
+    p = open_it(host)
+    assert p.detail.isHidden()  # over the list of people and glossaries there's no row
+    type_in(p, "pump")
+    first = dict(p.detail.pairs)
+    assert p.detail.isVisible() and first == dict(zip(COLUMNS, ROWS[[r[1] for r in ROWS].index(first["Tag No."])], strict=True))
+    tall = p.detail.height()
+    press(p.search, Qt.Key.Key_Down)
+    second = dict(p.detail.pairs)
+    assert {first["Tag No."], second["Tag No."]} == {"P-204A", "P-204B"} and p.detail.height() >= tall
+    type_in(p, "v-110")
+    assert p.detail.pairs == [("Line", "Line 1"), ("Tag No.", "V-110"), ("Description", "Knock-out drum")]  # no Service: blank
+    assert p.detail.verticalScrollBar().maximum() == 0  # all of it there, with no scroll bar
+    type_in(p, "nothing has this")
+    assert p.detail.isHidden() and not p.detail.pairs
+    type_in(p, "")
+    assert p.detail.isHidden()
+
+
+def test_a_person_is_shown_the_same_way_and_the_keys_do_what_they_did(host, ctx):
+    add(ctx, "Equipment")
+    p = open_it(host)
+    type_in(p, "@")
+    who = p.list.current()
+    assert dict(p.detail.pairs)["Name"] == who.value and all(v for _n, v in p.detail.pairs)
+    type_in(p, "v-110")
+    ctrl(p, Qt.Key.Key_C)
+    assert QGuiApplication.clipboard().text() == "Line 1\tV-110\tKnock-out drum\t" and not p.isVisible()
+    p = open_it(host)
+    type_in(p, "v-110")
+    press(p.search, Qt.Key.Key_Return)
+    assert QGuiApplication.clipboard().text() == "V-110"
+
+
+def test_a_long_row_scrolls_under_the_results(host, ctx):
+    columns = ["Tag", *[f"Made-up column {n}" for n in range(30)]]
+    add(ctx, "Wide", [["P-900", *[f"value {n}" for n in range(30)]]], columns, 0)
+    p = open_it(host)
+    type_in(p, "p-900")
+    bar = p.detail.verticalScrollBar()
+    assert p.detail.height() <= p.detail.most and bar.maximum() > 0 and bar.value() == 0
+    press(p.search, Qt.Key.Key_PageDown)
+    assert bar.value() > 0 and p.search.text() == "p-900"
+    assert p.detail.focusPolicy() == Qt.FocusPolicy.NoFocus  # the box keeps the keyboard
