@@ -185,6 +185,12 @@ A wheel is a small ring of actions on a hotkey: press the hotkey, press an arrow
 
 `System\logs\wheel-usage.csv` records each pick (which slot, how, and how quickly, with no content), so you can reorganize them from real use.
 
+## What you use
+
+DocRepo counts which of its features you use, how you reach them (a wheel, a hotkey, a key, a menu, a button) and the minutes each kind of window is in front. **What you use…**, in the browse tool's command palette (**Ctrl+K**) and in **Settings**, shows the last 7, 30 and 90 days, with what you never use. **Copy as Markdown** copies it to plan from.
+
+It keeps a day's totals in `System\logs\feature-usage.csv`, under DocRepo's own names for its features and windows. It never keeps what you write, search for or open, or the time of day, and nothing leaves the computer by itself. To stop it, turn off **Count which features I use** in Settings.
+
 ## Import your project list from Excel
 
 Do this once, when you start using DocRepo: each row of your project list becomes a top-level task, marked a project.

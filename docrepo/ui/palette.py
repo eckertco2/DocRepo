@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget
 
-from docrepo import summary
+from docrepo import summary, usage_count
 from docrepo.detail import esc
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
@@ -180,5 +180,6 @@ class CommandPalette(QDialog):
         if row is None or not 0 <= row < len(self._shown):
             return
         command = self._shown[row]
+        usage_count.palette(command.group, command.name)  # looked up, never kept: a row can be a saved set's name (5.322)
         self.close()
         command.run()

@@ -73,7 +73,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import key_dates, load, task_tile, timeline, whatif
+from docrepo import key_dates, load, task_tile, timeline, usage_count, whatif
 from docrepo.dates import long_date, monday_of, short, to_date
 from docrepo.detail import esc
 from docrepo.model import KeyDate, Model, Task
@@ -2264,6 +2264,8 @@ class TimelineView(QWidget):
     def set_plan(self, on: bool) -> None:
         """Plan mode on or off (P, the Plan button, or Done)."""
         self.plan = bool(on)
+        if on:
+            usage_count.step("task.what_if")  # release 5.322
         if self.model is not None:
             self._redraw()
 
@@ -2462,6 +2464,7 @@ class TimelineView(QWidget):
 
     def _new_whatif(self, name: str) -> None:
         w = whatif.new(self.whatifs, name)
+        usage_count.step("task.what_if")  # release 5.322
         self.whatifs_changed.emit()
         self.said.emit(f"{w.name}: drag bars, or take tasks off. Your tasks don't change until you apply it.")
         self.show_whatif(w.id)

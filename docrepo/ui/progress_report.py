@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
-from docrepo import activity
+from docrepo import activity, usage_count
 from docrepo import progress_report as pr
 from docrepo.activity import Filter
 from docrepo.dates import to_date
@@ -207,6 +207,7 @@ class ReportWindow(QDialog):
         """Copy (decision 1444): rich text and Markdown on the clipboard together, then the report kept in ``Reports``,
         never over another. A report that can't be kept is still copied, and the line says why."""
         clip.put(self.html, self.markdown)
+        usage_count.step("report.copy")  # release 5.322
         kept, why = self._keep()
         if kept is None:
             self._say(f"Copied. It couldn't be kept in {pr.REPORTS} ({why}).", error=True)
@@ -251,6 +252,7 @@ class ReportWindow(QDialog):
         except outlook.OutlookError as e:
             self._say(f"{pr.EMAIL}: {e}", error=True)
             return
+        usage_count.step("report.email")  # release 5.322
         if not placed:  # the window's report, for pasting above the signature
             clip.put(self.html, self.markdown)
             lines.append("Outlook didn't take the words, so the report is on the clipboard: paste it above your signature.")

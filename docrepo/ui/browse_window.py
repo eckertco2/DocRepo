@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import activity, bulk, capacity, captures, current, db, edits, items, notes_page, opener, outlook, people, pins, prompts, search, whatif
+from docrepo import activity, bulk, capacity, captures, current, db, edits, items, notes_page, opener, outlook, people, pins, prompts, search, usage_count, whatif
 from docrepo.agenda import AgendaError
 from docrepo.captures import capture_folder, capture_md_path
 from docrepo.dates import workday_numbers
@@ -82,7 +82,7 @@ from docrepo.ui.timeline_view import TimelineView
 from docrepo.ui.state_menu import MAKE_TASK as STATE_MAKE_TASK
 from docrepo.ui.state_menu import UNDO_MS, can_change, open_below, picked_line, state_menu
 from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, OPENS_ROLE, RowTree
-from docrepo.ui import conversation_page, people_import, suggested_people, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings
+from docrepo.ui import conversation_page, people_import, suggested_people, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings, usage_page
 from docrepo.ui import workspace as workspace_ui
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import page_tasks as page_tasks_ui
@@ -142,6 +142,9 @@ from docrepo.ui.lists.common import (  # noqa: F401 - the helpers, here as befor
 #: What other modules and the tests read from here (release 5.95): the window, and names that lived here before the move.
 __all__ = ["BrowseWindow", "DETAIL_MIN", "HTML_ROLE", "NAV_FOLDED_KEY", "TODAY_MINE_KEY", "_answers", "priorities_of"]
 
+#: What a letter pressed for a task counts as once its capture window is open (release 5.322): its mode, and the feature.
+COUNTED_AS = {"note": "capture.note", "new_task": "capture.new_task", "update": "capture.update", "agenda": "agenda.add",
+              "meeting": "capture.meeting"}
 #: The views with no page beside them (release 5.159): their own page fills the window, so a selection's page isn't drawn.
 NO_PAGE_VIEWS = ("capacity", "settings", "timeline", "priorities")
 
@@ -767,6 +770,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                                                 self.model()))
         if out is None:
             return False
+        if not m.task(task_id).collection:  # a collection's Archive and Restore are counted by their own names
+            usage_count.step("task.state")  # release 5.322
         line = picked_line(m, task_id, to, len(ids) - 1) + (" Problems: " + " ".join(out.problems) if out.problems else "")
 
         def undo() -> None:
@@ -856,6 +861,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         out += [Command("", "New capture", lambda: self.open_capture(), self.ctx.settings.hotkey),
                 Command("", "Import a tree file", self.tree_files.import_tree),
                 Command("", people_import.NAME, lambda: people_import.run(self)),  # release 5.151
+                Command("", usage_page.NAME, lambda: usage_page.run(self)),  # release 5.322, decision 1589
                 Command("", suggested_people.NAME, lambda: suggested_people.run(self)),  # release 5.320
                 Command("", "Move follow-ups out of every meeting…", lambda: tidy_follow_ups.run(self, None)),  # release 5.142
                 Command("", tidy_notes.EVERY, lambda: tidy_notes.run(self, None)),  # release 5.150
@@ -949,6 +955,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
 
     # ================= the list pane =================
     def render_list(self) -> None:
+        usage_count.view(self.view)  # counted when it's another view than the last drawn (release 5.322)
         self.detail.setVisible(self.view not in NO_PAGE_VIEWS)
         if self.view == "priorities":
             self.middle.setCurrentWidget(self.priorities)
@@ -1403,6 +1410,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
     def capture_for(self, task_id: str, mode: str, say: Callable[..., None] | None = None, parent: QWidget | None = None) -> None:
         """A letter's action on ``task_id``: the selected task's, or a work window's task (release 5.227, decision 968),
         whose ``say`` and ``parent`` are its own line and window."""
+        opened = None
         if mode == "edit":
             self.edit_task(task_id, parent=parent)
         elif mode in ("find_files", "task_view"):  # O: its Find files (decision 164; the Task view until release 5.98, decision 389)
@@ -1410,15 +1418,17 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         elif mode == "today":
             self.add_to_today(task_id, say=say)
         elif mode == "agenda":
-            self.open_capture(task=task_id, mode="update", agenda_focus=True)
+            opened = self.open_capture(task=task_id, mode="update", agenda_focus=True)
         elif mode == "meeting":  # M: meeting notes for it, its own if it's a meeting (release 5.8)
-            self.open_capture(task=task_id, meeting=True)
+            opened = self.open_capture(task=task_id, meeting=True)
         elif mode == "agent":  # G: Agent action… (release 5.318, decision 1550), its window over the one the key was pressed in
             from docrepo.ui import agent_action
 
             agent_action.for_task(self, task_id, parent=parent)
         else:
-            self.open_capture(task=task_id, mode=mode)
+            opened = self.open_capture(task=task_id, mode=mode)
+        if opened is not None and mode in COUNTED_AS:
+            usage_count.step(COUNTED_AS[mode])  # release 5.322
 
     def capture_saved(self, result: SaveResult) -> None:
         """After the capture window saves: show what it did, as the mockup does, with the save's problems after the status
@@ -1521,6 +1531,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             return
         out = self._do(lambda: edits.file_capture(self.conn, self.ctx.data_root, self.ctx.fs, capture_id, task_id, self._now(), self.model()),
                        ("capture", capture_id))
+        if out:
+            usage_count.step("file.capture")  # release 5.322
         if out and self.ctx.settings.outlook_categories:  # release 5.93: filed later, marked as a save marks it
             marked, trouble = self.mark_emails(capture_id, task_id)
             if marked or trouble:
@@ -1600,6 +1612,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         out = self._do(lambda: edits.close_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, how, self._now(), self.model()))
         if not out:
             return
+        if how == "Discussed":
+            usage_count.step("agenda.discussed")  # release 5.322
         opened, opened_in = "", None
         if how == "Discussed" and item.subject:
             opened = f"Discussed at {self.model().target_name(item.target)}: "
@@ -1622,8 +1636,9 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
     def add_to_today(self, task_id: str, say: Callable[..., None] | None = None) -> None:
         """D, or Add to Today: the task goes on Today, and the window stays where it is. It's no quick task: the task is as it
         was (release 5.99, the consolidation plan's decision 393). ``say``: a work window's line (release 5.227)."""
-        self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, task_id, "", self._now(), self.model()), self.sel,
-                 say=say)
+        if self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, task_id, "", self._now(), self.model()), self.sel,
+                    say=say) is not None:
+            usage_count.step("today.add")  # release 5.322
 
     def set_today_kind(self, kind: str) -> None:
         """Today's box makes a quick task ("task") or a note ("note")."""
@@ -1646,14 +1661,19 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.say("Type the task first.", error=True)
             return
         if self._save_quick(lambda: add_quick_task(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, text, self._now())):
+            usage_count.step("today.add")  # release 5.322
             self.today_note.setFocus()
 
     def add_today_text(self, kind: str, text: str) -> bool:
         """The Today side panel's box (release 5.43): a quick task, or a note, from text. True if it was added."""
         if kind == "note":
             with self.work_touches(()):  # a note on Today shows in no work window (release 5.306)
-                return bool(self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, None, text, self._now(), self.model()), self.sel))
-        return self._save_quick(lambda: add_quick_task(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, text, self._now())) is not None
+                done = bool(self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, None, text, self._now(), self.model()), self.sel))
+        else:
+            done = self._save_quick(lambda: add_quick_task(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, text, self._now())) is not None
+        if done:
+            usage_count.step("today.add")  # release 5.322
+        return done
 
     def make_today_task(self, item_id: int) -> None:
         """Make it a task, on a note on Today (mods log round 2, M0040): a quick task in the note's place."""
@@ -1694,6 +1714,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.say("Type the note first.", error=True)
             return
         if self._do(lambda: edits.add_to_today(self.conn, self.ctx.data_root, self.ctx.fs, None, text, self._now(), self.model()), self.sel):
+            usage_count.step("today.add")  # release 5.322
             self.today_note.setFocus()
 
     def copy_agenda(self, target: str) -> None:
@@ -1775,6 +1796,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             return
         from docrepo.ui.task_view import TaskView
 
+        usage_count.step("find_files.open")  # release 5.322
         view = self.task_views.get(task_id)
         if view is None:
             view = self.task_views[task_id] = TaskView(self, task_id)
@@ -1888,13 +1910,16 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             return
         parent = next(iter(self.model().parents_of(task_id)), None)
         if self._do(lambda: edits.discard_task(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id, reason, self._now()),
-                    ("task", parent) if parent else None) is not None and not parent:
-            self.sel = None
-            self._select_first()
-            self.render_all()
+                    ("task", parent) if parent else None) is not None:
+            usage_count.step("task.discard")  # release 5.322
+            if not parent:
+                self.sel = None
+                self._select_first()
+                self.render_all()
 
     def bring_back_task(self, task_id: str) -> None:
         if self._do(lambda: edits.bring_back_task(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id, self._now())):
+            usage_count.step("task.discard")  # release 5.322
             message = self.status.text()
             self.view = "tasks"
             self.go_task(task_id)
@@ -1915,10 +1940,13 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             names = ", ".join(model.task(t).title for t in edited)
             off = self.confirm("Take its block off the notes page?", f"{capture_id}'s block on the notes page of {names} was edited there. "
                                                   "The capture is discarded either way.")
-        self._do(lambda: edits.discard_capture(self.conn, self.ctx.data_root, self.ctx.fs, capture_id, reason, self._now(), off), ("capture", capture_id))
+        if self._do(lambda: edits.discard_capture(self.conn, self.ctx.data_root, self.ctx.fs, capture_id, reason, self._now(), off),
+                    ("capture", capture_id)) is not None:
+            usage_count.step("task.discard")  # release 5.322
 
     def bring_back_capture(self, capture_id: str) -> None:
         if self._do(lambda: edits.bring_back_capture(self.conn, self.ctx.data_root, self.ctx.fs, capture_id, self._now())):
+            usage_count.step("task.discard")  # release 5.322
             message = self.status.text()
             self.go_capture(capture_id)
             self.say(message)

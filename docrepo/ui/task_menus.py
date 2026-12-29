@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QMenu, QWidget
 
-from docrepo import edits, task_commands, tasks
+from docrepo import edits, task_commands, tasks, usage_count
 from docrepo.model import TODAY
 from docrepo.task_commands import Entry
 from docrepo.ui import t_mails
@@ -53,9 +53,11 @@ def run(browse: BrowseWindow, task_id: str, entry: Entry, anchor: QWidget | None
     elif do == "open_today":
         browse.show_agenda(TODAY)
     elif do == "agenda":
-        browse.open_capture(task=task_id, mode="update", agenda=[args[0]])
+        if browse.open_capture(task=task_id, mode="update", agenda=[args[0]]) is not None:
+            usage_count.step("agenda.add")  # release 5.322
     elif do == "agenda_other":
-        browse.open_capture(task=task_id, mode="update", agenda_focus=True)
+        if browse.open_capture(task=task_id, mode="update", agenda_focus=True) is not None:
+            usage_count.step("agenda.add")  # release 5.322
     else:  # a kind line (release 5.167): Make it a collection, and back
         from docrepo.ui import collections_ui
 
@@ -136,6 +138,7 @@ def move(browse: BrowseWindow, task_id: str, old_parent: str | None, new_parent:
         if tell is not None:
             tell(browse.status.text(), None)  # why it didn't move, as the status line says it
         return False
+    usage_count.step("task.move")  # release 5.322
     left = tasks.parent_links(conn, task_id)
     line = out.message + (" Problems: " + " ".join(out.problems) if out.problems else "")
     undone: list[bool] = []

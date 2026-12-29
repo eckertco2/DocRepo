@@ -26,7 +26,7 @@ from PySide6.QtCore import QByteArray, QMimeData, QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QDrag, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from docrepo import meeting_guide as mg
+from docrepo import meeting_guide as mg, usage_count
 from docrepo import meeting_runs, opener, outlook, run_document
 from docrepo import meeting_email as me
 from docrepo import request_pass as rp
@@ -642,6 +642,7 @@ class ExecuteView(QWidget):
             self.draw()
             self.win.say(f"What to draft couldn't be written into the pack ({type(e).__name__}).", error=True)
             return
+        usage_count.step("meeting.draft")  # release 5.322
         a = asked[0]
         first = [*a.together, *([SUMMARY] if a.summary else []), *a.searching]
         if self.open not in first:
@@ -708,6 +709,7 @@ class ExecuteView(QWidget):
             self.draw()
             self.win.say(f"{me.WHAT if key == SUMMARY else rp.WHAT}: {e}", error=True)
             return
+        usage_count.step("meeting.in_outlook")  # release 5.322
         meeting_guide.changed(self.browse)
         self.win.say(out.words, error=out.trouble)
         if out.request is not None:
@@ -725,6 +727,7 @@ class ExecuteView(QWidget):
 
         s = self.standing(key)
         if isinstance(s, Standing):
+            usage_count.step("meeting.log")  # release 5.322
             request_pass.log_it(self.browse, s.request)
 
     def save(self, key: str) -> None:
@@ -743,6 +746,7 @@ class ExecuteView(QWidget):
             self.draw()
             self.win.say(str(e), error=True)
             return
+        usage_count.step("meeting.save_draft")  # release 5.322
         ctx.keep(out.model)
         meeting_guide.changed(self.browse)
         self.win.say(f"Saved {out.name} on {key}." + "".join(f" Problem: {p}" for p in out.problems), error=bool(out.problems))
@@ -754,6 +758,7 @@ class ExecuteView(QWidget):
         if b is None or b.path is None:
             return
         self.browse.ctx.rolled_back(lambda: meeting_runs.done_with(self.browse.conn, b, self.browse.ctx.now()))
+        usage_count.step("meeting.done")  # release 5.322
         meeting_guide.changed(self.browse)
         self.win.say("Done with this meeting. It's packed out until you move something in again.")
 

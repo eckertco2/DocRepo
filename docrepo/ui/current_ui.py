@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from docrepo import current
+from docrepo import current, usage_count
 from docrepo.model import TODAY
 
 if TYPE_CHECKING:
@@ -78,6 +78,7 @@ def work_on(browse: BrowseWindow, task_id: str) -> None:
         return
     if current.can_be_on_now(m, task_id):
         current.start(browse.conn, task_id)
+        usage_count.step("work.on_it")  # release 5.322
     workspace_ui.open_workspace(browse, task_id)
     redraw(browse)
 
@@ -97,6 +98,7 @@ def add_to_now(browse: BrowseWindow, task_id: str, tell: Callable[[str, None], N
     else:
         current.put(browse.conn, task_id, None)
         added = True
+        usage_count.step("work.now")  # release 5.322
         count = len(current.stored(browse.conn))
         words = (f"{t.title}: on Now, at the bottom ({count} on Now)." if count > 1
                  else f"{t.title}: on Now, the task you're working on.")
@@ -118,6 +120,7 @@ def stop(browse: BrowseWindow, task_id: str | None = None, say: Callable[[str], 
     if task_id is None or task_id not in current.stored(browse.conn):
         return
     current.take(browse.conn, task_id)
+    usage_count.step("work.now")  # release 5.322
     t = m.tasks.get(task_id)
     words = f"{t.title}: off Now." if t is not None else "Off Now."
     if ids and ids[0] == task_id:
@@ -135,6 +138,7 @@ def move_on_now(browse: BrowseWindow, task_id: str, *, to: str | None = None, be
     if new == ids:
         return False
     current.place(browse.conn, new)
+    usage_count.step("today.move")  # release 5.322
     redraw(browse)
     return True
 
@@ -197,6 +201,7 @@ def _toggled(w, on: bool) -> None:
     browse, task_id = w.browse, w.acting
     if on:
         current.start(browse.conn, task_id)
+        usage_count.step("work.now")  # release 5.322
         w.host.say("Working on it: it's first on Today under Now.")
         browse.ctx.today_changed()
     else:
@@ -228,6 +233,7 @@ def back_to_it(browse: BrowseWindow) -> bool:
         bring_to_front(browse)
         browse.say(NONE_YET)
         return False
+    usage_count.step("work.back")  # release 5.322
     workspace_ui.open_workspace(browse, task_id)
     return True
 

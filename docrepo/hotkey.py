@@ -42,6 +42,7 @@ HOTKEYS: tuple[tuple[str, str], ...] = (
     ("invite_hotkey", "A meeting invite, for a task"),
 )
 HOTKEY_IDS = {setting: n for n, (setting, _label) in enumerate(HOTKEYS, 1)}
+SETTING_OF = {n: setting for setting, n in HOTKEY_IDS.items()}
 #: The wheels' hotkeys (release 5.41, decisions 173 and 216): a wheel's ID is this plus its place in Config/wheels.jsonc.
 WHEEL_ID_BASE = 100
 #: The keys Settings offers for the others (mods log round 2, M0036): Ctrl+Shift and the topic's letter, as the owner chose.

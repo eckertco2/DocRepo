@@ -36,7 +36,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QTextBrowser, QVBoxLayout, QWidget)
 
-from docrepo import mail_words, meeting_runs, outlook
+from docrepo import mail_words, meeting_runs, outlook, usage_count
 from docrepo import meeting_email as me
 from docrepo import request_pass as rp
 from docrepo.meeting_pack import PackError
@@ -515,6 +515,7 @@ class MeetingEmail(QWidget):
         except outlook.OutlookError as e:
             self.say(f"{me.WHAT}: {e}", True)
             return
+        usage_count.step("meeting.in_outlook")  # release 5.322
         self.load(self.meeting, self.task)  # read again: it's opened now, so the next email not opened is shown
         self.say(out.words, out.trouble)
         changed(b)  # the guide and the card read again: done once every email is opened
@@ -529,6 +530,7 @@ class MeetingEmail(QWidget):
         except outlook.OutlookError as e:
             self.say(f"{rp.WHAT}: {e}", True)
             return
+        usage_count.step("meeting.in_outlook")  # release 5.322
         self.close()
         self.request_kept.pop(po.digest, None)
         changed(b)  # the guide and the card read again: opened, to log

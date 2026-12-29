@@ -20,7 +20,7 @@ from PySide6.QtGui import QDragEnterEvent, QDropEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
 
-from docrepo import meeting_file, meeting_groups, meeting_steps, notes_page, tagged, tasks, tree_files  # noqa: E402
+from docrepo import meeting_file, meeting_groups, meeting_steps, notes_page, tagged, tasks, tree_files, usage_count  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo import meeting_prepare as mp  # noqa: E402
 from docrepo.meeting_groups import NEW, OUT  # noqa: E402
@@ -902,3 +902,25 @@ def test_the_transcript_view_says_when_theres_no_transcript_or_turn(w):
     assert "no turn T999" in w.browse.status.text()
     assert transcript_view.open_transcript(w.browse, task, "T010") is None
     assert "no transcript" in w.browse.status.text()
+
+
+def test_what_is_counted_is_what_was_done(w, monkeypatch):
+    """Release 5.322: the column it opens on isn't a use of it; keeping an item in Screen and moving one in Group are."""
+    monkeypatch.setattr(usage_count, "active", usage_count.Counter(NOW.date))
+
+    def done(run) -> set[str]:
+        usage_count.begin("key", "workspace")
+        run()
+        usage_count.begin("click")
+        found = {f for _, _, f, _ in usage_count.active.counts if f.startswith("meeting.")}
+        usage_count.active.counts.clear()
+        return found
+
+    kept(w)
+    wins = []
+    assert not done(lambda: wins.append(opened(w))) & {"meeting.screen", "meeting.group", "meeting.execute"}
+    win = wins[0]
+    assert win.open_at == SCREEN
+    assert done(lambda: key(win, K.Key_Return)) == {"meeting.screen"}
+    assert done(lambda: win.open_column(GROUP, glide=False)) == {"meeting.group"}
+    assert done(lambda: win.open_column(GROUP, glide=False)) == set()

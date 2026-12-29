@@ -238,6 +238,9 @@ class Settings:
     #: decision 945): in the browse window's lists, on the Priorities board, in a work window's chain and in the Today side
     #: panel. On by default; off, each shows the tooltips it had before release 5.200. Written only once it's turned off.
     task_cards: bool = True
+    #: Counting which features are used (release 5.322, the design workspace's docs/mods/email-notes-2026-12-28-plan.md,
+    #: decision 1590): on by default; off, nothing is counted. Written only once it's turned off.
+    count_usage: bool = True
     #: The weekly review (release 5.128, the cold-eyes plan's decisions 499 and 502): the day Today offers it, as "Fri", and
     #: how many weeks apart an open project (since release 5.220, a task marked as one) with no interval of its own comes up
     #: for review (1, 2 or 4). ``quiet_days`` is its Gone quiet too (decision 500).
@@ -408,7 +411,7 @@ class Settings:
                 del data[key]
         if data["quiet_days"] == 21:  # release 5.131: written once it's changed from its default, as the optional ones are
             del data["quiet_days"]
-        for key in ("today_meetings", "task_cards"):  # releases 5.127 and 5.218: on by default, so written only once turned off
+        for key in ("today_meetings", "task_cards", "count_usage"):  # releases 5.127, 5.218 and 5.322: on by default, so written only once turned off
             if data[key]:
                 del data[key]
         for key, default in (("review_day", "Fri"), ("review_weeks", 1)):  # release 5.128: the same

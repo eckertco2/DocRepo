@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QMenu, QWidget
 
-from docrepo import ask_update, conversations, outlook, sent_watch
+from docrepo import ask_update, conversations, outlook, sent_watch, usage_count
 from docrepo.captures import capture_folder
 from docrepo.ui.icons import icon
 
@@ -79,6 +79,7 @@ def new_t_mail(browse: BrowseWindow, task_id: str, say: Say | None = None) -> No
     except outlook.OutlookError as e:
         out(f"New T-mail: {e}", True)
         return
+    usage_count.step("mail.new")  # release 5.322
     _kept(browse, out, task_id, "new", opened)
 
 
@@ -104,6 +105,7 @@ def reply_all(browse: BrowseWindow, capture_id: str, pos: int, task_id: str | No
     except outlook.OutlookError as err:
         out(f"Reply all: {err}", True)
         return
+    usage_count.step("mail.reply")  # release 5.322
     _kept(browse, out, conversations.reply_task(m, c, task_id), "reply", opened, c.id, e.pos)
 
 
@@ -174,6 +176,7 @@ def ask_for_update(browse: BrowseWindow, task_id: str, say: Say | None = None) -
     except outlook.OutlookError as e:
         out(f"{ask_update.LABEL}: {e}", True)
         return None
+    usage_count.step("mail.ask")  # release 5.322
     kept = conversations.record_t_mail(browse.conn, task_id, ask_update.KIND, _stamp(browse), asked.opened.index, untagged=True)
     ask_update.start_wait(browse.conn, browse.ctx.settings, task_id, kept, browse.ctx.now())  # waiting on them (release 5.139, decision 593)
     browse.refresh()  # its rows and status card say "waiting on Mike since …" now

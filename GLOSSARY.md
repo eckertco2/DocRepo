@@ -290,6 +290,8 @@ These are the words DocRepo's code, docs and AI assistants use, and what each on
 - **Edit** and **Add to** (a task's menus): Edit is Edit task… with the task's place in the tree and Discard…; Add to is Today, the open meetings and anyone else. Each is made from one list (release 5.98), the same on the task page, every task row's right-click menu and Find files' task rows. Since release 5.138 a task's line has one right-click menu wherever it's listed, with Open, the view's own commands, State, Add to, Ask for an update, Note, Update, New task under this one, Edit, Priority and Copy; a double-click or Enter opens the task's page.
 - **Command palette**: the box Ctrl+K opens, listing every action and view, narrowed as you type.
 - **Pinned window**: the capture window shrunk to a small window at the bottom right (Pin, F12), for dropping files, emails and links on. It's the same capture.
+- **What you use**: the page of which of DocRepo's features are used, how often and how they're reached, and the time each kind of window is in front, over the last 7, 30 and 90 days (release 5.322). In the command palette and Settings.
+- **Feature**: in What you use, one thing DocRepo does, or one step of a workflow, under a fixed name of DocRepo's own. What it was used on is never kept.
 
 ## 7. Retired words
 

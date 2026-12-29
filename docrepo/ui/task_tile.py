@@ -17,7 +17,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QPainter
 from PySide6.QtWidgets import QMenu, QSizePolicy, QToolTip, QWidget
 
-from docrepo import task_tile
+from docrepo import task_tile, usage_count
 from docrepo.model import PRIORITY_NAMES
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon, tinted
@@ -119,6 +119,7 @@ def open_task(browse: BrowseWindow, task_id: str) -> None:
     m = browse.model()
     if task_id not in m.tasks:
         return
+    usage_count.step("task.open")  # release 5.322
     if not browse.isVisible():
         browse.show_browse(task=task_id)
     elif browse.view in TASK_VIEWS:

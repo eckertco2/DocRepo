@@ -36,7 +36,7 @@ from PySide6.QtCore import QByteArray, QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QCursor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from docrepo import db
+from docrepo import db, usage_count
 from docrepo import workspace as ws
 from docrepo.ui import confirm
 from docrepo.ui.browse_cards import BrowseCards
@@ -372,6 +372,7 @@ def open_work_window(browse: BrowseWindow, task_id: str) -> WorkWindow | None:
     t = m.tasks.get(task_id)
     if t is None or t.discarded:
         return None
+    usage_count.step("work.open")  # release 5.322
     windows = browse.work_windows
     win = windows.get(task_id)
     if win is not None:

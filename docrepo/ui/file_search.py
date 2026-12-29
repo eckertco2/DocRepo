@@ -18,7 +18,7 @@ from PySide6.QtCore import QEvent, QMimeData, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget
 
-from docrepo import file_search, finder, opener, overview
+from docrepo import file_search, finder, opener, overview, usage_count
 from docrepo import task_view_pages as pages
 from docrepo.captures import capture_folder
 from docrepo.overview import Record
@@ -284,6 +284,7 @@ class FileSearch(QWidget):
             if name == "open" and self.query:
                 self.search_everything()
             return
+        usage_count.file_act(name)  # release 5.322
         if name == "task":
             self.hide()
             if not r.task and r.capture:  # an unfiled capture's file (release 5.165, decision 768): its capture

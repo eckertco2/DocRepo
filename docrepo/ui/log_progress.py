@@ -87,7 +87,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import current, outlook, progress, request_pass, waits
+from docrepo import current, outlook, progress, request_pass, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.detail import esc
 from docrepo.model import Model
@@ -665,6 +665,7 @@ class LogProgress(QWidget):
 
     def _after_next(self, done: progress.Next) -> None:
         """The next step made: the window goes, and the app is told."""
+        usage_count.step("progress.next")  # release 5.322
         self.hide()
         m = self.model()
         t = m.task(done.task)
@@ -678,6 +679,7 @@ class LogProgress(QWidget):
     def _after(self, done: progress.Logged) -> None:
         """Kept: the window goes first, then Outlook is asked (decision 752), then the app is told. The window holds
         nothing of Outlook's after (decision 751)."""
+        usage_count.step("progress.logged")  # release 5.322
         sends = self.sends()
         draft, subject = self.draft, self.email.subject if self.email else ""
         attached = self.attached is not None
@@ -704,6 +706,7 @@ class LogProgress(QWidget):
                 try:
                     outlook.send_draft(draft)
                     sent = True
+                    usage_count.step("progress.sent")  # release 5.322
                 except outlook.OutlookError as e:
                     self._mark(progress.not_sent, done)  # the owner sends it: watched as before
                     said, trouble = f"{said} Outlook didn't send it ({e}): press Send in Outlook.", True

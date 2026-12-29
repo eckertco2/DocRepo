@@ -32,7 +32,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QScrollArea, QVBoxLayout,
                                QWidget)
 
-from docrepo import agent_files, conversations, opener, outlook, run_document, sent_watch
+from docrepo import agent_files, conversations, opener, outlook, run_document, sent_watch, usage_count
 from docrepo import meeting_email as me
 from docrepo import request_pass as rp
 from docrepo import task_action as ta
@@ -609,6 +609,7 @@ class ActionWindow(QWidget):
             self.say(f"What to make couldn't be written for Copilot ({type(e).__name__}).", error=True)
             return
         self.action = asked[0]
+        usage_count.step("agent.ask")  # release 5.322
         self.reread()
         command = ta.command(self.task)
         QGuiApplication.clipboard().setText(command)
@@ -617,10 +618,12 @@ class ActionWindow(QWidget):
             self.copy_button.setFocus()
 
     def copy(self, command: str) -> None:
+        usage_count.step("agent.copy")  # release 5.322
         QGuiApplication.clipboard().setText(command)
         self.say(f"{command} is copied. {PASTE}")
 
     def copy_line(self, line: str) -> None:
+        usage_count.step("agent.copy")
         QGuiApplication.clipboard().setText(line)
         self.say("The line is copied, for Log progress.")
 
@@ -663,6 +666,7 @@ class ActionWindow(QWidget):
         except outlook.OutlookError as e:
             self.say(f"{ta.WHAT}: {e}", error=True)
             return
+        usage_count.step("agent.in_outlook")  # release 5.322
         opened = asked.opened
         kept = conversations.record_t_mail(browse.conn, self.task, "new", t_mails._stamp(browse), opened.index, untagged=True)
         rp.remember_mail(browse.conn, "", self.task, kept, opened.index, opened.entry_id, opened.store_id, w.subject)
@@ -690,6 +694,7 @@ class ActionWindow(QWidget):
         except run_document.DocumentError as e:
             self.say(str(e), error=True)
             return
+        usage_count.step("agent.save")  # release 5.322
         ctx.keep(out.model)
         self.action = ta.load(self.browse.conn, self.model(), ctx.settings.me, self.task)
         self.reread()

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty states (release 5.196)
-from docrepo import db, edits, key_dates, later, meeting_rows, priorities, urgency, waits
+from docrepo import db, edits, key_dates, later, meeting_rows, priorities, urgency, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
 from docrepo.ui import current_ui, today_bins, today_meetings
@@ -370,6 +370,7 @@ class TodayList:
                            self.sel, counts=False, reach=reach)
         if not out or not out.message:
             return False
+        usage_count.step("today.move")  # release 5.322
         if follow:
             self._keep_today_row(item_id)
         undo = (lambda u=out.undo: self.undo_bin_today(u)) if out.undo is not None else None
@@ -419,6 +420,7 @@ class TodayList:
                            self.sel, counts=False, reach=())
         if not out:
             return False
+        usage_count.step("today.move")  # release 5.322
         if follow:
             self._keep_today_row(item_id)
         if tell is not None and out.message:
@@ -499,6 +501,7 @@ class TodayList:
             out = self._do(lambda: edits.later(*args, day, self._now(), item_id, self.model()))
         if not out:
             return
+        usage_count.step("today.later")  # release 5.322
 
         def undo() -> None:
             with self.work_touches([task_id]):
@@ -537,6 +540,7 @@ class TodayList:
             out = self._do(lambda: edits.close_today_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, how, self._now(), self.model()))
         if not out:
             return
+        usage_count.step("today.done")  # release 5.322
         task = self.model().tasks.get(item.subject) if item.subject else None
         opened, opened_in = "", None
         if how == "Done" and task is not None and not task.discarded:
