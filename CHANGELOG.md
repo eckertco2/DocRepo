@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.331 | 2026-12-29 | Only the email that has a home (the design workspace's `docs/mods/email-notes-2026-12-29-plan.md`, decisions 1624 to 1628). **What to pull**, in Settings under Pull my email into DocRepo: Every email, as before, or **Only conversations already on a task**. With the second, an email whose conversation is on one task, open or closed no earlier than the day the email came, is filed there by itself, any other is left in Outlook without a copy being made, and nothing new waits in Unfiled. **It catches up:** once you file an email of a conversation, the others it had left are pulled too, within the look back; back on Every email, everything it had left is. What already waits in Unfiled is left as it is. **A line in Settings and at the top of Unfiled** says how many emails were filed by themselves today and in the last 7 days, how many are left in Outlook, and when it last looked (a sweep that read every folder; it says when one couldn't be read). Its count opens the list of them: Enter opens one's capture, and Undo puts back one filed from Unfiled. No schema change; one new setting, `intake_pulls` |
+
 ## Train of 2026-12-29
 
 Releases 5.323, 5.324 and 5.325, pushed to GitHub on Tuesday 2026-12-29, together, at the owner's word ("commit, merge to main and push 5.323, 5.324 and 5.325 to GitHub, with Enter sending Copilot's drafts too"), from the owner's notes of 2026-12-28: windows told apart, notes linked to files, and Enter in Log progress sending the draft in front. No schema change (38), no new setting or package; one new term. The hard rules' Outlook words change with 5.325 (decision 1583).

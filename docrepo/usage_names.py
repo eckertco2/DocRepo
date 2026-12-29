@@ -67,6 +67,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
     "Email": {
         "mail.new": "New T-mail", "mail.invite": "Meeting invite", "mail.reply": "Reply all", "mail.ask": "Ask for an update",
         "mail.conversation": "Open a conversation", "mail.outlook": "Open or find an email in Outlook",
+        "mail.filed_itself": "Emails filed by themselves",
     },
     "Sort the email": {
         "sort.open": "Review the sort", "sort.filed": "Settle an email from the sort", "sort.made": "Make a task from the sort",
@@ -343,6 +344,7 @@ CLASSES: Mapping[str, tuple[str, str]] = {
     "TaggedImportDialog": ("imports", "tagged.edit"), "TreeImportDialog": ("imports", "task.tree"), "EditReviewDialog": ("imports", "task.tree"),
     "PersonDialog": ("people_forms", "people.edit"), "LabelDialog": ("people_forms", "labels.edit"),
     "TaggedLabelDialog": ("people_forms", "tagged.edit"), "SuggestedPeopleDialog": ("people_forms", "people.suggested"),
+    "FiledItselfDialog": ("form", "mail.filed_itself"),
     "LabelMatchDialog": ("people_forms", "labels.match"), "KeyMapDialog": ("keys", "tool.keys"), "UsageWindow": ("usage", "tool.usage"),
     "TidyDialog": ("form", "notes.tidy"), "TidyNotesDialog": ("form", "notes.tidy"), "RenameLinkDialog": ("form", "file.rename"),
     "RenameTopicDialog": ("form", "notes.topic"), "LinkBox": ("form", "notes.link"), "FileLinkBox": ("form", "notes.link"), "ProblemsDialog": ("form", "tool.problems"),

@@ -28,6 +28,11 @@ Undo, as a sort's filing keeps them), the sweep's time and when it was undone. `
 still standing (``edits.unfile_capture``, as the sort's Undo does) and stamps them undone. ``filed_row`` gives the
 capture page's line, and ``toast_words`` the toast's.
 
+**Before a copy is made** (release 5.331, the design workspace's ``docs/mods/email-notes-2026-12-29-plan.md``, decisions
+1624 to 1628): ``home`` asks the same rule of a conversation's key and a time alone (``ByConversation``), for the intake
+with only conversations already on a task, and says why not when there's no task. ``by_itself`` lists what was filed with
+nobody asked, by the intake as it was pulled or by a sweep, while that filing stands.
+
 Nothing here reads an email's words, and nothing in Outlook changes here: marking a filed email with its task's name is
 ``follow_run``'s, under Settings' "Mark filed emails in Outlook" (``emails_to_mark`` gives it the emails).
 """
@@ -55,6 +60,11 @@ log = logging.getLogger(__name__)
 
 #: How an email was known (``follows.how``), from ``conversations.email_filing``'s words.
 HOWS = {"email": "message", "conversation": "conversation", "reply": "reply"}
+#: Why a conversation has no one task that takes its email (``home``, release 5.331, decision 1625): fixed words, kept as
+#: the ``skipped`` of an email the intake left in Outlook.
+NOT_KNOWN = "not known"
+MORE_THAN_ONE = "on more than one task"
+CLOSED_BEFORE = "its task closed before it came"
 
 
 class AnEmail(Protocol):
@@ -131,10 +141,34 @@ def by_date(task: Task, sent: str) -> bool:
 def sure_task(model: Model, email: EmailItem) -> str | None:
     """The task an email is filed on as the intake pulls it (decision 1195, amended by 1347), or None for unfiled: its
     filings on one task that isn't discarded, open, or closed on or after the day the email was sent."""
+    return home(model, email)[0]
+
+
+@dataclass(frozen=True)
+class ByConversation:
+    """An email known by its conversation's key and its time alone, before any copy of it is made (release 5.331, decision
+    1625): what ``known`` reads of an email, its other identifiers empty."""
+
+    key: str
+    sent: str
+    message_id: str = ""
+    in_reply_to: str = ""
+    refs: str = ""
+
+    @property
+    def conversation_index(self) -> str:
+        """An index holding the key: its header's first byte, no time, then the GUID."""
+        return f"01{'00' * 5}{self.key}" if self.key else ""
+
+
+def home(model: Model, email: AnEmail) -> tuple[str | None, str]:
+    """The task an email follows by the rule (``known`` and ``by_date``), or None and why not, in fixed words: its
+    conversation isn't filed, it's on more than one task, or its task closed before the day in ``sent`` (which is when the
+    email came, for one judged before it's copied)."""
     k = known(model, email)
-    if k is None:
-        return None
-    return k.task if by_date(model.tasks[k.task], email.sent) else None
+    if k is not None:
+        return (k.task, "") if by_date(model.tasks[k.task], email.sent) else (None, CLOSED_BEFORE)
+    return None, NOT_KNOWN if conversations.email_filing(model, email) is None else MORE_THAN_ONE  # type: ignore[arg-type]
 
 
 def newest_sent(c: Capture | None) -> str:
@@ -235,11 +269,13 @@ def _record(conn: sqlite3.Connection, f: Follow, closed: bool, moved: list[list[
     log.info("capture %s followed its conversation (%s) onto %s%s", f.capture, f.how, f.task, ", closed" if closed else "")
 
 
-def undo_sweep(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, sweep_at: str, at: datetime) -> edits.Outcome:
+def undo_sweep(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, sweep_at: str, at: datetime, capture: str | None = None) -> edits.Outcome:
     """Undo a sweep (decision 1349): each of its filings still standing un-filed (``edits.unfile_capture``, with the
     saved files it moved going back), and its row stamped ``undone``. One refused (filed elsewhere or discarded since, or
-    a file held open) stays as it was, and is counted. None of them is followed again (``followers``)."""
-    rows = conn.execute("SELECT * FROM follows WHERE at = ? AND undone IS NULL ORDER BY capture", (sweep_at,)).fetchall()
+    a file held open) stays as it was, and is counted. None of them is followed again (``followers``). With ``capture``,
+    that one filing of the sweep alone (release 5.331: the list of what was filed by itself)."""
+    rows = [r for r in conn.execute("SELECT * FROM follows WHERE at = ? AND undone IS NULL ORDER BY capture", (sweep_at,))
+            if capture is None or r["capture"] == capture]
     undone, refused, problems = 0, 0, []
     for r in rows:
         try:
@@ -295,6 +331,39 @@ def filed_row(conn: sqlite3.Connection, m: Model, capture_id: str) -> FiledRow |
     r = conn.execute("SELECT via, closed FROM follows WHERE capture = ? AND task = ? AND undone IS NULL ORDER BY at DESC LIMIT 1",
                      (capture_id, c.filed_to)).fetchone()
     return FiledRow(r["via"], bool(r["closed"])) if r is not None else None
+
+
+#: What was filed with nobody asked, while it stands (release 5.331, decision 1628): the emails the intake filed as it
+#: pulled them, and the unfiled ones a sweep filed since, each still on that task. None is both: the intake's was never unfiled.
+_BY_ITSELF = """
+SELECT i.capture AS capture, i.filed AS task, i.at AS at, NULL AS sweep FROM intake_emails i JOIN captures c ON c.id = i.capture
+ WHERE i.filed IS NOT NULL AND i.at >= :since AND c.discarded IS NULL AND i.filed IN (c.task, c.filed_to)
+UNION ALL
+SELECT f.capture, f.task, f.at, f.at FROM follows f JOIN captures c ON c.id = f.capture
+ WHERE f.undone IS NULL AND f.at >= :since AND c.discarded IS NULL AND c.filed_to = f.task"""
+
+
+@dataclass(frozen=True)
+class ByItself:
+    """An email filed by itself: its capture, its task, when, and the sweep that filed it (None when the intake filed it as
+    it pulled it, which has no Undo)."""
+
+    capture: str
+    task: str
+    at: str
+    sweep: str | None
+
+
+def by_itself(conn: sqlite3.Connection, since: str) -> list[ByItself]:
+    """What was filed by itself since then, newest first."""
+    return [ByItself(r["capture"], r["task"], r["at"], r["sweep"])
+            for r in conn.execute(f"{_BY_ITSELF} ORDER BY at DESC, capture DESC", {"since": since})]
+
+
+def count_by_itself(conn: sqlite3.Connection, today: str, since: str) -> tuple[int, int]:
+    """How many were filed by themselves today, and since the later day's start: ``by_itself``'s, counted."""
+    row = conn.execute(f"SELECT sum(at >= :today), count(*) FROM ({_BY_ITSELF})", {"since": since, "today": today}).fetchone()  # noqa: S608
+    return row[0] or 0, row[1]
 
 
 def emails_to_mark(conn: sqlite3.Connection, m: Model, followed: Sequence[Follow]) -> list[tuple[EmailItem, str]]:

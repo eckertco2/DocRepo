@@ -1237,6 +1237,24 @@ def item_at(app: object, entry_id: str, store_id: str) -> object:
     return session.GetItemFromID(entry_id, store_id) if store_id else session.GetItemFromID(entry_id)
 
 
+def folder_path(folder: object) -> str | None:
+    """A folder's whole path as Outlook has it (``FolderPath``), or None when it won't say. Compared only, never kept or
+    logged (release 5.331): whether an email found again by its place is still in a folder the intake pulls."""
+    try:
+        path = folder.FolderPath  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - COM raises its own errors
+        return None
+    return path.casefold() if isinstance(path, str) and path else None
+
+
+def item_folder_path(item: object) -> str | None:
+    """The path of the folder an item is in now (its ``Parent``'s), or None when Outlook won't say (release 5.331)."""
+    try:
+        return folder_path(item.Parent)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - COM raises its own errors
+        return None
+
+
 def not_found(error: BaseException) -> bool:
     """Whether Outlook said the item isn't where its place said (``NOT_FOUND``): moved to another folder, or deleted."""
     return NOT_FOUND in _codes(error)

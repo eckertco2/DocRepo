@@ -752,7 +752,7 @@ QLabel#previewKind { color: $text3; font-size: ${caption}pt; }
    review's rows, chips and groups */
 QFrame#sortBand { background: $head; border: none; border-radius: ${radius}px; }
 QLabel#sortBandHead { color: $text; font-weight: 600; background: transparent; }
-QLabel#sortBandLine { color: $text2; background: transparent; }
+QLabel#sortBandLine, QLabel#filedLine { color: $text2; background: transparent; }
 QLabel#sortGroup { color: $text3; font-size: ${caption}pt; font-weight: 600; }
 QLabel#sortTitle { color: $text; font-size: ${view_title}pt; font-weight: 600; }
 QLabel#sortLine, QLabel#sortReason, QLabel#sortKeys, QLabel#sortFooter { color: $text2; }

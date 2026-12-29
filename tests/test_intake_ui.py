@@ -62,10 +62,23 @@ def test_the_outlook_card_holds_the_switch_the_folders_the_look_back_and_the_lin
     data = json.loads((ctx.data_root / "Config" / "settings.json").read_text(encoding="utf-8"))
     assert (data["email_intake"], data["intake_folders"], data["intake_days"]) == (True, ["Inbox\\Vendors", "Projects\\Alpha"], 7)
     assert "Today: 0 pulled" in view.intake_status.text()
+    assert "Filed by themselves: 0 today" in view.intake_status.text()  # release 5.331
     view.intake_folders.restore.click()
     assert view.intake_folders.lines() == []
     with pytest.raises(SettingsProblem, match="1 to 365 days"):
         update_settings(ctx, {"hotkey": ctx.settings.hotkey, "workdays": ctx.settings.workdays, "intake_days": 0})
+
+
+def test_what_to_pull_is_picked_and_kept(ctx):
+    """Release 5.331 (decision 1624)."""
+    view = SettingsView(ctx, lambda text: None, lambda title, text: True)
+    view.load()
+    assert [view.intake_pulls.itemText(i) for i in range(view.intake_pulls.count())] == ["Every email", "Only conversations already on a task"]
+    assert view.intake_pulls.currentData() == "every"
+    view.intake_pulls.setCurrentIndex(1)
+    assert view.save() == ["intake_pulls"] and ctx.settings.intake_pulls == "known" and view.intake_pulls.currentData() == "known"
+    with pytest.raises(SettingsProblem, match="every email, or only"):
+        update_settings(ctx, {"hotkey": ctx.settings.hotkey, "workdays": ctx.settings.workdays, "intake_pulls": "some"})
 
 
 # ---- the idle measure (decision 1229) ----
@@ -123,6 +136,10 @@ def test_the_app_ticks_the_intake_and_slices_only_once_the_owner_is_idle(qapp, c
                  for i in range(app.browse.tree.topLevelItemCount())}
         assert "From email intake" in lines[("capture", made)]  # decision 1198
         assert not any("From email intake" in (html or "") for key, html in lines.items() if key != ("capture", made))
+        app.intake.due = False
+        ctx.settings.intake_pulls = "known"
+        app.settings_changed(["intake_pulls"])  # release 5.331: a sweep at once
+        assert app.intake.due and app.intake_timer.isActive()
         ctx.settings.email_intake = False
         app.settings_changed(["email_intake"])
         assert not app.intake_timer.isActive() and app.intake.app is None  # off: Outlook let go at once

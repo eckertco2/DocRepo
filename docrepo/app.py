@@ -354,7 +354,7 @@ class CaptureApp(QObject):
             self.browse.task_cards.hide()
         if "reply_category" in keys:  # release 5.251 (decision 1143): the Inbox joined or let go at once
             self.tick_replies()
-        if any(k in ("email_intake", "intake_folders", "intake_days") for k in keys):  # release 5.265: a sweep at once
+        if any(k in ("email_intake", "intake_folders", "intake_days", "intake_pulls") for k in keys):  # release 5.265: a sweep at once
             self.intake.last_sweep = None
             self.tick_intake()
         if "count_usage" in keys:  # release 5.322 (decision 1590): counting starts or stops at once

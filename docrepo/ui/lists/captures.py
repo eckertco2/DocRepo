@@ -25,10 +25,12 @@ class CaptureLists:
 
 
     def _unfiled_view(self) -> None:
-        from docrepo.ui import sort_review
+        from docrepo.ui import filed_itself, sort_review
 
         self._set_head("Unfiled", UNFILED_NOTE)
         sort_review.add_band(self)  # the sort's band, while something of the latest sort waits (release 5.264, decision 1221)
+        if self.view == "unfiled":  # what was filed by itself (release 5.331); the weekly review's step goes without
+            filed_itself.add_line(self)
         self.tree.set_columns(["Capture", "Saved"])
         rows = unfiled_rows(self.model(), self.today())
         for r in rows:  # one line: its source's icon, its title and how many documents; no ID (decision L4)

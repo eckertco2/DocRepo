@@ -83,7 +83,7 @@ from docrepo.ui.timeline_view import TimelineView
 from docrepo.ui.state_menu import MAKE_TASK as STATE_MAKE_TASK
 from docrepo.ui.state_menu import UNDO_MS, can_change, open_below, picked_line, state_menu
 from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, OPENS_ROLE, RowTree
-from docrepo.ui import conversation_page, people_import, suggested_people, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings, usage_page
+from docrepo.ui import conversation_page, filed_itself, people_import, suggested_people, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings, usage_page
 from docrepo.ui import workspace as workspace_ui
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import page_tasks as page_tasks_ui
@@ -404,6 +404,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.middle.addWidget(list_page)
         self.settings_view = SettingsView(self.ctx, self.say, lambda title, text: self.confirm(title, text),
                                           lambda path: self.reveal(path), lambda: self.open_import())
+        self.settings_view.show_filed = lambda: filed_itself.run(self)  # the intake line's count (release 5.331)
         self.middle.addWidget(self.settings_view)
         self.timeline = TimelineView()  # mods log round 1, M0019; round 4, M0067 (releases 5.29 and 5.30)
         self.timeline.open_ids = set(filter(None, (db.get_state(self.ctx.conn, TIMELINE_OPEN_KEY) or "").split(",")))

@@ -225,7 +225,8 @@ class ElidedCheck(QCheckBox):
 
 class FlowLayout(QLayout):
     """Lays its items out left to right, wrapping onto new lines, like words in a paragraph. A widget whose ``flowEnd``
-    property is set sits at its line's right end."""
+    property is set sits at its line's right end, and one whose ``flowFill`` is set has a line of its own, as high as its words
+    take at that width (release 5.331)."""
 
     def __init__(self, parent: QWidget | None = None, spacing: int = 4) -> None:
         super().__init__(parent)
@@ -291,6 +292,12 @@ class FlowLayout(QLayout):
                 current = []
                 x, y, line = left, y + line + self.spacing(), 0
             widget = item.widget()
+            if widget is not None and widget.property("flowFill"):
+                hint = QSize(right + 1 - left, widget.heightForWidth(right + 1 - left) if widget.hasHeightForWidth() else hint.height())
+                if line > 0:
+                    lines.append((y, line, current))
+                    current = []
+                    x, y, line = left, y + line + self.spacing(), 0
             if widget is not None and widget.property("flowEnd"):  # kept at the line's end, as the task page's More is
                 x = max(x, right + 1 - hint.width())
             current.append((item, x, hint))

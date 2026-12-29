@@ -465,7 +465,7 @@ def test_settings_line_report_unfiled_view_and_capture_page(env, monkeypatch, da
     it = make(env, monkeypatch, mailbox(email(1, 1, REPLY), email(2, 2), email(3, 3, refuse_copy=com_error())))
     run(it)
     line = intake.status(conn, it.settings, NOW)
-    assert line.startswith("Today: 2 pulled, 1 filed by their conversation. Waiting unfiled: 1. Looking back: done")
+    assert line.startswith("Today: 2 pulled. Waiting unfiled: 1. Looking back: done")
     assert "Last problem: 2026-12-10 12:00 · copying an email: 0x80004004" in line
     assert intake.status(conn, Settings(), NOW).startswith("Off.")
     report = intake.report(conn, it.settings, NOW, it)
