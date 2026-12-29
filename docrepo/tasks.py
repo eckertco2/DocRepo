@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
 
-from docrepo import agenda, capacity, repeats, ties
+from docrepo import agenda, capacity, current, repeats, ties
 from docrepo.config import Settings
 from docrepo.dates import check_date, stamp, to_date, workday_numbers
 from docrepo.db import RECURRENCES, STATES, check_names, next_id, transaction
@@ -688,6 +688,8 @@ def update_task(conn: sqlite3.Connection, settings: Settings, task_id: str, *, a
         _apply_columns(conn, task_id, columns)
         if "state" in columns and not task.collection:  # a collection's item is left out, not closed (decision 780)
             _today_follows(conn, task, columns["state"], at)
+            if columns["state"] == "Parked":
+                current.put_down(conn, task_id)  # off Now too (release 5.327, decision 1610)
         if any(k in columns for k in ("title", "description", "current_status", "deadline_desc")):
             from docrepo import tagged
 

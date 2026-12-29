@@ -184,18 +184,22 @@ WHEEL_KEYS = (
 )
 
 
-#: The Today side panel (release 5.43), once its hotkey has brought the keyboard to it.
+#: The Today side panel (release 5.43), once a click on a task's row (release 5.327) or its hotkey has given it the keyboard.
 PANEL_KEYS = (
-    ("Up, Down", "Moves between Today's items"),
-    ("Alt+Up, Alt+Down", "Moves the item itself up or down Today's list (release 5.148)"),
+    ("Click", "Selects a task's row, under Now, on Today, in Due in the next 7 days or in Done today, so the keys below act on it; "
+              "nothing opens. Its circle and its links do what they did, and leave the keyboard where it was (release 5.327)"),
+    ("Up, Down", "Selects the row above or below, through Now, Today, Due in the next 7 days and Done today"),
+    ("Alt+Up, Alt+Down", "Moves the item itself up or down Today's list (release 5.148), or up or down Now"),
     ("Enter", "Shows the item's detail"),
-    ("Space", "Done: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today"),
+    ("Space", "Done, for an item on Today: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today"),
     ("Delete", "Removes it from Today"),
     ("W", "Work on it: the task becomes the one you're working on, first under Now, and its work window opens (release 5.199)"),
     ("Shift+W", "Add to Now: the task at the bottom of Now, nothing opened (release 5.219)"),
     ("M", "Discussion or meeting: its notes, summary and transcript; on a task that isn't a meeting, a new discussion under it (release 5.241)"),
     ("G", "Agent action: ask Copilot for an email, a document or an answer on the task (release 5.318)"),
-    ("N", "A quick task, or a note, typed into Today (release 5.189)"),
+    ("N", "Note on the task selected (release 5.327); with none selected, a quick task, or a note, typed into Today (release 5.189)"),
+    ("T, U, A, E, D, O", "As in the browse tool, on the task selected: New task, Update, Agenda, Edit task, Add to Today (on a row of "
+                         "Done today, Back on Today) and Find files (release 5.327)"),
     ("Esc", "Back from the detail, to the task before after a task's link was followed there; then it contracts, unless it's "
             "docked to stay wide, and the keyboard goes back to the window you were in. While you type in the detail's notes, "
             "the first Esc saves them and gives these keys back (release 5.230)"),

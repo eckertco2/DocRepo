@@ -245,7 +245,7 @@ class Workspace(QWidget):
         self.bar.addWidget(line)
         done = QPushButton("Done for today", objectName="subtle")
         done.setIcon(icon("tick"))
-        done.setToolTip("Off Today as done, where it's under Done for today; this window stays open")
+        done.setToolTip("Off Today and off Now as done, where it's under Done for today; this window stays open")
         done.clicked.connect(self.done_for_today)
         self.bar.addWidget(done)
         self.buttons["done"] = done

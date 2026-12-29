@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty states (release 5.196)
-from docrepo import db, edits, key_dates, later, meeting_rows, priorities, urgency, usage_count, waits
+from docrepo import current, db, edits, key_dates, later, meeting_rows, priorities, urgency, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
 from docrepo.ui import current_ui, today_bins, today_meetings
@@ -495,7 +495,7 @@ class TodayList:
                  tell: Callable[[str, Callable[[], None] | None], None] | None = None) -> None:
         """Later to ``day``: off Today, or off Due in the next 7 days, with the task's Reminder set to bring it back then.
         Undo, for ten seconds, puts back the reminder it had and its Today item."""
-        old = self.model().task(task_id).reminder
+        old, on_now = self.model().task(task_id).reminder, current.stored(self.conn)
         args = (self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id)
         with self.work_touches([task_id]):  # release 5.306
             out = self._do(lambda: edits.later(*args, day, self._now(), item_id, self.model()))
@@ -505,7 +505,7 @@ class TodayList:
 
         def undo() -> None:
             with self.work_touches([task_id]):
-                back = self._do(lambda: edits.undo_later(*args, old, self._now(), item_id, self.model()), self.sel)
+                back = self._do(lambda: edits.undo_later(*args, old, self._now(), item_id, self.model(), on_now), self.sel)
             if back and tell is not None:
                 tell(back.message, None)
 
@@ -535,6 +535,7 @@ class TodayList:
                 tell(words, None)
             self.say(words)
             return
+        on_now = current.stored(self.conn)  # for Undo (release 5.327, decision 1610)
         touches = (item.subject,) if item.subject else ()  # a note's reaches no work window (release 5.306)
         with self.work_touches(touches):
             out = self._do(lambda: edits.close_today_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, how, self._now(), self.model()))
@@ -552,7 +553,7 @@ class TodayList:
 
         def undo() -> None:
             with self.work_touches(touches):
-                back = self._do(lambda: edits.reopen_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model()), self.sel)
+                back = self._do(lambda: edits.reopen_agenda_item(self.conn, self.ctx.data_root, self.ctx.fs, item_id, self._now(), self.model(), on_now), self.sel)
             if not back:
                 return
             kept = opened_in.drop_if_untouched(task.id, opened) if opened and task is not None and opened_in is not None else ""

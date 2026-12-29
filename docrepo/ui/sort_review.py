@@ -223,6 +223,7 @@ def changed(browse: BrowseWindow) -> None:
     else:
         browse.dirty = True
         browse.redraw_work()
+        browse.ctx.today_changed()  # the Today side panel: a wait takes its task off Now (release 5.327)
 
 
 def review_of(browse: BrowseWindow) -> SortReview | None:

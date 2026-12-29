@@ -311,8 +311,8 @@ def add_now_view(lists, m: Model, today: date) -> list[str]:
 # ---- the side panel (``TodayPanel.refresh``) ----
 def add_now_panel(panel, m: Model, today: date) -> list[str]:
     """Now in the Today side panel (decisions 828 and 951): a heading in the accent colour ("Now · 3" with more than one),
-    then each task on Now in order as a Now row (``NowRow``, a Today row: its menu, its double-click, its card on hover; not
-    among the keyboard's rows; a file or an email dropped on it goes to its task, release 5.197, decision 873). The first,
+    then each task on Now in order as a Now row (``NowRow``, a Today row: its menu, its double-click, its card on hover; among
+    the keyboard's rows since release 5.327, decision 1612; a file or an email dropped on it goes to its task, release 5.197, decision 873). The first,
     the current task, has nothing drawn over it under the pointer (release 5.199, decision 882) and Log progress and
     Work window under its title, at rest and widened; the others are plain rows with a Today row's links. Widened, each is
     dragged within Now, or out onto the list to take it off Now (release 5.219, decision 952). ``panel.now_rows`` is the
@@ -361,18 +361,21 @@ _NOW_ROW: type | None = None
 
 
 def NowRow(*args, first: bool = True, **kwargs):  # noqa: N802 - it makes the class once, when the panel's module is there, then an instance
-    """A task's row under Now in the side panel: a Today row (``today_panel._Row``) that isn't among the keyboard's rows,
-    and, when the task isn't on Today, has no tick and the tile's own menu. The first (``first``), the current task, has the
+    """A task's row under Now in the side panel: a Today row (``today_panel._Row``) selected and keyed as one since
+    release 5.327 (decision 1612), and, when the task isn't on Today, has no tick and the tile's own menu. The first (``first``), the current task, has the
     ``now`` ground and no links over it under the pointer (release 5.199, decision 882); the others are plain rows with a
     Today row's Later and Work on it (release 5.219, decision 951). Each is dragged as a Today row is, while the panel is
     widened: within Now, or out onto the list (decision 952). Its menu has Move to top and Move to bottom of Now. A row for a
-    task that isn't on Today takes no click (decision 1040): since release 5.228 (the design workspace's
+    task that isn't on Today opens nothing on a click (decision 1040): since release 5.228 (the design workspace's
     ``docs/mods/views-standard-plan.md``, row 7) its menu has **Details**, the panel's detail, as a Due row's has."""
     global _NOW_ROW
     if _NOW_ROW is None:
+        from docrepo.ui import panel_select
         from docrepo.ui import today_panel as tp
 
         class _NowRow(tp._Row):
+            part = panel_select.NOW
+
             def __init__(self, *a, first: bool = True, **k) -> None:
                 self.first = first
                 super().__init__(*a, **k)
@@ -406,8 +409,8 @@ def NowRow(*args, first: bool = True, **kwargs):  # noqa: N802 - it makes the cl
                 from docrepo.ui.today_panel import DETAILS_TIP
 
                 task_id = self.task_id
-                # Details first of its own lines (release 5.228, row 7): no Enter, as a Now row isn't the keyboard's.
-                own = [("Details", lambda: panel.open_detail(None, task_id), DETAILS_TIP),
+                # Details first of its own lines (release 5.228, row 7).
+                own = [("Details\tEnter", lambda: panel.open_detail(None, task_id), DETAILS_TIP),
                        *now_moves(panel.browse, task_id, [r.task_id for r in panel.now_rows])]
                 menu = tile_ui.tile_menu(panel.browse, task_id, panel, own,
                                          state_pick=lambda to, branch: panel.browse.set_state(task_id, to, branch, panel.refresh, panel.tell_state))

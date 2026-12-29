@@ -763,7 +763,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                 after()
             return True
         ids = [task_id, *(open_below(m, task_id) if branch else [])]
-        was = {x: m.task(x).state for x in ids}
+        was, on_now = {x: m.task(x).state for x in ids}, current.stored(self.conn)
         if all(state == to for state in was.values()):
             return False
         out = self._do(lambda: edits.set_states(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, {x: to for x in ids}, self._now(),
@@ -775,7 +775,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         line = picked_line(m, task_id, to, len(ids) - 1) + (" Problems: " + " ".join(out.problems) if out.problems else "")
 
         def undo() -> None:
-            back = self._do(lambda: edits.set_states(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, was, self._now(), self.model()))
+            back = self._do(lambda: edits.set_states(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, was, self._now(), self.model(), on_now))
             if back is None:
                 return
             self.say("Set back. The history keeps both changes.")

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import captures, db, decisions, edits, notes_page, sort_apply, sort_file, tree_files, waits
+from docrepo import captures, current, db, decisions, edits, notes_page, sort_apply, sort_file, tree_files, waits
 from docrepo.config import Settings
 from docrepo.model import Model
 from docrepo.safe_fs import SafeFS
@@ -864,3 +864,15 @@ def test_schema_36_comes_up_to_37_with_each_sort_as_its_files_first_row(tmp_path
         assert [r[1] for r in conn.execute("PRAGMA table_info(sort_batches)")] == ["capture", "batch", "given"]
     finally:
         conn.close()
+
+
+def test_a_wait_the_sort_makes_takes_its_task_off_now_and_undo_puts_it_back(world):
+    """Release 5.327 (docs/mods/email-notes-2026-12-29-plan.md, decision 1610)."""
+    conn, root, fs, settings, folder, made = world
+    [f] = found(world)
+    for task in (RIGGING, REACTOR, INSTALLATION):
+        current.put(conn, task, None)
+    out = sort_apply.make(conn, root, fs, settings, f.sort, choices(conn, f.sort), LATER)
+    assert waits.current(Model(conn), REACTOR) is not None and current.stored(conn) == [RIGGING, INSTALLATION]
+    sort_apply.undo_make(conn, root, fs, settings, f.sort, out.undo, LATER)
+    assert current.stored(conn) == [RIGGING, REACTOR, INSTALLATION]

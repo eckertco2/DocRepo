@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Built | What |
+|---|---|---|
+| 5.327 | 2026-12-29 | Today's rows (the design workspace's `docs/mods/email-notes-2026-12-29-plan.md`, decisions 1610 to 1613). **A click on a task's row in the Today side panel selects it**, under Now, in a band, in Due in the next 7 days or in Done today, and gives the panel the keyboard; nothing opens, and Esc gives the keyboard back. **The letters work there** as in the browse tool: N is a note on the task, with T, U, A, E, D and O beside W, M and G. With no task selected, N is still Add a task. **Putting a task down takes it off Now, whichever way you do it**: a wait (from Log progress, an Update, Ask for an update or the sort), Parked, Done for today, or Later. Undo puts it back at its old place. A wait leaves it on Today when you leave it there, and Remove from Today leaves it on Now. |
+
 ## Train of 2026-12-29
 
 Releases 5.323, 5.324 and 5.325, pushed to GitHub on Tuesday 2026-12-29, together, at the owner's word ("commit, merge to main and push 5.323, 5.324 and 5.325 to GitHub, with Enter sending Copilot's drafts too"), from the owner's notes of 2026-12-28: windows told apart, notes linked to files, and Enter in Log progress sending the draft in front. No schema change (38), no new setting or package; one new term. The hard rules' Outlook words change with 5.325 (decision 1583).
