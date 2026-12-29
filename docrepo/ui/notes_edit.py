@@ -1085,10 +1085,11 @@ class NotesEdit(RichEdit):
 
     @staticmethod
     def _join_list(c: QTextCursor, level: int, numbered: bool) -> None:
-        """Make c's block a list item at ``level``, in the list just above at that level and kind if there is one."""
+        """Make c's block a list item at ``level``, in the list just above at that level and kind if there is one, past
+        what's nested deeper: items, and since release 5.329 tiles, as the capture window reads the same lines."""
         style = QTextListFormat.Style.ListDecimal if numbered else QTextListFormat.Style.ListDisc
         prev = c.block().previous()
-        while prev.isValid() and prev.textList() is not None and prev.textList().format().indent() > level:
+        while prev.isValid() and tile_edit.deeper(prev, level):
             prev = prev.previous()
         lst = prev.textList() if prev.isValid() else None
         if lst is not None and lst.format().indent() == level and (lst.format().style() in NUMBERED) == numbered:

@@ -110,7 +110,7 @@ from docrepo.save import (
 )
 from docrepo.schedule import is_open, length_of, start_of, week_of
 from docrepo.tasks import KeyDateRow, hours_values, stated
-from docrepo.ui import capture_facts, capture_file_links, confirm, notes_look, selection_bar, text_links, text_pictures, tile_edit, tokens
+from docrepo.ui import block_indent, capture_facts, capture_file_links, confirm, notes_look, selection_bar, text_links, text_pictures, tile_edit, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
@@ -517,13 +517,14 @@ class ContentEdit(RichEdit):
 
     def _backtab_out(self, event) -> bool:
         """Shift+Tab where it does nothing in the text (release 5.268, decision 1303): not a list item, which it takes out a
-        level, not a tile, which it nests, and no list open. Qt would type a tab there when Windows sends Shift+Tab with
-        its tab character, so it goes back along the Tab order to the field before."""
+        level, not a tile, which it nests, nor a selection with either in it (release 5.329), and no list open. Qt would type
+        a tab there when Windows sends Shift+Tab with its tab character, so it goes back along the Tab order to the field
+        before."""
         back = event.key() == Qt.Key.Key_Backtab or (event.key() == Qt.Key.Key_Tab and event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         if not back or event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
             return False
         block = self.textCursor().block()
-        if block.textList() is not None or (self.takes_tiles and tile_edit.is_tile(block)):
+        if block_indent.takes(self) or block.textList() is not None or (self.takes_tiles and tile_edit.is_tile(block)):
             return False
         return QWidget.focusNextPrevChild(self, False)
 

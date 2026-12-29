@@ -82,7 +82,7 @@ CAPTURE_TOP_KEYS = (
                                            "Typing narrows it, a day's name or next week too; Up and Down, Ctrl+Up and Ctrl+Down by "
                                            "day; Enter puts the event's agenda on. Esc shuts the list, then searches as usual "
                                            "again, as Backspace in the empty box does"),
-    ("Shift+Tab (in the text)", "Back to the field before it; on a list item, takes the item out a level"),
+    ("Shift+Tab (in the text)", "Back to the field before it; on a list item, or a selection with one in it, takes it out a level"),
 )
 #: Find files' keys (releases 5.34 and 5.35, as the Task view). Since release 5.98 the task's letters aren't there: its
 #: commands are on its task page (the consolidation plan's decision 390), and typing in the list goes to the box. Since
@@ -112,7 +112,7 @@ EDITOR_KEYS = (
     ("Ctrl+Alt+H", "Highlight"),
     ("Ctrl+.", "Bulleted list, or type “- ” or “* ” at a line's start"),
     ("Ctrl+/", "Numbered list, or type “1. ”"),
-    ("Tab, Shift+Tab", "A list item in or out a level; also Alt+Shift+Right and Alt+Shift+Left"),
+    ("Tab, Shift+Tab", "A list item in or out a level, or every one selected, together; also Alt+Shift+Right and Alt+Shift+Left"),
     ("Ctrl+Up, Ctrl+Down", "To the paragraph above or below; with Shift, selects as it goes"),
     ("Alt+Shift+Up, Alt+Shift+Down", "Moves the line up or down, with the list items under it"),
     ("Ctrl+Alt+1, 2", "Makes the line a heading, which folds what's under it: 1 a topic, 2 a subtopic under it; Ctrl+Alt+0 makes it "
@@ -130,7 +130,7 @@ EDITOR_KEYS = (
                "again on a tile to make, words again. In the capture window it's made at Save; on a notes page once the caret "
                "has left it (release 5.245)"),
     ("Enter, Tab, Shift+Tab (on a tile)", "Enter at a tile's end makes the next tile; Enter on an empty tile makes it a plain line. "
-                                          "Tab and Shift+Tab nest it under the tile above, as its subtask, or bring it out"),
+                                          "Tab and Shift+Tab nest it under the tile above, as its subtask, or bring it out; with several selected, together"),
     ("Backspace (on a made tile)", "On its empty name, takes the line off the page; the task stays, with Discard it on the message"),
     ("Ctrl+click (on a made tile)", "Opens its task; a click puts the caret in its name, and renaming it renames the task"),
     ("Ctrl+Tab, Ctrl+Shift+Tab (on a tile)", "From the tile's name to its Who, Due and ⋯ bubbles and back to the name; Ctrl+Shift+Tab "

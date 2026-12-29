@@ -257,17 +257,25 @@ def new_tile_after(edit, block, carry: bool = False):
     return c.block()
 
 
-def deepest_under(block) -> int:
-    """How deep a tile here may go: one deeper than the tile or list item above it, and not at all under a line of words."""
+def deeper(block, level: int) -> bool:
+    """Whether a line is a list item or a tile nested deeper than ``level`` (1 the first): a list carries on past it."""
+    return (is_tile(block) or block.textList() is not None) and list_depth(block) + 1 > level
+
+
+def deepest_under(block, depth: Callable[[object], int] | None = None, passed: Callable[[object], bool] | None = None) -> int:
+    """How deep a tile here may go: one deeper than the tile or list item above it, and not at all under a line of words.
+    ``depth``: how deep a line counts as (``list_depth``), where some are about to move, and ``passed``: the lines
+    above it that don't count, any out of sight unless given (release 5.329: a folded line is still the one above)."""
+    passed = passed or (lambda b: not b.isVisible())
     prev = block.previous()
-    while prev.isValid() and not prev.isVisible():
+    while prev.isValid() and passed(prev):
         prev = prev.previous()
-    return min(DEEPEST, list_depth(prev) + 1) if prev.isValid() and (is_tile(prev) or prev.textList() is not None) else 0
+    return min(DEEPEST, (depth or list_depth)(prev) + 1) if prev.isValid() and (is_tile(prev) or prev.textList() is not None) else 0
 
 
 def key(edit, event) -> bool:
     """A key in a tile (decision 1085): Enter, Tab and Shift+Tab, Backspace at its start, Delete at its end. Says whether
-    it took the key."""
+    it took the key. Tab on a selection of several lines isn't its own: they move together (``block_indent``, release 5.329)."""
     c = edit.textCursor()
     b = c.block()
     if not is_tile(b):
@@ -296,21 +304,11 @@ def key(edit, event) -> bool:
         return True
     if k in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) and not held:
         step = -1 if k == Qt.Key.Key_Backtab or mods & Qt.KeyboardModifier.ShiftModifier else 1
-        doc = edit.document()
-        first, last = doc.findBlock(c.selectionStart()), doc.findBlock(c.selectionEnd())
-        blocks = [first]
-        while blocks[-1] != last and blocks[-1].next().isValid():
-            blocks.append(blocks[-1].next())
-        cc = QTextCursor(doc)
-        cc.beginEditBlock()
-        for x in blocks:
-            if is_tile(x):
-                want = depth_of(x) + step
-                if step > 0:
-                    want = min(want, deepest_under(x))
-                if 0 <= want != depth_of(x):
-                    set_depth(x, want)
-        cc.endEditBlock()
+        want = depth_of(b) + step
+        if step > 0:
+            want = min(want, deepest_under(b))
+        if 0 <= want != depth_of(b):
+            set_depth(b, want)
         edit.viewport().update()
         return True
     if k == Qt.Key.Key_Backspace and not held and not c.hasSelection() and c.positionInBlock() == 0:
