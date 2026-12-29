@@ -342,8 +342,10 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                                    capture=capture or None)
             if choice in dict(FOLLOW_UPS) and people:
                 set_state(conn, LAST_KEY, choice)
-            if (done_today or state == CLOSED) and task_id in current.stored(conn):  # release 5.177, decision 827: it ends here;
-                current.take(conn, task_id)  # since release 5.219 that task alone leaves Now, the next first if it was (950)
+            # The owner has put it down (release 5.327, decision 1610): waiting, parked, back on a later day, done for today
+            # or closed. In progress that stays on Today is still being worked on.
+            if (done_today or leaves or state in (WAITING, PARKED, CLOSED)) and task_id in current.stored(conn):
+                current.put_down(conn, task_id)  # since release 5.219 that task alone leaves Now, the next first if it was (950)
             if done_today or state == CLOSED or leaves:  # under Done today, where Back on Today puts it back (697, 757)
                 now = Model(conn)
                 item = next((a for a in now.today_items() if a.subject == task_id), None)

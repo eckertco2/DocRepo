@@ -54,6 +54,7 @@ from docrepo.ui.browse_cards import BrowseCards
 from docrepo.ui.dialogs import LabelDialog, PersonDialog
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.lists import glossaries as glossary_list
+from docrepo.ui.lists import meetings as meetings_list
 from docrepo.ui.lists import tagged as tagged_list
 from docrepo.ui.rich_edit import RichEdit
 from docrepo.ui.explorer import show_in_explorer
@@ -83,7 +84,7 @@ from docrepo.ui.timeline_view import TimelineView
 from docrepo.ui.state_menu import MAKE_TASK as STATE_MAKE_TASK
 from docrepo.ui.state_menu import UNDO_MS, can_change, open_below, picked_line, state_menu
 from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, OPENS_ROLE, RowTree
-from docrepo.ui import conversation_page, people_import, suggested_people, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings, usage_page
+from docrepo.ui import conversation_page, filed_itself, people_import, suggested_people, task_menus, task_open, tidy_follow_ups, tidy_notes, today_meetings, usage_page
 from docrepo.ui import workspace as workspace_ui
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import page_tasks as page_tasks_ui
@@ -196,6 +197,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                           "processing": [],  # where a meeting stands, only while Meetings is ticked in What (release 5.312)
                           "select": False, "picked": set(), "target": None, "line": None}
         self._act_lines: dict[str, activity.Line] = {}
+        self.meetings_picks: meetings_list.Picks | None = None  # the Meetings view's own (release 5.330)
         #: With No grouping (release 5.273, decision 1344), each row's key and the keys of every line it stands for.
         self._act_rows: dict[str, list[str]] = {}
         #: Select mode (mods log round 1, M0009): tick boxes on the task tree's and the lists' rows, for Edit selected.
@@ -404,6 +406,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.middle.addWidget(list_page)
         self.settings_view = SettingsView(self.ctx, self.say, lambda title, text: self.confirm(title, text),
                                           lambda path: self.reveal(path), lambda: self.open_import())
+        self.settings_view.show_filed = lambda: filed_itself.run(self)  # the intake line's count (release 5.331)
         self.middle.addWidget(self.settings_view)
         self.timeline = TimelineView()  # mods log round 1, M0019; round 4, M0067 (releases 5.29 and 5.30)
         self.timeline.open_ids = set(filter(None, (db.get_state(self.ctx.conn, TIMELINE_OPEN_KEY) or "").split(",")))
@@ -763,7 +766,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                 after()
             return True
         ids = [task_id, *(open_below(m, task_id) if branch else [])]
-        was = {x: m.task(x).state for x in ids}
+        was, on_now = {x: m.task(x).state for x in ids}, current.stored(self.conn)
         if all(state == to for state in was.values()):
             return False
         out = self._do(lambda: edits.set_states(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, {x: to for x in ids}, self._now(),
@@ -775,7 +778,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         line = picked_line(m, task_id, to, len(ids) - 1) + (" Problems: " + " ".join(out.problems) if out.problems else "")
 
         def undo() -> None:
-            back = self._do(lambda: edits.set_states(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, was, self._now(), self.model()))
+            back = self._do(lambda: edits.set_states(self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, was, self._now(), self.model(), on_now))
             if back is None:
                 return
             self.say("Set back. The history keeps both changes.")
@@ -974,7 +977,8 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         builder = {"today": self._today_view, "review": lambda: review_list.view(self), "tasks": self._tasks_view, "unfiled": self._unfiled_view, "agenda": self._agenda_view,
                    "people": self._people_view, "templates": self.templates.render_list,
                    "labels": self._labels_view, "tagged": lambda: tagged_list.view(self), "glossaries": lambda: glossary_list.view(self), "docs": self._docs_view, "search": self._search_view,
-                   "discarded": self._discarded_view, "activity": self._activity_view}.get(self.view)
+                   "discarded": self._discarded_view, "activity": self._activity_view,
+                   "meetings": lambda: meetings_list.view(self)}.get(self.view)
         self.tree.stop_row_moves()  # the Templates view turns it back on
         self.tree.begin()
         self.tree.set_density(*ROW_DENSITY.get(self.view, (tokens.LIST_ROW, False)))
@@ -1308,7 +1312,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         elif v == "agenda":
             target = current_target(m, self.target)
             new = (("person" if is_person(target) else "task"), target) if target else None
-        elif v in ("activity", "priorities"):  # release 5.23: what was open stays open, if it's a page these views show
+        elif v in ("activity", "meetings", "priorities"):  # release 5.23: what was open stays open, if it's a page these views show
             new = self.sel if self.sel and self.sel[0] in (("task",) if v == "priorities" else ("task", "capture", "doc")) else None
         elif v in LIST_IDS:
             ts = self._matching(LIST_IDS[v])

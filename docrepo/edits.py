@@ -959,11 +959,15 @@ def close_agenda_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, ite
 
 
 def reopen_agenda_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_id: int, at: datetime,
-                       model: Model | None = None) -> Outcome:
-    """Undo for Done on Today and Discussed or Removed on an agenda (release 5.91): the item is open again, as it was."""
+                       model: Model | None = None, now: Sequence[str] = ()) -> Outcome:
+    """Undo for Done on Today and Discussed or Removed on an agenda (release 5.91): the item is open again, as it was.
+    ``now`` is what was on Now before (``current.stored``), for its task to go back there (release 5.327, decision 1610)."""
     before = model_now(conn, model)
     a = next((x for x in before.agenda if x.id == item_id), None)
-    agenda.reopen_item(conn, item_id)
+    with transaction(conn):
+        agenda.reopen_item(conn, item_id)
+        if a is not None and a.subject:
+            current.restore(conn, now, [a.subject])
     out = Outcome("Back on Today." if a and a.target == TODAY else "Back on the agenda.")
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [x for x in ((a.subject, a.target) if a else ()) if x], before, today=bool(a and a.target == TODAY)))
     log.info("agenda item %d opened again", item_id)
@@ -1206,11 +1210,15 @@ def add_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, subject:
 
 def close_today_item(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, item_id: int, how: str, at: datetime,
                      model: Model | None = None) -> Outcome:
-    """Mark a Today item Done, or take it off Today. Its task stays as it is. Its words are the Model's from before the
-    change (release 5.163), as closing an item changes no title."""
+    """Mark a Today item Done, or take it off Today. Its task stays as it is, but that Done, done for today, takes it off
+    Now (release 5.327, decision 1610); Removed only tidies the list, and leaves it there. Its words are the Model's from
+    before the change (release 5.163), as closing an item changes no title."""
     before = model_now(conn, model)
-    agenda.close_item(conn, item_id, how=how, closed=stamp(at), closed_by="Today")
-    a = next(x for x in before.agenda if x.id == item_id)
+    a = next((x for x in before.agenda if x.id == item_id), None)
+    with transaction(conn):
+        agenda.close_item(conn, item_id, how=how, closed=stamp(at), closed_by="Today")  # refuses an item that isn't there
+        if how == "Done" and a is not None and a.subject:
+            current.put_down(conn, a.subject)
     what = before.task(a.subject).title if a.subject else "The note"
     out = Outcome(f"{what}: {'done' if how == 'Done' else 'taken off Today'}." + (" Its history says so." if a.subject else ""))
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [a.subject] if a.subject else [], before, today=True))
@@ -1369,9 +1377,11 @@ def later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Setti
         raise EditError("Later needs a day after today.")
     before = model_now(conn, model)
     t = before.task(task_id)
-    if item_id is not None:
-        agenda.close_item(conn, item_id, how="Removed", closed=stamp(at), closed_by=LATER)
-    tasks.update_task(conn, settings, task_id, at=at, via=LATER, reminder=day.isoformat())
+    with transaction(conn):
+        if item_id is not None:
+            agenda.close_item(conn, item_id, how="Removed", closed=stamp(at), closed_by=LATER)
+        tasks.update_task(conn, settings, task_id, at=at, via=LATER, reminder=day.isoformat())
+        current.put_down(conn, task_id)  # off Now until then (release 5.327, decision 1610)
     off = "off Today" if item_id is not None else "off Due in the next 7 days"
     out = Outcome(f"{t.title}: {off} until {long_date(day, at.date())}, when its reminder puts it back on Today.")
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before, today=True))
@@ -1380,12 +1390,15 @@ def later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Setti
 
 
 def undo_later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, reminder: str | None,
-               at: datetime, item_id: int | None = None, model: Model | None = None) -> Outcome:
-    """Later's Undo: the reminder the task had, and its Today item open again."""
+               at: datetime, item_id: int | None = None, model: Model | None = None, now: Sequence[str] = ()) -> Outcome:
+    """Later's Undo: the reminder the task had, its Today item open again, and its place on Now, when it was in ``now``
+    (``current.stored`` before Later; release 5.327, decision 1610)."""
     before = model_now(conn, model)
-    if item_id is not None:
-        agenda.reopen_item(conn, item_id)
-    tasks.update_task(conn, settings, task_id, at=at, via="Undo", reminder=reminder)
+    with transaction(conn):
+        if item_id is not None:
+            agenda.reopen_item(conn, item_id)
+        tasks.update_task(conn, settings, task_id, at=at, via="Undo", reminder=reminder)
+        current.restore(conn, now, [task_id])
     out = Outcome("Back on Today, as it was." if item_id is not None else "Back as it was.")
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before, today=True))
     return out
@@ -1448,19 +1461,22 @@ def set_reviewed(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id:
 
 
 def set_states(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, states: dict[str, str], at: datetime,
-               model: Model | None = None) -> Outcome:
+               model: Model | None = None, now: Sequence[str] = ()) -> Outcome:
     """Set tasks' states from a row's state menu (release 5.76, round 7's item 101, decisions 362 to 364): each change a status
     log line as "Browse tool", as Edit task's are, with no capture, all in one transaction, and the pages written once. A
     whole branch closed at once is one change to take back, and so is its Undo.
 
     Since release 5.163 (the design workspace's ``docs/mods/one-read-plan.md``, decision 746) it reads docs.db once, after
     the change: ``model`` is the browse tool's shared Model, used as the one from before when docs.db is still as it was
-    read (``model_now``), and the Model read after the writes is the outcome's ``model``, for the browse tool to keep."""
+    read (``model_now``), and the Model read after the writes is the outcome's ``model``, for the browse tool to keep.
+
+    ``now``, for its Undo (release 5.327, decision 1610): what was on Now before, for the tasks to go back there."""
     logged = 0
     before = model_now(conn, model)
     with transaction(conn):
         for task_id, state in states.items():
             logged += len(tasks.update_task(conn, settings, task_id, at=at, via=BROWSE, state=state))
+        current.restore(conn, now, states)
     out = Outcome(f"{logged} change{'s' if logged != 1 else ''} in the history." if logged else "Nothing changed.")
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, list(states), before))
     log.info("States set from a row: %d task(s), %d change(s)", len(states), logged)

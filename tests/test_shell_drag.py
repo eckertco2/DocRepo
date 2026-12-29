@@ -106,6 +106,26 @@ def test_a_folder_and_two_files_of_one_folder(study, tmp_path):
 
 
 @windows
+def test_a_folder_that_changes_between_two_looks_is_still_one(study, tmp_path, monkeypatch):
+    """The shell's name for a folder holds the time it last changed: seen on this test's neighbour, now and then."""
+    other = tmp_path / "Photos"
+    other.mkdir()
+    real = shell_drag.parse
+
+    def later(path):
+        item = real(path)
+        if path == str(other):  # the folder both are in, changed since the first look
+            home = bytearray(item[-2])
+            home[6] ^= 2  # the low byte of its time
+            item = [*item[:-2], bytes(home), item[-1]]
+        return item
+
+    monkeypatch.setattr(shell_drag, "parse", later)
+    both = read(shell_drag.data_object([str(study), str(other)]), CF_HDROP)[20:].decode("utf-16-le")
+    assert study.name in both and "Photos" in both
+
+
+@windows
 def test_docrepos_mark_is_on_it_and_reads_back(study):
     import win32clipboard
 

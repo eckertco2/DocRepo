@@ -612,3 +612,65 @@ def test_what_a_pick_brings(conn):
     assert brings["Vendor call: seal supplier"] == meetings.PickTarget()  # a discarded task's link counts as none
     assert brings["Lunch"] == meetings.PickTarget()  # unlinked
     assert meetings.links(conn) == known  # nothing written
+
+
+# ---- another date (release 5.328, decisions 1614 and 1615) ----
+@pytest.mark.parametrize("typed, coming, nearest", [
+    ("14 jan", date(2027, 1, 14), date(2027, 1, 14)),
+    ("Jan 14", date(2027, 1, 14), date(2027, 1, 14)),
+    ("thu 14 jan", date(2027, 1, 14), date(2027, 1, 14)),
+    ("14th January, 2027", date(2027, 1, 14), date(2027, 1, 14)),
+    ("2027-01-14", date(2027, 1, 14), date(2027, 1, 14)),
+    ("2 oct", date(2027, 10, 2), date(2026, 10, 2)),  # past: next year's for an agenda, last week's for a name
+    ("8 oct", date(2026, 10, 8), date(2026, 10, 8)),
+    ("2026-10-02", None, date(2026, 10, 2)),
+    ("29 feb", date(2028, 2, 29), date(2028, 2, 29)),
+    ("31 feb", None, None),
+    ("14", None, None), ("jan", None, None), ("14 ja", None, None), ("14 jab", None, None), ("14 jan review", None, None),
+    ("mon", None, None), ("2026-13-01", None, None), ("", None, None),
+])
+def test_a_date_typed_whole(typed, coming, nearest):
+    today = NOW.date()
+    assert meetings.typed_day(typed, today) == coming
+    assert meetings.typed_day(typed, today, past=True) == nearest
+
+
+def test_a_picked_days_rows_are_that_days_past_ones_too(conn):
+    m, day = Model(conn), date(2026, 10, 2)
+    found = [Appointment("Contractors on site", datetime(2026, 9, 30), datetime(2026, 10, 3), all_day=True),
+             Appointment("Crane lift debrief", datetime(2026, 10, 2, 15), datetime(2026, 10, 2, 16)),
+             Appointment("Night call", datetime(2026, 10, 1, 23), datetime(2026, 10, 2, 0)),  # over by the day's midnight
+             Appointment("Next day", datetime(2026, 10, 3, 9), datetime(2026, 10, 3, 10))]
+    rows = meetings.week_rows(found, m, {}, NOW, 1, day)
+    assert [(r.day, r.head or r.appointment.subject) for r in rows] == [(day, "Fri 2 Oct"), (day, "Contractors on site"), (day, "Crane lift debrief")]
+    assert meetings.event_rows(found, m, {}, NOW, 1, day) == []  # an agenda takes nothing that's ended
+    far = date(2027, 1, 14)
+    event = Appointment("Seal vendor visit", datetime(2027, 1, 14, 9), datetime(2027, 1, 14, 10))
+    assert [r.head for r in meetings.event_rows([event], m, {}, NOW, 1, far)] == ["Thu 14 Jan 2027", ""]
+
+
+def test_the_last_few_days_picked_are_kept_and_a_failed_read_keeps_its_list(monkeypatch):
+    reads: list[date] = []
+    days = meetings.DayCalendars(read=lambda d: reads.append(d) or [APPTS[0]])
+    assert meetings.DayCalendars().read is meetings.read_day
+    monkeypatch.setattr(outlook, "day_appointments", lambda d: reads.append(d) or [])
+    assert meetings.read_day(date(2027, 1, 14)) == [] and reads.pop() == date(2027, 1, 14)
+    first = date(2027, 1, 1)
+    for n in range(6):
+        days.get(first + timedelta(days=n), NOW)
+    assert len(days.kept) == meetings.DAYS_KEPT == 5 and first not in days.kept
+    last = first + timedelta(days=5)
+    assert days.get(last, NOW + timedelta(minutes=4)).appointments and len(reads) == 6  # kept
+    days.get(first, NOW)
+    assert len(reads) == 7  # let go, so read again
+
+    def busy(d):
+        raise outlook.CalendarProblem("busy", "busy", "reading", "0x8001010A")
+
+    days.kept[last].read = busy
+    days.forget()
+    cal = days.get(last, NOW + timedelta(minutes=4))
+    assert cal.appointments == (APPTS[0],)
+    assert cal.line(1) == "Outlook is busy (a dialog may be open in it) now; this is the list read at 10:40"
+    empty = meetings.DayCalendars(read=lambda d: []).get(date(2027, 1, 14), NOW)
+    assert empty.line(0) == "No meetings in Outlook on Thu 14 Jan 2027"

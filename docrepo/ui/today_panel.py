@@ -50,6 +50,12 @@ the page's, and the notes to type in. A task's link in it shows that task there 
 menu and its right-click the tile's menu. A click in its notes takes the keyboard, and while the page has it the panel's
 keys are off but Esc, which saves the notes and gives the keyboard back to them. It's built when a task's detail first
 opens, never at rest. A note's detail is its words, as before.
+
+Release 5.327 (``docs/mods/email-notes-2026-12-29-plan.md``, decisions 1612 and 1613; ``ui/panel_select.py``): a click on a
+task's row, under Now, in a band, in Due in the next 7 days or in Done today, selects it and gives the panel the keyboard;
+nothing opens. The keys act on the row selected, a work window's letters among them (N is its Note; with no task selected
+it's still Add a task), and Esc gives the keyboard back. A click on a row's circle or links, on a note or on anything else
+still leaves the keyboard where it is.
 """
 from __future__ import annotations
 
@@ -64,7 +70,7 @@ from ctypes import wintypes
 from datetime import date
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QByteArray, QEasingCurve, QMimeData, QPoint, QRect, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QByteArray, QEasingCurve, QMimeData, QPoint, QRect, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QCursor, QDrag, QFontMetrics, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -98,7 +104,7 @@ from docrepo.ui.context import AppContext
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.page_view import PageView
-from docrepo.ui import current_ui, task_preview, today_bins, today_meetings
+from docrepo.ui import current_ui, panel_select, task_preview, today_bins, today_meetings
 from docrepo.ui.panel_detail import PanelDetail
 from docrepo.ui.task_preview import windows_hover_ms  # Windows' hover time, in the card's module since release 5.218
 from docrepo.ui.tree_view import PRIORITY_EDGES
@@ -126,6 +132,7 @@ HOVER_TICK_MS = 40
 FULL_SCREEN_CHECK_MS = 1500
 MAX_HEIGHT_SHARE = 0.9
 WM_MOUSEACTIVATE, MA_ACTIVATE, MA_NOACTIVATE = 0x0021, 1, 3
+WM_LBUTTONDOWN = 0x0201  # the click a WM_MOUSEACTIVATE is about, in its lParam's high word
 GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000
 WDA_NONE, WDA_EXCLUDEFROMCAPTURE = 0, 0x11
 #: PowerPoint's slide show window, which isn't in front while Presenter View has the keyboard on another monitor.
@@ -236,6 +243,13 @@ class _EdgeFrame(QFrame):
     panel: TodayPanel | None = None
     preview_task: str | None = None
     preview_note = ""
+    #: The part of the panel it's selected in (``panel_select``, release 5.327, decision 1612), or "": a row that isn't selected.
+    part = ""
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name: a click on a task's row selects it (decision 1612)
+        if event.button() == Qt.MouseButton.LeftButton and self.part and self.task_id and self.panel is not None:
+            self.panel.select(self)
+        super().mousePressEvent(event)
 
     def enterEvent(self, event) -> None:  # noqa: N802 - Qt's name: the preview's hover time starts (decision 886)
         super().enterEvent(event)
@@ -256,6 +270,12 @@ class _EdgeFrame(QFrame):
         if self.edge:
             p = QPainter(self)
             p.fillRect(0, 2, 3, self.height() - 4, QColor(self.edge))
+            p.end()
+        if self.property("current"):  # selected: a line round it, the accent's while the panel's keys act on it (decision 1612)
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(tokens.colour("accent" if self.window().isActiveWindow() else "stroke_strong")), 1))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), tokens.RADIUS_S, tokens.RADIUS_S)
             p.end()
 
 
@@ -401,11 +421,14 @@ class _Row(_EdgeFrame):
     Remove) are drawn over its right-hand end while the pointer is on it, or it's the current row, outside the layout, so
     nothing moves; a note has none (decision 881). A note's click opens the panel's detail, where its Edit and Make it a
     task are; since release 5.235 (the design workspace's ``docs/mods/fixes-2026-12-03-plan.md``, decision 1040) a task's
-    click does nothing, in a band or under Now, and its detail is Enter's and the right-click menu's **Details**. A task's
+    click opens nothing, in a band or under Now, and its detail is Enter's and the right-click menu's **Details**; since
+    release 5.327 (decision 1612) that click selects the row, for the keys. A task's
     double-click opens its work window (release 5.165, decision 756), with no detail behind it, and its right-click is the
     tile's menu (573), with Done, Later…, Remove and Details. Since release 5.200 (decision 887) a task's row has no tooltip
     of its own: resting on it, widened, shows its preview, the project in it, and ``note`` (the row's own words, "On Today
     since Mon"; ``sub`` when it's not given) under it."""
+
+    part = panel_select.TODAY
 
     def __init__(self, panel: TodayPanel, item_id: int, task_id: str | None, title: str, sub: str, due: DueCell | None,
                  state: str = "", edge: str = "", tile: task_tile.Tile | None = None, note: str | None = None) -> None:
@@ -539,7 +562,7 @@ class _Row(_EdgeFrame):
                 return
         super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - a note's click opens its detail; a task's does nothing (decision 1040)
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - a note's click opens its detail; a task's was its press, which selects it (decision 1612)
         self._press = None
         if (self.task_id is None and event.button() == Qt.MouseButton.LeftButton
                 and self.rect().contains(event.position().toPoint())):
@@ -557,7 +580,9 @@ class _DueRow(_EdgeFrame):
     task's Today row; its right-click menu's **Details** opens the panel's detail, with Add to Today in place of Done and
     Remove. A double-click opens it as Settings' Open a task in says (its work window, to start); a right-click is the tile's
     menu, with Add to Today, Later… and Details on top. Its Add and Later links stay, and it stays a drop target (decision
-    407)."""
+    407). Since release 5.327 (decision 1612) a click selects it, for the keys."""
+
+    part = panel_select.DUE
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
         event.accept()
@@ -575,7 +600,10 @@ class _DoneRow(_EdgeFrame):
     workspace's ``docs/mods/views-standard-plan.md``, row 8) a task's row is reached as a Today row is: a click does nothing
     (decision 1040); a double-click opens it as Settings' Open a task in says (its work window, to start); a right-click is
     the tile's menu, with Back on Today and Details as its own lines, under the two that open it; its card shows while the
-    panel is widened. A note's row has a menu of Back on Today alone. It takes no drop (``drop_targets``): it's done."""
+    panel is widened. A note's row has a menu of Back on Today alone. It takes no drop (``drop_targets``): it's done.
+    Since release 5.327 (decision 1612) a click on a task's selects it, for the keys."""
+
+    part = panel_select.DONE
 
     #: The Today item it was, for Back on Today.
     item_id: int | None = None
@@ -726,10 +754,13 @@ class TodayPanel(QWidget):
         self.place_ = self._read_place()
         self.dock = today_dock.Dock(self)  # docked at its edge when the owner ticks it (release 5.178)
         self.rows: list[_Row] = []
-        self.cursor = -1  # the row the keyboard is on
+        self.picked: panel_select.Picked | None = None  # the row selected, which the keys act on (release 5.327)
+        self.now_rows: list[_Row] = []
+        self.extras: list[QWidget] = []
         self._detail: tuple[str, int | None, str | None] | None = None  # ("task" or "note", the Today item, the task)
         self._note_kind = "task"
         self._came_from = 0
+        self._held_by_hotkey = False  # its hotkey gave it the keyboard, which holds it wide (release 5.327)
         self._drag_from: QPoint | None = None
         self._hidden_for_full_screen = False
         self._menu_open = False
@@ -899,7 +930,7 @@ class TodayPanel(QWidget):
         self.add_button = QPushButton("Add a task", objectName="tpAdd")
         self.add_button.setIcon(icon("add", tokens.colour("text3")))
         self.add_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.add_button.setToolTip("A quick task, or a note on Today (N)")
+        self.add_button.setToolTip("A quick task, or a note on Today (N, with no task selected)")
         self.add_button.clicked.connect(self.open_box)
         bl.addWidget(self.add_button, 1)
         self.box = QLineEdit()
@@ -958,6 +989,9 @@ class TodayPanel(QWidget):
         self._day_timer.start()
 
     def close_panel(self) -> None:
+        # Only a panel that has the keyboard gives it back (release 5.327): closed by its ✕ or a wheel while the owner works
+        # in another window, nothing is brought in front of that one.
+        came_from = self._came_from if self.isActiveWindow() or selection.foreground() == int(self.winId()) else 0
         self.user_open = False
         self._hidden_for_full_screen = False
         self.ctx.keep_state(OPEN_KEY, "0")
@@ -970,6 +1004,7 @@ class TodayPanel(QWidget):
         self.preview.hide()
         self.hide()
         self.dock.undock()  # the strip given back (release 5.178, decision 835); the tick stays for next time
+        self._came_from = came_from  # hiding it took the keyboard from it, which forgot it
         self._give_back()
 
     def _set_no_activate(self, on: bool) -> None:
@@ -983,15 +1018,22 @@ class TodayPanel(QWidget):
 
     def take_keyboard(self) -> None:
         """The hotkey while it's open: widened, with the keyboard here, until Esc gives it back."""
-        self._came_from = selection.foreground()
+        self._remember_window()
+        self._held_by_hotkey = True
         self._set_no_activate(False)
         self.hover.open_wide()
         self._update_state()
         self.raise_()
         self.activateWindow()
         self.setFocus()
-        if self.rows and self.cursor < 0:
-            self._move_cursor(0)
+        if self.picked_row() is None:
+            self._step(1)
+
+    def _remember_window(self) -> None:
+        """The window the keyboard is taken from, for Esc to give it back to: never the panel itself, when it has it already."""
+        window = selection.foreground()
+        if window != int(self.winId()):
+            self._came_from = window
 
     def _give_back(self) -> None:
         if self._came_from:
@@ -1023,7 +1065,6 @@ class TodayPanel(QWidget):
                 self.stack.setCurrentIndex(0)
         m, today = self._model(), self._today()
         self._built_for = today
-        was = self.rows[self.cursor].item_id if 0 <= self.cursor < len(self.rows) else None
         self.preview.hide()  # its row is drawn again (release 5.200, decision 886)
         self._previewed = None
         self._mark_drop(None)
@@ -1041,7 +1082,7 @@ class TodayPanel(QWidget):
             if hide:
                 lw.show()
                 lw.setUpdatesEnabled(True)
-        self.cursor = next((i for i, r in enumerate(self.rows) if r.item_id == was), -1)
+        self.picked = panel_select.after_redraw(self, self.picked)
         self._mark_cursor()
         self._apply_wide()
         if self._detail:
@@ -1330,13 +1371,11 @@ class TodayPanel(QWidget):
                                    ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today"), *moves):
                 menu.addAction(label, do).setToolTip(tip)
         else:
-            # Details (release 5.235, decision 1040): the panel's detail, which a click no longer opens; Enter on the
-            # keyboard's row does the same, so it says so, but not on Now's rows, which aren't among the keyboard's.
-            details = "Details" if getattr(row, "on_now", False) else "Details\tEnter"
+            # Details (release 5.235, decision 1040): the panel's detail, as Enter on the row selected.
             own = [("Done for today\tSpace", lambda: self.done(item_id), DONE_TIP),  # release 5.199, decision 884
                    ("Later…", lambda: self.later(task_id, item_id), "Off Today until a later day, when its reminder puts it back"),
                    ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today; the task stays as it is"),
-                   (details, lambda: self.open_detail(item_id), DETAILS_TIP), *moves]
+                   ("Details\tEnter", lambda: self.open_detail(item_id), DETAILS_TIP), *moves]
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                      state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
         if menu is None:
@@ -1352,14 +1391,13 @@ class TodayPanel(QWidget):
 
     def done_menu(self, row: _DoneRow, at: QPoint) -> None:
         """A Done today row's right-click (release 5.228, row 8): the tile's menu for its task, with Back on Today and
-        Details as its own lines, under the two that open it (no Enter: it isn't the keyboard's row); a note's row, Back on
-        Today alone. The panel stays open while it is."""
+        Details as its own lines, under the two that open it; a note's row, Back on Today alone. The panel stays open while it is."""
         item_id, task_id = row.item_id, row.task_id
         if item_id is None:
             return
-        own = [("Back on Today", lambda: self.put_back(item_id), "Put it back on Today, as it was")]
+        own = [("Back on Today\tD" if task_id else "Back on Today", lambda: self.put_back(item_id), "Put it back on Today, as it was")]
         if task_id:
-            own.append(("Details", lambda: self.open_detail(None, task_id), DETAILS_TIP))
+            own.append(("Details\tEnter", lambda: self.open_detail(None, task_id), DETAILS_TIP))
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                      state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
         else:
@@ -1387,9 +1425,9 @@ class TodayPanel(QWidget):
         if not task_id:
             return
         on_today = any(a.subject == task_id for a in self._model().today_items())
-        own = [] if on_today else [("Add to Today", lambda: self.browse.add_to_today(task_id), "Put it on Today")]
+        own = [] if on_today else [("Add to Today\tD", lambda: self.browse.add_to_today(task_id), "Put it on Today")]
         own.append(("Later…", lambda: self.later(task_id, None), "Off this list until a later day, when its reminder puts it on Today"))
-        own.append(("Details", lambda: self.open_detail(None, task_id), DETAILS_TIP))  # no Enter: a Due row isn't the keyboard's
+        own.append(("Details\tEnter", lambda: self.open_detail(None, task_id), DETAILS_TIP))
         menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                  state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
         if menu is None:
@@ -1480,8 +1518,7 @@ class TodayPanel(QWidget):
         with self._drawn_once():
             self.browse.move_today(item_id, to=to, beside=beside, follow=False)
         self.refresh()
-        if 0 <= self.cursor < len(self.rows):
-            self.scroll.ensureWidgetVisible(self.rows[self.cursor])
+        self.show_picked()
 
     def _move_lines(self, row: _Row) -> list[tuple[str, Callable[[], None], str]]:
         """Move to top and Move to bottom for a row's menu (decision 646), each only where it would move it: within its band
@@ -1794,9 +1831,7 @@ class TodayPanel(QWidget):
         self.refresh()
         at = next((i for i, r in enumerate(self.rows) if r.item_id == item_id), -1)
         if at >= 0:
-            self.cursor = at
-            self._mark_cursor()
-            self.scroll.ensureWidgetVisible(self.rows[at])
+            self._move_cursor(at)
 
     @contextmanager
     def _drawn_once(self) -> Iterator[None]:
@@ -1872,7 +1907,7 @@ class TodayPanel(QWidget):
     def open_box(self) -> None:
         """"Add a task" pressed, or N: the box, with the keyboard, as its hotkey's press gives it (release 5.189)."""
         self._show_add(False)
-        self._came_from = selection.foreground()
+        self._remember_window()
         self._set_no_activate(False)
         self.activateWindow()
         self.box.setFocus()
@@ -2111,9 +2146,11 @@ class TodayPanel(QWidget):
 
     # ================= hovering =================
     def _holding(self) -> bool:
-        """What keeps it wide after the pointer leaves: the box has the cursor, a menu is open, or a detail is showing."""
+        """What keeps it wide after the pointer leaves: the box has the cursor, a menu is open, a detail is showing, or its
+        hotkey gave it the keyboard. A click on a row gives it the keyboard too (release 5.327), and doesn't: it narrows as
+        it did when a click left the keyboard alone."""
         grip = getattr(self, "grip", None)
-        return (self.box.hasFocus() or self._menu_open or self._detail is not None or self.isActiveWindow() or self._dragging
+        return (self.box.hasFocus() or self._menu_open or self._detail is not None or (self._held_by_hotkey and self.isActiveWindow()) or self._dragging
                 or self._row_dragging() or (grip is not None and grip.dragging() and self.hover.wide))
 
     def _hover_ms(self) -> int | None:
@@ -2157,6 +2194,7 @@ class TodayPanel(QWidget):
             w.setVisible(wide)
         self.box_row.setVisible(wide and self._detail is None)
         self.close_button.setVisible(wide)
+        self._mark_cursor()  # a row in Due or Done is selected only while it shows (release 5.327)
 
     def pin_wide(self, on: bool) -> None:
         """Docked with Stay wide while docked (release 5.241, decision 1072): wide and kept so, or let go, narrow at once.
@@ -2603,18 +2641,61 @@ class TodayPanel(QWidget):
         self.place_window()
 
     # ================= the keyboard =================
+    @property
+    def cursor(self) -> int:
+        """The selected row's place among Today's own rows (``rows``), or -1: none of them is selected."""
+        row = self.picked_row()
+        return next((i for i, r in enumerate(self.rows) if r is row), -1)
+
+    @cursor.setter
+    def cursor(self, at: int) -> None:
+        self.picked = panel_select.picked_of(self.rows[at]) if 0 <= at < len(self.rows) else None
+
     def _move_cursor(self, row: int) -> None:
+        """One of Today's own rows (``rows``) selected, by its place."""
         if self.rows:
             self.cursor = max(0, min(len(self.rows) - 1, row))
             self._mark_cursor()
-            self.scroll.ensureWidgetVisible(self.rows[self.cursor])
+            self.show_picked()
+
+    def picked_row(self) -> _EdgeFrame | None:
+        """The row selected, which the keys act on (release 5.327, decision 1612)."""
+        return panel_select.row_of(self, self.picked)
+
+    def select(self, row: _EdgeFrame) -> None:
+        """A click on a task's row (decision 1612): selected, with the keyboard on the panel's keys. Nothing is drawn again
+        or scrolled, so the same press can still begin a drag or a double-click."""
+        self.picked = panel_select.picked_of(row)
+        self._mark_cursor()
+        self.setFocus()
+
+    def _step(self, by: int) -> None:
+        """Up or Down: the next row selected, the first with none."""
+        rows = panel_select.rows(self)
+        if rows:
+            row = self.picked_row()
+            at = next((i for i, r in enumerate(rows) if r is row), -1)
+            self.picked = panel_select.picked_of(rows[max(0, min(len(rows) - 1, at + by))])
+            self._mark_cursor()
+            self.show_picked()
+
+    def show_picked(self) -> None:
+        """The list scrolled to the row selected."""
+        row = self.picked_row()
+        if row is not None:
+            self.scroll.ensureWidgetVisible(row)
 
     def _mark_cursor(self) -> None:
-        for i, r in enumerate(self.rows):
-            r.setProperty("current", i == self.cursor)
-            r.style().unpolish(r)
-            r.style().polish(r)
-            r.set_wide(self.hover.wide)  # the current row's links show while it's widened (decision 772)
+        picked = self.picked_row()
+        for r in (*self.now_rows, *self.rows, *(w for w in self.extras if getattr(w, "part", ""))):
+            on = r is picked
+            if bool(r.property("current")) != on:
+                r.setProperty("current", on)
+                r.style().unpolish(r)
+                r.style().polish(r)
+                r.update()
+            if isinstance(r, _Row):
+                r.set_wide(self.hover.wide)  # the current row's links show while it's widened (decision 772)
 
     def discuss(self, task_id: str | None) -> None:
         """M on the keyboard's row (release 5.241, decision 1069): the tile menu's Discussion or meeting… on its task, its
@@ -2630,7 +2711,7 @@ class TodayPanel(QWidget):
 
             agent_action.for_task(self.browse, task_id, parent=self)
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Enter the detail, Space Done, Delete Remove, W Work on it, M a discussion, Esc back
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Up and Down move, Esc goes back; the rest act on the row selected (``panel_select.act``)
         key = event.key()
         if self.page_has_keyboard():
             # Typing on the detail's page is its own (release 5.230, decision 1015): a key its notes didn't take never acts
@@ -2641,7 +2722,7 @@ class TodayPanel(QWidget):
                 self.setFocus()
             event.accept()
             return
-        current = self.rows[self.cursor] if 0 <= self.cursor < len(self.rows) else None
+        mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         if key == Qt.Key.Key_Escape:
             if self._detail:
                 self.back()
@@ -2650,44 +2731,55 @@ class TodayPanel(QWidget):
                 self.hover.contract()
                 self._update_state()
                 self._give_back()
-        elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down) and event.modifiers() == Qt.KeyboardModifier.AltModifier:
-            if current is not None:  # the item itself, one place (release 5.148, decision 646)
-                self.move_item(current.item_id, to="up" if key == Qt.Key.Key_Up else "down")
-        elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-            self._move_cursor(self.cursor + (1 if key == Qt.Key.Key_Down else -1))
-        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and current is not None:
-            self.open_detail(current.item_id)
-        elif key == Qt.Key.Key_Space and current is not None:
-            self.done(current.item_id)
-        elif key == Qt.Key.Key_Delete and current is not None:
-            self.remove(current.item_id)
-        elif key == Qt.Key.Key_W and not event.modifiers() and current is not None and current.task_id:
-            self.work_on(current.task_id)  # Work on it, as the row's link (release 5.199, decision 884)
-        elif key == Qt.Key.Key_W and event.modifiers() == Qt.KeyboardModifier.ShiftModifier and current is not None:
-            self.add_to_now(current.task_id)  # Add to Now, at its bottom (release 5.219, decision 949)
-        elif key == Qt.Key.Key_M and not event.modifiers() and current is not None and current.task_id:
-            self.discuss(current.task_id)  # Discussion or meeting (release 5.241, decision 1069)
-        elif key == Qt.Key.Key_G and not event.modifiers() and current is not None and current.task_id:
-            self.agent_action(current.task_id)  # Agent action… (release 5.318, decision 1550)
-        elif key == Qt.Key.Key_N and not event.modifiers() and self.add_button.isVisible():
-            self.open_box()  # "Add a task" from the keyboard (release 5.189)
+        elif self.focusWidget() is self.box and self.box.isVisibleTo(self):
+            pass  # the Add a task box's keys are its own: one it didn't use never acts on the row selected (release 5.327)
+        elif self._detail is not None and key in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            pass  # the list is behind the detail
+        elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down) and mods != Qt.KeyboardModifier.AltModifier:
+            self._step(1 if key == Qt.Key.Key_Down else -1)
+        elif self._act(key, mods):
+            pass
+        elif key == Qt.Key.Key_N and not mods and self.add_button.isVisible():
+            self.open_box()  # "Add a task" from the keyboard, with no task selected (release 5.189; 5.327, decision 1613)
         elif key == Qt.Key.Key_F5:  # the calendar read again (release 5.127, decision 493)
             today_meetings.read_again(self.ctx)
             self.refresh()
         else:
             super().keyPressEvent(event)
 
+    def _act(self, key: int, mods: Qt.KeyboardModifier) -> bool:
+        """A key on the row selected, or, while a detail is open, on what it shows: a link followed there, or Details on
+        another row, can make that another task than the row's. False when it isn't one of its keys."""
+        row = self.picked_row()
+        if self._detail is not None:
+            _kind, item_id, task = self._detail
+            if key in (Qt.Key.Key_Space, Qt.Key.Key_Delete) and not mods:
+                (self.done if key == Qt.Key.Key_Space else self.remove)(item_id)
+                return True
+            if key == Qt.Key.Key_D and not mods and item_id is None and not panel_select.gone(self, task):
+                self._add_detail()  # Add to Today, as its button: the detail is its Today row's then
+                return True
+            return bool(task) and panel_select.letter(self, task, key, mods)
+        return row is not None and panel_select.act(self, row, key, mods)
+
     def changeEvent(self, event) -> None:  # noqa: N802 - losing the keyboard lets it contract again
         super().changeEvent(event)
+        if event.type() == event.Type.ActivationChange and (row := self.picked_row()) is not None:
+            row.update()  # its line says whether the keys act on it (release 5.327)
         if event.type() == event.Type.ActivationChange and not self.isActiveWindow():
             self._set_no_activate(True)
+            if not (self._menu_open or QApplication.activePopupWidget() or QApplication.activeModalWidget()):
+                # The owner is in another window now, which nothing here may cover (release 5.327): Esc after one of the
+                # panel's own menus or dialogs still gives the keyboard back to where it came from.
+                self._came_from, self._held_by_hotkey = 0, False
             if not self.underMouse():
                 self.hover.pointer_out(self.clock())
             self._hover_timer.start()
 
     # ================= Windows =================
     def nativeEvent(self, event_type, message):  # noqa: N802 - Qt's name
-        """A click on anything but the box leaves the keyboard where it is. A click in the box takes it, and Esc gives it back."""
+        """A click in the box, or since release 5.327 (decision 1612) a left click on a task's row, takes the keyboard, and Esc
+        gives it back. A click on anything else leaves it where it is."""
         if os.name == "nt":
             try:
                 msg = wintypes.MSG.from_address(int(message))
@@ -2698,9 +2790,12 @@ class TodayPanel(QWidget):
                 self.place_window(animate=False)
                 return True, 0
             if msg.message == WM_MOUSEACTIVATE:
-                if not self._takes_keyboard(self.childAt(self.mapFromGlobal(QCursor.pos()))):
+                at = QCursor.pos()
+                child = self.childAt(self.mapFromGlobal(at))
+                left = ((msg.lParam or 0) >> 16) & 0xFFFF == WM_LBUTTONDOWN
+                if not (self._takes_keyboard(child) or (left and panel_select.takes_click(self, child, at))):
                     return True, MA_NOACTIVATE
-                self._came_from = selection.foreground()
+                self._remember_window()
                 self._set_no_activate(False)
                 return True, MA_ACTIVATE
         return False, 0

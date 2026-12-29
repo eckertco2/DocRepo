@@ -350,3 +350,14 @@ def test_making_window_2_is_timed(host):
     host.open(task=RIGGING, mode="note")
     (took,) = host.made_ms
     assert 0 < took < 5000
+
+
+def test_a_meeting_going_under_tasks_to_make_isnt_its_chains_tasks_meeting(host):
+    """Release 5.328: the window whose meeting goes under a chain ending on a task isn't brought forward for that task's."""
+    w = typed(host.open(task=INSTALLATION, meeting=True), "On the chain")
+    w.task_box.set_chain([{"make": "order seals"}, {"task": INSTALLATION}], task_there=True)
+    assert w.task == INSTALLATION and w.task_box.makes == ["order seals"] and w.meeting_on
+    got = host.open(task=INSTALLATION, meeting=True)
+    assert got is not w and got.meeting_task() == INSTALLATION
+    typed(got, "Its own")
+    assert host.open(task=INSTALLATION, meeting=True) is got  # its own is, as before

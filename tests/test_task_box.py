@@ -258,17 +258,127 @@ def test_an_update_takes_only_a_task_thats_there(window):
     assert window.task == INSTALLATION and window.types == {"update"}
 
 
-def test_choosing_update_or_meeting_notes_takes_the_chain_off(window):
+def test_choosing_update_takes_the_chain_off(window):
     box_type(window, "order seals")
     enter(window)
     window.set_task(INSTALLATION)
     window.choose_type("update")
     assert window.task_box.makes == []
-    window.reset_draft()
+
+
+# ---- a chain with meeting notes (release 5.328, decision 1616) ----
+def test_meeting_notes_keep_the_chain_say_what_save_makes_and_make_it(window, ctx):
+    from docrepo.model import Model
+
+    window.content.setPlainText("Kit P-204A is two weeks out.")
+    chain_of_two(window)
+    window.toggle_meeting()
+    assert window.task_box.makes == ["order seals", "pump trials"] and window.task == REACTOR
+    assert window.meet_name.text() == "2026-10-08 Discussion" and window.meeting_task() is None
+    assert window.meet_what.text().startswith("A new meeting under order seals, which Save makes first")
+    assert window.does.text().startswith("Save makes 2 tasks, then <b>2026-10-08 Discussion</b>, a meeting under <b>order seals</b>, "
+                                         "In progress until you close it, and keeps these notes on it.")
+    window.toggle_meeting()  # off again: the chain stays
+    assert window.task_box.makes == ["order seals", "pump trials"]
+    assert window.does.text().startswith("Save puts the note on <b>order seals</b>.")
+    window.toggle_meeting()
+    window.save()
+    m = Model(ctx.conn)
+    by = {t.title: t for t in m.tasks.values()}
+    assert m.parents_of(by["2026-10-08 Discussion"].id) == [by["order seals"].id] and by["2026-10-08 Discussion"].meeting
+    assert "Made the meeting 2026-10-08 Discussion, under order seals." in ctx.messages[-1][1]
+
+
+def test_a_chain_typed_after_meeting_and_taken_off_again(window):
+    window.set_task("T000010")  # a regular meeting
+    window.toggle_meeting()
+    assert window.meet_name.text() == "2026-10-08 Business team meeting" and window.agenda_panel.boxes
+    assert window.content.value()[0].strip()  # its notes started from its topics
+    box_type(window, "order seals")  # over it: afresh, + Make offered
+    assert window.task_box.popup.rows()[-1].label == "+ Make “order seals”"
+    enter(window)
+    assert window.task_box.asking() and window.does.text().startswith("Still to say what “order seals” goes under.")
+    assert window.meet_name.text() == "2026-10-08 Discussion"
+    enter(window)  # top level
+    assert window.does.text().startswith("Save makes 1 task, then <b>2026-10-08 Discussion</b>, a meeting under <b>order seals</b>")
+    assert window.notes_agenda(window.ctx.model()) is None and not window.content.value()[0].strip()  # its start went with it
+    window.task_box.edit.setFocus()
+    for _ in range(2):  # No parent, then the task to make
+        QTest.keyClick(window.task_box.edit, Qt.Key.Key_Backspace)
+    assert window.task_box.makes == [] and window.meet_name.text() == "" and window.does.text().startswith("Save makes the meeting (name it first)")
+
+
+def test_a_chain_over_a_one_off_meeting_makes_a_new_one(window, ctx):
+    from docrepo import tasks
+
+    one_off = tasks.create_task(ctx.conn, ctx.settings, title="Pump trial kickoff", at=NOW, created_by="test", meeting=True)
+    window.toggle_meeting()
+    box_type(window, "kickoff > order seals")
+    enter(window)
+    assert window.task == one_off and window.task_box.makes == ["order seals"]
+    assert not window.meet_name.isReadOnly() and window.meet_name.text() == "2026-10-08 Discussion"
+    assert window.meet_pick.button.isVisibleTo(window)
+
+
+def test_a_meetings_follow_ups_go_under_the_lowest_task_to_make(window):
+    chain_of_two(window)
+    window.toggle_meeting()
+    window.content.setPlainText("@Tom call the seal supplier")
+    window.read_items()
+    assert window._follow_up_home_name() == "order seals"
+
+
+def test_a_chain_still_asking_stops_a_meetings_save(window, ctx):
+    from docrepo.model import Model
+
+    before = set(Model(ctx.conn).tasks)
+    window.toggle_meeting()
+    window.content.setPlainText("Agreed.")
     box_type(window, "order seals")
     enter(window)
+    window.save()
+    assert "Say what “order seals” goes under first." in window.error.text() and set(Model(ctx.conn).tasks) == before
+
+
+def test_a_failed_meeting_save_keeps_the_window_and_makes_no_task(window, ctx, monkeypatch):
+    from docrepo import captures
+    from docrepo.model import Model
+
+    before = set(Model(ctx.conn).tasks)
+    chain_of_two(window)
     window.toggle_meeting()
-    assert window.task_box.makes == []
+    window.content.setPlainText("Agreed.")
+
+    def broken(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(captures, "add_capture", broken)
+    try:
+        window.save()
+    except OSError:
+        pass  # said by the app's own handler
+    assert set(Model(ctx.conn).tasks) == before
+    assert window.isVisible() and window.task_box.makes == ["order seals", "pump trials"] and window.meeting_on
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_draft_keeps_the_chain_and_the_meeting(window, ctx, named):
+    from docrepo import drafts
+
+    window.content.setPlainText("Seal counts")
+    chain_of_two(window)
+    window.toggle_meeting()
+    if named:
+        window.meet_name.clear()
+        QTest.keyClicks(window.meet_name, "Seal supplier call")
+    window.hide()
+    (kept,) = drafts.listed(ctx.data_root)
+    window.show_capture()
+    assert not window.meeting_on and window.task_box.makes == []
+    window.open_draft(kept.id)
+    assert window.meeting_on and window.task_box.makes == ["order seals", "pump trials"] and window.task == REACTOR
+    name = "Seal supplier call" if named else "2026-10-08 Discussion"
+    assert window.meet_name.text() == name and f"then <b>{name}</b>, a meeting under <b>order seals</b>" in window.does.text()
 
 
 def test_the_items_panels_cards_rename_a_task_to_make(window):
@@ -430,3 +540,25 @@ def test_the_meeting_workspaces_hooks_give_rows_of_its_own_and_its_words(window)
     box._choose(mine)
     assert picked == ["+1"] and box.makes == ["january"]
     box.deleteLater()
+
+@pytest.mark.parametrize("kind", ["update", "agenda", "new_task", "note", "today"])
+@pytest.mark.parametrize("top", [REACTOR, None])
+def test_a_types_hotkey_leaves_meeting_notes_on_a_chain_as_they_are(window, ctx, kind, top):
+    from docrepo.model import Model
+
+    if top:
+        chain_of_two(window)
+    else:
+        box_type(window, "order seals")
+        enter(window)
+        enter(window)
+    window.toggle_meeting()
+    window.content.setPlainText("Agreed.")
+    makes = list(window.task_box.makes)
+    window.open_with_hotkey(kind)
+    QApplication.processEvents()
+    assert window.types == {"note"} and window.meeting_on and window.task_box.makes == makes
+    assert not window.quick_mode and window._after_pick is None
+    window.save()
+    assert not window.error.text()
+    assert any(t.title == "2026-10-08 Discussion" for t in Model(ctx.conn).tasks.values())

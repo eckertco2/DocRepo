@@ -55,7 +55,7 @@ from docrepo.detail import PageState, esc, link, write_line_html
 from docrepo.safe_fs import WriteRefused
 from docrepo.save import CaptureDraft, SaveError, save_capture
 from docrepo.tasks import TaskError
-from docrepo.ui import decision_register, file_menu, rename_topic, tokens
+from docrepo.ui import decision_register, file_menu, picture_panel, rename_topic, tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.lists.notes_pages import grouped_outline
 from docrepo.ui.progress_form import ProgressForm, guarded, said_after
@@ -245,7 +245,7 @@ class Workspace(QWidget):
         self.bar.addWidget(line)
         done = QPushButton("Done for today", objectName="subtle")
         done.setIcon(icon("tick"))
-        done.setToolTip("Off Today as done, where it's under Done for today; this window stays open")
+        done.setToolTip("Off Today and off Now as done, where it's under Done for today; this window stays open")
         done.clicked.connect(self.done_for_today)
         self.bar.addWidget(done)
         self.buttons["done"] = done
@@ -346,6 +346,7 @@ class Workspace(QWidget):
         bl.addWidget(strip)
         self.stack = QStackedWidget()
         self.files = FilesPage(self)
+        picture_panel.attach(self.files)  # release 5.330, decision 1622
         self.emails = EmailsPage(self)  # a conversation as a tree (release 5.277, decisions 1327 to 1332)
         self.meetings_page = ListPage("meetings", "Filter meetings", "No meetings yet.")
         self.decisions = ListPage("decisions", "Filter decisions", "No decisions yet.")

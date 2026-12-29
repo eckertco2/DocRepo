@@ -225,7 +225,8 @@ class ElidedCheck(QCheckBox):
 
 class FlowLayout(QLayout):
     """Lays its items out left to right, wrapping onto new lines, like words in a paragraph. A widget whose ``flowEnd``
-    property is set sits at its line's right end."""
+    property is set sits at its line's right end, and one whose ``flowFill`` is set has a line of its own, as high as its words
+    take at that width (release 5.331)."""
 
     def __init__(self, parent: QWidget | None = None, spacing: int = 4) -> None:
         super().__init__(parent)
@@ -291,6 +292,12 @@ class FlowLayout(QLayout):
                 current = []
                 x, y, line = left, y + line + self.spacing(), 0
             widget = item.widget()
+            if widget is not None and widget.property("flowFill"):
+                hint = QSize(right + 1 - left, widget.heightForWidth(right + 1 - left) if widget.hasHeightForWidth() else hint.height())
+                if line > 0:
+                    lines.append((y, line, current))
+                    current = []
+                    x, y, line = left, y + line + self.spacing(), 0
             if widget is not None and widget.property("flowEnd"):  # kept at the line's end, as the task page's More is
                 x = max(x, right + 1 - hint.width())
             current.append((item, x, hint))
@@ -468,6 +475,18 @@ def fit_dialog(dialog: QWidget, body: QWidget, width: int, chrome: int = 140) ->
     dialog.resize(width, min(limit, body.sizeHint().height() + chrome))
 
 
+def month_calendar() -> QCalendarWidget:
+    """The app's calendar for picking a date: a date field's, and Another date…'s in the lists of Outlook's meetings
+    (release 5.328, ``docrepo.ui.day_popover``)."""
+    calendar = QCalendarWidget()
+    calendar.setGridVisible(False)
+    weekend = QTextCharFormat()  # Qt's weekends are red, and red means something's wrong
+    weekend.setForeground(QColor(C.text2))
+    calendar.setWeekdayTextFormat(Qt.DayOfWeek.Saturday, weekend)
+    calendar.setWeekdayTextFormat(Qt.DayOfWeek.Sunday, weekend)
+    return calendar
+
+
 class DateField(QWidget):
     """A date, typed or picked from a calendar. Empty means none. Its value is always YYYY-MM-DD.
 
@@ -489,12 +508,7 @@ class DateField(QWidget):
         self.line.setPlaceholderText("YYYY-MM-DD")
         self.line.textEdited.connect(self._typed)
         menu = QMenu(self)
-        self.calendar = QCalendarWidget()
-        self.calendar.setGridVisible(False)
-        weekend = QTextCharFormat()  # Qt's weekends are red, and red means something's wrong
-        weekend.setForeground(QColor(C.text2))
-        self.calendar.setWeekdayTextFormat(Qt.DayOfWeek.Saturday, weekend)
-        self.calendar.setWeekdayTextFormat(Qt.DayOfWeek.Sunday, weekend)
+        self.calendar = month_calendar()
         self.calendar.clicked.connect(self._picked)
         action = QWidgetAction(menu)
         action.setDefaultWidget(self.calendar)

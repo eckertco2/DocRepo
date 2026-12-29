@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBox
 from docrepo.ui.filter_chips import FilterChips
 from docrepo.ui.icons import icon, icon_size
 from docrepo.ui.look import Help
+from docrepo.ui.pick_chips import PickChips
 from docrepo.ui.widgets import CheckMenuButton, ElidedLabel, FlowLayout
 
 PLACES = ("filter", "display", "command", "fold", "tool")
@@ -242,6 +243,10 @@ class ViewHeader(QWidget):
         self.chips = FilterChips(lambda: None)
         self.chips.row.setContentsMargins(ROW_LEFT, 0, ROW_RIGHT, 6)
         outer.addWidget(self.chips)
+        self.chip_rows = QVBoxLayout()  # rows of chips to pick from (``pick_chips``), in sight under the row (release 5.330)
+        self.chip_rows.setContentsMargins(ROW_LEFT, 0, ROW_RIGHT, 0)
+        self.chip_rows.setSpacing(4)
+        outer.addLayout(self.chip_rows)
         self.tools = QWidget()
         self.tools_layout = FlowLayout(self.tools, spacing=GAP)
         self.tools_layout.setContentsMargins(ROW_LEFT, 0, ROW_RIGHT, 6)
@@ -257,6 +262,9 @@ class ViewHeader(QWidget):
         self.display_button.clicked.connect(lambda: self._toggle(self.display_panel, self.display_button))
         self._commands: list[QPushButton] = []
         self._chips: list[tuple[str, Callable[[], None]]] = []
+        #: What a row of chips leaves out, for the empty state's words (release 5.330): the row says it itself, so no chip.
+        self._narrowed: list[tuple[str, Callable[[], None]]] = []
+        self._chip_focus: tuple[str, str] | None = None  # while a view is drawn: the row and the chip that had the keyboard
         self._view: str | None = None
         self._title, self._count = "", ""
         #: While a view is drawn: the panel that was open, and the control in it that had the keyboard.
@@ -306,6 +314,7 @@ class ViewHeader(QWidget):
             for p in (self.filter_panel, self.display_panel):
                 p.hide()
             self._open = None
+        self._chip_focus = next(((r.name, k) for r in self.pick_rows() if (k := r.focused()) is not None), None) if view == self._view else None
         self._view = view
         self.filter_panel.clear()
         self.display_panel.clear()
@@ -313,8 +322,11 @@ class ViewHeader(QWidget):
         _empty(self.commands_layout)
         _empty(self.folds_layout)
         _empty(self.tools_layout)
+        _empty(self.chip_rows)
+        self.chip_rows.setContentsMargins(ROW_LEFT, 0, ROW_RIGHT, 0)
         self.tools_layout.invalidate()  # its least width was the last view's: the next view's tool row asks again
         self._chips = []
+        self._narrowed = []
 
     def add(self, widget: QWidget, where: str, label: str = "") -> QWidget:
         """Put a view's control where it goes (``PLACES``); with ``label``, a field label before it."""
@@ -342,6 +354,23 @@ class ViewHeader(QWidget):
         """A filter that's off its default, as a chip under the row; its cross puts the default back."""
         self._chips.append((words, clear))
 
+    def add_chip_row(self, row: PickChips) -> None:
+        """A row of chips to pick from, in sight under the header's row (release 5.330, decisions 1620 and 1621), ahead of the
+        tool row. What it leaves out is kept for the empty state's words."""
+        self.chip_rows.addWidget(row)
+        self.chip_rows.setContentsMargins(ROW_LEFT, 0, ROW_RIGHT, 8)
+        if row.picked:
+            words = ", ".join(row.words[k] for k in row.picked)
+            self._narrowed.append((f"{row.name}: {words}", lambda: row.chosen.emit([])))
+
+    def pick_rows(self) -> list[PickChips]:
+        """The rows of chips shown now, in order."""
+        return [w for i in range(self.chip_rows.count()) if isinstance(w := self.chip_rows.itemAt(i).widget(), PickChips)]
+
+    def narrowing(self) -> list[tuple[str, Callable[[], None]]]:
+        """Everything that's off its default: the filters' chips, then what the rows of chips leave out."""
+        return [*self._chips, *self._narrowed]
+
     def done(self) -> None:
         """The end of a render: the buttons, the chips and the tool row for what the view put in, the row fitted, and an open
         panel refilled."""
@@ -366,6 +395,12 @@ class ViewHeader(QWidget):
             else:
                 self._open.refit(self._focus)
         self._open, self._focus = None, ""
+        if self._chip_focus is not None:  # a chip picked by a key: the keyboard stays on it
+            name, key = self._chip_focus
+            row = next((r for r in self.pick_rows() if r.name == name), None)
+            if row is not None:
+                row.focus_chip(key)
+        self._chip_focus = None
 
     def commands(self) -> list[QPushButton]:
         """The commands on the row, in order, those folded under More too."""

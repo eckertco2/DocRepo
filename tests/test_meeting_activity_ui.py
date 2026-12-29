@@ -57,7 +57,7 @@ def menus(b) -> list[str]:
 
 
 def what(b, values) -> None:
-    """What's choices, as its menu sends them."""
+    """What's choices, as its chips send them."""
     from docrepo.ui import meeting_activity
 
     meeting_activity.set_kinds(b, values)

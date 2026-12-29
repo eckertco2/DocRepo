@@ -15,16 +15,22 @@ one current task was kept under ``OLD_KEY``; at the first read it becomes a one-
 (decision 948), with no schema change.
 
 What takes a task off Now (decision 950): **Stop working on it** (its menu's first line, on any task on Now, or the
-workspace's toggle pressed again); Log progress on it with Done for today or Closed (``progress.log_progress``, in the
-same transaction as the rest, that task alone); and the task closed, discarded or made a collection by any route, which
-``listed`` finds and clears, so nothing else has to remember to end it. Taking it off Today doesn't. When the first
-leaves, the next becomes the current task.
+workspace's toggle pressed again); the owner putting it down, whichever way (release 5.327, decision 1610, ``put_down``,
+in the change's own transaction, that task alone); and the task closed, discarded or made a collection by any route, which
+``listed`` finds and clears, so nothing else has to remember to end it. Remove from Today doesn't: that only tidies the
+list. When the first leaves, the next becomes the current task.
+
+Put down is: a wait started on it (``waits.start``, so from Log progress, the capture window, Ask for an update or the
+sort's review); Parked (``tasks.update_task``, so from any menu, form, Update or import); done for today
+(``edits.close_today_item``); Later (``edits.later``); and Log progress on it with any of those, or Back on a later day
+(``progress.log_progress``): there only In progress with Stays keeps it on. A wait, or Parked, from before the task went on
+Now takes nothing off. Where that has an Undo, the Undo puts the task back at its old place (``restore``).
 """
 from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
 from docrepo.db import get_state, set_state, transaction
@@ -99,6 +105,24 @@ def take(conn: sqlite3.Connection, task_id: str) -> None:
     ids = stored(conn)
     if task_id in ids:
         _write(conn, [x for x in ids if x != task_id])
+
+
+def put_down(conn: sqlite3.Connection, task_id: str) -> None:
+    """The owner has put the task down (release 5.327, decision 1610): off Now, if it's there. Every way of doing it calls
+    this inside its own transaction (above)."""
+    take(conn, task_id)
+
+
+def restore(conn: sqlite3.Connection, was: Sequence[str], task_ids: Collection[str]) -> None:
+    """Undo of a change that took tasks off Now (release 5.327, decision 1610): each of ``task_ids`` that was on it, by
+    ``was`` (``stored`` just before the change), goes back at the place it had. One that wasn't on Now then, or is again
+    by now, is left alone. Joins the caller's transaction, if there is one."""
+    ids = stored(conn)
+    back = [(at, x) for at, x in enumerate(was) if x in task_ids and x not in ids]
+    for at, x in back:
+        ids.insert(at, x)  # from the first on, so each lands where it was
+    if back:
+        _write(conn, ids)
 
 
 def place(conn: sqlite3.Connection, ids: Sequence[str]) -> None:

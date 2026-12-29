@@ -67,6 +67,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
     "Email": {
         "mail.new": "New T-mail", "mail.invite": "Meeting invite", "mail.reply": "Reply all", "mail.ask": "Ask for an update",
         "mail.conversation": "Open a conversation", "mail.outlook": "Open or find an email in Outlook",
+        "mail.filed_itself": "Emails filed by themselves",
     },
     "Sort the email": {
         "sort.open": "Review the sort", "sort.filed": "Settle an email from the sort", "sort.made": "Make a task from the sort",
@@ -91,6 +92,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
         "find_files.open": "Find files", "find_files.filter": "Filter Find files", "file.open": "Open a file or link",
         "file.show": "Show a file in File Explorer", "file.copy": "Copy a file's path or link", "file.pin": "Pin a file",
         "file.rename": "Rename a link", "file.move": "Remove or move a file", "file.versions": "Older versions of a file",
+        "file.preview": "Preview a picture beside the files",
         "lookup.open": "Glossary lookup", "lookup.used": "Copy or open what the lookup found", "summary.open": "Quick summary",
         "summary.saved": "A saved summary set", "summary.copy": "Copy a quick summary", "summary.save": "Save or pin a summary set",
     },
@@ -109,7 +111,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
         "view.today": "Today view", "view.review": "Review view", "view.unfiled": "Unfiled view", "view.tasks": "Task tree view",
         "view.mine": "Assigned to me view", "view.unplanned": "No dates or hours view",
         "view.due": "Overdue and next 7 days view", "view.reminders": "Reminders view", "view.waiting": "Waiting on others view",
-        "view.agenda": "Agendas view", "view.activity": "Activity view", "view.priorities": "Priorities view", "view.timeline": "Timeline view",
+        "view.agenda": "Agendas view", "view.activity": "Activity view", "view.meetings": "Meetings view", "view.priorities": "Priorities view", "view.timeline": "Timeline view",
         "view.capacity": "Capacity view",
         "view.people": "People view", "view.labels": "Labels view", "view.tagged": "Tagged labels view", "view.glossaries": "Glossaries view",
         "view.templates": "Templates view", "view.docs": "Documents view", "view.discarded": "Discarded view", "view.settings": "Settings view",
@@ -343,6 +345,7 @@ CLASSES: Mapping[str, tuple[str, str]] = {
     "TaggedImportDialog": ("imports", "tagged.edit"), "TreeImportDialog": ("imports", "task.tree"), "EditReviewDialog": ("imports", "task.tree"),
     "PersonDialog": ("people_forms", "people.edit"), "LabelDialog": ("people_forms", "labels.edit"),
     "TaggedLabelDialog": ("people_forms", "tagged.edit"), "SuggestedPeopleDialog": ("people_forms", "people.suggested"),
+    "FiledItselfDialog": ("form", "mail.filed_itself"),
     "LabelMatchDialog": ("people_forms", "labels.match"), "KeyMapDialog": ("keys", "tool.keys"), "UsageWindow": ("usage", "tool.usage"),
     "TidyDialog": ("form", "notes.tidy"), "TidyNotesDialog": ("form", "notes.tidy"), "RenameLinkDialog": ("form", "file.rename"),
     "RenameTopicDialog": ("form", "notes.topic"), "LinkBox": ("form", "notes.link"), "FileLinkBox": ("form", "notes.link"), "ProblemsDialog": ("form", "tool.problems"),

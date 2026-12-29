@@ -172,6 +172,9 @@ class Settings:
     email_intake: bool = False
     intake_folders: list[str] = field(default_factory=list)
     intake_days: int = 90
+    #: What the email intake pulls (release 5.331, the design workspace's docs/mods/email-notes-2026-12-29-plan.md, decision
+    #: 1624), a key of ``INTAKE_PULLS``: every email, or only one whose conversation is on a task already.
+    intake_pulls: str = "every"
     backup_dir: str | None = None
     backup_every_days: int = 7
     backup_keep: int = 8
@@ -341,6 +344,9 @@ class Settings:
         if "email_intake" in data and not isinstance(data["email_intake"], bool):
             log.warning("Ignoring email_intake in %s: it isn't true or false", file)
             del data["email_intake"]
+        if "intake_pulls" in data and data["intake_pulls"] not in INTAKE_PULLS:  # release 5.331
+            log.warning("Ignoring intake_pulls in %s: it isn't one of %s", file, ", ".join(INTAKE_PULLS))
+            del data["intake_pulls"]
         quiet = data.get("quiet_days")
         if quiet is not None and not (isinstance(quiet, int) and not isinstance(quiet, bool) and 1 <= quiet <= 365):
             log.warning("Ignoring quiet_days in %s: it isn't a number of days from 1 to 365", file)
@@ -406,7 +412,7 @@ class Settings:
         for key in ("progress_sends", "progress_category", "reply_category"):  # releases 5.139, 5.237 and 5.251: written once turned off
             if data[key]:
                 del data[key]
-        for key, default in (("email_intake", False), ("intake_folders", []), ("intake_days", 90)):  # release 5.265: written once changed
+        for key, default in (("email_intake", False), ("intake_folders", []), ("intake_days", 90), ("intake_pulls", "every")):  # releases 5.265 and 5.331: written once changed
             if data[key] == default:
                 del data[key]
         if data["quiet_days"] == 21:  # release 5.131: written once it's changed from its default, as the optional ones are
@@ -429,6 +435,8 @@ class Settings:
 
 #: The longest look back the email intake takes (release 5.265, decision 1197).
 INTAKE_MAX_DAYS = 365
+#: What the email intake pulls (release 5.331, decision 1624), and Settings' words for each.
+INTAKE_PULLS = {"every": "Every email", "known": "Only conversations already on a task"}
 
 
 def intake_path(text: str) -> str:

@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 from docrepo import __version__, backup, capacity, db, diagnose, hotkey, layer0, meeting_agents, outlook, prompts, search, startup, stock_headings, tagged
 from docrepo import wheels_config
 from docrepo import tagged_masks as masks
-from docrepo.config import (INTAKE_MAX_DAYS, OPEN_TASKS_IN, REVIEW_DAYS, THEMES, Settings, data_root_problem, init_data_root, intake_paths,
+from docrepo.config import (INTAKE_MAX_DAYS, INTAKE_PULLS, OPEN_TASKS_IN, REVIEW_DAYS, THEMES, Settings, data_root_problem, init_data_root, intake_paths,
                             make_safe_fs, resolve_data_root, save_location)
 from docrepo.dates import WEEKDAYS, long_date, stamp
 from docrepo.links import check_link_template
@@ -45,7 +45,7 @@ from docrepo.markup import esc
 from docrepo.model import Model
 from docrepo.pages import write_pages
 from docrepo.safe_fs import WriteRefused
-from docrepo.ui import tokens
+from docrepo.ui import filed_itself, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui.icons import icon, set_fold
@@ -155,6 +155,8 @@ def check_values(ctx: AppContext, values: dict[str, Any]) -> dict[str, Any]:
         out["intake_folders"] = intake_paths(str(x) for x in out["intake_folders"])
     if "intake_days" in out and not (isinstance(out["intake_days"], int) and 1 <= out["intake_days"] <= INTAKE_MAX_DAYS):
         raise SettingsProblem(f"The email intake looks back 1 to {INTAKE_MAX_DAYS} days.")
+    if "intake_pulls" in out and out["intake_pulls"] not in INTAKE_PULLS:  # release 5.331
+        raise SettingsProblem("The email intake pulls every email, or only conversations already on a task.")
     if out.get("open_tasks_in", "workspace") not in OPEN_TASKS_IN:  # release 5.174
         raise SettingsProblem("A task opens in its work window or its page.")
     if out.get("theme", "light") not in THEMES:  # release 5.194
@@ -761,6 +763,12 @@ class SettingsView(QWidget):
         self.scroll.ensureWidgetVisible(self.tagged_card, 0, 0)
         self.scroll.verticalScrollBar().setValue(self.tagged_card.y())
 
+    def show_intake(self) -> None:
+        """Scroll to the email intake, with the keyboard on its switch (the Unfiled view's line, release 5.331)."""
+        self.scroll.ensureWidgetVisible(self.outlook_card, 0, 0)
+        self.scroll.verticalScrollBar().setValue(self.outlook_card.y())
+        self.intake_on.setFocus()
+
     def show_files(self) -> None:
         """Scroll to Files and prompts, with the keyboard in Copilot's folder (Process with Copilot's Settings…, release
         5.297, MG19)."""
@@ -836,6 +844,11 @@ class SettingsView(QWidget):
         self.intake_on = QCheckBox("Pull my email into DocRepo")
         self.intake_on.setToolTip("While DocRepo and Outlook are both open, DocRepo saves each new email in the Inbox, Sent Items and "
                                   "the folders below as a capture, filing on its task one whose conversation is on one open task")
+        self.intake_pulls = QComboBox()  # release 5.331 (docs/mods/email-notes-2026-12-29-plan.md, decision 1624)
+        self.intake_pulls.setAccessibleName("What to pull")
+        for value, words in INTAKE_PULLS.items():
+            self.intake_pulls.addItem(words, value)
+        self.intake_pulls.setFixedWidth(320)
         self.intake_folders = SiteList("Folders to pull", (), "Such as Inbox\\Vendors\nor Projects\\Alpha")
         self.intake_folders.restore.setText("Clear")
         self.intake_folders.restore.setToolTip("Empties the list: the Inbox and Sent Items only")
@@ -845,8 +858,9 @@ class SettingsView(QWidget):
         self.intake_days.setSuffix(" days")
         self.intake_days.setAccessibleName("Look back")
         self.intake_days.setFixedWidth(120)
-        self.intake_status = QLabel()
-        self.intake_status.setWordWrap(True)
+        self.show_filed: Callable[[], None] = lambda: None  # opens the list of what was filed by itself: the browse window's
+        self.intake_status = filed_itself.label("")
+        self.intake_status.linkActivated.connect(lambda _where: self.show_filed())
         # The email link filter (release 5.146, decisions 635 to 637 and 639): two lists of sites and Other links.
         self.links_keep = SiteList("Always keep", (), "Such as example.sharepoint.com\nor intranet.example.com")
         self.links_drop = SiteList("Never keep", layer0.DEFAULT_DROP, "Such as zoom.us")
@@ -855,13 +869,18 @@ class SettingsView(QWidget):
         for value, words in layer0.OTHER_LINKS.items():
             self.other_links.addItem(words, value)
         self.other_links.setFixedWidth(240)
-        self._card(lay, "Outlook", [
+        self.outlook_card = self._card(lay, "Outlook", [
             ("Email intake", "With this on, DocRepo pulls your email into captures while it and Outlook are both open: the Inbox, "
                              "Sent Items and the folders below, through Outlook's own copy of each, as Add selected Outlook email "
                              "copies one. An email whose conversation is on one open task is saved on that task; the rest wait in "
                              "Unfiled, marked From email intake, for the sort. It pulls only while you haven't typed or clicked in "
                              "DocRepo for 10 seconds, and never starts Outlook or changes an email, but for Categories below.",
              self.intake_on),
+            ("What to pull", "Every email, or only one whose conversation is already on one task: it's filed there by itself, and "
+                             "nothing new waits in Unfiled. The task is open, or closed no earlier than the day the email came. The "
+                             "rest stay in Outlook, never copied. Once you file an email of one of those conversations, DocRepo pulls "
+                             "the others that are still in the folders it pulls, within Look back. Going back to Every email pulls "
+                             "those it left there.", self.intake_pulls),
             ("Folders to pull", "Besides the Inbox and Sent Items, each folder by its path under your mailbox, as Outlook's folder "
                                 "pane shows it: Inbox\\Vendors, or Projects\\Alpha. One a line.", self.intake_folders),
             ("Look back", "How far back it pulls the first time it reads a folder, newest first. Try 7 days first.", self.intake_days),
@@ -1116,6 +1135,7 @@ class SettingsView(QWidget):
         self.intake_on.setChecked(s.email_intake)  # release 5.265
         self.intake_folders.set(s.intake_folders)
         self.intake_days.setValue(s.intake_days)
+        self.intake_pulls.setCurrentIndex(max(0, self.intake_pulls.findData(s.intake_pulls)))
         self.show_intake_status()
         self.show_link_lists()
         self.other_links.setCurrentIndex(max(0, self.other_links.findData(s.other_links)))
@@ -1145,12 +1165,14 @@ class SettingsView(QWidget):
             "progress_sends": self.progress_sends.isChecked(), "progress_category": self.progress_category.isChecked(),
             "reply_category": self.reply_category.isChecked(),
             "email_intake": self.intake_on.isChecked(), "intake_folders": self.intake_folders.lines(), "intake_days": self.intake_days.value(),
+            "intake_pulls": self.intake_pulls.currentData(),
             "links_keep": self.links_keep.lines(), "links_drop": self.links_drop.lines(), "other_links": self.other_links.currentData(),
         }
 
     def show_intake_status(self) -> None:
-        """The email intake's line (release 5.265, decision 1197): pulled today, filed by their conversation, waiting
-        unfiled, how far it has looked back, and the last problem."""
+        """The email intake's two lines: what was filed by itself, its count opening the list (release 5.331, decision
+        1628), while it's on; and pulled today, waiting unfiled, how far it has looked back and the last problem (release
+        5.265, decision 1197)."""
         from docrepo import intake
 
         try:
@@ -1158,7 +1180,8 @@ class SettingsView(QWidget):
         except Exception:  # noqa: BLE001 - the line must never stop Settings from showing
             log.exception("the email intake's line couldn't be made")
             words = "Its state couldn't be read."
-        self.intake_status.setText(f"<b>Email intake:</b> {esc(words)}")
+        filed = f"{filed_itself.line(self.ctx)}<br>" if self.ctx.settings.email_intake else ""  # off, the words after it say so
+        self.intake_status.setText(f"<b>Email intake:</b> {filed}{esc(words)}")
 
     def show_link_lists(self) -> None:
         """Always keep and Never keep as saved (release 5.146): also when a link row's right-click menu changed one."""

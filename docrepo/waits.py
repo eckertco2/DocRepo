@@ -26,6 +26,7 @@ from collections.abc import Collection
 from datetime import date, datetime
 
 from docrepo import conversations
+from docrepo import current as now_list
 from docrepo.dates import WEEKDAYS, long_date, short, to_date
 from docrepo.db import get_state, transaction
 from docrepo.later import CHOICES, later_day, workdays_after
@@ -156,6 +157,7 @@ def start(conn: sqlite3.Connection, m: Model, task_id: str, *, at: str, line: st
                            (task_id, at, line, t_mail, capture, day, kept))
         conn.executemany("INSERT OR IGNORE INTO wait_people (wait, person) VALUES (?, ?)", [(cur.lastrowid, p) for p in dict.fromkeys(on)])
         _log(conn, task_id, at, None, _names(m, on), via)
+        now_list.put_down(conn, task_id)  # waiting on someone, whoever started it (release 5.327, decision 1610)
     log.info("wait %s started on %s, on %d people, follow-up %s", cur.lastrowid, task_id, len(on), day or "none")
     return int(cur.lastrowid)
 

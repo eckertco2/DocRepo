@@ -1237,6 +1237,24 @@ def item_at(app: object, entry_id: str, store_id: str) -> object:
     return session.GetItemFromID(entry_id, store_id) if store_id else session.GetItemFromID(entry_id)
 
 
+def folder_path(folder: object) -> str | None:
+    """A folder's whole path as Outlook has it (``FolderPath``), or None when it won't say. Compared only, never kept or
+    logged (release 5.331): whether an email found again by its place is still in a folder the intake pulls."""
+    try:
+        path = folder.FolderPath  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - COM raises its own errors
+        return None
+    return path.casefold() if isinstance(path, str) and path else None
+
+
+def item_folder_path(item: object) -> str | None:
+    """The path of the folder an item is in now (its ``Parent``'s), or None when Outlook won't say (release 5.331)."""
+    try:
+        return folder_path(item.Parent)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - COM raises its own errors
+        return None
+
+
 def not_found(error: BaseException) -> bool:
     """Whether Outlook said the item isn't where its place said (``NOT_FOUND``): moved to another folder, or deleted."""
     return NOT_FOUND in _codes(error)
@@ -2268,8 +2286,15 @@ def upcoming_appointments(start: date, days: int = 7) -> list[Appointment]:
     return _appointments(start, days, CALENDAR_RANGE_LIMIT, "reading the week's calendar", "the week's")
 
 
+def day_appointments(day: date) -> list[Appointment]:
+    """The appointments of one day the owner picked, any day (release 5.328, decision 1614), from the running Outlook: that day
+    alone, read, failing and kept for the troubleshooting report as ``todays_appointments``'s is, with the same nine
+    fields, never starting Outlook and writing nothing to it."""
+    return _appointments(day, 1, CALENDAR_LIMIT, "reading a day's calendar", "a picked day's")
+
+
 def _appointments(start: date, days: int, limit: int, step: str, whose: str) -> list[Appointment]:
-    """The read both share: connect without starting Outlook, read the ``days`` from ``start`` in one Restrict (``read_range``;
+    """The read they share: connect without starting Outlook, read the ``days`` from ``start`` in one Restrict (``read_range``;
     one day is ``read_calendar``'s read), and keep it in ``CALENDAR_READS`` with its filter, items, kept and milliseconds.
     Raises CalendarProblem with its kind, a problem other than "closed" kept once under ``step``."""
     began = perf_counter()

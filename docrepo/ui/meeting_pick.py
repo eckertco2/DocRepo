@@ -14,6 +14,11 @@ narrowing and what a pick gives; this draws them and takes the keys.
   it; Tab closes it and goes on as Tab does.
 - **The read** (1340): ``ctx.upcoming``, read when the list opens and its last try is 5 minutes old (F5 forgets it). A
   failed read's words are the list's own line, never the status line.
+- **Another date** (release 5.328, decision 1614): the list's foot, always in view, is **Another date…**: the app's calendar
+  (``docrepo.ui.day_popover``), any day, past ones too for notes written late. The day picked is read alone (``ctx.days``) and
+  listed under its head, with **Back to this week**. A date typed whole that isn't in the list ("14 jan") offers
+  **Meetings on Thu 14 Jan**, read only when that's picked. Enter with no meeting left does nothing, as before: the
+  foot is reached with Down, Up or a click.
 - **A pick** (1339, ``pick``): the meeting named by its day and subject (``meetings.pick_name``), counted as typed; with no
   task picked, what its link brings (``meetings.pick_target``): a meeting task, or an ordinary task with its agenda, or a
   person's agenda. Nothing is written: no link is made, nothing goes to Outlook.
@@ -24,17 +29,19 @@ A part of the capture window, as ``docrepo.ui.meeting_start`` is: its hooks ther
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QFontMetrics, QPainter
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QToolButton, QWidget
 
 from docrepo import items, meetings, usage_count
 from docrepo.dates import long_date
 from docrepo.save import meeting_case
 from docrepo.ui import motion, tokens
+from docrepo.ui.day_popover import DayPopover
 from docrepo.ui.icons import icon, icon_size
 from docrepo.ui.items_panel import RefPopup
 from docrepo.ui.look import tip
@@ -50,6 +57,33 @@ PLACEHOLDER = "Name the meeting, or pick it from Outlook (Alt+Down)"
 LIST_W, LIST_ROWS = 360, 12
 #: The line when typing leaves no meeting.
 NO_MATCH = "No meetings match"
+#: The list's foot, and the way back from a day picked with it (release 5.328, decision 1614).
+ANOTHER, THIS_WEEK = "Another date…", "Back to this week"
+#: What a row that isn't a meeting holds as its option's value, before its place among them.
+ACT = "act:"
+
+
+@dataclass(frozen=True)
+class Act:
+    """A row of the list that does something rather than name a meeting (release 5.328): **Another date…** (``pick``), or a
+    list to show, ``day``'s, or this week's when that's None."""
+
+    label: str
+    day: date | None = None
+    pick: bool = False
+
+
+def acts_for(kind: str, typed: date | None, day: date | None, today: date) -> list[Act]:
+    """The rows under a list's meetings: "Meetings on Thu 14 Jan" (``kind`` "Meetings" or "Events") for a date typed whole
+    that isn't in the list showing (``day``'s, or this week's when that's None), Back to this week from a day's, and
+    Another date… last, always."""
+    out: list[Act] = []
+    here = typed == day if day is not None else typed is not None and 0 <= (typed - today).days < meetings.WEEK_DAYS
+    if typed is not None and not here:
+        out.append(Act(f"{kind} on {long_date(typed, today)}", typed))
+    if day is not None:
+        out.append(Act(THIS_WEEK))
+    return [*out, Act(ANOTHER, pick=True)]
 
 
 class MeetingRowDelegate(TaskRowDelegate):
@@ -66,6 +100,8 @@ class MeetingRowDelegate(TaskRowDelegate):
     def natural_width(self, o: Row, head: bool) -> int:
         if isinstance(o, Words):
             return super().natural_width(o, head)
+        if self.row_of(o) is None:  # Another date… and its like
+            return 2 * self.PAD + 4 + QFontMetrics(self.font).horizontalAdvance(o.label)
         w = 2 * self.PAD + 4 + self.time_w + self.GAP + QFontMetrics(self.font).horizontalAdvance(o.label)
         return w + (self.GAP + QFontMetrics(self.small).horizontalAdvance(o.sub) if o.sub else 0)
 
@@ -87,8 +123,13 @@ class MeetingRowDelegate(TaskRowDelegate):
         left, right = rect.left() + self.PAD, rect.left() + rect.width() - self.PAD
         grey = QColor(tokens.colour("text2"))
         p.setFont(self.font)
+        if row is None:  # Another date… and its like: their words from the left edge, as the heads'
+            p.setPen(QColor(tokens.colour("text")))
+            p.drawText(QPoint(left, base), o.label)
+            p.restore()
+            return
         p.setPen(grey)
-        p.drawText(QPoint(left, base), row.time if row is not None else "")
+        p.drawText(QPoint(left, base), row.time)
         left += self.time_w + self.GAP
         room = max(0, right - left)
         name_w = fn.horizontalAdvance(o.label)
@@ -100,7 +141,7 @@ class MeetingRowDelegate(TaskRowDelegate):
                 sub_room = 0
         name_room = room - (sub_room + self.GAP if sub_room else 0)
         name = o.label if name_w <= name_room else fn.elidedText(o.label, Qt.TextElideMode.ElideRight, name_room)
-        free = row is not None and row.appointment is not None and row.appointment.free
+        free = row.appointment is not None and row.appointment.free
         p.setPen(grey if free else QColor(tokens.colour("text")))
         p.drawText(QPoint(left, base), name)
         if sub_room:
@@ -111,19 +152,94 @@ class MeetingRowDelegate(TaskRowDelegate):
         p.restore()
 
 
+class DayPopup(RefPopup):
+    """The list with its last row, **Another date…**, kept in view as a foot under the rows that scroll (release 5.328,
+    decision 1614: "always shown"). It's still the list's last row to the keys, hidden there and drawn by the foot."""
+
+    def __init__(self, parent: QWidget | None) -> None:
+        super().__init__(parent)
+        self.foot = _Foot(self)
+        self.currentRowChanged.connect(lambda _row: self.foot.update())
+
+    def pin_last(self, on: bool) -> None:
+        """Hide the last row and give its place to the foot, or (not ``on``) no foot. Called each time the rows are filled."""
+        self.setViewportMargins(0, 0, 0, self.delegate.row_height() if on else 0)
+        if on:
+            self.setRowHidden(self.count() - 1, True)
+        self.foot.setVisible(on)
+        self._place_foot()
+
+    def current(self) -> Row | None:
+        """The row chosen, and none when none is (no meeting to pick): Another date… is never picked by an Enter meant for a
+        meeting."""
+        return super().current() if self.currentRow() >= 0 else None
+
+    def _place_foot(self) -> None:
+        v = self.viewport().geometry()
+        self.foot.setGeometry(v.left(), v.bottom() + 1, v.width(), self.delegate.row_height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self._place_foot()
+
+
+class _Foot(QWidget):
+    """The popup's last row, drawn under its viewport with a hairline over it; a click picks it."""
+
+    def __init__(self, popup: DayPopup) -> None:
+        super().__init__(popup)
+        self.popup = popup
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        pop = self.popup
+        last = pop.item(pop.count() - 1)
+        if last is None:
+            return
+        p = QPainter(self)
+        option = QStyleOptionViewItem()
+        option.rect = self.rect()
+        if pop.currentRow() == pop.count() - 1:
+            option.state |= QStyle.StateFlag.State_Selected
+        if self.underMouse():
+            option.state |= QStyle.StateFlag.State_MouseOver
+        pop.delegate.paint(p, option, pop.indexFromItem(last))
+        p.setPen(QPen(QColor(tokens.colour("stroke")), 1))
+        p.drawLine(0, 0, self.width(), 0)
+        p.end()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        event.accept()  # not the window's: the box keeps the keyboard
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        pop = self.popup
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()) and pop.count():
+            pop.picked.emit(pop.item(pop.count() - 1).data(OPTION_ROLE))
+
+
 class DayList:
     """The list of a week's meetings by day (decision 1338): a ``RefPopup`` under a box in a window, the box keeping the
     keyboard; the list's lines first (a failed read's words, "No meetings match"), then each day's head, which can't be
     picked, and its meetings, each drawn by ``MeetingRowDelegate``. At least ``LIST_W`` wide, as wide as the box when that's
     wider, up to ``LIST_ROWS`` rows, fitted under the box. ``picked`` gets the row picked (Enter or a click); the list has
-    closed by then. The meeting's name box has it (``MeetingPick``), and the agenda box's calendar scope (release 5.231)."""
+    closed by then. The meeting's name box has it (``MeetingPick``), and the agenda box's calendar scope (release 5.231).
+
+    Under them since release 5.328 are its acts (``acts_for``), Another date… always in view at its foot; ``shown_day`` gets
+    the day one asks for (None for this week), typed, picked in the calendar (``ask_day``) or Back to this week."""
 
     def __init__(self, window: QWidget, box: QWidget, picked: Callable[[meetings.PickRow], None],
-                 linked_tip: Callable[[meetings.PickRow], str] | None = None) -> None:
-        self.window, self.box, self.on_pick = window, box, picked
+                 linked_tip: Callable[[meetings.PickRow], str] | None = None,
+                 shown_day: Callable[[date | None], None] | None = None) -> None:
+        self.window, self.box, self.on_pick, self.on_day = window, box, picked, shown_day
+        #: Another date…'s calendar while it's open: the day it starts on, its first day, and what Esc in it does.
+        self.calendar: DayPopover | None = None
+        self.start_day, self.least_day = date.min, None
+        self.on_left: Callable[[], None] = lambda: None
+        #: The rows that do something (release 5.328), by their option's value.
+        self.acts: dict[str, Act] = {}
         #: A row's last tooltip line: what it's linked to.
         self.linked_tip = linked_tip or (lambda r: f"Linked to {r.linked}" if r.linked else "")
-        self.popup = RefPopup(window)
+        self.popup = DayPopup(window)
         self.popup.delegate = MeetingRowDelegate(self.popup, self.row_of)
         self.popup.setItemDelegate(self.popup.delegate)
         self.popup.picked.connect(self._picked)
@@ -142,9 +258,10 @@ class DayList:
     def hide(self) -> None:
         self.popup.hide()
 
-    def show(self, rows: Sequence[meetings.PickRow], lines: Sequence[str], chosen: int, today: date) -> None:
+    def show(self, rows: Sequence[meetings.PickRow], lines: Sequence[str], chosen: int, today: date, acts: Sequence[Act] = ()) -> None:
         """Show ``rows`` (heads and meetings, as ``meetings.week_rows`` gives them) under the list's ``lines``, on the row
-        at ``chosen`` (an index in ``rows``; -1 for none)."""
+        at ``chosen`` (an index in ``rows``; -1 for none), with ``acts`` under them: on a typed date's when there's no
+        meeting, else on none, so Enter there does nothing."""
         w, p = self.window, self.popup
         out: list[Row] = [Words(line, heading=False) for line in lines]
         self.shown = {}
@@ -156,6 +273,11 @@ class DayList:
             self.shown[key] = r
             out.append(items.Option(key, r.appointment.title, r.linked))
         lead = len(out) - len(rows)
+        self.acts = {f"{ACT}{i}": x for i, x in enumerate(acts)}
+        out += [items.Option(key, x.label) for key, x in self.acts.items()]
+        if chosen < 0:
+            offered = next((i for i, x in enumerate(acts) if x.day is not None), None)
+            chosen = -lead - 1 if offered is None else len(rows) + offered
         width = max(LIST_W, self.box.width())
         p.min_width, p.max_width = width, max(width, self.most or width)
         at = self.box.mapTo(w, QPoint(0, self.box.height() + 4))
@@ -169,8 +291,8 @@ class DayList:
                 p.item(n).setText(", ".join(x for x in (r.time, a.title, r.linked) if x))
                 p.item(n).setToolTip("\n".join(x for x in (a.title, f"{long_date(r.day, today)}, {r.time}", a.location,
                                                             self.linked_tip(r)) if x))
-        if chosen >= 0:
-            p.setCurrentRow(lead + chosen)
+        p.pin_last(bool(acts))
+        p.setCurrentRow(lead + chosen)
         if p.currentItem() is not None:
             p.scrollToItem(p.currentItem())
         if not was:
@@ -206,10 +328,33 @@ class DayList:
             p.scrollToItem(p.currentItem())
 
     def _picked(self, o: Row) -> None:
+        act = self.acts.get(o.value) if can_pick(o) else None
+        if act is not None:
+            if act.pick:
+                self.ask_day()
+            elif self.on_day is not None:
+                self.on_day(act.day)
+            return
         r = self.row_of(o) if can_pick(o) else None
         self.popup.hide()
         if r is not None and r.appointment is not None:
             self.on_pick(r)
+
+    def ask_day(self) -> None:
+        """Another date…: the calendar in the list's place, on ``start_day``. The day picked goes to ``shown_day``; Esc brings
+        the list back (``on_left``), the box having the keyboard either way."""
+        self.popup.hide()
+        self.calendar = DayPopover(self.window, self.start_day, self.least_day, self._day_got, self._day_left)
+        self.calendar.open_at(self.box.mapToGlobal(QPoint(0, self.box.height() + 4)))
+
+    def _day_got(self, day: date) -> None:
+        self.calendar = None
+        if self.on_day is not None:
+            self.on_day(day)
+
+    def _day_left(self) -> None:
+        self.calendar = None
+        self.on_left()
 
 
 class MeetingPick(QObject):
@@ -227,12 +372,18 @@ class MeetingPick(QObject):
         self.button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the mouse's only (decision 1303); the box keeps the keyboard
         tip(self.button, TIP, KEY)
         self.button.clicked.connect(self.toggle)
-        self.list = DayList(window, self.box, lambda r: pick(self.window, r.appointment))
+        self.list = DayList(window, self.box, lambda r: pick(self.window, r.appointment, self.day), shown_day=self.go)
+        self.list.on_left = self._back
+        #: The day picked with Another date… (release 5.328), or None for this week's list; and whether the box's name was
+        #: typed when the list opened.
+        self.day: date | None = None
+        self.base_typed = False
         self.popup = self.list.popup
         #: The rows read for the list, before typing narrows them.
         self.rows: list[meetings.PickRow] = []
         self.base = ""  # what the box held when the list opened: words typed after it narrow the list
         self.now = window.ctx.now()
+        self.cal: meetings.UpcomingCalendar = window.ctx.upcoming  # whose rows they are: the week's, or a day's
         self.box.installEventFilter(self)
         self.box.textEdited.connect(self._typed)
 
@@ -241,7 +392,7 @@ class MeetingPick(QObject):
         """Whether there's a list to pick from (decision 1337): meeting notes on, Settings' Today's meetings on, and the
         meeting not a one-off picked at the top."""
         w = self.window
-        return w.meeting_on and w.ctx.settings.today_meetings and meeting_case(w.ctx.model(), w.task) != "oneoff"
+        return w.meeting_on and w.ctx.settings.today_meetings and meeting_case(w.ctx.model(), w.meeting_task()) != "oneoff"
 
     def sync(self) -> None:
         """The button shown or hidden as the window changes; the list closed when there's none to pick from."""
@@ -264,11 +415,39 @@ class MeetingPick(QObject):
         """Read the week when it's due and open the list on the meeting chosen. The box gets the keyboard."""
         if not self.offered():
             return
+        self.base, self.base_typed = self.box.text(), self.window._meet_name_typed
+        self._show(None)
+
+    def go(self, day: date | None) -> None:
+        """Another date…'s day, or a typed one, read alone and listed (release 5.328, decision 1614), or this week again
+        (None). A date typed to get there comes out of the box, which holds what it did; other words stay in it."""
         w = self.window
-        self.now = w.ctx.now()
-        cal = w.ctx.upcoming.get(self.now)
-        self.rows = meetings.week_rows(cal.appointments, w.ctx.model(), meetings.links(w.ctx.conn), self.now)
-        self.base = self.box.text()
+        if meetings.typed_day(self.typed(), self.now.date(), past=True) is not None:
+            self.box.setText(self.base)
+            w._meet_name_typed = self.base_typed
+            w.refresh()  # Save's line names the meeting
+        self.base, self.base_typed = self.box.text(), w._meet_name_typed
+        self._show(day)
+        self._select_name()
+
+    def _back(self) -> None:
+        """Esc in the calendar: the list as it was, and the box."""
+        self.box.setFocus(Qt.FocusReason.OtherFocusReason)
+        self._select_name()
+        self._fill()
+
+    def _select_name(self) -> None:
+        """The name DocRepo put in the box selected again, as it was when the meeting opened, so typing replaces it (decision
+        1070); one the owner typed or picked is left with the cursor where it is."""
+        if self.box.text() and not self.window._meet_name_typed:
+            self.box.selectAll()
+
+    def _show(self, day: date | None) -> None:
+        w = self.window
+        self.day, self.now = day, w.ctx.now()
+        known = meetings.links(w.ctx.conn)
+        self.cal = w.ctx.upcoming.get(self.now) if day is None else w.ctx.days.get(day, self.now)
+        self.rows = meetings.week_rows(self.cal.appointments, w.ctx.model(), known, self.now, *(() if day is None else (1, day)))
         if not self.box.hasFocus():
             self.box.setFocus(Qt.FocusReason.OtherFocusReason)
         self._fill()
@@ -282,12 +461,20 @@ class MeetingPick(QObject):
         return "" if base.startswith(text) else text
 
     def _fill(self) -> None:
-        """The list for what's typed: the list's line when there's one, then the days and their meetings, on the chosen."""
-        shown = meetings.narrow(self.rows, self.typed(), self.now.date())
-        lines = [x for x in (self.window.ctx.upcoming.line(sum(1 for r in self.rows if r.appointment is not None)),) if x]
-        if self.rows and not any(r.appointment for r in shown):
+        """The list for what's typed: the list's line when there's one, then the days and their meetings, on the chosen
+        (another day's on its first), then what else can be picked (``acts_for``)."""
+        today, typed = self.now.date(), self.typed()
+        shown = meetings.narrow(self.rows, typed, today)
+        acts = acts_for("Meetings", meetings.typed_day(typed, today, past=True), self.day, today)
+        lines = [x for x in (self.cal.line(sum(1 for r in self.rows if r.appointment is not None)),) if x]
+        if self.rows and not any(r.appointment for r in shown) and acts[0].day is None:
             lines.append(NO_MATCH)
-        self.list.show(shown, lines, meetings.chosen(shown, self.now), self.now.date())
+        if self.day is None or self.day == today:
+            at = meetings.chosen(shown, self.now)
+        else:
+            at = next((i for i, r in enumerate(shown) if r.appointment is not None), -1)
+        self.list.start_day = self.day or today
+        self.list.show(shown, lines, at, today, acts)
 
     def _typed(self, _text: str) -> None:
         if self.popup.isVisible():
@@ -329,14 +516,17 @@ class MeetingPick(QObject):
         self.list.by_day(by)
 
 
-def pick(c: CaptureWindow, a: meetings.Appointment) -> None:
+def pick(c: CaptureWindow, a: meetings.Appointment, day: date | None = None) -> None:
     """A meeting picked from the list (decision 1339). With no task picked, what its link brings first, as its Today row
     does: its task (a meeting's, or one the new meeting goes under) and the agenda a new meeting's notes work through,
     which a link that brings none clears. Then its name (``meetings.pick_name``), counted as typed, so a task picked after
-    doesn't overwrite it; a one-off meeting's is its own. Nothing is written; the cursor goes to the notes."""
+    doesn't overwrite it; a one-off meeting's is its own. With tasks to make in the task box (release 5.328, decision 1616)
+    the new meeting goes under them, so a pick only names it. ``day``: the other day it was picked from (Another date…); from
+    a past one, the meeting starts on its own day, the one in its name (``meet_day``), as the notes are written late; else it's
+    made today, as before. Nothing is written; the cursor goes to the notes."""
     usage_count.step("capture.meeting_pick")  # release 5.322
     m = c.ctx.model()
-    if not c.task:
+    if not c.task and not c.task_box.makes:
         before = c.notes_agenda(m)
         brings = meetings.pick_target(m, meetings.links(c.ctx.conn), a)
         c.agenda_from = brings.agenda_from
@@ -345,8 +535,10 @@ def pick(c: CaptureWindow, a: meetings.Appointment) -> None:
             c.set_task(brings.task)
         if c.notes_agenda(m) != before:
             c.agenda_ticks = {}
-    if meeting_case(m, c.task) != "oneoff":
-        c.meet_name.setText(meetings.pick_name(m, c.task, a))
+    c.meet_day = ""
+    if meeting_case(m, c.meeting_task()) != "oneoff":
+        c.meet_day = a.start.date().isoformat() if day is not None and day < c.ctx.now().date() else ""
+        c.meet_name.setText(meetings.pick_name(m, c.meeting_task(), a))
         c._meet_name_typed = True
     c.read_items()
     c.content.setFocus(Qt.FocusReason.OtherFocusReason)

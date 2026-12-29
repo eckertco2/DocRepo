@@ -38,11 +38,19 @@ DocRepo pulls the owner's email from Outlook into captures on its own, while Doc
   the sorter. An email docs.db knows nothing of (``might_be_filed``) is saved unfiled without building the model (the
   builder's call 1241). Each email becomes an email capture as a dragged one does (1194, ``sent_watch.save_sent``'s draft), and the
   save rewrites ``Views\\Unfiled emails.md`` as every save does (1200).
+- **Only the email that has a home** (release 5.331, the design workspace's ``docs/mods/email-notes-2026-12-29-plan.md``,
+  decisions 1624 to 1626): with ``Settings.intake_pulls`` at "known", an email is copied only when its conversation, by
+  its index read before any copy, is on one task, open or closed no earlier than the day the email came (``Intake._home``: ``follow.home``, the same rule). Any
+  other is left in Outlook: its row keeps its place, time and conversation's key and says why (``LEFT``). The rows left
+  are looked at again only when ``follow.stamp`` changes (``_look``), and those whose conversation has a home now are found
+  again by their place and pulled in the same slices (``_catch_up``); with "every" again, all of them are. Both only
+  within the look back and in the folders listed now. One that has left those folders is kept as ``gone``.
 - **The order, so a crash repeats at most one email**: the skips, the copy, the Message-ID test, the filing, the save,
   then its row and the folder's place in one transaction. A crash between the save and the row leaves the folder's place
   before the email, so the next slice copies it again and the Message-ID test skips it: one capture.
-- **What's said** (1197): ``status`` gives Settings' line (pulled today, filed by their conversation, waiting unfiled,
-  how far the look back has come and the last problem); ``report`` the troubleshooting report's section, counts, times and
+- **What's said** (1197): ``status`` gives Settings' line (pulled today, waiting unfiled, how far the look back has come
+  and the last problem), and ``by_itself_words`` the line over it and over Unfiled (release 5.331, decision 1628: filed by
+  themselves, left in Outlook, when it last looked); ``report`` the troubleshooting report's section, counts, times and
   codes only, the folders by their place in the list, never by their names. Nothing goes in a notification.
 
 It never starts Outlook: with the switch off, or Outlook's window not open, it does nothing. Nothing in Outlook is moved,
@@ -62,7 +70,7 @@ from statistics import median
 from typing import TYPE_CHECKING
 
 from docrepo import conversations, follow
-from docrepo.config import intake_paths
+from docrepo.config import INTAKE_PULLS, intake_paths
 from docrepo.db import get_state, set_state, transaction
 from docrepo.layer0 import LinkRules
 from docrepo.model import Model
@@ -92,6 +100,14 @@ NOT_READ = "not read"
 NOT_SAVED = "not saved"
 CAPTURED = "captured"
 REFUSED = "refused"
+#: Why an email was left in Outlook, with only conversations already on a task pulled (release 5.331, decision 1625).
+LEFT = (follow.NOT_KNOWN, follow.MORE_THAN_ONE, follow.CLOSED_BEFORE)
+#: Every email, or only conversations already on a task (``Settings.intake_pulls``, decision 1624).
+KNOWN_ONLY = "known"
+#: When a sweep last read every folder and took its newest email (release 5.331, decision 1628).
+LOOKED_KEY = "intake_looked"
+#: The days "filed by themselves" counts and lists, today with them.
+BY_ITSELF_DAYS = 7
 #: How many times an email that couldn't be saved is tried, a sweep apart, before it's skipped as not saved (call 1237).
 SAVE_TRIES = 3
 #: The last problem, as a time, a fixed phrase and a code (as the replies' watch keeps its own, decision 1145).
@@ -186,6 +202,15 @@ def pulled_before(conn: sqlite3.Connection, entry_id: str, store_id: str) -> boo
     return conn.execute("SELECT 1 FROM intake_emails WHERE entry_id = ? AND store_id = ?", (entry_id, store_id)).fetchone() is not None
 
 
+def settled(conn: sqlite3.Connection, entry_id: str, store_id: str, folder: str) -> bool:
+    """Whether a walk of ``folder`` passes an email by: it's in the record, and not as one found again here. One left in
+    Outlook from another folder (its folder renamed, or it moved, and this one listed since), or kept as gone, is new to
+    this walk (release 5.331)."""
+    row = conn.execute("SELECT skipped, folder = ? COLLATE NOCASE AS here FROM intake_emails WHERE entry_id = ? AND store_id = ?",
+                       (folder, entry_id, store_id)).fetchone()
+    return row is not None and not (row["skipped"] == GONE or (row["skipped"] in LEFT and not row["here"]))
+
+
 def captured(conn: sqlite3.Connection, message_id: str) -> bool:
     """Whether an email with this Message-ID is in a capture already (decision 1193, ``captures.captured_before``'s first
     test), a discarded capture's too (call 1233), so an email put aside never comes back from another folder."""
@@ -196,15 +221,17 @@ def captured(conn: sqlite3.Connection, message_id: str) -> bool:
 
 def _record(conn: sqlite3.Connection, fe: FolderEmail, folder: str, at: datetime, capture: str | None = None, filed: str | None = None,
             skipped: str | None = None, conversation: str | None = None) -> None:
-    """Write an email's row, in the caller's transaction: a held one's row is written again when it's pulled."""
+    """Write an email's row, in the caller's transaction: one held, left or gone is written again when it's pulled, with
+    the folder it's in now."""
     conn.execute("INSERT INTO intake_emails (entry_id, store_id, folder, received, conversation, capture, filed, skipped, at) "
-                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(entry_id, store_id) DO UPDATE SET capture = excluded.capture, "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(entry_id, store_id) DO UPDATE SET folder = excluded.folder, "
+                 "conversation = coalesce(excluded.conversation, conversation), capture = excluded.capture, "
                  "filed = excluded.filed, skipped = excluded.skipped, at = excluded.at",
                  (fe.entry_id, fe.store_id, folder, _stamp(fe.when) if fe.when else None, conversation, capture, filed, skipped, _stamp(at)))
 
 
 # ---- what's sure (decision 1195, call 1232) ----
-def might_be_filed(conn: sqlite3.Connection, email: EmailItem) -> bool:
+def might_be_filed(conn: sqlite3.Connection, email: follow.AnEmail) -> bool:
     """Whether a filed capture or a T-mail holds the email's conversation, or a filed capture the email it answers, from
     docs.db alone: when not, the email is saved unfiled without building the model ``sure_task`` reads, which a slice
     can't afford on a large data root (the builder's call 1241). Generous: a Message-ID found inside another's header
@@ -298,6 +325,14 @@ class _Stop(Exception):
         self.phrase, self.code = phrase, code
 
 
+class _Refused(Exception):
+    """Outlook wouldn't give back an email left there: its code, as ``intake_try.code_of`` has it."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 @dataclass
 class _Work:
     """A slice's budget: it starts nothing after it."""
@@ -327,6 +362,13 @@ class Intake:
         self.checked: set[str] = set()  # the folders whose newest item was looked at this sweep
         self.skipped: set[str] = set()  # the folders left this sweep: not found, or Outlook refused them
         self.retried = False  # the held emails tried this sweep
+        # The emails left in Outlook (release 5.331, decision 1626).
+        self.look = False  # to be looked at again: which of them are to be pulled now
+        self.caught: tuple | None = None  # the filings and settings as they were last looked at (``_token``)
+        self.queue: list[tuple[str, str, str]] = []  # those to pull, by their place, with their folder, newest first
+        self.tried: set[str] = set()  # those that failed this sweep, by EntryID
+        self.stopped = False  # something went wrong: the queue and the next look wait for the next sweep
+        self.looked = False  # every folder's newest email taken this sweep, and the time kept
         self.why = ""
         self.counts: Counter[str] = Counter()  # since DocRepo started: what was looked at and what came of it
         self.times: list[float] = []  # each slice's milliseconds, the last 500
@@ -364,8 +406,18 @@ class Intake:
     # ---- when ----
     def mark_due(self, now: datetime) -> None:
         """A sweep (decision 1229): the folders marked due; slices do the work."""
-        self.last_sweep, self.due, self.retried = now, True, False
-        self.checked, self.skipped = set(), set()
+        self.last_sweep, self.due, self.retried, self.stopped = now, True, False, False
+        self.checked, self.skipped, self.tried, self.looked = set(), set(), set(), False
+        self.look = self.look or self._token() != self.caught
+
+    def known_only(self) -> bool:
+        return self.settings.intake_pulls == KNOWN_ONLY
+
+    def _token(self) -> tuple:
+        """What decides which emails left in Outlook are pulled now, from docs.db alone: the choice, the look back and the
+        folders, and with only known conversations the filings (``follow.stamp``). Unchanged, none is looked at again."""
+        s = self.settings
+        return (s.intake_pulls, s.intake_days, tuple(s.intake_folders), follow.stamp(self.conn) if self.known_only() else None)
 
     def tick(self) -> bool:
         """Every minute from the app: with the switch off or Outlook's window closed, Outlook let go and nothing due; else at
@@ -381,6 +433,8 @@ class Intake:
         now = self.now()
         if self.last_sweep is None or now - self.last_sweep >= timedelta(minutes=SWEEP_MINUTES):
             self.mark_due(now)
+        elif self.known_only() and not self.stopped and self._token() != self.caught:  # a conversation may have a home now
+            self.look = self.due = True
         return self.due
 
     def floor(self) -> datetime:
@@ -413,11 +467,11 @@ class Intake:
                 made = self._run(app, _Work(start, budget_ms, self.clock))
         except _Stop as stop:  # wait for the next sweep: the email is tried again then
             self._problem(stop.phrase, stop.code)
-            self.due = False
+            self.due, self.stopped = False, True
         except Exception as e:  # noqa: BLE001 - a slice must never stop the app: the next sweep tries again
             log.exception("Email intake: a slice failed")
             self._problem("a slice", e)
-            self.due = False
+            self.due, self.stopped = False, True
         finally:
             self.times.append((self.clock() - start) * 1000)
             del self.times[:-500]
@@ -452,6 +506,18 @@ class Intake:
                 made += n
                 if not done or self.app is None:
                     return made
+        if not self.looked and not self.skipped:  # once a sweep, and only when every folder was read
+            set_state(self.conn, LOOKED_KEY, _stamp(self.now()))
+            self.looked = True
+        if not self.stopped:  # the emails left in Outlook that have a home now (release 5.331, decision 1626)
+            if self.look:
+                if not work.left():
+                    return made
+                self._look()
+            n, done = self._catch_up(app, folders, work)
+            made += n
+            if not done:
+                return made
         while True:  # the back-log, newest first across the folders
             waiting = [(st.oldest, f, st) for f in folders if f.path not in self.skipped
                        and (st := load_state(self.conn, f.path)).oldest is not None and st.fill_top is None and st.oldest > floor]
@@ -470,8 +536,7 @@ class Intake:
     def _folder(self, app: object, f: Folder) -> object | None:
         """The folder in Outlook; None, with its error kept and the folder left this sweep, when it isn't there."""
         try:
-            found = (self.out.inbox(app) if f.path == INBOX else self.out.sent_items(app) if f.path == SENT
-                     else self.out.folder_at(app, f.path))
+            found = self._find(app, f)
         except Exception as e:  # noqa: BLE001 - COM raises its own errors
             self._leave(f, "finding the folder", e)
             return None
@@ -479,6 +544,10 @@ class Intake:
             self._leave(f, "finding the folder", "not found")
             return None
         return found
+
+    def _find(self, app: object, f: Folder) -> object | None:
+        return (self.out.inbox(app) if f.path == INBOX else self.out.sent_items(app) if f.path == SENT
+                else self.out.folder_at(app, f.path))
 
     def _leave(self, f: Folder, phrase: str, error: BaseException | str) -> None:
         """A folder left until the next sweep, its error kept; when Outlook refused, Outlook is let go too and joined again
@@ -544,7 +613,7 @@ class Intake:
                     break
                 if fe is None:
                     self.counts["not an email"] += 1
-                elif not pulled_before(self.conn, fe.entry_id, fe.store_id):
+                elif not settled(self.conn, fe.entry_id, fe.store_id, f.path):
                     made += self._email(app, f, fe, st, newest)
                 if when is not None:
                     last = when
@@ -574,7 +643,8 @@ class Intake:
         save_state(self.conn, st)
 
     def _email(self, app: object, f: Folder, fe: FolderEmail, st: FolderState, newest: bool) -> int:
-        """One email of a fill: left for a watch (call 1231), or pulled."""
+        """One email of a fill: left for a watch (call 1231), left in Outlook when only known conversations are pulled and
+        its own has no home (decision 1625), or pulled."""
         now = self.now()
         if f.path == SENT:
             key = conversations.key(fe.index)
@@ -584,7 +654,31 @@ class Intake:
                     self._place(st, newest, fe.when)
                 self.counts["held for a watch"] += 1
                 return 0
-        return self._pull(app, f.path, fe, (st, newest))
+        return self._pull_known(app, f.path, fe, conversations.key(fe.index), (st, newest))
+
+    def _home(self, key: str, when: datetime | None) -> tuple[str | None, str]:
+        """The one task a conversation's email goes on by ``follow``'s rule, before any copy of it is made, or None and why
+        not (decision 1625). The time is when it was received (or sent, in Sent Items). The model is built only when
+        docs.db holds the conversation (call 1241)."""
+        email = follow.ByConversation(key, when.strftime("%Y-%m-%d %H:%M") if when is not None else "")
+        if not key or not might_be_filed(self.conn, email):
+            return None, follow.NOT_KNOWN
+        return follow.home(self.model(), email)
+
+    def _pull_known(self, app: object, folder: str, fe: FolderEmail, key: str, place: tuple[FolderState, bool] | None) -> int:
+        """Pull an email, unless only known conversations are pulled and its own has no home: then it's left in Outlook,
+        never copied, its row and the folder's place kept in one transaction."""
+        if not self.known_only():
+            return self._pull(app, folder, fe, place)
+        home, why = self._home(key, fe.when)
+        if home is not None:
+            return self._pull(app, folder, fe, place, home)
+        with transaction(self.conn):
+            _record(self.conn, fe, folder, self.now(), skipped=why, conversation=key)
+            if place:
+                self._place(*place, fe.when)
+        self.counts["left in Outlook"] += 1
+        return 0
 
     def _place(self, st: FolderState, newest: bool, when: datetime | None) -> None:
         """A fill's place moved to an email, in the caller's transaction."""
@@ -596,9 +690,10 @@ class Intake:
             st.oldest = when
         _save_state(self.conn, st)
 
-    def _pull(self, app: object, folder: str, fe: FolderEmail, place: tuple[FolderState, bool] | None) -> int:
-        """Copy one email, test it, file it when it's sure, save it and record it (decisions 1190, 1193 to 1196). Returns
-        1 for a capture made."""
+    def _pull(self, app: object, folder: str, fe: FolderEmail, place: tuple[FolderState, bool] | None, home: str | None = None) -> int:
+        """Copy one email, test it, file it when it's sure, save it and record it (decisions 1190, 1193 to 1196). ``home``
+        is the task its conversation was found on before the copy (release 5.331), so it's never saved unfiled. Returns 1
+        for a capture made."""
         from docrepo import msg
         from docrepo.intake_try import code_of
 
@@ -635,13 +730,13 @@ class Intake:
             with transaction(self.conn):
                 if place:
                     self._place(*place, fe.when)
-                else:  # a held email the watch saved: its row ends there
+                if not place or pulled_before(self.conn, fe.entry_id, fe.store_id):  # one held or left, saved since: its row ends there
                     _record(self.conn, fe, folder, now, skipped=CAPTURED)
             return 0
         # The model is built only when docs.db holds the conversation (call 1241), and once: marking the email below reads
         # only the task's name, which the save doesn't change, so a filed email costs one build, not two.
-        model = self.model() if might_be_filed(self.conn, email) else None
-        task = sure_task(model, email) if model is not None else None
+        model = self.model() if home or might_be_filed(self.conn, email) else None
+        task = home or (sure_task(model, email) if model is not None else None)
         draft = CaptureDraft(task=task, types={"note"}, files=email_rows(email, LinkRules.of(self.settings)))
         try:
             result = save_capture(self.conn, self.data_root, self.fs, self.settings, draft, now, model=model)
@@ -705,8 +800,135 @@ class Intake:
                     continue
                 self._problem("finding a held email", e)
                 return made, True
-            made += self._pull(app, r["folder"], FolderEmail("", when, r["entry_id"], r["store_id"], item), None)
+            made += self._pull_known(app, r["folder"], FolderEmail("", when, r["entry_id"], r["store_id"], item), r["conversation"] or "", None)
         return made, True
+
+    # ---- the emails left in Outlook (release 5.331, decision 1626) ----
+    def _look(self) -> None:
+        """Work out which emails left in Outlook are to be pulled now, from docs.db alone: with every email pulled, all of
+        them; with only known conversations, those whose conversation has a home now. Only those within the look back, in
+        the folders listed (``_left``). The reason of one still left follows the filings."""
+        token = self._token()
+        where, given = _left(self.settings, self.now())
+        if self.known_only():  # one nothing was filed on is passed over here, so nothing's read of the thousands
+            where += (" AND (skipped != ? OR conversation IN (SELECT e.conversation FROM capture_emails e JOIN captures c ON c.id = e.capture "
+                      "WHERE c.discarded IS NULL AND (c.task IS NOT NULL OR c.filed_to IS NOT NULL) AND e.conversation IS NOT NULL "
+                      "UNION ALL SELECT conversation FROM t_mails WHERE conversation IS NOT NULL))")
+            given = (*given, follow.NOT_KNOWN)
+        rows = self.conn.execute(f"SELECT entry_id, store_id, folder, received, conversation, skipped FROM intake_emails WHERE {where} "  # noqa: S608
+                                 "ORDER BY received DESC", given).fetchall()
+        homes: dict[tuple[str, str], tuple[str | None, str]] = {}  # a conversation's by day, asked once: the rule reads no more of a time
+        queue, changed = [], []
+        for r in rows:
+            if self.known_only():
+                case = (r["conversation"] or "", (r["received"] or "")[:10])
+                if case not in homes:
+                    homes[case] = self._home(case[0], _time(r["received"]))
+                home, why = homes[case]
+                if home is None:
+                    if why != r["skipped"]:
+                        changed.append((why, r["entry_id"], r["store_id"]))
+                    continue
+            queue.append((r["entry_id"], r["store_id"], r["folder"]))
+        if changed:
+            with transaction(self.conn):
+                self.conn.executemany("UPDATE intake_emails SET skipped = ? WHERE entry_id = ? AND store_id = ?", changed)
+        self.queue, self.caught, self.look = queue, token, False
+
+    def _catch_up(self, app: object, folders: list[Folder], work: _Work) -> tuple[int, bool]:
+        """Pull the emails ``_look`` found, each found again by its place in Outlook. One that has left the folders pulled is
+        kept as gone; one that fails is tried again at the next sweep, ``SAVE_TRIES`` times. Those of a folder that couldn't
+        be read this sweep wait, so Outlook being down counts against none. Returns how many captures it made, and
+        whether it got through them."""
+        away = {path.casefold() for path in self.skipped}
+        paths: set[str] | None = None  # where the folders pulled are in Outlook, once a slice
+        made = at = 0
+        while at < len(self.queue):
+            entry, store, folder = self.queue[at]
+            if entry in self.tried or folder.casefold() in away:
+                at += 1
+                continue
+            if not work.left():
+                return made, False
+            if paths is None:
+                paths = self._paths(app, folders)
+            try:
+                made += self._catch_one(app, entry, store, paths)
+            except (_Stop, sqlite3.Error):
+                raise
+            except _Refused as e:  # Outlook, not the email, may be at fault: the rest at the next sweep
+                self._failed(entry, store, "finding an email left in Outlook", e.code, f"{REFUSED}: {e.code}")
+                self.stopped = True
+                return made, True
+            except Exception as e:  # noqa: BLE001 - this email's own fault: the others go on
+                log.exception("Email intake: an email left in Outlook couldn't be pulled")
+                self._failed(entry, store, "pulling an email left in Outlook", type(e).__name__, NOT_SAVED)
+                at += entry in self.tried
+                continue
+            self.queue.pop(at)
+        return made, True
+
+    def _failed(self, entry: str, store: str, phrase: str, code: str, reason: str) -> None:
+        """Count a failure of the email at that place in the queue: left for the next sweep, or after ``SAVE_TRIES`` given
+        up, its reason kept."""
+        self._problem(phrase, code)
+        self.failures[entry] += 1
+        self.tried.add(entry)
+        if self.failures[entry] >= SAVE_TRIES:
+            with transaction(self.conn):
+                self.conn.execute("UPDATE intake_emails SET skipped = ?, at = ? WHERE entry_id = ? AND store_id = ?",
+                                  (reason, _stamp(self.now()), entry, store))
+            self.queue = [q for q in self.queue if q[:2] != (entry, store)]
+            self.tried.discard(entry)
+
+    def _catch_one(self, app: object, entry: str, store: str, paths: set[str]) -> int:
+        """One email left in Outlook: found again and pulled, or its row brought up to date. Returns 1 for a capture made."""
+        from docrepo.intake_try import code_of
+        from docrepo.outlook import FolderEmail
+
+        r = self.conn.execute("SELECT * FROM intake_emails WHERE entry_id = ? AND store_id = ?", (entry, store)).fetchone()
+        if r is None or r["skipped"] not in LEFT:
+            return 0
+        fe, now, key = FolderEmail("", _time(r["received"]), entry, store), self.now(), r["conversation"] or ""
+        if r["folder"] == SENT and holds(self.conn, now).holds(key, fe.when, now):  # a watch's now: it goes first (call 1231)
+            with transaction(self.conn):
+                _record(self.conn, fe, SENT, now, skipped=HELD)
+            self.counts["held for a watch"] += 1
+            return 0
+        try:
+            item = self.out.item_at(app, entry, store) if entry else None  # none kept: it can't be found again
+        except Exception as e:  # noqa: BLE001 - moved or deleted, or Outlook refused
+            if not self.out.not_found(e):
+                raise _Refused(code_of(e)) from e
+            item = None
+        if item is not None and paths:
+            path = self.out.item_folder_path(item)
+            if path is not None and path not in paths:  # moved to a folder DocRepo doesn't read
+                item = None
+        if item is None:
+            with transaction(self.conn):
+                _record(self.conn, fe, r["folder"], now, skipped=GONE)
+            self.counts["gone"] += 1
+            return 0
+        got = self._pull_known(app, r["folder"], FolderEmail("", fe.when, entry, store, item), key, None)
+        self.counts["caught up"] += got
+        return got
+
+    def _paths(self, app: object, folders: list[Folder]) -> set[str]:
+        """Where the folders pulled are in Outlook; none when it won't say for one of them, and then nothing is compared."""
+        out: set[str] = set()
+        for f in folders:
+            try:
+                found = self._find(app, f)
+            except Exception:  # noqa: BLE001 - COM raises its own errors
+                return set()
+            if found is None:  # not in the mailbox: nothing is in it
+                continue
+            path = self.out.folder_path(found)
+            if path is None:
+                return set()
+            out.add(path)
+        return out
 
     # ---- what's said ----
     def state(self) -> str:
@@ -722,20 +944,77 @@ class Intake:
 
 
 def status(conn: sqlite3.Connection, settings: Settings, now: datetime) -> str:
-    """Settings' line (decision 1197): how many emails were pulled today, how many filed by their conversation, how many
-    wait unfiled, how far the look back has come, and the last problem."""
+    """Settings' line (decision 1197): how many emails were pulled today, how many wait unfiled, how far the look back has
+    come, and the last problem. How many were filed by themselves is ``by_itself_words``' (release 5.331)."""
     if not settings.email_intake:
         return "Off. Turned on, DocRepo pulls the Inbox, Sent Items and the folders listed here into captures while it and Outlook run."
     day = now.strftime("%Y-%m-%d")
-    pulled, filed = conn.execute("SELECT count(capture), count(filed) FROM intake_emails WHERE capture IS NOT NULL AND at >= ?",
-                                 (day,)).fetchone()
+    pulled = conn.execute("SELECT count(*) FROM intake_emails WHERE capture IS NOT NULL AND at >= ?", (day,)).fetchone()[0]
     unfiled = conn.execute(
         "SELECT count(*) FROM intake_emails i JOIN captures c ON c.id = i.capture WHERE c.discarded IS NULL AND c.task IS NULL "
         "AND c.filed_to IS NULL AND c.created_task IS NULL AND NOT EXISTS (SELECT 1 FROM agenda_items a WHERE a.added_by = c.id)"
     ).fetchone()[0]
     problem = get_state(conn, PROBLEM_KEY)
-    return (f"Today: {pulled} pulled, {filed} filed by their conversation. Waiting unfiled: {unfiled}. "
-            f"{look_back(conn, settings, now)} Last problem: {problem or 'none'}.")
+    return f"Today: {pulled:,} pulled. Waiting unfiled: {unfiled:,}. {look_back(conn, settings, now)} Last problem: {problem or 'none'}."
+
+
+def by_itself_since(now: datetime) -> str:
+    """The start of the days "in the last 7 days" counts, today among them."""
+    return (now - timedelta(days=BY_ITSELF_DAYS - 1)).strftime("%Y-%m-%d")
+
+
+@dataclass(frozen=True)
+class ByItselfWords:
+    """The line that says it's working (release 5.331, decision 1628): ``count`` is the part that opens the list."""
+
+    before: str
+    count: str
+    after: str
+
+    def __str__(self) -> str:
+        return self.before + self.count + self.after
+
+
+def by_itself_words(conn: sqlite3.Connection, settings: Settings, now: datetime) -> ByItselfWords:
+    """How many emails were filed by themselves today and in the last 7 days (as they were pulled, or since, by a sweep),
+    how many are left in Outlook within the look back, and when it last looked."""
+    today, week = follow.count_by_itself(conn, now.strftime("%Y-%m-%d"), by_itself_since(now))
+    after = "."
+    if settings.intake_pulls == KNOWN_ONLY:
+        after += f" {left_words(conn, settings, now)}"
+    looked = _time(get_state(conn, LOOKED_KEY))
+    when = "not yet" if looked is None else f"{looked:%H:%M}" if looked.date() == now.date() else f"{looked.day} {looked:%b, %H:%M}"
+    unread = sum(1 for f in folders_of(settings) if load_state(conn, f.path).error)
+    if unread:
+        when += f", {'as' if looked is None else 'but'} {unread} folder{'s' if unread != 1 else ''} couldn't be read{'' if looked is None else ' since'}"
+    return ByItselfWords(f"Filed by themselves: {today:,} today, ", f"{week:,} in the last {BY_ITSELF_DAYS} days", f"{after} Last looked: {when}.")
+
+
+def _left(settings: Settings, now: datetime) -> tuple[str, tuple[str, ...]]:
+    """Which rows of ``intake_emails`` are emails left in Outlook that could still be pulled, as SQL and what it's given:
+    within the look back, in the folders listed now."""
+    folders = [f.path for f in folders_of(settings)]
+    floor = now - timedelta(days=max(1, settings.intake_days))
+    return (f"skipped IN ({', '.join('?' * len(LEFT))}) AND (received IS NULL OR received >= ?) "
+            f"AND folder COLLATE NOCASE IN ({', '.join('?' * len(folders))})", (*LEFT, _stamp(floor), *folders))
+
+
+def left_counts(conn: sqlite3.Connection, settings: Settings, now: datetime) -> dict[str, int]:
+    """How many emails are left in Outlook that could still be pulled, by why."""
+    where, given = _left(settings, now)
+    return {r["skipped"]: r["n"] for r in conn.execute(
+        f"SELECT skipped, count(*) AS n FROM intake_emails WHERE {where} GROUP BY skipped", given)}  # noqa: S608 - only marks
+
+
+def left_words(conn: sqlite3.Connection, settings: Settings, now: datetime) -> str:
+    """How many emails are left in Outlook: those whose conversation isn't on a task, then the others."""
+    counts = left_counts(conn, settings, now)
+    n, many, closed = (counts.get(k, 0) for k in LEFT)
+    whose = "its conversation isn't" if n == 1 else "their conversations aren't"
+    words = f"Left in Outlook: {n:,}, as {whose} on a task" if n else "Left in Outlook: none"
+    more = [*([f"{many:,} on more than one task"] if many else []),
+            *([f"{closed:,} on a task that closed before {'it' if closed == 1 else 'they'} came"] if closed else [])]
+    return ("Left in Outlook: " + ", ".join(more) if more and not n else ", and ".join([words, *more])) + "."
 
 
 def look_back(conn: sqlite3.Connection, settings: Settings, now: datetime) -> str:
@@ -755,7 +1034,7 @@ def report(conn: sqlite3.Connection, settings: Settings, now: datetime, live: In
     from the command line), each folder's progress by its place in the list, the records' counts, the running app's
     counts and slice times, and the last problem. Counts, times and codes only: never a folder's name, nor anything of an
     email."""
-    lines = [f"The switch: {'on' if settings.email_intake else 'off'}; look back {settings.intake_days} days; "
+    lines = [f"The switch: {'on' if settings.email_intake else 'off'}, {INTAKE_PULLS[settings.intake_pulls].lower()}; look back {settings.intake_days} days; "
              f"{len(intake_paths(settings.intake_folders))} folder{'s' if len(intake_paths(settings.intake_folders)) != 1 else ''} listed besides the Inbox and Sent Items; "
              f"pulling: {live.state() if live is not None else 'not known from the command line (the running app pulls)'}"]
     for f in folders_of(settings):
@@ -775,6 +1054,11 @@ def report(conn: sqlite3.Connection, settings: Settings, now: datetime, live: In
     filed = conn.execute("SELECT count(*) FROM intake_emails WHERE filed IS NOT NULL").fetchone()[0]
     lines.append(f"In the record: {counts.get('pulled', 0)} pulled, {filed} of them filed by their conversation; "
                  + "; ".join(f"{counts.get(k, 0)} {k}" for k in (HELD, CAPTURED, REFUSED, NOT_READ, NOT_SAVED, GONE)))
+    left = left_counts(conn, settings, now)
+    lines.append("Left in Outlook, by their conversation: " + "; ".join(f"{left.get(k, 0)} {k}" for k in LEFT))
+    today, week = follow.count_by_itself(conn, now.strftime("%Y-%m-%d"), by_itself_since(now))
+    lines.append(f"Filed by themselves, still there: {today} today, {week} in the last {BY_ITSELF_DAYS} days; "
+                 f"last looked: {(get_state(conn, LOOKED_KEY) or 'not yet')[:16]}")
     codes = [r["skipped"] for r in conn.execute("SELECT DISTINCT skipped FROM intake_emails WHERE skipped LIKE ? LIMIT 5", (f"{REFUSED}%",))]
     if codes:
         lines.append("Refusals: " + "; ".join(codes))
@@ -785,6 +1069,6 @@ def report(conn: sqlite3.Connection, settings: Settings, now: datetime, live: In
         lines.append(f"Since DocRepo started: {c['slices']} slices ({timing}); {c['looked at']} items looked at, "
                      f"{c['not an email']} not an email, {c['captured already']} captured already, {c['pulled']} pulled, "
                      f"{c['filed by its conversation']} filed by their conversation, {c['held for a watch']} held for a T-mail watch, "
-                     f"{c['refused']} refused, {c['not read']} not read")
+                     f"{c['refused']} refused, {c['not read']} not read, {c['left in Outlook']} left in Outlook, {c['caught up']} of them pulled since")
     lines.append(f"Last problem: {get_state(conn, PROBLEM_KEY) or 'none'}")
     return lines

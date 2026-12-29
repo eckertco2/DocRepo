@@ -8,9 +8,9 @@ what DocRepo can keep.
 Keys, while typing in it, are OneNote's (mods log round 3, M0055, decisions 55 and 56): Ctrl+B, Ctrl+I, Ctrl+U,
 Ctrl+- (strikethrough), Ctrl+Alt+H (highlight), Ctrl+. (bullets), Ctrl+/ (numbers); Ctrl+Up and Ctrl+Down to the paragraph
 above or below (with Shift, selecting); Alt+Shift+Up and Alt+Shift+Down move the line, with the list items under it;
-Tab and Shift+Tab, or Alt+Shift+Right and Alt+Shift+Left, move a list item in and out; "- ", "* " or "1. " at the start
-of a line starts a list; Enter on an empty list item, or Backspace at its start, ends it. Release 5.7's own keys
-(Ctrl+Shift+X, H, L and O) still work. A list level is 20 px.
+Tab and Shift+Tab, or Alt+Shift+Right and Alt+Shift+Left, move a list item in and out, or every one selected, together
+(``block_indent``, release 5.329); "- ", "* " or "1. " at the start of a line starts a list; Enter on an empty
+list item, or Backspace at its start, ends it. Release 5.7's own keys (Ctrl+Shift+X, H, L and O) still work. A list level is 20 px.
 
 Checklists (release 5.26, the notes page plan's decisions 86 and 91): Ctrl+1 (OneNote's to-do key), the Checklist button, or
 "[] " or "[ ] " at a line's start make checklist lines, a list item with a box; again takes the boxes off. A click on a box
@@ -61,8 +61,9 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontInfo, QFontMetri
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QTextEdit, QToolButton, QWidget
 
 from docrepo import markup, nesting
+from docrepo.ui.block_indent import NUMBERED
 from docrepo.ui.icons import icon
-from docrepo.ui import notes_look, text_links, text_pictures, tile_bubbles, tile_edit, tokens
+from docrepo.ui import block_indent, notes_look, text_links, text_pictures, tile_bubbles, tile_edit, tokens
 
 #: The new look's icons on the format bar (decision 4): the highlight, the lists and the checklist.
 ICONS = {"mark": "highlight", "ul": "bullets", "ol": "numbers", "check": "checklist"}
@@ -92,8 +93,6 @@ BULLET, BULLET_GAP, BULLET_LIFT = 5.0, 12.0, 3.0
 CHECK_BOX, CHECK_GAP = 14.0, 7.0
 MARK_ROOM = 22.0
 
-NUMBERED = (QTextListFormat.Style.ListDecimal, QTextListFormat.Style.ListLowerAlpha, QTextListFormat.Style.ListUpperAlpha,
-            QTextListFormat.Style.ListLowerRoman, QTextListFormat.Style.ListUpperRoman)
 #: A copy's token on the clipboard (release 5.249): the box it came from and which copy, so only that box pastes it back
 #: as the markup it copied.
 MARKUP_MIME = "application/x-docrepo-markup"
@@ -772,7 +771,12 @@ class RichEdit(QTextEdit):
             block = block.next()
 
     def indent_item(self, delta: int) -> bool:
-        """Tab or Shift+Tab in a list item: a level in or out, one step of undo. Out of the first level ends the list there."""
+        """Tab or Shift+Tab in a list item: a level in or out, one step of undo. Out of the first level ends the list there.
+        A selection of several lines moves its items together, or not at all (release 5.329, ``block_indent``)."""
+        return block_indent.move(self, delta) or self._indent_line(delta)
+
+    def _indent_line(self, delta: int) -> bool:
+        """The caret's own line a level in or out (``indent_item``)."""
         cursor = self.textCursor()
         block = cursor.block()
         lst = block.textList()
@@ -786,7 +790,7 @@ class RichEdit(QTextEdit):
         else:
             # Rejoin a list at that level just above, so numbering carries on; else start one.
             prev = block.previous()
-            while prev.isValid() and prev.textList() is not None and prev.textList().format().indent() > level:
+            while prev.isValid() and tile_edit.deeper(prev, level):  # past a tile under it too, as it's read back (5.329)
                 prev = prev.previous()
             target = prev.textList() if prev.isValid() else None
             self.leave_list(block)
@@ -1806,6 +1810,11 @@ class RichEdit(QTextEdit):
             self._skip_hidden(1 if key in (Qt.Key.Key_Down, Qt.Key.Key_Right) else -1,
                               bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             return
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) \
+                and not event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier) \
+                and block_indent.move(self, -1 if key == Qt.Key.Key_Backtab or event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1):
+            self.formatting.emit()  # the selection's list items and tiles, together (release 5.329, decision 1617)
+            return
         if self.takes_tiles and tile_edit.is_tile(block):
             # A tile's Enter, Tab and Backspace (decision 1085); the rest is typing its name, with no list or checklist
             # started by "- " or "[] " in it. An @ or a ** opens its Who or ⋯ bubble instead (release 5.248, decision 1088).
@@ -1831,7 +1840,7 @@ class RichEdit(QTextEdit):
             self.indent_item(-1 if key == Qt.Key.Key_Backtab or event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
             return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers() and block.textList() is not None and not block.text():
-            self.indent_item(-1)  # Enter on an empty item: up a level, or out of the list
+            self._indent_line(-1)  # Enter on an empty item: up a level, or out of the list
             return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.is_check(block):
             super().keyPressEvent(event)

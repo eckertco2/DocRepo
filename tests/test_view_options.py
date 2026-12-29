@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit, QPushB
 
 from docrepo import db  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
+from docrepo.ui import filed_itself  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
@@ -108,15 +109,17 @@ TABLE = {
     "due": {"Sort": "display", "Group by": "display", "Select": "display", **FOLDS},
     "today": {"Task": "tool", "Note": "tool", "Quick task or note": "tool", "Add": "tool", "Mine only": "filter", **FOLDS},
     "agenda": {"Agenda for": "tool", "Copy as Markdown": "command", "Quick summary": "command", "Discussion or meeting": "command", **FOLDS},
-    "activity": {"Show": "filter", "People": "filter", "Labels": "filter", "What": "filter", "Group by": "display", "Select": "display",
+    "activity": {"Show": "filter", "People": "filter", "Labels": "filter", "Group by": "display", "Select": "display",
                  "Copy as Markdown": "command", "Make report": "command", **FOLDS},  # Make report since release 5.294 (decision 1443)
+    "meetings": {"Show": "filter"},  # release 5.330; its Processing and Activity's What are rows of chips, in sight (test_pick_chips.py)
     "docs": {"Task": "filter", **FOLDS},
     "people": {"Show retired": "filter", "Add person": "command", "Import people…": "command", "Suggested people…": "command"},
     "labels": {"Show retired": "filter", "Add label": "command", **FOLDS},
     "tagged": {"Mentioned only": "filter", "Import…": "command", "Export…": "command", "Add…": "command", "Patterns…": "command"},
     "glossaries": {"Find in the picked glossary's rows": "tool", "Import…": "command"},
     "templates": {"New template": "command", "Import…": "command", **FOLDS},
-    "unfiled": {}, "discarded": {}, "search": {},
+    "unfiled": {filed_itself.OFF: "tool"},  # what was filed by itself, or that nothing is (release 5.331, decision 1628)
+    "discarded": {}, "search": {},
 }
 
 

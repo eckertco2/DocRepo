@@ -134,7 +134,7 @@ def test_a_head_is_a_row_with_no_band_that_cant_be_selected(browse, ctx):
     assert all(i.background(0).style() == Qt.BrushStyle.NoBrush for i in browse.tree.items())
 
 
-@pytest.mark.parametrize("view", ["tasks", "today", "due", "agenda", "activity", "docs", "people", "labels", "tagged", "glossaries", "templates",
+@pytest.mark.parametrize("view", ["tasks", "today", "due", "agenda", "activity", "meetings", "docs", "people", "labels", "tagged", "glossaries", "templates",
                                   "discarded", "unfiled"])
 def test_column_heads_only_on_the_real_tables(browse, view):
     browse.set_view(view)

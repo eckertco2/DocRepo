@@ -46,7 +46,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import captures, edits, notes_page, search, sort_file, tasks, tree_files, unfiled_page, waits
+from docrepo import captures, current, edits, notes_page, search, sort_file, tasks, tree_files, unfiled_page, waits
 from docrepo.config import Settings
 from docrepo.dates import MONTHS, WEEKDAYS, stamp
 from docrepo.db import transaction
@@ -918,6 +918,7 @@ class Made:
 
     made: list[tuple[str, int, str]] = field(default_factory=list)
     pages: dict[str, tuple[str, str]] = field(default_factory=dict)
+    now: list[str] = field(default_factory=list)  # Now before a wait took its task off it (release 5.327, decision 1610)
 
 
 #: An operator's start: ``@``, ``#`` or ``**`` at a line's start, after a space or after "(" (``items.scan``).
@@ -970,7 +971,7 @@ def make(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settin
     from docrepo import save
 
     before = Model(conn)
-    done = Made()
+    done = Made(now=current.stored(conn))
     touched: list[str] = []
     problems: list[str] = []
     todo: list[tuple[Choice, Item]] = []
@@ -1056,7 +1057,7 @@ def undo_make(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: S
     for part, pos, made in reversed(done.made):
         item = get_item(conn, sort_id, part, pos)
         if made.startswith("W:"):
-            _take_wait_back(conn, settings, int(made[2:]), at)
+            _take_wait_back(conn, settings, int(made[2:]), at, done.now)
         elif made.startswith("C"):
             got = edits.discard_capture(conn, data_root, fs, made, UNDONE_TASK, at)
             out.problems += got.problems
@@ -1069,7 +1070,7 @@ def undo_make(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: S
     return out
 
 
-def _take_wait_back(conn: sqlite3.Connection, settings: Settings, wait_id: int, at: datetime) -> None:
+def _take_wait_back(conn: sqlite3.Connection, settings: Settings, wait_id: int, at: datetime, now: Sequence[str] = ()) -> None:
     """A wait Make made, taken back by its Undo: its rows go, the status log says it ended, and the task's Reminder is as
     the wait found it (``waits.end``'s rule). ``waits.ended_by`` has no "undone" to end it with, so it isn't kept."""
     m = Model(conn)
@@ -1080,6 +1081,7 @@ def _take_wait_back(conn: sqlite3.Connection, settings: Settings, wait_id: int, 
     with transaction(conn):
         conn.execute("DELETE FROM wait_people WHERE wait = ?", (wait_id,))
         conn.execute("DELETE FROM waits WHERE id = ?", (wait_id,))
+        current.restore(conn, now, [w.task])
         conn.execute("INSERT INTO status_log (task, at, field, from_value, to_value, via) VALUES (?, ?, ?, ?, ?, ?)",
                      (w.task, waits.stamp_of(at), waits.FIELD, ", ".join(m.person_name(p) for p in w.on), None, VIA))
     if t is not None and w.follow_up and t.reminder == w.follow_up:

@@ -498,7 +498,7 @@ QFrame#itemCard QLabel#itemValue:disabled { color: $disabled; }
 QListWidget#refPopup, QListWidget#headingList, QListWidget#suggestions { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; padding: 2px; }
 QListWidget#refPopup::item:selected, QListWidget#headingList::item:selected, QListWidget#suggestions::item:selected { background: $hover; color: $text; }
 QFrame#taskPicker { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_xl}px; }
-QFrame#eventAsk { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }  /* release 5.231 */
+QFrame#eventAsk, QFrame#dayPopover { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }  /* release 5.231; Another date…, 5.328 */
 /* A glossary's row, column by column (release 5.321): a line over it, no box and no padding, so its height is its words'. */
 QTextBrowser#glossaryRow, QTextBrowser#glossaryRow:focus { background: $content; border: none; border-top: 1px solid $stroke; border-radius: 0; padding: 0; }
 QListWidget#taskPickerList { background: $content; border: none; padding: 0; }
@@ -570,6 +570,9 @@ QLineEdit#topSearch:focus { background: $content; border: 2px solid $accent; pad
 QPushButton#problemsLine { background: $caution_bg; color: $caution; border: none; border-radius: ${radius}px; padding: 6px 12px; min-height: 20px; text-align: left; }
 QPushButton#problemsLine:hover { text-decoration: underline; }
 QSplitter#browseSplit::handle { background: transparent; }
+/* the files and the picture beside them (release 5.330): a line, wide enough to drag */
+QSplitter#pictureSplit::handle:horizontal { width: 7px; background: transparent; border-left: 1px solid $stroke; }
+QSplitter#pictureSplit::handle:horizontal:hover { background: $hover; }
 QWidget#browse[frame="true"] QWidget#paneHead { background: transparent; border-bottom: none; }
 QWidget#navPane, QWidget#navBody { background: transparent; }
 QFrame#navFoot { background: transparent; border: none; }
@@ -690,8 +693,12 @@ QToolButton#kindChip:hover { background: $hover; color: $text; }
 QToolButton#kindChip:checked { background: $accent_fill; color: $on_accent; font-weight: 600; }
 QToolButton#kindChip::menu-indicator { image: none; width: 0; }
 QToolButton#kindChip[more="true"] { padding-right: 22px; }
+QWidget#rowButton { background: transparent; }  /* the Meetings view's Process… (release 5.330) */
+QPushButton#rowProcess { padding: 3px 9px; }
 QToolButton#kindChip[more="true"]::menu-indicator { image: url("$arrow"); width: 12px; height: 12px; subcontrol-origin: padding;
   subcontrol-position: right center; right: 6px; }
+QToolButton#kindChip[more="true"][ticked="true"]::menu-indicator { image: url("$arrow_white"); width: 12px; height: 12px;
+  subcontrol-origin: padding; subcontrol-position: right center; right: 6px; }
 QWidget#wsFiles QTreeView#rowTree QHeaderView::section { color: $text3; font-weight: 600; }
 QTextBrowser#wsAtHandPage { background: transparent; border: none; }
 /* ---- end lane C ---- */
@@ -752,7 +759,7 @@ QLabel#previewKind { color: $text3; font-size: ${caption}pt; }
    review's rows, chips and groups */
 QFrame#sortBand { background: $head; border: none; border-radius: ${radius}px; }
 QLabel#sortBandHead { color: $text; font-weight: 600; background: transparent; }
-QLabel#sortBandLine { color: $text2; background: transparent; }
+QLabel#sortBandLine, QLabel#filedLine { color: $text2; background: transparent; }
 QLabel#sortGroup { color: $text3; font-size: ${caption}pt; font-weight: 600; }
 QLabel#sortTitle { color: $text; font-size: ${view_title}pt; font-weight: 600; }
 QLabel#sortLine, QLabel#sortReason, QLabel#sortKeys, QLabel#sortFooter { color: $text2; }
@@ -1016,7 +1023,7 @@ def qss() -> str:
     """The look's style sheet, from the active theme's tokens."""
     from docrepo.ui.icons import file_url  # the icons module reads the tokens too
 
-    return _QSS.substitute(active(), **_SIZES, arrow=file_url("arrow-down-grey"), tick=file_url("tick-white"),
+    return _QSS.substitute(active(), **_SIZES, arrow=file_url("arrow-down-grey"), arrow_white=file_url("arrow-down-white"), tick=file_url("tick-white"),
                            marker=file_url("filled-marker"), branch_closed=file_url("chevron-right"), branch_open=file_url("chevron-down"),
                            chev_left=file_url("chevron-left"), chev_right=file_url("chevron-right"))
 

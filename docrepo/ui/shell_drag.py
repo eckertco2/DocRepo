@@ -21,6 +21,7 @@ starts a real drag; ``do_drag`` is the one call that would, and tests replace it
 from __future__ import annotations
 
 import logging
+import ntpath
 import sys
 import threading
 from collections.abc import Callable, Sequence
@@ -149,7 +150,10 @@ def data_object(paths: Sequence[str], marks: dict[str, bytes] | None = None, fol
 
     items = items_of(paths, folder)
     parent = items[0][:-1]
-    if any(i[:-1] != parent for i in items):
+    # by the paths too: the shell's name for a folder holds the time it last changed, so one that changes between two looks
+    # (a file just saved beside them) seems to be two folders
+    homes = {ntpath.dirname(ntpath.normcase(ntpath.normpath(p))) for p in paths}
+    if len(homes) > 1 and any(i[:-1] != parent for i in items):
         raise ValueError("The shell drags files from one folder at a time.")
     desktop = shell.SHGetDesktopFolder()
     folder = desktop.BindToObject(parent, None, shell.IID_IShellFolder) if parent else desktop

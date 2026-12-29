@@ -26,9 +26,13 @@ def com_error(code: int = ABORTED, inner: int | None = None) -> pywintypes.com_e
 
 
 class StoreParent:
-    """An item's folder, as its Parent: only the store's ID is read."""
+    """An item's folder, as its Parent: only the store's ID is read, and the folder's path of an item found again by its
+    place (release 5.331); None is a path Outlook won't give."""
 
     StoreID = "STORE1"  # noqa: N815 - Outlook's name
+
+    def __init__(self, path: str | None = None) -> None:
+        self.FolderPath = path  # noqa: N815
 
 
 class FolderItem:
@@ -113,6 +117,10 @@ class MailFolder:
         for sub in subfolders:
             sub.Parent = sub.Parent or self
 
+    @property
+    def FolderPath(self) -> str:  # noqa: N802
+        return f"{self.Parent.FolderPath if self.Parent else chr(92)}{chr(92)}{self.Name}"
+
 
 class CopyDraft:
     """The new email a copy attaches the item to: never saved, sent or shown, only closed without saving."""
@@ -154,6 +162,7 @@ class MailSession:
         def walk(folder: MailFolder):
             for item in folder.Items.items:
                 if item._values.get("EntryID") == entry:
+                    item._values["Parent"] = StoreParent(folder.FolderPath)
                     yield item
             for sub in folder.Folders.folders:
                 yield from walk(sub)

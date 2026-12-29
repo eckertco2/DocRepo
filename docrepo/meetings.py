@@ -26,6 +26,9 @@ decisions 488 to 495). No Qt here: the windows draw what this works out.
   week's read, listed by day in the agenda box's calendar scope (``ui/calendar_scope.py``). A linked event's pick is its
   task or person; an event not linked is a meeting task made at Save (``save._event_meeting``), named by its day, or a new
   regular meeting for one that repeats.
+- **Another date** (release 5.328, the design workspace's ``docs/mods/email-notes-2026-12-29-plan.md``, decisions 1614 and
+  1615; ``DayCalendars``, ``typed_day``, and ``first`` in ``week_rows`` and ``event_rows``): both lists can show one other day,
+  picked in the calendar or typed whole ("14 jan"), read alone and only when it's picked; a past one for a meeting's name.
 """
 from __future__ import annotations
 
@@ -418,8 +421,12 @@ class TodayCalendar:
     detail: str = ""  # what Outlook said, for the troubleshooting report's words
     _told: str = field(default="", repr=False)
 
+    def asked(self, now: datetime) -> date:
+        """The day it reads (from): today."""
+        return now.date()
+
     def due(self, now: datetime) -> bool:
-        return self.tried_at is None or self.day != now.date() or not (timedelta(0) <= now - self.tried_at < STALE_AFTER)
+        return self.tried_at is None or self.day != self.asked(now) or not (timedelta(0) <= now - self.tried_at < STALE_AFTER)
 
     def forget(self) -> None:
         """F5: the next ``get`` reads again."""
@@ -429,11 +436,12 @@ class TodayCalendar:
         """Read again when it's due (or ``force``), then return itself."""
         if not (force or self.due(now)):
             return self
-        if self.day != now.date():
-            self.appointments, self.read_at, self.day = (), None, now.date()
+        day = self.asked(now)
+        if self.day != day:
+            self.appointments, self.read_at, self.day = (), None, day
         self.tried_at = now
         try:
-            found = self.read(now.date())
+            found = self.read(day)
         except Exception as e:  # noqa: BLE001 - Outlook's own errors, and any surprise, keep the list and say why
             self.kind = getattr(e, "kind", "failed")
             self.detail = getattr(e, "detail", "") or type(e).__name__
@@ -490,6 +498,10 @@ class UpcomingCalendar(TodayCalendar):
 
     read: Callable[[date], list[Appointment]] = read_week
 
+    def where(self, today: date) -> str:
+        """The days it has, as the lists' empty line says them."""
+        return f"today or the next {WEEK_DAYS - 1} days"
+
     def line(self, shown: int) -> str:
         """The list's own line (decision 1338): why there's nothing to pick, or how old the list is when the last read
         failed; "" when all's well and there's something to show. ``shown``: how many meetings it lists, before typing."""
@@ -498,7 +510,60 @@ class UpcomingCalendar(TodayCalendar):
             if self.read_at:
                 return f"{why} now; this is the list read at {self.read_at:%H:%M}"
             return f"{why}, so there are no meetings to pick: type the name"
-        return "" if shown else f"No meetings in Outlook today or the next {WEEK_DAYS - 1} days"
+        return "" if shown else f"No meetings in Outlook {self.where(self.tried_at.date() if self.tried_at else date.min)}"
+
+
+# ---- another date, one day read alone (release 5.328, decisions 1614 and 1615) ----
+#: How many of the days picked are kept, the last ones picked.
+DAYS_KEPT = 5
+
+
+def read_day(day: date) -> list[Appointment]:
+    """One day's appointments from Outlook, any day (``outlook.day_appointments``, looked up when called, so the tests can stand
+    in for it). Raises ``outlook.CalendarProblem``."""
+    from docrepo import outlook
+
+    return outlook.day_appointments(day)
+
+
+@dataclass
+class DayCalendar(UpcomingCalendar):
+    """One day the owner picked, ``which``, read and kept as the week is: again when it's picked and its last try is 5
+    minutes old, or after F5; a read that fails keeps its last list and says the same words."""
+
+    WHAT: ClassVar[str] = "a picked day's meetings"
+
+    read: Callable[[date], list[Appointment]] = read_day
+    which: date = date.min
+
+    def asked(self, now: datetime) -> date:
+        return self.which
+
+    def where(self, today: date) -> str:
+        return f"on {long_date(self.which, today)}"
+
+
+@dataclass
+class DayCalendars:
+    """The days picked with **Another date…**, kept on the context as ``ctx.days``: the last ``DAYS_KEPT``, each its own
+    ``DayCalendar``. Nothing is read until a day is picked."""
+
+    read: Callable[[date], list[Appointment]] = read_day
+    kept: dict[date, DayCalendar] = field(default_factory=dict)
+
+    def get(self, day: date, now: datetime) -> DayCalendar:
+        """``day``'s calendar, read when it's due; the day picked longest ago is let go."""
+        cal = self.kept.pop(day, None) or DayCalendar(read=self.read, which=day)
+        self.kept[day] = cal
+        while len(self.kept) > DAYS_KEPT:
+            del self.kept[next(iter(self.kept))]
+        cal.get(now)
+        return cal
+
+    def forget(self) -> None:
+        """F5: each day is read again the next time it's picked, its last list kept in case that read fails."""
+        for cal in self.kept.values():
+            cal.forget()
 
 
 @dataclass(frozen=True)
@@ -516,10 +581,10 @@ class PickRow:
     target: str | None = None
 
 
-def listed_day(a: Appointment, today: date) -> date:
-    """The day a meeting is listed under: its own, or today for one that began before it (an event over several days is
-    listed once, on its first day in the list)."""
-    return max(a.start.date(), today)
+def listed_day(a: Appointment, first: date) -> date:
+    """The day a meeting is listed under: its own, or the list's ``first`` (today, or the day picked) for one that began
+    before it (an event over several days is listed once, on its first day in the list)."""
+    return max(a.start.date(), first)
 
 
 def day_head(day: date, today: date) -> str:
@@ -529,18 +594,20 @@ def day_head(day: date, today: date) -> str:
 
 
 def week_rows(appointments: Sequence[Appointment], model: Model, known: dict[str, Link], now: datetime,
-              days: int = WEEK_DAYS) -> list[PickRow]:
+              days: int = WEEK_DAYS, start: date | None = None) -> list[PickRow]:
     """The list's rows (decision 1338): the ``days`` days from today, each day that has a meeting under its head, its
     all-day ones first ("All day"), then the rest in start order, today's ended ones too (notes are often written after).
     Private ones are left out (their subject isn't read, so there's no name to give); Free ones are listed, for the list to
-    draw in grey. Each says what its subject is linked to (``live_target``, then ``linked_words``)."""
+    draw in grey. Each says what its subject is linked to (``live_target``, then ``linked_words``). ``start``: another first
+    day than today, past ones too (release 5.328: one picked day's list, with ``days`` 1)."""
     today = now.date()
-    first, last = datetime.combine(today, time()), today + timedelta(days=days - 1)
+    start = start or today
+    first, last = datetime.combine(start, time()), start + timedelta(days=days - 1)
     by_day: dict[date, list[Appointment]] = {}
     for a in appointments:
-        if a.private or a.end <= first or listed_day(a, today) > last:
+        if a.private or a.end <= first or listed_day(a, start) > last:
             continue
-        by_day.setdefault(listed_day(a, today), []).append(a)
+        by_day.setdefault(listed_day(a, start), []).append(a)
     rows: list[PickRow] = []
     for day in sorted(by_day):
         rows.append(PickRow(day, day_head(day, today)))
@@ -599,14 +666,56 @@ def day_word(word: str, today: date) -> date | None:
     return None
 
 
+#: A date typed whole in a list of Outlook's meetings (release 5.328, decision 1614): "14 jan", "thu 14 january 2027",
+#: "jan 14", "14th jan", "2027-01-14". The month by its first three letters or more.
+_DAY_MONTH = re.compile(r"(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?P<month>[a-z]{3,9})\.?(?:,?\s+(?P<year>\d{4}))?")
+_MONTH_DAY = re.compile(r"(?P<month>[a-z]{3,9})\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(?P<year>\d{4}))?")
+_ISO_DAY = re.compile(r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})")
+_MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+                "december")
+
+
+def _real_day(year: int, month: int, day: int) -> date | None:
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def typed_day(typed: str, today: date, past: bool = False) -> date | None:
+    """The day typed whole, and nothing else but a weekday before it: "14 jan", "jan 14", "thu 14 jan", "14 january 2027",
+    "2027-01-14". With no year it's the next one, today included; with ``past`` (a meeting's name, for notes written
+    late) the nearest, so "2 oct" on 8 October is last week's. None for anything else, and for a day that doesn't exist,
+    or, without ``past``, one that's past."""
+    words = typed.casefold().replace(",", " ").split()
+    if len(words) > 1 and len(words[0]) >= 3 and any(n.startswith(words[0]) for n in _WEEKDAY_NAMES):
+        words = words[1:]
+    text = " ".join(words)
+    m = _ISO_DAY.fullmatch(text) or _DAY_MONTH.fullmatch(text) or _MONTH_DAY.fullmatch(text)
+    if m is None:
+        return None
+    named = m["month"]
+    month = int(named) if named.isdigit() else next((n for n, name in enumerate(_MONTH_NAMES, 1) if name.startswith(named)
+                                                      or (named == "sept" and n == 9)), 0)
+    if m["year"]:
+        day = _real_day(int(m["year"]), month, int(m["day"]))
+        return day if day is not None and (past or day >= today) else None
+    near = [d for y in range(today.year - 8, today.year + 9) if (d := _real_day(y, month, int(m["day"]))) is not None]
+    if not past:
+        near = [d for d in near if d >= today]
+    return min(near, key=lambda d: (abs((d - today).days), d < today), default=None)
+
+
 def narrow(rows: Sequence[PickRow], typed: str, today: date, also: Iterable[date] = ()) -> list[PickRow]:
     """The rows for the words typed since the list opened (decision 1338): a day word keeps that day's meetings (two keep
     either day's); the other words match the subject's words in any order, from the start of a word, as the ``#`` list
     matches names (``items.task_matches``). The meetings stay in their order, each day under its head, and a day with none
     left has no head. Nothing typed keeps every row. ``also``: days a phrase named, kept as a day word's are (the agenda
-    box's "next week", release 5.231)."""
+    box's "next week", release 5.231). A date typed whole ("9 oct", release 5.328) keeps its day's when it has any here."""
     words = typed.split()
     also = set(also)
+    if not also and (whole := typed_day(typed, today, past=True)) is not None and any(r.day == whole for r in rows):
+        return [r for r in rows if r.day == whole]
     if not words and not also:
         return list(rows)
     days = {d for w in words if (d := day_word(w, today)) is not None} | also
@@ -701,18 +810,20 @@ def event_words(model: Model, target: str | None, subject: str) -> str:
 
 
 def event_rows(appointments: Sequence[Appointment], model: Model, known: dict[str, Link], now: datetime,
-               days: int = WEEK_DAYS) -> list[PickRow]:
+               days: int = WEEK_DAYS, start: date | None = None) -> list[PickRow]:
     """The agenda box's events (decision 998), as the meeting's name list has them (``week_rows``: by day under heads, all-day
     ones first, then in start order), but with today's ended ones left out (one under way stays), and private ones and one
     with no subject (nothing to name or link it by) left out. Each says what it's linked to (``event_words``) and keeps its
-    live link's task or person as ``target``."""
+    live link's task or person as ``target``. ``start``: another first day than today, for one picked day's (release 5.328,
+    decision 1615)."""
     today = now.date()
-    last = today + timedelta(days=days - 1)
+    start = start or today
+    first, last = datetime.combine(start, time()), start + timedelta(days=days - 1)
     by_day: dict[date, list[Appointment]] = {}
     for a in appointments:
-        if a.private or not a.key or a.end <= now or listed_day(a, today) > last:
+        if a.private or not a.key or a.end <= max(now, first) or listed_day(a, start) > last:
             continue
-        by_day.setdefault(listed_day(a, today), []).append(a)
+        by_day.setdefault(listed_day(a, start), []).append(a)
     rows: list[PickRow] = []
     for day in sorted(by_day):
         rows.append(PickRow(day, day_head(day, today)))

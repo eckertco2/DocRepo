@@ -294,7 +294,7 @@ def test_the_browse_tools_openpath_link(qapp, opened):
 
     class Host(QObject, PageCommands):
         def __init__(self):
-            super().__init__()
+            super().__init__(qapp)  # Qt's to delete, as a real window is: held only by its answer's connection, both were deleted twice
             self.state = None
 
         def say(self, text, error=False):
@@ -304,6 +304,7 @@ def test_the_browse_tools_openpath_link(qapp, opened):
     host.on_link(QUrl("openpath:" + quote(PLAN, safe="")))
     host.on_link(QUrl("openpath:" + quote("javascript:alert(1)", safe="")))  # never a path: nothing
     assert opened == {"link": [], "file": [PLAN]} and said == [("Opened Coating trial plan.xlsx.", False)]
+    host.deleteLater()
 
 
 @pytest.fixture

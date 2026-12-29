@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from docrepo.config import Settings
-from docrepo.meetings import TodayCalendar, UpcomingCalendar
+from docrepo.meetings import DayCalendars, TodayCalendar, UpcomingCalendar
 from docrepo.model import Model
 from docrepo.parse import ParseLabel, ParsePerson
 from docrepo.safe_fs import SafeFS
@@ -74,6 +74,8 @@ class AppContext:
     #: Today's and the next 6 days' appointments (release 5.272, decision 1340), read when the capture window's list of
     #: meetings first opens, then at most every 5 minutes; F5 forgets it with Today's.
     upcoming: UpcomingCalendar = field(default_factory=UpcomingCalendar)
+    #: The other days picked with Another date… (release 5.328, decision 1614), the last few, each kept 5 minutes.
+    days: DayCalendars = field(default_factory=DayCalendars)
     #: The Model last loaded, and the database's state when it was (``model``).
     _model: Model | None = field(default=None, init=False, repr=False)
     _model_at: tuple[int, int] | None = field(default=None, init=False, repr=False)

@@ -149,9 +149,9 @@ def verify_model_carry(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 
 @pytest.fixture(autouse=True)
 def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Today's meetings (release 5.127) and the week's (release 5.272) read as if Outlook weren't open, so no test asks the
-    computer's own Outlook, and Today draws the same everywhere. ``tests/test_meetings.py`` and the windows' tests stand in
-    for a calendar of their own."""
+    """Today's meetings (release 5.127), the week's (release 5.272) and another day's (release 5.328) read as if Outlook weren't
+    open, so no test asks the computer's own Outlook, and Today draws the same everywhere. ``tests/test_meetings.py`` and
+    the windows' tests stand in for a calendar of their own."""
     from docrepo import outlook
 
     def closed(day, days=1):
@@ -159,6 +159,7 @@ def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(outlook, "todays_appointments", closed)
     monkeypatch.setattr(outlook, "upcoming_appointments", closed)
+    monkeypatch.setattr(outlook, "day_appointments", closed)
 
 
 @pytest.fixture(autouse=True)
@@ -187,6 +188,44 @@ def close_log_file():
     for handler in [h for h in root.handlers if h.get_name() == "docrepo-file"]:
         root.removeHandler(handler)
         handler.close()
+
+
+def _windows() -> list:
+    """Every window there is now; none where Qt was never imported (the fast run)."""
+    if "PySide6.QtWidgets" not in sys.modules:
+        return []
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.topLevelWidgets() if QApplication.instance() is not None else []
+
+
+@pytest.fixture(autouse=True)
+def windows_let_go():
+    """After each test, the windows it opened freed (release 5.326, decision 1607). ``deleteLater`` waits for an event loop
+    the tests never go back to, so every window of every test stayed until the process ended: gigabytes, and few processes
+    at once. First what the windows put off (``QTimer.singleShot(0, ...)``) is run while they're still there. A window
+    that was open before the test (a module's fixture's) is left alone: this fixture is set up after those."""
+    before = _windows()
+    yield
+    if "PySide6.QtWidgets" not in sys.modules:
+        return
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    if QApplication.instance() is None:
+        return
+    for _ in range(3):  # one put-off call may put off another
+        QApplication.processEvents()
+    opened = [w for w in _windows() if w not in before and w.parent() is None]
+    # A pinned window shows its capture window's own document, so it goes first: it would be left reading freed memory.
+    for pins in (True, False):
+        for w in opened:
+            if shiboken6.isValid(w) and (type(w).__name__ == "PinWindow") is pins:
+                w.deleteLater()
+                if pins:
+                    QCoreApplication.sendPostedEvents(w, QEvent.Type.DeferredDelete.value)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
 
 
 @pytest.fixture(autouse=True)
