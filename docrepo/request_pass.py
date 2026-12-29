@@ -14,7 +14,8 @@ asked from and what each run file says; nothing here writes but ``app_state`` an
 
 **The check** (RQ3, PO4): ``check_request`` splits by kind. It stops a file on 5.299's codes, and on ``not-asked`` (a task no
 run asked for, a file naming another task, or the other kind than was asked), ``task-gone`` (closed or discarded since) and
-``not-offered`` (anyone in To or Cc but the task's owner and the meeting's attendees). A path in what it used stops it too.
+``not-offered`` (anyone in To or Cc but the task's owner, the meeting's attendees and, since release 5.321, whoever the owner
+picked on the card when it was asked for). A path in what it used stops it too.
 It warns of ``not-the-owner``, ``not-who-you-picked``, ``unknown-file`` (dropped) and ``progress-long`` (dropped), as well as
 5.299's warnings. DocRepo can't enforce what Copilot reads; this is what it does enforce: who a draft can go to, that it
 holds no address and no path, and that it answers what was asked.
@@ -81,7 +82,8 @@ WORDS = {
     **meeting_email.WORDS,
     NOT_ASKED: "The file isn't what was asked for this task, or holds more than one thing.",
     TASK_GONE: "Its task is closed or discarded since it was asked.",
-    NOT_OFFERED: "Its To or Cc names someone who is neither the task's owner nor at the meeting, so none of it is shown.",
+    NOT_OFFERED: "Its To or Cc names someone who isn't the task's owner, wasn't at the meeting and isn't who you picked, so none of it "
+                 "is shown.",
     NOT_THE_OWNER: "Its To doesn't hold the task's owner.",
     NOT_PICKED: "It isn't to the person you picked, and them alone.",
     TITLE_BLANK: "Its title is blank.",
@@ -264,7 +266,8 @@ def files_for(model: Model, data_root: Path, task_ids: Sequence[str], only: Coll
 
 
 def offered_people(model: Model, meeting_id: str, f: FollowUp) -> list[str]:
-    """Whom a request may go to (PO4): the task's owner and the meeting's attendees People has."""
+    """Whom a request may go to with nobody picked (PO4): the task's owner and the meeting's attendees People has. A card's may
+    go to whoever the owner picked on it too (``meeting_runs.may_go_to``, decision 1581)."""
     t = model.tasks.get(meeting_id)
     who: list[str] = [f.owner] if f.owner else []
     if t is not None:
@@ -458,7 +461,7 @@ def _check_one(r: EmailReport, e: Mapping[str, Any], ctx: RequestContext, format
     if any(x not in ctx.people for x in (*email.to, *email.cc)):
         problems.append(UNKNOWN_PERSON)
     elif any(x not in ctx.offered for x in (*email.to, *email.cc)):
-        problems.append(NOT_OFFERED)  # PO4 (decision 1477): the task's owner and the attendees only
+        problems.append(NOT_OFFERED)  # PO4 (decision 1477): the owner, the attendees and whom the card was asked for (1581)
     subject, words = email.subject, email.words
     seen = meeting_email.read_as(words, formatted)
     if any(meeting_email._address(x) for x in (subject, seen, email.line)) or any(_placed(x) for x in email.sources):

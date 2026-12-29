@@ -19,7 +19,9 @@ inside one block of JSON, data and never instructions. What isn't ticked is name
 
 **DocRepo can't enforce what Copilot reads.** That a card reads only what its run file names, and that a searching one stays
 with its one task's pages, are instructions in that file and the agent's. What DocRepo enforces is what comes back
-(``request_pass.check_request``): one file for the task, to people it offered only, with no address and no path in it. The
+(``request_pass.check_request``): one file for the task, with no address and no path in it, and only to the task's owner,
+the meeting's attendees or the person picked on the card when it was asked for (release 5.321, decision 1581). The owner may
+pick anyone in People; Copilot can add no one: someone who is merely in People stops the draft. The
 owner reads each draft and what it says it used before anything opens, and nothing is sent from here.
 
 ``read`` says where each card stands (``Standing``), from the files and the database each time.
@@ -71,6 +73,9 @@ NOTES_CHARS = 6000
 MAX_PROMPT = 4000
 NO_ONE = "Pick who it goes to first."
 NOTHING_IN = "Tick something to put in it first."
+#: People has nobody to pick (decision 1581), and someone picked has no address to send to.
+NOBODY = "There's nobody in People yet. Add someone with Add person, in the People view, then pick them here."
+NO_ADDRESS = "{names} {have} no email address in People, so Outlook's To or Cc will need filling. Add one in the People view."
 EMPTY_PROMPT_NAME = "them"
 
 
@@ -127,6 +132,27 @@ def starting_prompt(model: Model, kind: str, to: str) -> str:
     if kind == DOCUMENT:
         return "Write up what's asked and the background, ready to work from."
     return f"Tell {first_name(model, to)} what's asked of them, and give the background from the meeting."
+
+
+def everyone_else(model: Model, offered: Sequence[str]) -> list[str]:
+    """The rest of a card's Who it goes to (decision 1581): everyone active in People but those ``offered`` first, by name."""
+    first = set(offered)
+    return [p.id for p in sorted(model.active_people(), key=lambda p: (p.name.casefold(), p.id)) if p.id not in first]
+
+
+def may_go_to(offered: Sequence[str], picked: str) -> list[str]:
+    """Whom a card's draft may go to (decision 1581): the task's owner and the attendees (``offered``), and the one person the
+    owner picked. Never the rest of People."""
+    return list(dict.fromkeys([*offered, *([picked] if picked else [])]))
+
+
+def no_address_words(model: Model, people: Sequence[str]) -> str:
+    """What a card says before it's drafted when someone it goes to has no email address in People (decision 1581), "" when
+    each has one."""
+    names = [model.people[p].name for p in dict.fromkeys(people) if p in model.people and not (model.people[p].email or "").strip()]
+    if not names:
+        return ""
+    return NO_ADDRESS.format(names=", ".join(names), have="has" if len(names) == 1 else "have")
 
 
 def starting_card(model: Model, meeting_id: str, settled: str, f: FollowUp, offered: Sequence[str], at: datetime) -> Card:
@@ -349,7 +375,9 @@ class Board:
     summary_back: bool = False
     done: str = ""
     blocked: str = ""
+    #: Whom each task's card offers first: its owner, then the meeting's attendees; and the attendees alone.
     offered: dict[str, list[str]] = field(default_factory=dict)
+    attending: list[str] = field(default_factory=list)
 
     def standing(self, task_id: str) -> Standing | None:
         return next((s for s in self.cards if s.card.task == task_id), None)
@@ -407,8 +435,8 @@ def _state_of(card: Card, r: Request) -> str:
 
 
 def against(model: Model, meeting_id: str, card: Card, offered: Sequence[str]) -> Callable[[FollowUp], RequestContext] | None:
-    """What a card's draft is checked against: what was asked for (``Card.run``), and whom DocRepo offers. None for one asked
-    for before there were cards."""
+    """What a card's draft is checked against: what was asked for (``Card.run``), and whom it may go to: those ``offered``, and
+    the person picked when it was asked for, whoever the card says now. None for one asked for before there were cards."""
     run = card.run
     if not run:
         return None
@@ -416,7 +444,7 @@ def against(model: Model, meeting_id: str, card: Card, offered: Sequence[str]) -
     def build(f: FollowUp) -> RequestContext:
         t = model.tasks.get(f.task)
         return RequestContext(meeting_id, f.task, model.people, t is not None and not t.discarded and t.state != "Closed", f.owner,
-                              frozenset(offered), frozenset(_strings(run.get("files"))),
+                              frozenset(may_go_to(offered, _s(run.get("to")))), frozenset(_strings(run.get("files"))),
                               rp.DOCUMENT if run.get("kind") == DOCUMENT else rp.REQUEST, _s(run.get("to")))
 
     return build
@@ -457,7 +485,7 @@ def read(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: M
         if card is None and out.ask is not None:
             card = card_before(model, out.ask, f, rp.load_done(conn, f.task))
         if attending is None:
-            attending = rp.offered_people(model, meeting_id, replace(f, owner=None))
+            attending = out.attending = rp.offered_people(model, meeting_id, replace(f, owner=None))
         out.offered[f.task] = list(dict.fromkeys([*([f.owner] if f.owner in model.people else []), *attending]))
         if card is None:
             continue
@@ -465,7 +493,7 @@ def read(conn: sqlite3.Connection, data_root: Path, settings: Settings, model: M
                             against(model, meeting_id, card, out.offered[f.task]))
         s = Standing(card, f, r, parent_of(model, out.data, meeting_id, f.task))
         s.state = PUT_BACK if card.out else _state_of(card, r)
-        s.needs = needs_of(card, out.offered[f.task])
+        s.needs = needs_of(model, card, out.offered[f.task])
         (out.back if s.state == PUT_BACK else out.cards).append(s)
     out.cards.sort(key=lambda s: s.card.at)
     _read_summary(conn, data_root, settings, model, out)
@@ -496,9 +524,12 @@ def _read_summary(conn: sqlite3.Connection, data_root: Path, settings: Settings,
     board.summary = s
 
 
-def needs_of(card: Card, offered: Sequence[str]) -> str:
-    """Why a card can't be drafted yet, "" when it can: an email needs someone DocRepo offers."""
-    return NO_ONE if card.kind == EMAIL and card.to not in offered else ""
+def needs_of(model: Model, card: Card, offered: Sequence[str]) -> str:
+    """Why a card can't be drafted yet, "" when it can: an email needs someone active in People, or its owner or an attendee
+    (decision 1581)."""
+    if card.kind != EMAIL or card.to in offered or (card.to in model.people and model.people[card.to].status == "active"):
+        return ""
+    return NO_ONE if offered or model.active_people() else NOBODY
 
 
 def summary_needs(model: Model, card: SummaryCard) -> str:
@@ -654,7 +685,7 @@ def gather(model: Model, data_root: Path, meeting_id: str, card: Card, f: Follow
         "lines_it_came_from": cited,
     }
     if card.kind == EMAIL:
-        out["may_go_to"] = {p: model.person_name(p) for p in offered if p in model.people}
+        out["may_go_to"] = {p: model.person_name(p) for p in may_go_to(offered, card.to) if p in model.people}
     if parent is not None and card.parent == SEARCH:
         out["parent_task"] = {"id": parent, "title": _one(model.tasks[parent].title)}
     elif parent is not None and card.ticked:

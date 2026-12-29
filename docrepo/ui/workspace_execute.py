@@ -573,7 +573,7 @@ class ExecuteView(QWidget):
             self.refresh()
             return
         s.needs = (meeting_runs.summary_needs(self.model(), new) if isinstance(new, SummaryCard)
-                   else meeting_runs.needs_of(new, self.board.offered.get(key, []) if self.board is not None else []))
+                   else meeting_runs.needs_of(self.model(), new, self.board.offered.get(key, []) if self.board is not None else []))
         self.redraw(key)
         self._foot()
         self.win.show_heads()

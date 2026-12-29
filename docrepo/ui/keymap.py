@@ -277,6 +277,7 @@ SEARCH_KEYS = (
     ("Ctrl+C (glossary lookup)", "Copies the whole row, its cells separated by tabs, and closes"),
     ("Ctrl+Enter (glossary lookup)", "Opens the tag's tagged label page, or the person's page, in the browse tool"),
     ("Right-click (glossary lookup)", "Copy any one cell of the row; the Menu key or Shift+F10 opens it on the current row"),
+    ("Page Down and Page Up (glossary lookup)", "Scroll the current row's columns and values, shown under the results"),
     ("Backspace (glossary lookup)", "In an empty box, goes back from one glossary to the whole search"),
     ("Esc", "Clears what's typed; again, closes it (recent captures and the glossary lookup: closes it)"),
     # A new email and a meeting invite (release 5.252, the group C plan's decisions 1147 and 1152): the task picker, Now first.

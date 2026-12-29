@@ -5,7 +5,9 @@ decisions 804 to 806). Functions of the browse window ``w``, as a new list view 
 - **The view**, beside Tagged labels, lists the glossaries: each with its columns, its count of rows and the day it was
   imported, and **Import…**.
 - **A glossary picked** shows its rows as a table on its page, at most ``glossaries.SHOWN``, narrowed by the **Find in
-  rows** box over the list: a row stays when every word typed is somewhere in it, in any column.
+  rows** box over the list: a row stays when every word typed is somewhere in it, in any column. Since release 5.321 (the
+  design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``, decisions 1584 and 1585) the table is a widget of its own
+  (``ui/glossary_table.py``), read at any number of columns, and a row picked is shown column by column under it.
 - **Its page's commands:** **Import again…** (a new file's rows, after a preview that counts what's added, gone and
   changed), **Rename…** and **Remove…** (after a confirm that says how many rows go).
 - **The lookup** (release 5.239, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decisions 1056 and
@@ -32,6 +34,7 @@ from docrepo.detail import esc, fields_table, none_text
 from docrepo.markup import page_title
 from docrepo.model import Model
 from docrepo.safe_fs import WriteRefused
+from docrepo.ui.glossary_table import GlossaryPage
 from docrepo.ui.tree_view import Line
 
 if TYPE_CHECKING:
@@ -112,13 +115,31 @@ def actions(w: BrowseWindow, item: str) -> None:
     w._action("Remove…", lambda: remove(w, int(item)), "Remove the glossary and its rows; the backups and dump keep them")
 
 
-def page(w: BrowseWindow, item: str) -> str:
-    """A glossary's page: its facts, then its rows as a table, narrowed by the box (decision 804)."""
+def page(w: BrowseWindow, item: str) -> None:
+    """A glossary's page shown: its facts, then its rows as a table of its own (``glossary_table``, release 5.321, decisions
+    1584 and 1585), narrowed by the box (decision 804)."""
     g = glossaries.get(w.conn, int(item))
     if g is None:
-        return '<p class="note">That glossary isn\'t there any more.</p>'
+        w.page.setHtml('<p class="note">That glossary isn\'t there any more.</p>')
+        return
     find = _find(w)
     rows, total = glossaries.rows_of(w.conn, g.id, find)
+    view = page_of(w)
+    view.show_glossary(g, _facts(w, g), _said(find, len(rows), total), rows,
+                       "No row has every word." if find.strip() else "It has no rows.")
+    w.detail_stack.setCurrentWidget(view)
+
+
+def page_of(w: BrowseWindow) -> GlossaryPage:
+    """The browse window's glossary page, made the first time one is shown."""
+    view = getattr(w, "glossary_page", None)
+    if view is None:
+        view = w.glossary_page = GlossaryPage()
+        w.detail_stack.addWidget(view)
+    return view
+
+
+def _facts(w: BrowseWindow, g: glossaries.Glossary) -> str:
     if lookup.by_default(g.id, w.ctx.settings.glossary_named_only):  # decision 1056
         found = "Searched by default: typing in the lookup finds its rows"
     else:
@@ -128,16 +149,14 @@ def page(w: BrowseWindow, item: str) -> str:
              ("Lookup", found),
              ("Imported", f"{esc(g.imported[:10])}" + (f" · from {esc(g.source)}" if g.source else "")),
              ("Page", f"Views\\Glossaries\\{esc(pages.page_names(glossaries.all_glossaries(w.conn))[g.id])} in the data root")]
+    return f'<p class="crumbs">Glossary</p>{page_title(esc(g.name))}{fields_table(facts)}'
+
+
+def _said(find: str, shown: int, total: int) -> str:
+    """How many rows there are, those the box finds, and that only the first are shown when there are more."""
     if find.strip():
-        said = f"{total:,} row{'s' if total != 1 else ''} with “{esc(find.strip())}”" + (f", the first {len(rows):,} shown" if total > len(rows) else "")
-    else:
-        said = f"{total:,} row{'s' if total != 1 else ''}" + (f", the first {len(rows):,} shown: Find in rows narrows them" if total > len(rows) else "")
-    tag = g.tag_column
-    head = "".join(f'<td class="k"><b>{esc(c)}</b></td>' for c in g.columns)
-    body = "".join("<tr>" + "".join(f"<td valign='top'>{'<b>' if i == tag else ''}{esc(r[i] if i < len(r) else '')}{'</b>' if i == tag else ''}</td>"
-                                    for i in range(len(g.columns))) + "</tr>" for r in rows)
-    table = f'<table cellspacing="0" cellpadding="3"><tr>{head}</tr>{body}</table>' if rows else '<p class="note">No row has every word.</p>'
-    return f'<p class="crumbs">Glossary</p>{page_title(esc(g.name))}{fields_table(facts)}<p class="sec">{said}</p>{table}'
+        return f"{total:,} row{'s' if total != 1 else ''} with “{find.strip()}”" + (f", the first {shown:,} shown" if total > shown else "")
+    return f"{total:,} row{'s' if total != 1 else ''}" + (f", the first {shown:,} shown: Find in rows narrows them" if total > shown else "")
 
 
 # ---- the changes ----

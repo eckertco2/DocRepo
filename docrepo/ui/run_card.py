@@ -35,6 +35,8 @@ from docrepo.meeting_runs import DOCUMENT, EMAIL, EMAILS, FILE, FIRST, SEARCH, T
 from docrepo.ui import icons, tokens
 from docrepo.ui.meeting_email import WordsView, _people, _size
 from docrepo.ui.meeting_workspace_parts import Wrapped, colour, one_line
+from docrepo.ui.person_pick import PersonPick
+from docrepo.ui.widgets import Chip
 
 if TYPE_CHECKING:
     from docrepo.ui.workspace_execute import ExecuteView
@@ -294,7 +296,9 @@ class RunCard(QFrame):
     def _reset(self) -> None:
         self.prompt: Prompt | None = None
         self.kind: Pick | None = None
-        self.to: QComboBox | None = None
+        self.to: PersonPick | None = None
+        self.address_note: QLabel | None = None
+        self.needs_note: QLabel | None = None
         self.ticks: dict[str, Tick] = {}
         self.parent_pick: Pick | None = None
         self.pick_to = self.pick_cc = None
@@ -346,7 +350,8 @@ class RunCard(QFrame):
         if s.state != meeting_runs.NOT_STARTED:
             return meeting_runs.STATE_WORDS[s.state], STATE_INK.get(s.state, "text2")
         if s.needs:
-            return ("Pick who it goes to" if s.needs == meeting_runs.NO_ONE else "Tick something to put in it"), "caution"
+            return {meeting_runs.NO_ONE: "Pick who it goes to", meeting_runs.NOBODY: "Nobody in People"}.get(
+                s.needs, "Tick something to put in it"), "caution"
         m = self.view.model()
         if isinstance(s, SummaryStanding):
             n = len(s.card.to)
@@ -354,24 +359,38 @@ class RunCard(QFrame):
         return ("Document" if s.card.kind == DOCUMENT else f"Email to {m.person_name(s.card.to)}"), "text2"
 
     def _key(self) -> tuple:
-        """What the body was drawn from: not the prompt, the ticks or To, which its own fields hold."""
+        """What the body was drawn from: not the prompt, the ticks, To or Cc, which its own fields hold, nor what's said of
+        them (``_notes``), so a pick never draws again the box it's made in."""
         s = self.s
         assert s is not None
-        needs = s.needs if s.state == meeting_runs.NOT_STARTED else ""
         if isinstance(s, SummaryStanding):
             po = s.out
-            return (s.state, needs, s.card.again, po.digest, po.problem, repr(po.done), self.more, self.view.edited(self.key))
+            return (s.state, s.card.again, po.digest, po.problem, repr(po.done), self.more, self.view.edited(self.key))
         r = s.request
-        return (s.state, needs, s.card.again, s.card.kind, s.card.parent, s.parent, r.digest, r.problem, repr(r.done), s.card.to in self._offered(),
-                tuple(self.shown.values()), self._command(), self.view.things(s) if self._asks_parent() else None, self.view.edited(self.key))
+        return (s.state, s.card.again, s.card.kind, s.card.parent, s.parent, r.digest, r.problem, repr(r.done),
+                self._offered(), tuple(self.shown.values()), self._command(), self.view.things(s) if self._asks_parent() else None, self.view.edited(self.key))
 
     def _asks_parent(self) -> bool:
         s = self.s
         return isinstance(s, Standing) and s.state == meeting_runs.NOT_STARTED and s.parent is not None and s.card.parent == TICKS and self.open
 
-    def _offered(self) -> list[str]:
+    def _offered(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Who the card's email may be picked for (decision 1581): the task's owner and the attendees, then the rest of
+        People."""
         b = self.view.board
-        return b.offered.get(self.key, []) if b is not None else []
+        first = tuple(b.offered.get(self.key, ())) if b is not None else ()
+        return first, tuple(meeting_runs.everyone_else(self.view.model(), first))
+
+    def _no_address(self) -> str:
+        """What the card says, before it's drafted, of someone it goes to with no email address (decision 1581)."""
+        s = self.s
+        if s is None or s.state != meeting_runs.NOT_STARTED:
+            return ""
+        if isinstance(s, SummaryStanding):
+            who = [*s.card.to, *s.card.cc]
+        else:
+            who = [s.card.to] if s.card.kind == EMAIL and s.card.to else []
+        return meeting_runs.no_address_words(self.view.model(), who)
 
     def _command(self) -> str:
         """The command that drafts this card: its own when it searches, else the meeting's."""
@@ -394,7 +413,7 @@ class RunCard(QFrame):
         key = self._key()
         if key == self._drawn and self.body is not None:
             self._sync()
-            return False
+            return self._notes()
         focus = self._focus()
         self.commit()
         s = self.s = self.view.standing(self.key) or s  # what was typed is kept, and the card is as it is with it
@@ -410,6 +429,9 @@ class RunCard(QFrame):
             return "prompt", self.prompt.textCursor().position()
         if self.to is not None and self.to.hasFocus():
             return "to", ""
+        for name, box in (("pick_to", self.pick_to), ("pick_cc", self.pick_cc)):
+            if box is not None and box.edit.hasFocus():
+                return name, box.edit.text()
         for name, pick in (("kind", self.kind), ("parent", self.parent_pick)):
             if pick is not None and any(b.hasFocus() for b in pick.buttons.values()):
                 return name, ""
@@ -424,6 +446,11 @@ class RunCard(QFrame):
             self.prompt.setFocus()
         elif name == "to" and self.to is not None:
             self.to.setFocus()
+        elif name in ("pick_to", "pick_cc"):
+            box = self.pick_to if name == "pick_to" else self.pick_cc
+            if box is not None:
+                box.edit.setText(str(at))
+                box.edit.setFocus()
         elif name in ("kind", "parent"):
             pick = self.kind if name == "kind" else self.parent_pick
             b = pick.group.checkedButton() if pick is not None else None
@@ -445,13 +472,35 @@ class RunCard(QFrame):
         if isinstance(self.s, Standing) and self.prompt is not None:
             if not self.prompt.hasFocus():
                 self.prompt.fill(self.s.card.prompt)
-            if self.to is not None:
-                self.to.blockSignals(True)
-                self.to.setCurrentIndex(max(0, self.to.findData(self.s.card.to)))
-                self.to.blockSignals(False)
+            if self.to is not None and not (self.to.hasFocus() and self.to.typing()):  # a name half typed is left alone
+                self.to.show_person(self.s.card.to)
+        if isinstance(self.s, SummaryStanding):
+            m = self.view.model()
+            for box, ids in ((self.pick_to, self.s.card.to), (self.pick_cc, self.s.card.cc)):
+                if box is not None and box.values() != list(ids):
+                    box.set_chips([Chip(p, m.person_name(p)) for p in ids if p in m.people])
+
+    def _notes(self) -> bool:
+        """What's said of who it goes to, and of what it still needs, as the card stands; True when that changed."""
+        changed = False
+        for note, words in ((self.address_note, self._no_address()), (self.needs_note, self.s.needs if self.s is not None else "")):
+            if note is not None and note.text() != words:
+                note.setText(words)
+                note.setVisible(bool(words))
+                changed = True
+        return changed
+
+    def _note(self, v: QVBoxLayout, words: str) -> QLabel:
+        note = label(words, "meWarn")
+        v.addWidget(note)  # in the card before it's shown or hidden: on its own it would be a window
+        if not words:
+            note.hide()
+        return note
 
     def commit(self) -> None:
-        """What's typed, kept: the prompt; and a draft's ticks, line and state, while the window is open."""
+        """What's typed, kept: who it goes to, and the prompt; and a draft's ticks, line and state, while the window is open."""
+        if self.to is not None:
+            self.to.settle()  # a name typed and not picked: that person, or nobody, before anything is asked for
         if self.prompt is not None:
             self.prompt.commit()
         s = self.s
@@ -496,27 +545,24 @@ class RunCard(QFrame):
             v.addLayout(box)
 
     def _ask(self, v: QVBoxLayout, s: Standing) -> None:
-        card, view, m = s.card, self.view, self.view.model()
+        card, view = s.card, self.view
         top = QGridLayout()
         top.setHorizontalSpacing(tokens.SPACE["xxl"])
         self.kind = Pick(((EMAIL, "Email"), (DOCUMENT, "Document")), card.kind, lambda k: view.change(self.key, kind=k))
         self._field(top, "What to make", self.kind, 0, 0, Qt.AlignmentFlag.AlignTop)
         if card.kind == EMAIL:
-            self.to = to = QComboBox()
-            to.addItem("Pick someone…", "")
-            for p in self._offered():
-                to.addItem(m.person_name(p), p)
-            to.setCurrentIndex(max(0, to.findData(card.to)))
+            self.to = to = PersonPick(view.model(), *self._offered(), card.to)
             to.setAccessibleName("Who it goes to")
-            to.setToolTip("The task's owner, and the people at the meeting")
+            to.setToolTip("The task's owner and the people at the meeting first, then everyone else in People. Type a name to find it.")
             to.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            to.activated.connect(lambda _i: view.change(self.key, to=str(to.currentData() or "")))
+            to.picked.connect(lambda who: view.change(self.key, to=who))
             self._field(top, "Who it goes to", to, 0, 1, Qt.AlignmentFlag.AlignTop)
         else:
             top.addWidget(label("Saved in the task's files as a Word document. It goes to no one.", "mgNote"), 0, 1,
                           Qt.AlignmentFlag.AlignBottom)
         top.setColumnStretch(1, 1)
         v.addLayout(top)
+        self.address_note = self._note(v, self._no_address())
         self.prompt = Prompt(card.prompt, lambda text: view.change(self.key, prompt=text), self.refit)
         self._field(v, "Your prompt", self.prompt)
         reads = QVBoxLayout()
@@ -531,8 +577,7 @@ class RunCard(QFrame):
         v.addLayout(reads)
         if s.parent is not None:
             self._parent(v, s)
-        if s.needs:
-            v.addWidget(label(s.needs, "meWarn"))
+        self.needs_note = self._note(v, s.needs)
         self._back_to_draft(v, card.again)
 
     def _tick(self, into: QVBoxLayout, key: str, words: str, on: bool, changed: Callable[[bool], object]) -> None:
@@ -616,7 +661,7 @@ class RunCard(QFrame):
             self._tick(inc, key, me.CONTENT_WORDS[key], card.parameters[key] == me.IN, lambda x, k=key: set_one(k, me.IN if x else me.OUT))
         v.addLayout(inc)
         for name, ids in (("To", card.to), ("Cc", card.cc)):
-            picker = _people(view.browse, "Add someone in People…", ids)
+            picker = _people(view.browse, "Add someone in People…", ids, view.board.attending if view.board is not None else ())
             field = name.lower()
             picker.changed.connect(lambda p=picker, f=field: (view.change(self.key, **{f: p.values()}), self.refit()))
             picker.list.installEventFilter(self)
@@ -625,6 +670,7 @@ class RunCard(QFrame):
                 self.pick_to = picker
             else:
                 self.pick_cc = picker
+        self.address_note = self._note(v, self._no_address())
         row = QHBoxLayout()
         fold = QPushButton(objectName="mwFold")
         icons.set_fold(fold, "More", self.more)

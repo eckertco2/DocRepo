@@ -415,6 +415,58 @@ def test_each_code_that_stops_a_draft(w, kind, code, change_):
     assert code in problems and r.report.usable() == []
 
 
+# ---- the person picked on the card (release 5.321, decision 1581) ----
+def test_a_draft_may_go_to_whoever_was_picked_when_it_was_asked_for_and_to_nobody_else_in_people(w):
+    data = trp.settled(w)
+    a1 = trp.task_of(w, data, "A1")
+    b = bring(w, a1)
+    assert "P004" not in b.offered[a1] and set(meeting_runs.everyone_else(w.model(), b.offered[a1])).isdisjoint(b.offered[a1])
+    change(w, a1, to="P004")
+    assert board(w).standing(a1).needs == ""
+    ask(w)
+    assert set(quoted(run_text(w, a1))["may_go_to"]) == {"P002", "P003", "P005", "P004"}  # and not the rest of People
+    draft(w, a1)
+    s = board(w).standing(a1)
+    assert s.state == meeting_runs.READY and [s.request.report.emails[i].to for i in s.request.report.usable()] == [["P004"]]
+    draft(w, a1, lambda e: e.update(to=["P006"]))  # in People, and never picked
+    s = board(w).standing(a1)
+    assert s.state == meeting_runs.STOPPED and meeting_email.NOT_OFFERED in {f.kind for f in s.request.report.problems}
+    draft(w, a1, lambda e: e.update(cc=["P006"]))
+    assert board(w).standing(a1).state == meeting_runs.STOPPED
+
+
+def test_the_card_changed_since_doesnt_change_whom_its_draft_may_go_to(w):
+    data = trp.settled(w)
+    a1 = trp.task_of(w, data, "A1")
+    bring(w, a1)
+    ask(w)  # to Tom, its owner
+    draft(w, a1, lambda e: e.update(to=["P004"]))
+    change(w, a1, to="P004")  # picked on the card now, not when it was asked for
+    s = board(w).standing(a1)
+    assert s.state == meeting_runs.STOPPED and meeting_email.NOT_OFFERED in {f.kind for f in s.request.report.problems}
+    draft(w, a1)
+    assert board(w).standing(a1).state == meeting_runs.READY  # what was asked for still reads
+
+
+def test_who_a_card_needs_and_what_it_says_of_someone_with_no_address(w):
+    data = trp.settled(w)
+    a1 = trp.task_of(w, data, "A1")
+    card = bring(w, a1).cards[0].card
+    m = w.model()
+    needs = meeting_runs.needs_of
+    assert needs(m, card, ["P003"]) == "" and needs(m, replace(card, to="P004"), ["P003"]) == ""
+    assert needs(m, replace(card, to=""), ["P003"]) == needs(m, replace(card, to="P999"), ["P003"]) == meeting_runs.NO_ONE
+    m.people["P004"].status = "retired"
+    assert needs(m, replace(card, to="P004"), ["P003"]) == meeting_runs.NO_ONE and "P004" not in meeting_runs.everyone_else(m, [])
+    for p in m.people.values():
+        p.status = "retired"
+    assert needs(m, replace(card, to=""), []) == meeting_runs.NOBODY
+    m.people["P003"].email, m.people["P005"].email, m.people["P002"].email = None, " ", "priya@example.com"
+    one, two = meeting_runs.no_address_words(m, ["P003", "P002"]), meeting_runs.no_address_words(m, ["P003", "P005"])
+    assert one.startswith("Tom Becker has no email address") and " have no email address" in two and ", " in two
+    assert meeting_runs.no_address_words(m, ["P002"]) == meeting_runs.no_address_words(m, []) == ""
+
+
 def test_an_email_for_a_document_and_the_other_way_round_arent_what_was_asked(w):
     email = {"kind": "request", "to": ["P003"], "cc": [], "subject": "x", "attach": [], "progress": {"line": "x", "state": rp.ASKS}}
 

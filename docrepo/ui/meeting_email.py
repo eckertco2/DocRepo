@@ -28,6 +28,7 @@ typed, and reaching Outlook's new email only at the owner's click. DocRepo never
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, Qt
@@ -83,10 +84,10 @@ class WordsView(QTextBrowser):
         return None
 
 
-def _people(browse: BrowseWindow, placeholder: str, ids: list[str] | tuple[str, ...]) -> ChipPicker:
-    """A People picker (To or Cc): chips for People only, never someone new."""
+def _people(browse: BrowseWindow, placeholder: str, ids: list[str] | tuple[str, ...], first: Sequence[str] = ()) -> ChipPicker:
+    """A People picker (To or Cc): chips for People only, never someone new; ``first`` are suggested ahead of the rest."""
     m, mine = browse.model(), browse.ctx.settings.me
-    picker = ChipPicker(lambda text, picked: people_options(browse.model(), mine, text, picked), placeholder)
+    picker = ChipPicker(lambda text, picked: people_options(browse.model(), mine, text, picked, first), placeholder)
     picker.set_chips([Chip(p, m.person_name(p)) for p in ids if p in m.people])
     return picker
 
