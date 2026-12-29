@@ -24,8 +24,9 @@ holds no address and no path, and that it answers what was asked.
 opened in Outlook as a T-mail of kind ``new`` on its task, then sent and filed. That last is read back from the database: the
 T-mail captured, or taken over by Log progress as kind ``progress`` (release 5.296), or an Update on the task since it was
 opened, so a restart keeps it. Since release 5.311 (decision 1501) a request found later by the Log progress hotkey is
-known by what was kept as it was opened (``found_request``), and Enter may send it under the same test (``may_send``). What
-the owner did with a draft (opened, saved to the task, set aside), and the T-mail it was opened as, are kept in
+known by what was kept as it was opened (``found_request``), for its task, its line and its state. Since release 5.325
+(decision 1583) Enter in Log progress sends it as it sends any draft, by who Outlook says it goes to and the window showed
+(``docrepo.recipients``), so what's kept here never decides a send. What the owner did with a draft (opened, saved to the task, set aside), and the T-mail it was opened as, are kept in
 ``app_state`` by its task (``REQ_DONE_KEY``), each opened one in ``Imports`` too.
 """
 from __future__ import annotations
@@ -590,7 +591,7 @@ def kept_opened(conn: sqlite3.Connection, data_root: Path, fs: Any, meeting_id: 
                 agent: Written, owner: Written, extra: Mapping[str, Any], t_mail: int | None, at: datetime,
                 problems: list[str], index: str = "", entry_id: str = "", store_id: str = "") -> RequestDone:
     """A request opened in Outlook (RQ6): marked opened with the T-mail it was opened as, kept for good among the requests
-    opened (``remember_mail``: its index and place, and who it goes to, so the hotkey sends it only to them), and kept in ``Imports`` as
+    opened (``remember_mail``: its index and place, and who it was opened to), and kept in ``Imports`` as
     ``<task ID> request opened``: the agent's email and the owner's as opened, with the files attached, the line and the
     state, by names and IDs only. A file that can't be kept is a problem said; it's marked opened all the same."""
     done = _done_for(conn, task_id, meeting_id, asked, email)
@@ -780,10 +781,9 @@ def task_line(model: Model, f: FollowUp, today: Any = None) -> str:
 class LogRequest:
     """Log progress opened on the request DocRepo just opened from its card (RQ6): the draft (``outlook.FrontDraft``, its
     ``copy`` the email as Outlook held it once opened), its task, the line and state to start on, the T-mail it was opened
-    as, To as People IDs, the subject, and what Enter's send is checked against (RQ8 (a), decision 1468, after a
-    separate review of 5.300): People's addresses for its To and Cc, whether Outlook took To, and whether everyone in To
-    and Cc had an address. ``used`` once Log progress kept a log on it: the card's Log progress… never offers it again.
-    Since release 5.311 (decision 1501) one ``found`` by the Log progress hotkey is built from what was kept of it."""
+    as, To as People IDs, and the subject. ``used`` once Log progress kept a log on it: the card's Log progress… never
+    offers it again. Since release 5.311 (decision 1501) one found by the Log progress hotkey is built from what was kept
+    of it."""
 
     draft: Any
     task: str
@@ -791,89 +791,22 @@ class LogRequest:
     state: str
     t_mail: int | None
     to: list[str]
-    to_line: str
     subject: str
-    to_addresses: frozenset[str] = frozenset()
-    cc_addresses: frozenset[str] = frozenset()
-    to_filled: bool = False
-    complete: bool = False
     used: bool = False
-    found: bool = False
 
 
-#: What Log progress says when it won't send a request (RQ8 (a)).
-CHANGED_WORDS = "You changed who it goes to in Outlook: press Send there."
-UNREAD_WORDS = "DocRepo couldn't read who it goes to in Outlook: press Send there."
-UNFILLED_WORDS = "Outlook didn't take everyone DocRepo wrote in To and Cc: press Send there."
-NO_ADDRESS_WORDS = "Someone it was opened to has no email address in People now: press Send there."
-
-
-def addresses(model: Model, people: Sequence[str]) -> tuple[frozenset[str], bool]:
-    """People's addresses for these IDs, casefolded, and whether every one had one."""
-    found = [(model.people[p].email or "").strip().casefold() if p in model.people else "" for p in people]
-    return frozenset(x for x in found if x), all(found)
-
-
-def recipients_of(copy: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]] | None:
-    """An email's To, Cc and Bcc as Outlook holds them, each a set of addresses casefolded, from its copy read without
-    Outlook (its .msg's recipient table, ``save.Recipient``); None when there's no copy to read, or a row of its table
-    couldn't be read (so a recipient added in Outlook can't hide by being unreadable)."""
-    if copy is None or getattr(copy, "recipients_unread", 0):
-        return None
-    kinds: dict[str, set[str]] = {"to": set(), "cc": set(), "bcc": set()}
-    for r in getattr(copy, "recipients", None) or ():
-        address = (getattr(r, "address", "") or "").strip().casefold()
-        kinds.setdefault(getattr(r, "kind", "") or "", set()).add(address)
-    unknown = kinds.get("", set())
-    return frozenset(kinds["to"] | unknown), frozenset(kinds["cc"]), frozenset(kinds["bcc"])
-
-
-def may_send(on: bool, request: LogRequest | None, draft: Any, copy: Any) -> bool:
-    """Whether Log progress's Enter sends a request (RQ8 (a), decision 1468, the owner's "yes, Enter may send requests"):
-    only with Settings' Log progress sends on, the window opened on the request DocRepo had just opened, or
-    since release 5.311 by the hotkey on one it opened before and kept (``found_request``; decision 1501, the owner's "if I
-    edit a request in Outlook, yes, enter in log progress still should send it"), ``draft`` that very email, Outlook having taken To and everyone in To and Cc having an address, and the email's
-    recipients as Outlook holds them (``copy``, read from the item) exactly People's addresses for the request's To and
-    Cc, with no Bcc. Anything else: Enter logs, and the email comes to the front for the owner to send."""
-    if not on or request is None or draft is None or draft is not request.draft or request.used:
-        return False
-    if not request.to_filled or not request.complete or not request.to_addresses:
-        return False
-    held = recipients_of(copy)
-    return held is not None and held == (request.to_addresses, request.cc_addresses, frozenset())
-
-
-def send_note(request: LogRequest, copy: Any) -> str:
-    """Why Enter won't send this request, in a sentence for Log progress's foot."""
-    if request.found and not (request.complete and request.to_addresses):
-        return NO_ADDRESS_WORDS
-    if not request.to_filled or not request.complete:
-        return UNFILLED_WORDS
-    return UNREAD_WORDS if recipients_of(copy) is None else CHANGED_WORDS
-
-
-def recipient_line(copy: Any) -> str:
-    """To and Cc as Outlook holds them, by name, for Log progress's email line: "To Tom Becker · Cc Priya Shah"."""
-    if copy is None:
-        return ""
-    names: dict[str, list[str]] = {"to": [], "cc": []}
-    for r in getattr(copy, "recipients", None) or ():
-        kind = getattr(r, "kind", "") or "to"
-        if kind in names:
-            names[kind].append((getattr(r, "name", "") or getattr(r, "address", "") or "").strip())
-    return " · ".join(f"{head} {', '.join(x for x in names[k] if x)}" for k, head in (("to", "To"), ("cc", "Cc")) if names[k])
-
-
-#: ``app_state``'s key for every request DocRepo opened, kept for good (after a separate review of 5.300): an
-#: append-only list, so a request's draft found by the hotkey is known however old, and however often it was asked again.
+#: ``app_state``'s key for every email DocRepo opened filled in, kept for good (after a separate review of 5.300): an
+#: append-only list, so one found by the Log progress hotkey is known however old, and however often it was asked again.
+#: Requests and, since release 5.318, an agent action's; since release 5.325 a meeting's summary, an ask and a report too.
 MAILS_KEY = "meeting-request-mails"
 
 
 def remember_mail(conn: sqlite3.Connection, meeting_id: str, task_id: str, t_mail: int | None, index: str, entry_id: str,
                   store_id: str, subject: str = "", to: Sequence[str] = (), cc: Sequence[str] = ()) -> None:
-    """Keep a request opened, by its T-mail, its whole conversation index and its place in Drafts: added, never removed.
-    Its subject is kept too, for one Outlook gave neither an index nor a place (``is_request_email``), and since release
-    5.311 (decision 1501) its To and Cc as People IDs, never an address, for the hotkey to send it only to them."""
+    """Keep an email DocRepo opened filled in, by its T-mail, its whole conversation index and its place in Drafts: added,
+    never removed. Its subject is kept too, for one Outlook gave neither an index nor a place (``opened_by_docrepo``), and
+    for a request, since release 5.311 (decision 1501), its To and Cc as People IDs, never an address. ``meeting_id``,
+    ``to`` and ``cc`` are empty for the others, which ``found_request`` then never takes for a request."""
     from docrepo import conversations
 
     kept = request_mails(conn)
@@ -892,13 +825,13 @@ def request_mails(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
 
 
-def is_request_email(conn: sqlite3.Connection, email: progress.Email) -> bool:
-    """Whether a draft found by the Log progress hotkey is a request DocRepo opened: its whole conversation index, or its
-    place in Drafts (EntryID, and StoreID when both have one), is one kept by ``remember_mail``, however long ago. Log
-    progress sends one found that way only as ``found_request`` and ``may_send`` allow (decision 1501). A reply in a
-    request's conversation has a longer index of its own, so it's not one, and sends as any reply does. A request Outlook
-    gave neither an index nor a place is known by its subject instead (after a separate review): a draft of that subject
-    then logs and comes to the front, never sent by Enter."""
+def opened_by_docrepo(conn: sqlite3.Connection, email: progress.Email) -> bool:
+    """Whether a draft found by the Log progress hotkey is an email DocRepo opened filled in: its whole conversation index,
+    or its place in Drafts (EntryID, and StoreID when both have one), is one kept by ``remember_mail``, however long ago.
+    Log progress asks this for one thing (release 5.325, decision 1592): when Outlook won't say who it goes to, one of
+    these is logged and comes to the front, where the owner's own draft is sent. A reply in a request's conversation has a
+    longer index of its own, so it's not one. An email Outlook gave neither an index nor a place is known by its subject
+    instead (after a separate review)."""
     placed, by_subject = _kept_as(conn, email)
     return bool(placed) or by_subject
 
@@ -924,11 +857,10 @@ def _kept_as(conn: sqlite3.Connection, email: progress.Email) -> tuple[list[dict
 
 def found_request(conn: sqlite3.Connection, model: Model, draft: Any, email: progress.Email) -> LogRequest | None:
     """The request the Log progress hotkey found (decision 1501), as its card would open Log progress on it: known by its
-    whole index or its place, its To and Cc the People kept when it was opened, their addresses People's as they are now, its
-    line and state the ones kept with it, unless it's been logged since. ``may_send`` then decides by what Outlook holds, as
-    it does from its card. None, so it's logged and never sent, for one known only by its subject, one opened before release
-    5.311 (no To or Cc kept), and one that matches two requests kept that differ in who they go to or the task they're on:
-    any doubt, and the owner sends it."""
+    whole index or its place, its task, and its line and state the ones kept with it, unless it's been logged since. It
+    says nothing of whether Enter sends it (release 5.325, decision 1583). None for one known only by its subject, one
+    opened before release 5.311 (no To or Cc kept), an email that isn't a request's, and one that matches two requests
+    kept that differ in who they go to or the task they're on: Log progress then opens as on any draft."""
     placed, _by_subject = _kept_as(conn, email)
     if not placed:
         return None
@@ -941,13 +873,8 @@ def found_request(conn: sqlite3.Connection, model: Model, draft: Any, email: pro
     done = load_done(conn, x["task"])
     if done is None or done.t_mail != t_mail or done.meeting != x.get("meeting") or logged(conn, model, x["task"], done):
         done = None
-    to, to_all = addresses(model, x["to"])
-    cc, cc_all = addresses(model, x["cc"])
-    names = "; ".join(model.person_name(p) for p in x["to"] if p in model.people)
-    # What Outlook took when it was opened isn't asked: what it holds now, read twice, is what's checked.
     return LogRequest(draft, x["task"], done.line if done is not None else "",
-                      STATES.get(done.state, "") if done is not None else "", t_mail, list(x["to"]), names,
-                      (email.subject or "").strip(), to, cc, True, to_all and cc_all, found=True)
+                      STATES.get(done.state, "") if done is not None else "", t_mail, list(x["to"]), (email.subject or "").strip())
 
 
 def fresh(conn: sqlite3.Connection, last: LogRequest | None, r: Request) -> bool:

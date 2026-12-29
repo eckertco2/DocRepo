@@ -14,8 +14,8 @@
   file's time and size alone, and reads it once two looks agree. F5 reads now.
 - **Open in Outlook** (decision 1558) reads the file and the ask again first, and opens nothing when either changed.
   Then a new email as ``ui/meeting_open.py`` fills one: To the person picked, by People's address, the subject, and the
-  words with their formatting; kept as a T-mail of kind ``new`` on the task. No attachment, no Cc, and nothing is sent:
-  this adds no way for Enter to send, and Log progress's Enter never sends this email. The draft's line is shown with Copy, for Log progress.
+  words with their formatting; kept as a T-mail of kind ``new`` on the task. No attachment, no Cc, and nothing is sent
+  here: the owner sends it, in Outlook or with Enter in Log progress (release 5.325, decision 1583). The draft's line is shown with Copy, for Log progress.
 - **Save to the task** (decision 1559): a Word file in the task's ``Files``.
 
 A draft's words are an LLM's, and a file's or an email's name someone's: data, shown as plain text or ``mail_words``' few
@@ -647,9 +647,8 @@ class ActionWindow(QWidget):
 
     def open_in_outlook(self) -> None:
         """Open in Outlook (decision 1558): a new email, filled in, kept as a T-mail of kind ``new`` on the task. Nothing is
-        sent, here or by Log progress: the email is kept among the ones DocRepo opened with no one to send it to
-        (``request_pass.remember_mail``), so Log progress's Enter logs it and brings it to the front, never sends it (after
-        a separate review: an email Copilot wrote is sent by the owner's own Send, until the owner says otherwise)."""
+        sent here. It's kept among the emails DocRepo opened (``request_pass.remember_mail``): since release 5.325 (decision
+        1583) Log progress's Enter sends it to whom its window shows, or logs it only when Outlook won't say who."""
         s = self._checked()
         d = s.draft if s is not None else None
         if s is None or d is None or d.kind != ta.EMAIL:

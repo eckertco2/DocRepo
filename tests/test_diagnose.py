@@ -64,6 +64,17 @@ def test_the_report_carries_log_warnings_but_not_paths_or_addresses(data_root, f
     assert str(data_root) not in text and os.path.expanduser("~") not in text
 
 
+def test_the_report_has_the_last_log_progress_attempts(data_root, monkeypatch):
+    """Release 5.325 (decision 1593): codes and times; from the command line, that they're the running app's."""
+    monkeypatch.setattr(diagnose, "PROGRESS_TRIES", type(diagnose.PROGRESS_TRIES)(maxlen=10))
+    text = diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
+    assert "## Log progress: the last attempts" in text and "None since DocRepo started" in text
+    tried = diagnose.note_progress("own window", "DocRepo's", "read")
+    diagnose.note_enter(tried, "logged and sent")
+    text = diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
+    assert "| own window | DocRepo's | read | " in text and "logged and sent |" in text
+
+
 def test_scrub_shortens_servers_and_the_users_folder():
     home = os.path.expanduser("~")
     text = diagnose.scrub(f"{home}\\Documents\\a.txt and \\\\fileserver01\\projects\\b.pdf", None)

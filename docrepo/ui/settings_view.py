@@ -820,7 +820,8 @@ class SettingsView(QWidget):
             self.colour.addItem("None: leave Outlook's list alone" if name == "None" else name, name)
         self.colour.setFixedWidth(240)
         self.progress_sends = QCheckBox("Log progress sends the email")
-        self.progress_sends.setToolTip("Enter in Log progress sends the email you're writing, in its own window or the reading pane")
+        self.progress_sends.setToolTip("Enter in Log progress sends the email in front in Outlook, in its own window or the reading "
+                                       "pane, yours or one DocRepo opened, to the people the window shows")
         # Release 5.237 (the design workspace's docs/mods/group-b-2026-12-03-plan.md, decision 1046): its own switch.
         self.progress_category = QCheckBox("Log progress marks the email it sends with the task's name")
         self.progress_category.setToolTip("Its copy in Sent Items gets the task's name as a category, once DocRepo has captured it")
@@ -870,8 +871,9 @@ class SettingsView(QWidget):
                            "changes, and nobody on the email sees it.", self.categories),
             ("Category colour", "A new category goes on Outlook's list of categories in this colour, so it shows on the email. One "
                                 "already on the list keeps its own colour.", self.colour),
-            ("Log progress", "With this on, Enter in Log progress sends the email you're writing, after keeping the line, the wait "
-                             "and the follow-up. A reply in the reading pane pops out into its own window for a moment first, since "
+            ("Log progress", "With this on, Enter in Log progress sends the email in front in Outlook, yours or one DocRepo opened, "
+                             "after keeping the line, the wait and the follow-up. The window shows who it goes to first, and asks "
+                             "again if that changes. A reply in the reading pane pops out into its own window for a moment first, since "
                              "Outlook won't let a program send it there. If Outlook won't send it, it comes back to the front for you "
                              "to send, as every email does with this off.", self.progress_sends),
             ("Log progress's category", "With this on, the copy in Sent Items of an email Log progress sent gets its task's name as a "

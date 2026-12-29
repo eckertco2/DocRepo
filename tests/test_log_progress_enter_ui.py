@@ -23,6 +23,7 @@ from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import EmailItem  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
+from docrepo.ui import log_progress  # noqa: E402
 from docrepo.ui.log_progress import LogProgress  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
@@ -50,6 +51,8 @@ def window(qapp, sample_root, monkeypatch):
         w.calls.append(("send", draft.subject, w.isVisible(), dict(sent_watch.drafts(conn))))
 
     monkeypatch.setattr(outlook, "send_draft", send, raising=False)
+    monkeypatch.setattr(log_progress, "HOLD_SECONDS", 0)  # Enter at once, with nobody at the keys (release 5.325)
+    monkeypatch.setattr(outlook, "read_draft", lambda item, scratch: getattr(item, "copy", None))  # as Outlook holds it at Enter
     monkeypatch.setattr(outlook, "show_draft", lambda draft: w.calls.append(("show", draft.subject, w.isVisible(), {})) or True, raising=False)
     yield w
     QApplication.processEvents()
@@ -62,7 +65,7 @@ def window(qapp, sample_root, monkeypatch):
 def draft(subject: str = "Crane quote", to: str = "Mike Ortiz <mike.ortiz@example.com>"):
     """A new email in its own window, saved to Drafts for its place: Outlook gave it no conversation index."""
     copy = EmailItem(subject=subject, sender="", sent="", to=to, body="", conversation_index="")
-    return types.SimpleNamespace(item=object(), inline=False, subject=subject, index="", entry_id="D1", store_id="S1", copy=copy)
+    return types.SimpleNamespace(item=types.SimpleNamespace(copy=copy), inline=False, subject=subject, index="", entry_id="D1", store_id="S1", copy=copy)
 
 
 def updates(conn) -> int:

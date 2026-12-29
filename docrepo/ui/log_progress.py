@@ -55,39 +55,51 @@ Since release 5.175 (the same plan, decision 763) the rows (the line, State, Wai
 change to both. The window keeps the email line, the Task row, its foot and what Enter does after the log, and names the
 form's rows and state as it always has (``window.line``, ``window.people``, ``window.state_key`` and so on).
 
-Since release 5.300 (the design workspace's ``docs/mods/meeting-emails-plan.md``, RQ6 and RQ8 (a), decision 1468, a rule
-change in the owner's words: "yes, Enter may send requests") Pack out's pass opens it on the request DocRepo just opened
-(``open_for(..., request=)``): its task, the line meeting-email wrote, selected, the state it asked for (PO6), Waiting on
-its To. The email line shows To and Cc as Outlook holds them, read back from the item. Enter sends the request only when
-``request_pass.may_send`` says so: Settings' Log progress sends on, the pass opened it on that very request, Outlook took
-To, everyone had an address, and the recipients Outlook holds are exactly People's addresses for To and Cc; they're read
-again at Enter, just before the send (after a separate review of 5.300). Else Enter logs and brings the email to the
-front, saying why. A request found from the hotkey (its whole index or its place one kept by
-``request_pass.remember_mail``, however old) sends since release 5.311 under the same test (``request_pass.found_request``,
-decision 1501, the owner's "if I edit a request in Outlook, yes, enter in log progress still should send it"): its To and Cc
-are the People it was opened to, its line and state the ones kept with it. One whose To and Cc weren't kept, or known only
-by its subject, never sends, as before; a reply in its conversation sends as any reply does. The log
+Since release 5.300 (the design workspace's ``docs/mods/meeting-emails-plan.md``, RQ6) a request's card opens it on the
+request DocRepo just opened (``open_for(..., request=)``): its task, the line meeting-email wrote, selected, the state it
+asked for (PO6), Waiting on its To. One found from the hotkey opens the same way since release 5.311
+(``request_pass.found_request``). The log
 takes the T-mail it was opened as over (``t_mail``, release 5.296), which is how the pass reads it back as logged.
+
+Since release 5.325 (the design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``, decisions 1583 and 1591 to 1593)
+Enter stands in for Outlook's Send on **the draft in front, whoever filled it in**: the owner's own, or one DocRepo opened (a
+request, a meeting's summary, an ask, a report, an agent action's). It ends the tests of decisions 1468 and 1501 (only to
+People's addresses as it was opened) and 1558's "never by Log progress"; nothing sends without this Enter, and Settings' Log
+progress sends still turns it all off. In place of those tests:
+- **who it goes to is shown** (1591, ``docrepo.recipients``): To, Cc and Bcc under the email's line, every name Outlook
+  holds, and a word for anyone DocRepo couldn't read;
+- **what was shown is what's sent** (1592, ``_still_goes_to``): Enter reads it again before anything is kept. Changed, or
+  nobody there: nothing is logged or sent, the window shows it as it is now and asks for Enter again, taken only after a
+  moment (``HOLD_SECONDS``), so a second press meant for the first can't agree to names nobody has seen. Not readable: the
+  owner's own draft sends, the window having said so; one DocRepo opened is logged and comes to the front. They're read once
+  more on the very item about to be sent (``outlook.send_draft``), which by then is logged: ``NotChecked`` says so;
+- **what Enter did is said, and why it didn't send** (1593), and kept as codes for the troubleshooting report
+  (``diagnose.note_progress``). The draft's subject, index and place are read again too (``outlook.look_again``), as its
+  sent copy is known by them.
 """
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from datetime import date
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from docrepo import current, outlook, progress, request_pass, usage_count, waits
+from docrepo import current, diagnose, outlook, progress, recipients, request_pass, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.detail import esc
 from docrepo.model import Model
@@ -113,7 +125,15 @@ WIDTH = 600
 #: What Enter's button says while it runs (decision 753).
 LOGGING = "Logging…"
 #: The keys of the problem lines (decision 753): SaveError's focus, the Today row's ("back", 5.166), and "" for the foot's.
-PROBLEM_ROWS = ("task", "content", "who", "back", "")
+#: "to" is who the email goes to (release 5.325).
+PROBLEM_ROWS = ("to", "task", "content", "who", "back", "")
+#: How long Enter waits after the window opened on a draft, or asked for Enter again (release 5.325, decision 1592): a press
+#: meant for the window before, or a double press, mustn't agree to what it has only just drawn. A press meanwhile starts the wait again.
+HOLD_SECONDS = 0.7
+#: The T-mail kinds DocRepo fills in, for one opened before release 5.325 kept them all (``opened_by_docrepo``).
+FILLED_KINDS = ("ask", "report")
+#: The most of the window who it goes to may take, in pixels, before it scrolls; less on a low screen (``_fit_to``).
+TO_HEIGHT, TO_LEAST, REST_HEIGHT = 240, 60, 480
 #: The next step's parent picker's entry for a task of its own (decision 761).
 TOP_LEVEL = ("Top level", "A task of its own, under nothing")
 
@@ -131,6 +151,11 @@ def email_of_item(item: EmailItem) -> progress.Email:
     """An attached email (decision 759) as ``progress.task_for`` reads it: its conversation and what it answers."""
     return progress.Email(item.subject, item.conversation_index, item.entry_id, item.store_id, False, item.to, item.in_reply_to,
                           item.refs, item.message_id)
+
+
+def breakable(text: str) -> str:
+    """A long word with places to break it, so an address wider than the window wraps rather than being cut (1591)."""
+    return re.sub(r"\S{30,}", lambda m: "\u200b".join(m.group()[n:n + 24] for n in range(0, len(m.group()), 24)), text)
 
 
 class LogProgress(QWidget):
@@ -154,10 +179,16 @@ class LogProgress(QWidget):
         self.then_next = False
         self.own_problems: dict[str, QLabel] = {}  # the Task row's and the foot's; the form has its rows' (decision 753)
         self.kept: str | None = None  # the Update an Enter kept when the rest wasn't (decision 754)
-        #: The request the pass opened it on (release 5.300, RQ6), or since release 5.311 one the hotkey found with who it
-        #: goes to kept (decision 1501); and whether the email is a request found with too little kept, which never sends.
+        #: The request its card opened it on (release 5.300, RQ6), or since release 5.311 one the hotkey found: its line,
+        #: state and T-mail. Whether DocRepo opened the email, filled in; and who the window shows it goes to (release 5.325).
         self.request: request_pass.LogRequest | None = None
-        self.no_send = False
+        self.docrepos = False
+        self.goes_to = recipients.UNREAD
+        self.tried: diagnose.ProgressTry | None = None  # this attempt, for the troubleshooting report (1593)
+        self.unseen = ""  # why there's no draft, when one was looked for (1593)
+        self.over = False  # kept: Enter does nothing more until it's opened again
+        self.clock = monotonic
+        self.hold_until = 0.0
         self.busy = False  # while Enter runs (decision 753)
         self.form = ProgressForm(self.ctx, self)
         self.form.submit.connect(self.submit)
@@ -185,7 +216,7 @@ class LogProgress(QWidget):
         QShortcut(QKeySequence("Ctrl+T"), self, self.pick_task)
         QShortcut(QKeySequence("Alt+E"), self, self.attach)
         for keys in ("Ctrl+Return", "Ctrl+Enter"):
-            QShortcut(QKeySequence(keys), self, self.log_then_next)
+            QShortcut(QKeySequence(keys), self, self.log_then_next).setAutoRepeat(False)  # never by a key held down (5.325)
 
     # ---- the form's rows and state, as the window has always named them ----
     line = property(lambda self: self.form.line)
@@ -257,6 +288,18 @@ class LogProgress(QWidget):
         self.detach_button.clicked.connect(self.detach)
         row.addWidget(self.detach_button, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(row)
+        self.to_line = QLabel(objectName="progressTo")
+        self.to_line.setTextFormat(Qt.TextFormat.RichText)
+        self.to_line.setWordWrap(True)
+        self.to_line.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.to_box = QScrollArea(objectName="progressToBox")  # it scrolls only past its height (``_fit_to``): never cut
+        self.to_box.setFrameShape(QFrame.Shape.NoFrame)
+        self.to_box.setWidgetResizable(True)
+        self.to_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.to_box.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.to_box.setWidget(self.to_line)
+        lay.addWidget(self.to_box)
+        lay.addWidget(self._problem_label("to"))
 
     def _build_task(self, grid: QGridLayout) -> None:
         self.task_button = QPushButton(objectName="progressTask")  # drawn as a field that opens a list, in lane E's block (release 5.193)
@@ -325,23 +368,27 @@ class LogProgress(QWidget):
 
     # ---- opening ----
     def open_for(self, draft: outlook.FrontDraft | None, task: str | None = None, screen=None, state: str | None = None,
-                 request: request_pass.LogRequest | None = None) -> None:
+                 request: request_pass.LogRequest | None = None, looked: str = "", unseen: str = "") -> None:
         """Open for the draft (or none, a call or a talk) on ``task``, or the task its email's conversation names, or since
         release 5.296 (RQ7) the task of the waiting T-mail that is this draft (``progress.draft_t_mail``), before the
         current task: a new T-mail Outlook wouldn't let DocRepo tag has only its draft to go by. ``state``
         (release 5.166) is where State starts: Closed from a Today tick (decision 755), Waiting on a reply from the state
         menu (decision 762). ``request`` (release 5.300, RQ6) is the pass's: its draft, its To as written and as People, its
-        line, selected."""
+        line, selected. ``looked`` (release 5.325, decision 1593) is what looking for a draft found when it found none, in a
+        code for the troubleshooting report, and ``unseen`` the same in words, said after Enter."""
         m = self.model()
-        self.request, self.no_send = request, False
+        self.request, self.docrepos = request, request is not None
         self.draft, self.email, self.attached = draft, email_of(draft), None
+        self.goes_to = recipients.of(getattr(draft, "copy", None))
+        self.shown_before: recipients.Held | None = None
+        self.unseen, self.over, self.hold_until = unseen, False, 0.0
         if request is None and self.email is not None:
-            try:  # a request found from the hotkey: sent only to whom it was opened to (decision 1501), else never
+            try:  # a request found from the hotkey: its line, state and T-mail (decision 1501)
                 request = self.request = request_pass.found_request(self.ctx.conn, m, draft, self.email)
-                self.no_send = request is None and request_pass.is_request_email(self.ctx.conn, self.email)
+                self.docrepos = self._opened_here(m)
             except sqlite3.Error:
                 request = self.request = None
-                self.no_send = True
+                self.docrepos = True  # not known whose it is: sent only if who it goes to is read (decision 1592)
             if request is not None:
                 state = state or request.state or None
         found, self.task_how = None, ""
@@ -359,26 +406,53 @@ class LogProgress(QWidget):
             now = current.get(self.ctx.conn, m)
             if now is not None:
                 found, self.task_how = now, CURRENT_HOW
-        to_people = progress.people_in(m, self.email.to, self.ctx.settings.me) if self.email and self.email.to else []
-        if request is not None:
-            to_people = [p for p in request.to if p in m.people and p != self.ctx.settings.me]
+        to_people = self._to_people(m)
         self.form.reset(found, to_people, state)
         if request is not None and request.line:
             self.line.setText(request.line)
         self.clear_problems()
         self.kept, self.busy = None, False
         self.enter.setEnabled(True)
+        self.tried = None
+        if self.email is not None:
+            self.tried = diagnose.note_progress("reading pane" if self.email.inline else "own window", "DocRepo's" if self.docrepos else "yours",
+                                                self._read_code())
+        elif looked:
+            self.tried = diagnose.note_progress(looked)
         self.render()
         if screen is not None:
             area = screen.availableGeometry()
             self.move(area.x() + (area.width() - self.width()) // 2, area.y() + max(0, (area.height() - 420) // 3))
         bring_to_front(self)
+        if self.email is not None:  # an Enter meant for the window before this one never sends unseen (release 5.325)
+            self.hold_until = self.clock() + HOLD_SECONDS
         if not self.task:
             self.pick_task()
         else:
             self.line.setFocus()  # the line first, even waiting with nobody: Enter then asks who
             if request is not None:
                 self.line.selectAll()  # meeting-email's line, ready to keep or type over (RQ6)
+
+    def _opened_here(self, m: Model) -> bool:
+        """Whether DocRepo opened this draft filled in (release 5.325, decision 1592): one it kept as it opened it, or, opened
+        before that was kept for every kind, an ask's or a report's T-mail. A New T-mail and a Reply all are the owner's
+        own: they wrote it, and who it goes to."""
+        if self.request is not None or request_pass.opened_by_docrepo(self.ctx.conn, self.email):
+            return True
+        mine = progress.draft_t_mail(self.ctx.conn, m, self.email, self.ctx.now())
+        return mine is not None and mine.kind in FILLED_KINDS
+
+    def _to_people(self, m: Model) -> list[str]:
+        """Waiting on, from who the email goes to now; as a request was opened when Outlook won't say."""
+        me = self.ctx.settings.me
+        if self.goes_to.whole and self.goes_to.rows:
+            return progress.people_in(m, recipients.as_text(self.goes_to), me)
+        if self.request is not None:
+            return [p for p in self.request.to if p in m.people and p != me]
+        return progress.people_in(m, self.email.to, me) if self.email is not None and self.email.to else []
+
+    def _read_code(self) -> str:
+        return "read" if self.goes_to.known else "read, an address missing" if self.goes_to.whole else "partly read" if self.goes_to.rows else "not read"
 
     def open_next(self, after: str) -> None:
         """Log, then next…'s second window (decision 761): the next step after ``after``, under its parent (its first, as the
@@ -388,7 +462,9 @@ class LogProgress(QWidget):
         self.next_after = after
         self.next_parent = parents[0] if parents else None
         self.draft = self.email = self.attached = None
-        self.request, self.no_send = None, False
+        self.request, self.docrepos = None, False
+        self.goes_to, self.shown_before, self.unseen, self.tried = recipients.UNREAD, None, "", None
+        self.over, self.hold_until = False, 0.0
         self.task_how = ""
         self.form.reset_next()
         self.clear_problems()
@@ -418,11 +494,8 @@ class LogProgress(QWidget):
                                     "nothing.</span>")
         elif e is not None:
             where = "a reply in the reading pane" if e.inline else "a draft in its own window"
-            to = f"To {esc(e.to.split(';')[0].split('<')[0].strip())}" + (" and others" if ";" in e.to else "") if e.to else "To: DocRepo couldn't read it"
-            if self.request is not None:  # a request: To and Cc as Outlook holds them (RQ8 (a))
-                to = esc(request_pass.recipient_line(getattr(self.draft, "copy", None)) or "To: DocRepo couldn't read it")
             self.email_line.setText(f"<span style='{strong}'>{esc(e.subject or '(no subject yet)')}</span><br>"
-                                    f"<span style='{soft}'>{to} · {where}</span>")
+                                    f"<span style='{soft}'>{where[0].upper()}{where[1:]}</span>")
         elif a is not None:
             sender = a.sender.split("<")[0].strip() or "an unknown sender"
             self.email_line.setText(f"<span style='{strong}'>{esc(a.subject or '(no subject)')}</span><br>"
@@ -434,6 +507,41 @@ class LogProgress(QWidget):
         free = e is None and not self.next_step
         self.attach_button.setVisible(free and a is None)
         self.detach_button.setVisible(free and a is not None)
+        self._render_to()
+
+    def _render_to(self) -> None:
+        """Who it goes to, as Outlook holds it (release 5.325, decision 1591): every name in To, Cc and Bcc, in the text
+        colour, and in the caution colour what couldn't be read. Scrolls past its height, never cut."""
+        shown = self.email is not None and not self.next_step
+        self.to_box.setVisible(shown)
+        if not shown:
+            self.to_line.setText("")
+            return
+        held = self.goes_to
+        rows = [f"<b>{head}</b>&nbsp; {esc(breakable(recipients.joined(names)))}" for head, names in recipients.lines(held, self.shown_before)]
+        if since := recipients.changes(self.shown_before, held):  # first, so a change far down a long list is seen
+            rows.insert(0, f"<span style='color:{tokens.colour('caution')}'>Since you looked: {esc(breakable(since))}</span>")
+        if held.nobody:
+            rows.append("<b>To</b>&nbsp; nobody yet")
+        if unread := recipients.unread_words(held):
+            rows.append(f"<span style='color:{tokens.colour('caution')}'>{esc(breakable(unread[0].upper() + unread[1:]))}</span>")
+        self.to_line.setText(f"<span style='color:{tokens.colour('text')}'>{'<br>'.join(rows)}</span>")
+        self.to_box.verticalScrollBar().setValue(0)
+        if self._fit_to():  # some are out of sight until it's scrolled: how many there are is said above it
+            self.email_line.setText(f"{self.email_line.text()}<br><span style='color:{tokens.colour('text')}'>"
+                                    f"{recipients.counts(held)}: scroll to see everyone</span>")
+
+    def _fit_to(self) -> bool:
+        """Give who it goes to its height; whether it has to scroll."""
+        margins = self.layout().contentsMargins()
+        width = self.width() - margins.left() - margins.right()
+        needs = self.to_line.heightForWidth(width)
+        screen = self.screen()
+        room = max(TO_LEAST, min(TO_HEIGHT, screen.availableGeometry().height() - REST_HEIGHT)) if screen is not None else TO_HEIGHT
+        if needs > room:  # narrower by the scroll bar
+            needs = self.to_line.heightForWidth(width - self.to_box.verticalScrollBar().sizeHint().width())
+        self.to_box.setFixedHeight(min(needs, room))
+        return needs > room
 
     def _render_task(self, m: Model) -> None:
         if self.next_step:
@@ -460,31 +568,25 @@ class LogProgress(QWidget):
         elif self.email is None:
             self.after.setText("Nothing is sent: the line and the email you attached are kept on the task." if self.attached is not None
                                else "Nothing is sent: the line, the wait and the day it comes back are kept.")
-        elif sends and self.email.inline:
-            self.after.setText("DocRepo sends this reply once it's logged: it pops out of the reading pane for a moment.")
-        elif sends:
-            self.after.setText("DocRepo sends this email for you once it's logged.")
-        elif self.request is not None and self.ctx.settings.progress_sends:  # RQ8 (a): why the pass's request isn't sent
-            why = request_pass.send_note(self.request, getattr(self.draft, "copy", None))
-            self.after.setText(f"Logged here, it comes to the front. {why}")
-        elif self.no_send:  # a request DocRepo opened, found here with no To and Cc kept to check (decision 1501), or an
-            # agent action's email (release 5.318, decision 1558), which Enter never sends
-            self.after.setText("An email DocRepo opened: logged here, it comes to the front for you to send.")
+        elif not self.ctx.settings.progress_sends:
+            self.after.setText("Log progress sends is off in Settings: logged here, the email comes to the front. Press Send there.")
+        elif not sends:  # one DocRepo opened, and Outlook won't say who it goes to (decision 1592)
+            self.after.setText(f"Logged here, it comes to the front: {recipients.not_known(self.goes_to)}. Check it and press Send there.")
+        elif self.goes_to.nobody:
+            self.after.setText("Nobody is in To, Cc or Bcc yet: add someone in Outlook, then press Enter.")
         else:
-            self.after.setText("Then the email comes to the front: press Send.")
+            words = ("DocRepo sends this reply once it's logged: it pops out of the reading pane for a moment." if self.email.inline
+                     else "DocRepo sends this email for you once it's logged.")
+            self.after.setText(words if self.goes_to.whole else f"{recipients.NOT_READ}. {words}")
 
     def sends(self) -> bool:
         """Whether Enter sends (decision 590 A): the draft, in its own window or (since release 5.198, decision 878) in the
-        reading pane, with Settings' Log progress sends on. Since release 5.300 (RQ8 (a), decision 1468) a request DocRepo
-        opened sends only as ``request_pass.may_send`` says, by what Outlook holds: the pass's, and since release 5.311 one
-        the hotkey found with who it goes to kept (decision 1501); any other request never."""
+        reading pane, with Settings' Log progress sends on; since release 5.325 (decision 1583) whoever filled it in. One
+        DocRepo opened isn't sent when Outlook won't say who it goes to, an address for each (1592). Enter reads that again first
+        (``_still_goes_to``)."""
         if self.email is None or not self.ctx.settings.progress_sends or self.next_step:
             return False
-        r = self.request
-        if r is not None:  # what Outlook holds, never DocRepo's own value (after a separate review of 5.300)
-            draft = self.draft
-            return request_pass.may_send(True, r, draft, getattr(draft, "copy", None))
-        return not self.no_send
+        return self.goes_to.known or not self.docrepos
 
     # ---- the fields ----
     def pick_task(self) -> None:
@@ -516,14 +618,17 @@ class LogProgress(QWidget):
         from PySide6.QtCore import QEvent
 
         if watched is self.cancel and event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.hide()  # decision 753: Enter on Cancel cancels
+            if not event.isAutoRepeat():
+                self.hide()  # decision 753: Enter on Cancel cancels
             return True
         return super().eventFilter(watched, event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        """Enter anywhere else logs: Waiting on's is the form's, Cancel's the event filter's (decision 753)."""
+        """Enter anywhere else logs: Waiting on's is the form's, Cancel's the event filter's (decision 753). A key held down
+        logs once: its repeats do nothing (release 5.325, decision 1592)."""
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.focusWidget() not in (self.who, self.cancel):
-            self.submit()
+            if not event.isAutoRepeat():
+                self.submit()
             return
         super().keyPressEvent(event)
 
@@ -594,8 +699,12 @@ class LogProgress(QWidget):
 
     def submit(self) -> None:
         """Check, keep, hide, then send (decision 590 A) or bring the draft back for the owner to send, then tell the app
-        (decision 752). What stops it is said by its row (753); while it runs, a second press does nothing."""
-        if self.busy:
+        (decision 752). What stops it is said by its row (753); while it runs, a second press does nothing, nor one just
+        after the window opened on a draft, or asked for Enter again, nor any once it's kept (release 5.325, decision 1592)."""
+        if self.busy or self.over:
+            return
+        if self.clock() < self.hold_until:
+            self.hold_until = self.clock() + HOLD_SECONDS  # presses in a row never get through
             return
         if not self.task and not self.next_step:
             self.pick_task()
@@ -610,20 +719,69 @@ class LogProgress(QWidget):
         self.enter.setText(LOGGING)
         self.enter.setEnabled(False)
         self.enter.repaint()
+        asks = ""
         try:
-            done = self._keep_next() if self.next_step else self._keep()
+            asks = self._still_goes_to()  # before anything is kept (release 5.325, decision 1592)
+            done = None if asks else self._keep_next() if self.next_step else self._keep()
         finally:
             self.busy = False
             self.enter.setText(label)
             self.enter.setEnabled(True)
-        if done is None:
+        if asks:
+            self.render()
+            self.stop("to", asks)
+            self.adjustSize()
+            self.hold_until = self.clock() + HOLD_SECONDS
             return
+        if done is None:
+            diagnose.note_enter(self.tried, "not kept")
+            self._render_email(self.model())  # who it goes to may have been read, or not, just now: the button says what Enter does
+            self._render_foot()
+            return
+        self.over = True
         if isinstance(done, progress.Next):
             self._after_next(done)
             return
         self._after(done)
         if then_next:
             self.open_next(done.task)
+
+    def _still_goes_to(self) -> str:
+        """Who the email goes to, read again from Outlook at Enter, before anything is kept (release 5.325, decision 1592): ""
+        to go on, else what to say, with nothing logged or sent. Only when Enter would send: otherwise the owner does, in
+        Outlook, where they see it. The draft's subject, index and place are read again too, for its sent copy (1593)."""
+        if self.email is None or self.draft is None or self.next_step:
+            return ""
+        asks, came = "", ""
+        if self.sends():
+            self.draft.scratch = outlook.copy_path(self.ctx.fs, self.ctx.data_root)
+            copy = outlook.read_draft(self.draft.item, self.draft.scratch)
+            now, shown = recipients.of(copy), self.goes_to
+            if not now.known and self.docrepos:
+                self.goes_to = now  # logged, and it comes to the front (``sends`` is False now)
+            elif now.nobody:
+                asks, came = recipients.NOBODY_WORDS, "stopped: nobody in To, Cc or Bcc"
+            elif not now.same(shown):  # unread both times is the same: the window has said so
+                asks = (recipients.READ_NOW_WORDS if not shown.whole and now.whole
+                        else recipients.UNREAD_NOW_WORDS if now.blank or (shown.whole and not now.whole) else recipients.CHANGED_WORDS)
+                came = f"stopped: who it goes to {'changed' if asks == recipients.CHANGED_WORDS else 'read now' if now.whole else 'not read again'}"
+            if copy is not None:
+                self.draft.copy = copy
+            if asks:
+                self._shows(now)
+                diagnose.note_enter(self.tried, came)
+        outlook.look_again(self.draft)
+        self.email = email_of(self.draft)
+        return asks
+
+    def _shows(self, now: recipients.Held) -> None:
+        """Show who it goes to now; Waiting on follows it while it's still who the email went to."""
+        followed = self.form.people == self.form.to_people
+        self.shown_before, self.goes_to = self.goes_to, now
+        people = self._to_people(self.model()) if now.whole else self.form.to_people
+        if followed and people and self.form.people:
+            self.form.people = list(people)
+        self.form.to_people = list(people)
 
     def stop(self, key: str, words: str) -> None:
         """Say what stops the save by its row, and put the cursor there."""
@@ -683,54 +841,58 @@ class LogProgress(QWidget):
         sends = self.sends()
         draft, subject = self.draft, self.email.subject if self.email else ""
         attached = self.attached is not None
-        request = self.request
+        request, tried, unseen, shown = self.request, self.tried, self.unseen, self.goes_to
+        on = self.ctx.settings.progress_sends
         if request is not None:
             request.used = True  # logged: the pass's Log progress… never offers it again
         self.draft = self.email = self.attached = None  # the window holds nothing of Outlook's (decision 751)
-        self.request, self.no_send = None, False
+        self.request, self.docrepos, self.goes_to, self.tried = None, False, recipients.UNREAD, None
         if draft is not None:  # while DocRepo is still in front, Outlook is let come forward (release 5.198, decision 875)
             outlook.allow_outlook("Log progress")
         self.hide()  # before Outlook is asked, so no prompt of Outlook's sits under it (decision 752)
         said, trouble = said_after(self.model(), done, self.state_key, self.today()), False
         if attached:
             said = f"{said} The email is kept with it."
+        elif draft is None and unseen:  # looked for, and none seen: nothing was sent (release 5.325, decision 1593)
+            said = f"{said} {unseen}"
+        came = "logged, no draft to send"
         if draft is not None:
             sent = False
-            why = self._not_as_written(request, draft) if sends and request is not None else ""
-            if why:
-                sends, trouble = False, True  # changed in Outlook since, or not read again: never sent (RQ8 (a))
-                said = f"{said} {why}"
             if sends:
                 self._mark(progress.sending, done, subject, self.ctx.now())  # nothing of DocRepo's reads it on its way out (751)
                 self.ctx.t_mail_sending()  # listening first, so its own send is heard (release 5.237, decision 1043)
+                # who it goes to is read once more, on the very item sent, against what the window showed (release 5.325, 1592)
+                draft.shown = shown
                 try:
                     outlook.send_draft(draft)
-                    sent = True
+                    sent, came = True, "logged and sent"
                     usage_count.step("progress.sent")  # release 5.322
                 except outlook.OutlookError as e:
+                    self.ctx.t_mail_refused(draft.entry_id)  # the send heard on the way isn't one (release 5.325, 1593)
                     self._mark(progress.not_sent, done)  # the owner sends it: watched as before
-                    said, trouble = f"{said} Outlook didn't send it ({e}): press Send in Outlook.", True
+                    if isinstance(e, outlook.NotChecked):  # DocRepo's own stop, Outlook refused nothing
+                        said, trouble = f"{said} {e} Check it and press Send in Outlook.", True
+                        came = f"logged, stopped at {e.step}: {e.detail}"
+                    else:
+                        why = str(e).rstrip(".")
+                        why = why if why.startswith("Outlook didn't send it") else f"Outlook didn't send it ({why})"
+                        said, trouble = f"{said} {why}: press Send in Outlook.", True
+                        came = f"logged, refused {f'at {e.step}, ' if e.step else ''}{outlook.error_codes(e)}"
             if sent:
                 said = f"Sent, and l{said[1:]}"
             else:
                 outlook.show_draft(draft)
-                if not trouble:
-                    said = f"{said} Press Send in Outlook."
+                if not on:
+                    said, came = f"{said} DocRepo didn't send it: Log progress sends is off in Settings. Press Send in Outlook.", "logged only: sending is off"
+                elif not sends:
+                    said, trouble = f"{said} DocRepo didn't send it: {recipients.not_known(shown).replace('DocRepo', 'it', 1)}. Check it and press Send in Outlook.", True
+                    came = "logged only: who it goes to not read"
             del draft
             self.ctx.t_mail_opened()  # its sent copy is watched for (release 5.123)
+        diagnose.note_enter(tried, came)
         if done.done_today and not done.back:  # decision 697: what Enter did says so, last
             said = f"{said} Done for today."
         self.app.progress_logged(done, said, trouble)
-
-    def _not_as_written(self, request: request_pass.LogRequest, draft: outlook.FrontDraft) -> str:
-        """The request's recipients read again from Outlook at Enter, just before the send (RQ8 (a)): "" when still
-        exactly People's addresses for its To and Cc, else why it isn't sent (``UNREAD_WORDS`` when Outlook couldn't be
-        read again, ``CHANGED_WORDS`` when they changed). ``used`` is set already, so it's checked as it was opened."""
-        copy = outlook.read_draft(draft.item, outlook.copy_path(self.ctx.fs, self.ctx.data_root))
-        held = request_pass.recipients_of(copy)
-        if held is None:
-            return request_pass.UNREAD_WORDS
-        return "" if held == (request.to_addresses, request.cc_addresses, frozenset()) else request_pass.CHANGED_WORDS
 
     def _mark(self, how, done: progress.Logged, *args) -> None:
         """Mark the kept draft around the send (decision 751). The log is kept already, so a database too busy for the

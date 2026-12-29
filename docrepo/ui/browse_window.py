@@ -1725,7 +1725,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         self.say(f"Agenda copied ({len(text)} characters).")
 
     def copy_emails(self, person_ids: list[str]) -> None:
-        """Copy email addresses, for Outlook's To box (mods log round 2, M0031). DocRepo never sends email."""
+        """Copy email addresses, for Outlook's To box (mods log round 2, M0031). Nothing is sent."""
         m = self.model()
         found = [m.people[p].email for p in dict.fromkeys(person_ids) if p in m.people and m.people[p].email]
         missing = [m.people[p].name for p in dict.fromkeys(person_ids) if p in m.people and not m.people[p].email]

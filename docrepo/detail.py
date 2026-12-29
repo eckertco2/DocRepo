@@ -51,7 +51,7 @@ FILES_SHOWN = 8
 FIND_FILES_TIP = "Find files (O): a window of its own for searching, previewing and opening its files, emails and notes"
 #: The Email conversations section's command (release 5.122, decision 455): New T-mail, as on the task page's bar.
 NEW_T_MAIL_TIP = ("A new email in Outlook, empty, tagged so its replies come back to this task when you capture them. "
-                  "You write and send it; DocRepo never sends email.")
+                  "You write it, then send it there or with Enter in Log progress.")
 CONVERSATION_TIP = "Open the conversation: every email of it DocRepo holds, oldest first"
 #: The Decisions section's command (release 5.124, decision 479): the decision register, on the clipboard.
 COPY_DECISIONS_TIP = ("Copy the decision register: a table of each decision's date, its words, its task and the meeting it came "

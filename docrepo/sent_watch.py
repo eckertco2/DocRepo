@@ -41,8 +41,17 @@ it with another; and a reply kept with no index, or one whose send nobody heard,
   conversation (``conversations.learn_index(same_conversation=True)``); the draft is kept, with DocRepo's send time,
   until its copy is captured;
 - the backstop: a DocRepo-sent T-mail's copy is the one email in Sent Items in its conversation (any reply's depth; any
-  index at all with no conversation yet), with its subject, sent from 5 minutes before DocRepo's send to 30 minutes after
+  index at all with no conversation yet), with its subject, sent from DocRepo's send to 30 minutes after
   (``match_drafts``); its index then becomes the T-mail's;
+- since release 5.325 (the design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``, decision 1593) an email Log
+  progress logged and the **owner** then sent (its send refused, or Settings' switch off) is found the same way: its send,
+  heard by ``ItemSend``, gives the time and the index, and marks it as DocRepo's own send does. Before, one with a
+  conversation was looked for by the index read from its draft alone, so when Outlook sent it with another it was never
+  captured and got no category. One with no subject is found too, in a known conversation;
+- since the same release, when in doubt no copy is filed on a task: the send heard from Log progress's own refused attempt
+  is dropped (``Watcher.refused``); none is taken while the draft is still in Drafts (``outlook.in_drafts``), none sent
+  before the email was logged (``CLOCK_SKEW``), and none by subject and time for ``INDEX_FIRST`` when the send was heard
+  with an index. The notice below says what wasn't found;
 - 30 minutes after the send, a T-mail still waiting gets one notice, saying why when DocRepo knows (two emails would do,
   or its copy couldn't be saved: kept as ``t_mail_problem:<id>``); told once (``t_mail_told:<id>``);
 - the sent copy of an email Log progress sent gets its task's category with Settings' "Log progress marks the email it
@@ -83,6 +92,11 @@ SWEEP_LIMIT = 400
 #: A new T-mail's sent copy is looked for this long after its send was seen (release 5.141): the owner's own delay rule
 #: holds an email in the Outbox a minute, and Outlook may be slow to file it.
 SENT_WITHIN = timedelta(minutes=30)
+#: How much earlier than the send a copy may say it was sent: Outlook's clock and DocRepo's, no more (release 5.325). An
+#: earlier reply in the same conversation, sent just before this one was logged, is never taken for it.
+CLOCK_SKEW = timedelta(seconds=10)
+#: How long a copy is looked for only by the index its send was heard with, before its subject and time will do.
+INDEX_FIRST = timedelta(minutes=5)
 #: A new conversation's index: its 22-byte header and no reply (MS-OXOMSG 2.2.1.3), as hex.
 NEW_INDEX_HEX = 44
 DRAFT_KEY = "t_mail_draft:"
@@ -108,13 +122,14 @@ CATEGORY_NOT_SET = "its category wasn't set (an Outlook problem below says why, 
 class Draft:
     """Where a new T-mail Outlook wouldn't let DocRepo tag was kept as a draft, its subject when last seen, and when its
     send was seen ("" while it's still a draft), and how: "send" (``ItemSend``), "draft" (gone from Drafts) or
-    ``BY_DOCREPO`` (Log progress sent it, release 5.164)."""
+    ``BY_DOCREPO`` (Log progress sent it, release 5.164). ``index`` (release 5.325) is the one its send was heard with."""
 
     entry_id: str
     store_id: str
     subject: str = ""
     gone: str = ""
     how: str = ""
+    index: str = ""
 
 
 def keep_draft(conn: sqlite3.Connection, t_mail: int, entry_id: str, store_id: str, subject: str = "") -> None:
@@ -126,7 +141,7 @@ def keep_draft(conn: sqlite3.Connection, t_mail: int, entry_id: str, store_id: s
 
 def _save(conn: sqlite3.Connection, t_mail: int, d: Draft) -> None:
     set_state(conn, f"{DRAFT_KEY}{t_mail}", json.dumps({"entry": d.entry_id, "store": d.store_id, "subject": d.subject,
-                                                         "gone": d.gone, "how": d.how}))
+                                                         "gone": d.gone, "how": d.how, "index": d.index}))
 
 
 def drop_draft(conn: sqlite3.Connection, t_mail: int) -> None:
@@ -179,14 +194,14 @@ def sent_by_docrepo(conn: sqlite3.Connection, t_mail: int, subject: str, at: dat
     (an email with a conversation index is known by it)."""
     d = drafts(conn).get(t_mail)
     if d is not None:
-        _save(conn, t_mail, replace(d, subject=subject or d.subject, gone=_stamp(at), how=BY_DOCREPO))
+        _save(conn, t_mail, replace(d, subject=subject or d.subject, gone=_stamp(at), how=BY_DOCREPO, index=""))
 
 
 def not_sent(conn: sqlite3.Connection, t_mail: int) -> None:
     """Outlook refused Log progress's send: the draft is kept as before, watched until the owner sends it."""
     d = drafts(conn).get(t_mail)
     if d is not None and d.how == BY_DOCREPO:
-        _save(conn, t_mail, replace(d, gone="", how=""))
+        _save(conn, t_mail, replace(d, gone="", how="", index=""))
 
 
 def drafts(conn: sqlite3.Connection) -> dict[int, Draft]:
@@ -196,7 +211,7 @@ def drafts(conn: sqlite3.Connection) -> dict[int, Draft]:
         try:
             t_mail, v = int(row["key"][len(DRAFT_KEY):]), json.loads(row["value"])
             out[t_mail] = Draft(str(v.get("entry") or ""), str(v.get("store") or ""), str(v.get("subject") or ""),
-                                str(v.get("gone") or ""), str(v.get("how") or ""))
+                                str(v.get("gone") or ""), str(v.get("how") or ""), str(v.get("index") or ""))
         except (ValueError, TypeError, AttributeError):
             continue
     return out
@@ -273,6 +288,15 @@ def _gone_at(d: Draft) -> datetime | None:
         return None
 
 
+def _index_first(t: TMail, d: Draft, now: datetime | None) -> bool:
+    """Whether a T-mail's copy is still looked for only by its whole index (release 5.325, decision 1593): its send was
+    heard with one, less than ``INDEX_FIRST`` ago."""
+    gone = _gone_at(d)
+    heard = conversations.clean_hex(d.index)
+    return bool(conversations.key(heard)) and heard == conversations.clean_hex(t.conversation_index) and (
+        now is None or gone is None or now < gone + INDEX_FIRST)
+
+
 def _fits(copy, ours: bool, keyed: str) -> bool:
     """Whether a sent email's index could be a kept draft's copy: for 5.141's new T-mails a new conversation's only; for
     a draft Log progress sent (release 5.237, decision 1044) one in the T-mail's conversation, at any depth, or with no
@@ -282,38 +306,51 @@ def _fits(copy, ours: bool, keyed: str) -> bool:
     return not keyed or conversations.key(copy.index) == keyed
 
 
-def _window_open(d: Draft, now: datetime) -> bool:
-    """Whether a DocRepo-sent draft's copy could still arrive in Sent Items within the time ``match_drafts`` takes it,
+def _logged_and_sent(kind: str, d: Draft) -> bool:
+    """Whether a kept draft is one Log progress kept and that's been sent: by DocRepo, or, since release 5.325 (decision
+    1593), by the owner, its send heard."""
+    return d.how == BY_DOCREPO or (kind == PROGRESS_KIND and d.how == "send" and bool(d.gone))
+
+
+def _window_open(kind: str, d: Draft, now: datetime) -> bool:
+    """Whether the copy of a draft Log progress kept, and that's been sent, could still arrive in Sent Items within the time ``match_drafts`` takes it,
     with 5 minutes to spare for the two clocks."""
     gone = _gone_at(d)
-    return d.how == BY_DOCREPO and gone is not None and now <= gone + SENT_WITHIN + timedelta(minutes=5)
+    return _logged_and_sent(kind, d) and gone is not None and now <= gone + SENT_WITHIN + timedelta(minutes=5)
 
 
-def match_drafts(waits: list[TMail], kept: Mapping[int, Draft], copies: list) -> tuple[list[tuple[TMail, object]], list[int]]:
+def match_drafts(waits: list[TMail], kept: Mapping[int, Draft], copies: list, now: datetime | None = None) -> tuple[list[tuple[TMail, object]], list[int]]:
     """New T-mails known by their draft (release 5.141), paired with their sent copies: for each whose send was seen
     and whose subject is known, the one email among ``copies`` with a new conversation's index, that subject, sent
-    from when its send was seen (from when it was opened, when only its draft leaving Drafts was seen) to 30 minutes
-    after. Returns the pairs, and the T-mails left alone
+    from when its send was seen (from when it was opened, when only its draft leaving Drafts was seen), less
+    ``CLOCK_SKEW``, to 30 minutes after. Returns the pairs, and the T-mails left alone
     because two emails would do, or because another T-mail could claim the same email.
 
     A draft Log progress sent itself (release 5.237, decision 1044) is looked for even when its T-mail has a conversation:
     its copy is the email in that conversation (a reply at any depth: the index it was kept with may not be the one Outlook
     sent it with), or, with no conversation yet, an email with any index or none. The subject and the time are as for
-    the others."""
+    the others. One Log progress kept and the owner sent, its send heard, is looked for the same way (release 5.325, decision
+    1593).
+
+    When in doubt none is taken, as a wrong one would be filed on the task (release 5.325): one whose send was heard with an
+    index is looked for by that index alone (``match``) until ``now`` is ``INDEX_FIRST`` past the send, and one with no
+    subject only in a known conversation, since any other blank email would fit it. The late notice says it wasn't found."""
     claims: dict[int, list] = {}
     for t in waits:
         d = kept.get(t.id)
         opened = _opened_at(t)
-        ours = d is not None and d.how == BY_DOCREPO
+        ours = d is not None and _logged_and_sent(t.kind, d)
         keyed = conversations.key(t.conversation_index)
-        if d is None or (keyed and not ours) or not d.gone or not d.subject.strip() or opened is None:
+        if d is None or (keyed and not ours) or not d.gone or not (d.subject.strip() or (ours and keyed)) or opened is None:
+            continue
+        if _index_first(t, d, now):
             continue
         gone = _gone_at(d)
         if gone is None:
             continue
-        # Seen by the send, or sent by DocRepo, it was sent then (Outlook's clock and DocRepo's may differ a little); seen by the draft leaving
-        # Drafts, it was sent some time after it was opened.
-        since = gone - timedelta(minutes=5) if d.how in ("send", BY_DOCREPO) else opened - timedelta(minutes=5)
+        # Seen by the send, or sent by DocRepo, it was sent then; seen by the draft leaving Drafts, it was sent some time
+        # after it was opened. Never before either (release 5.325).
+        since = (max(gone, opened) if d.how in ("send", BY_DOCREPO) else opened) - CLOCK_SKEW
         claims[t.id] = [c for c in copies if _fits(c, ours, keyed) and _same_subject(c.subject, d.subject) and c.sent is not None
                         and since <= c.sent <= gone + SENT_WITHIN]
     by_entry: dict[str, int] = {}
@@ -492,6 +529,11 @@ class Watcher:
         """A T-mail was just opened: watch for it now, rather than at the next tick."""
         self.ensure()
 
+    def refused(self, entry_id: str) -> None:
+        """Outlook refused, or DocRepo stopped, Log progress's own send (release 5.325, decision 1593): the send it was heard
+        making is dropped before it's looked at, or it would mark the draft, still in Drafts, as sent."""
+        self.sends = [s for s in self.sends if s.entry_id != entry_id]
+
     # ---- the event ----
     def _heard(self, copy) -> None:
         """Inside Outlook's event: only note it, and look after the event has returned."""
@@ -509,7 +551,7 @@ class Watcher:
         waits = self.waits()
         kept = drafts(self.conn)
         now = self.now()
-        ours = any(_window_open(kept[w.id], now) for w in waits if w.id in kept)
+        ours = any(_window_open(w.kind, kept[w.id], now) for w in waits if w.id in kept)
         sweep = False
         for copy in copies:
             t = match(waits, copy.index)
@@ -532,19 +574,27 @@ class Watcher:
         seen, self.sends = self.sends, []
         if not seen:
             return
-        kept = drafts(self.conn)
         for s in seen:
+            kept = drafts(self.conn)
+            logged = {r["id"] for r in self.conn.execute("SELECT id FROM t_mails WHERE kind = ?", (PROGRESS_KIND,))}
             for t_mail, d in kept.items():
-                if s.entry_id and s.entry_id == d.entry_id and (not d.gone or d.how == BY_DOCREPO):
-                    self._sent(t_mail, d, s.subject or d.subject, s.index, "send")
+                # one Log progress kept is heard each time (release 5.325): a send Outlook refused, or the owner stopped at
+                # one of its prompts, is heard too, and the one that goes comes after
+                if s.entry_id and s.entry_id == d.entry_id and (not d.gone or d.how == BY_DOCREPO or t_mail in logged):
+                    self._sent(t_mail, d, s.subject or d.subject, s.index, "send", t_mail in logged)
 
-    def _sent(self, t_mail: int, d: Draft, subject: str, index: str, how: str) -> None:
+    def _sent(self, t_mail: int, d: Draft, subject: str, index: str, how: str, logged: bool = False) -> None:
         if d.how == BY_DOCREPO:  # Log progress's own send, heard (release 5.237, decision 1043)
             learned = conversations.learn_index(self.conn, t_mail, index, same_conversation=True)
-            if subject and subject != d.subject:
-                _save(self.conn, t_mail, replace(d, subject=subject))
+            if (subject and subject != d.subject) or index:
+                _save(self.conn, t_mail, replace(d, subject=subject or d.subject, index=index or d.index))
             # The draft is kept, with DocRepo's send time, until its copy is captured: the backstop and the notice need it.
             log.info("T-mail %s: Log progress's send heard%s", t_mail, ", with the index it was sent with" if learned else "")
+            return
+        if logged:  # Log progress kept it and the owner sends it (release 5.325, decision 1593): as above, from now
+            conversations.learn_index(self.conn, t_mail, index, same_conversation=True)
+            _save(self.conn, t_mail, replace(d, subject=subject, gone=_stamp(self.now()), how=how, index=index))
+            log.info("T-mail %s: logged by Log progress, the owner's send heard", t_mail)
             return
         if conversations.learn_index(self.conn, t_mail, index):
             drop_draft(self.conn, t_mail)  # an ordinary T-mail now, matched by its index
@@ -599,8 +649,11 @@ class Watcher:
             t = match(waits, copy.index)
             if t is not None and self._capture(t, copy):
                 self.last_found += 1
-        pairs, self.unsure = match_drafts(self.waits(), drafts(self.conn), copies)
+        kept = drafts(self.conn)
+        pairs, self.unsure = match_drafts(self.waits(), kept, copies, self.now())
         for t, copy in pairs:
+            if not self._left_drafts(t.id, kept[t.id]):
+                continue
             # Its index becomes the T-mail's: one of its own conversation for a draft Log progress sent (release 5.237,
             # decision 1044). The capture doesn't wait on it: the index may be the one kept already.
             conversations.learn_index(self.conn, t.id, copy.index, same_conversation=bool(conversations.key(t.conversation_index)))
@@ -608,6 +661,21 @@ class Watcher:
                 self.last_found += 1
         log.info("T-mail sweep: %d waiting, %d sent email(s) looked at, %d captured", len(waits), len(copies), self.last_found)
         return self.last_found
+
+    def _left_drafts(self, t_mail: int, d: Draft) -> bool:
+        """Whether a draft heard being sent has gone from Drafts, asked only when another email's copy would do for it
+        (release 5.325, decision 1593): Outlook tells of a send before it can refuse it, or the owner stop it. Not when
+        Outlook can't say: the next sweep asks again."""
+        if not d.entry_id:
+            return True
+        try:
+            still = self.out.in_drafts(self.app, d.entry_id, d.store_id)
+        except Exception as e:  # noqa: BLE001 - Outlook busy or gone: never filed on a guess
+            self.out.record_problem("looking for a sent T-mail's draft in Drafts", e)
+            return False
+        if still:
+            log.info("T-mail %s: its send was heard, but it's still in Drafts: not sent", t_mail)
+        return not still
 
     def tick(self) -> None:
         """Every minute from the app: join Outlook when a T-mail waits, and sweep every 5 minutes while one does; then

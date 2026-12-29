@@ -419,9 +419,9 @@ def test_open_in_outlook_fills_the_new_email_and_keeps_a_t_mail_on_the_task(b, f
     assert line(tile_ui.tile_menu(b, PLAN, None)).text() == f"{ta.MENU}\tG"  # used: the menu's line is plain again
 
 
-def test_the_email_it_opened_is_one_log_progress_never_sends(b, fake_outlook):
-    """It's kept among the emails DocRepo opened, with no one kept to send it to: found from Log progress's hotkey, it's
-    logged and brought to the front, never sent by Enter (``ui/log_progress``'s ``no_send``; after a separate review)."""
+def test_the_email_it_opened_is_known_as_docrepos_own(b, fake_outlook):
+    """It's kept among the emails DocRepo opened: found from Log progress's hotkey, Enter sends it as it does any draft
+    (release 5.325, decision 1583), but only once who it goes to can be read (1592)."""
     from docrepo import progress
     from docrepo import request_pass as rp
 
@@ -434,8 +434,8 @@ def test_the_email_it_opened_is_one_log_progress_never_sends(b, fake_outlook):
     assert kept["task"] == PLAN and kept["meeting"] == "" and kept["t_mail"] == t_mail and kept["to"] == [] and kept["cc"] == []
     assert kept["subject"] == "The monitoring plan" and kept["index"]
     draft = progress.Email("The monitoring plan, changed in Outlook", index=kept["index"])
-    assert rp.is_request_email(b.conn, draft) and rp.found_request(b.conn, b.model(), None, draft) is None
-    assert not rp.is_request_email(b.conn, progress.Email("Another email", index="01" * 22))
+    assert rp.opened_by_docrepo(b.conn, draft) and rp.found_request(b.conn, b.model(), None, draft) is None
+    assert not rp.opened_by_docrepo(b.conn, progress.Email("Another email", index="01" * 22))
 
 
 def test_a_task_discarded_while_its_window_is_open_opens_nothing(b, fake_outlook):

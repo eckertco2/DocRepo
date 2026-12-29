@@ -11,9 +11,9 @@
 - **Copy** puts the report on the clipboard as rich text and as Markdown together (``clip.put``), then keeps it in
   ``Reports`` in the data root, never over another; the window's line says so. A report only looked at isn't kept.
 - **Email** (decision 1446, the owner's yes of 2026-12-18), beside Copy: the report's words as plain lines in a new
-  Outlook email, its Subject filled and To left for the owner, never sent. A report on one task (or of one block that's
+  Outlook email, its Subject filled and To left for the owner; opening it sends nothing. A report on one task (or of one block that's
   a task's) is a T-mail of kind ``report`` on that task, kept as Ask for an update's is (``t_mails.report_t_mail``); any
-  other is a new email with no tag, kept nowhere (``outlook.filled_email``). An emailed report is kept in ``Reports`` as
+  other is a new email with no tag, only its subject kept (``outlook.filled_email``). An emailed report is kept in ``Reports`` as
   a copied one is.
 """
 from __future__ import annotations
@@ -200,8 +200,8 @@ class ReportWindow(QDialog):
         self.view.setHtml(self.html)
         task = self.email_task()
         self.email_button.setToolTip(
-            f"A T-mail on {w.model().task(task).title} with the report in it, To left for you to fill in; never sent" if task
-            else "A new email with the report in it, To left for you to fill in; never sent")
+            f"A T-mail on {w.model().task(task).title} with the report in it, To left for you to fill in and send" if task
+            else "A new email with the report in it, To left for you to fill in and send")
 
     def copy(self) -> None:
         """Copy (decision 1444): rich text and Markdown on the clipboard together, then the report kept in ``Reports``,
@@ -225,10 +225,10 @@ class ReportWindow(QDialog):
 
     def email(self) -> None:
         """Email (decision 1446): the report's plain lines in a new Outlook email above the owner's signature, its Subject
-        filled, To left for the owner, never sent; one task's as a T-mail of kind ``report``, any other untagged. Then the
+        filled, To left for the owner to fill in and send; one task's as a T-mail of kind ``report``, any other untagged. Then the
         report is kept in ``Reports``, as Copy keeps it. Outlook's refusal is said on the window's line, and nothing is
         kept."""
-        from docrepo import conversations, outlook
+        from docrepo import conversations, outlook, request_pass
         from docrepo.ui import t_mails
 
         w, today, span = self.w, self.w.today(), self.shown_span
@@ -248,6 +248,8 @@ class ReportWindow(QDialog):
                     trouble = True
             else:
                 placed = outlook.filled_email(subject, self.plain)
+                # It has no place or index to know it by, only its subject (release 5.325, decision 1592).
+                request_pass.remember_mail(w.conn, "", "", None, "", "", "", subject)
                 lines.append("Opened a new email in Outlook: fill in To, then send it.")
         except outlook.OutlookError as e:
             self._say(f"{pr.EMAIL}: {e}", error=True)

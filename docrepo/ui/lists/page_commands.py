@@ -118,7 +118,7 @@ class PageCommands:
         # for an update (the cold-eyes plan's decision 481).
         self._split_action("New T-mail", lambda: t_mails.new_t_mail(self, task_id),
                            "A new email in Outlook, empty, tagged so its replies come back to this task when you capture them. "
-                           "You write and send it; DocRepo never sends email.",
+                           "You write it, then send it there or with Enter in Log progress.",
                            t_mails.latest_menu(self, task_id, self),
                            "More T-mails: Reply all to the latest email filed to this task, or Ask for an update",
                            icon_name="mail")
@@ -245,7 +245,7 @@ class PageCommands:
         p = self.model().people[person_id]
         self._action("Edit…", lambda: self.edit_person(person_id))
         if p.email:
-            self._action("Copy email", lambda: self.copy_emails([person_id]), "Copy their address. DocRepo never sends email.")
+            self._action("Copy email", lambda: self.copy_emails([person_id]), "Copy their address, to paste into an email.")
         if p.status == "active":
             self._action("Retire", lambda: self.set_person_status(person_id, "retired"), "Hide this person from pickers and lists. Nothing is deleted.",
                          person_id != self.ctx.settings.me)

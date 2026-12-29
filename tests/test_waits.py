@@ -499,6 +499,79 @@ def test_a_refused_fresh_send_comes_back_in_its_new_window(monkeypatch):
     assert outlook.show_draft(found) and app.inspectors[-1].events == ["activate"] and app.explorer.events == []
 
 
+# ---- the item about to be sent, read once more (release 5.325, decision 1592, after a separate review) ----
+def _to(*names: str):
+    from docrepo.save import EmailItem, Recipient
+
+    email = EmailItem(subject="RE: Crane quote", sender="", sent="", to="; ".join(names), body="")
+    email.recipients = [Recipient(n, "to", f"{n.lower()}@example.com", "smtp") for n in names]
+    email.recipients_unread = 0
+    return email
+
+
+def _holding(monkeypatch, outlook, held: dict):
+    """What each of Outlook's objects holds, by the object: its people, or None when it can't be read."""
+    monkeypatch.setattr(outlook, "read_draft", lambda item, scratch: held.get(id(item)))
+
+
+def _shown(outlook, found, *names: str):
+    from docrepo import recipients
+
+    found.shown = recipients.of(_to(*names)) if names else recipients.UNREAD
+    return found
+
+
+def test_a_popped_out_reply_fetched_as_another_object_with_other_people_isnt_sent(monkeypatch):
+    """``GetItemFromID`` gave the stored draft, with someone the owner had taken off since: it went to them."""
+    outlook, app, reply = _inline_outlook(monkeypatch)
+    found = _shown(outlook, outlook.front_draft(None), "Mike")
+    stored = _Draft("RE: Crane quote", "D2")
+    app.kept = stored
+    held = {id(reply): _to("Mike"), id(stored): _to("Mike", "Tom")}
+    _holding(monkeypatch, outlook, held)
+    with pytest.raises(outlook.NotChecked, match="wasn't what the window showed"):
+        outlook.send_draft(found, wait=lambda s: None)
+    assert "send" not in stored.events and "send" not in reply.events
+    assert outlook.show_draft(found) and app.inspectors[-1].events == ["activate"]
+    held[id(stored)] = None  # and one that can't be read any more, when it could be
+    with pytest.raises(outlook.NotChecked, match="couldn't read who it goes to"):
+        outlook.send_draft(found, wait=lambda s: None)
+    held[id(stored)] = _to("Mike")
+    outlook.send_draft(found, wait=lambda s: None)
+    assert stored.events[-1] == "send" and "send" not in reply.events
+
+
+def test_a_draft_in_its_own_window_is_read_again_straight_before_its_send(monkeypatch):
+    d = _Draft(entry="D1")
+    outlook = _outlook_with(monkeypatch, 35, current=d)
+    found = _shown(outlook, outlook.front_draft(None), "Mike")
+    _holding(monkeypatch, outlook, {id(d): _to("Mike", "Tom")})
+    with pytest.raises(outlook.NotChecked):
+        outlook.send_draft(found)
+    assert "send" not in d.events
+    _shown(outlook, found)  # the owner was told it couldn't be read: names that can be now haven't been seen
+    with pytest.raises(outlook.NotChecked):
+        outlook.send_draft(found)
+    _holding(monkeypatch, outlook, {})
+    outlook.send_draft(found)  # still can't be: as the window said
+    assert d.events[-1] == "send"
+
+
+def test_a_reply_that_wont_save_isnt_popped_out_or_sent(monkeypatch):
+    """The older stored draft went, with people the owner had taken off."""
+    outlook, app, reply = _inline_outlook(monkeypatch)
+    found = outlook.front_draft(None)
+
+    def refuse():
+        raise RuntimeError("the disk is full")
+
+    reply.Save = refuse
+    with pytest.raises(outlook.OutlookError, match="couldn't save the reply first") as e:
+        outlook.send_draft(found, wait=lambda s: None)
+    assert e.value.step == "saving the reply" and "send" not in reply.events and "display" not in reply.events
+    assert outlook.show_draft(found) and app.explorer.events == ["activate"]  # still in the reading pane: brought forward there
+
+
 def test_one_outlook_wont_show_stays_in_the_reading_pane_and_the_main_window_comes_back(monkeypatch):
     outlook, app, reply = _inline_outlook(monkeypatch)
 

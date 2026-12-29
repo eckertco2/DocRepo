@@ -15,7 +15,7 @@ A T-mail is an email DocRepo opens in Outlook from a task, for the owner to writ
 Each is kept in ``t_mails`` with its conversation (``conversations.record_t_mail``), so the replies it gets fill the
 capture window's task picker with its task. Where Outlook's security guard won't let DocRepo give a new email its
 conversation (release 5.141), the T-mail is kept with its draft's place instead, and ``docrepo.sent_watch`` knows it when
-it's sent. DocRepo never sends one; the owner does, in Outlook.
+it's sent. Nothing here sends one: the owner does, in Outlook or with Enter in Log progress.
 """
 from __future__ import annotations
 
@@ -38,6 +38,14 @@ Say = Callable[[str, bool], None]
 
 def _say(browse: BrowseWindow, say: Say | None) -> Say:
     return say if say is not None else browse.say
+
+
+def _remember(browse: BrowseWindow, task_id: str, t_mail: int | None, opened: outlook.Opened, subject: str) -> None:
+    """Keep an email DocRepo filled in among the ones it opened (release 5.325, decision 1592), so Log progress knows it for
+    DocRepo's own when Outlook won't say who it goes to."""
+    from docrepo import request_pass
+
+    request_pass.remember_mail(browse.conn, "", task_id, t_mail, opened.index, opened.entry_id, opened.store_id, subject)
 
 
 def _stamp(browse: BrowseWindow) -> str:
@@ -178,6 +186,7 @@ def ask_for_update(browse: BrowseWindow, task_id: str, say: Say | None = None) -
         return None
     usage_count.step("mail.ask")  # release 5.322
     kept = conversations.record_t_mail(browse.conn, task_id, ask_update.KIND, _stamp(browse), asked.opened.index, untagged=True)
+    _remember(browse, task_id, kept, asked.opened, ask.subject)
     ask_update.start_wait(browse.conn, browse.ctx.settings, task_id, kept, browse.ctx.now())  # waiting on them (release 5.139, decision 593)
     browse.refresh()  # its rows and status card say "waiting on Mike since …" now
     lines, trouble = [f"Opened {ask_update.LABEL} on {title} in Outlook. {ask_update.who_line(ask)}"], bool(ask.missing)
@@ -215,6 +224,7 @@ def report_t_mail(browse: BrowseWindow, task_id: str, subject: str, words: str) 
     asked = outlook.ask_t_mail(browse.ctx.now(), (), subject, words, what=progress_report.NAME)
     kept = conversations.record_t_mail(browse.conn, task_id, progress_report.T_MAIL_KIND, _stamp(browse), asked.opened.index,
                                        untagged=True)
+    _remember(browse, task_id, kept, asked.opened, subject)
     by_draft = kept is not None and not conversations.key(asked.opened.index) and bool(asked.opened.entry_id)
     if by_draft:  # Outlook's guard refused the index (release 5.141): known by its draft when it's sent
         sent_watch.keep_draft(browse.conn, kept, asked.opened.entry_id, asked.opened.store_id)

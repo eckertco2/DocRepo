@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.325 | 2026-12-28 | Enter in Log progress sends the draft in front (the design workspace's `docs/mods/email-notes-2026-12-28-plan.md`, decisions 1583 and 1591 to 1593). **Enter sends whatever email Log progress was opened on**, one DocRepo filled in too: a request, a meeting's summary, an ask, a progress report, an agent action's. **The window shows who it goes to**, To, Cc and Bcc, every name as Outlook holds them, and says when it couldn't read someone. Enter reads them again first: if they changed, or nobody is there, nothing is logged or sent, and it asks you to look and press Enter again; and it reads them once more on the email itself just before it goes, so a reply popped out of the reading pane can't go to anyone else. A name with no address says so, and a key held down never sends. When Outlook won't say who one DocRepo opened goes to, it's logged and comes to the front. **It says why an email wasn't sent**, and the troubleshooting report lists the last attempts, with no subject, name or address. Sent emails that missed their category now get it: a progress report's, one you sent yourself after logging it, one whose subject you changed meanwhile, and one with no subject. A copy DocRepo isn't sure of is never put on a task. |
+
 ## Fourth train of 2026-12-28
 
 Releases 5.321 and 5.322, pushed to GitHub on Monday 2026-12-28, together, at the owner's word ("Yes"), after the third train of that day, from the owner's notes of that day: three fixes, and a count of which features are used. No schema change (38), no new package; one new setting (**Count which features I use**) and two new terms.

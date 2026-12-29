@@ -258,6 +258,7 @@ class CaptureApp(QObject):
                                        lambda work: QTimer.singleShot(0, work), told_late=self.t_mail_late)
         ctx.t_mail_opened = self.sent.started
         ctx.t_mail_sending = self.sent.listen  # release 5.237, decision 1043: Log progress's own send heard
+        ctx.t_mail_refused = self.sent.refused  # release 5.325, decision 1593
         ctx.t_mail_report = self.sent.report
         # Replies categorised as they arrive (release 5.251, decisions 1139 to 1145): the default Inbox watched while a
         # conversation Log progress sent on is kept, the switch is on and Outlook's window is open.

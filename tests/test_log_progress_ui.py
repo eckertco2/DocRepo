@@ -20,6 +20,7 @@ from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.save import EmailItem  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
+from docrepo.ui import log_progress  # noqa: E402
 from docrepo.ui.log_progress import LogProgress  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
@@ -45,6 +46,8 @@ def window(qapp, sample_root, monkeypatch):
     w.said = said
     w.outlook_calls = []
     monkeypatch.setattr(outlook, "send_draft", lambda draft: w.outlook_calls.append(("send", draft.subject)), raising=False)
+    monkeypatch.setattr(log_progress, "HOLD_SECONDS", 0)  # Enter at once, with nobody at the keys (release 5.325)
+    monkeypatch.setattr(outlook, "read_draft", lambda item, scratch: getattr(item, "copy", None))  # as Outlook holds it at Enter
     monkeypatch.setattr(outlook, "show_draft", lambda draft: w.outlook_calls.append(("show", draft.subject)) or True, raising=False)
     yield w
     QApplication.processEvents()
@@ -56,7 +59,7 @@ def window(qapp, sample_root, monkeypatch):
 
 def draft(subject: str = "RE: Crane quote", index: str = "", inline: bool = False, to: str = "Mike Ortiz <mike.ortiz@example.com>"):
     copy = EmailItem(subject=subject, sender="", sent="", to=to, body="", conversation_index=index)
-    return types.SimpleNamespace(item=object(), inline=inline, subject=subject, index=index, entry_id="D1", store_id="S1", copy=copy)
+    return types.SimpleNamespace(item=types.SimpleNamespace(copy=copy), inline=inline, subject=subject, index=index, entry_id="D1", store_id="S1", copy=copy)
 
 
 def test_a_reply_in_a_known_conversation_fills_the_task_and_mike(window):
@@ -87,7 +90,7 @@ def test_an_inline_reply_is_logged_then_sent(window):
     """Release 5.198, decision 878: a reply in the reading pane is sent too, popped out first (``outlook.send_draft``)."""
     window.open_for(draft(inline=True), task=RIGGING)
     assert window.enter.text() == "Send and log" and "pops out of the reading pane" in window.after.text()
-    assert "a reply in the reading pane" in window.email_line.text()
+    assert "A reply in the reading pane" in window.email_line.text()
     window.line.setText("Replied to Mike in the reading pane")
     window.submit()
     assert window.outlook_calls == [("send", "RE: Crane quote")]
@@ -123,7 +126,8 @@ def test_outlook_is_let_come_forward_while_the_window_is_still_in_front(window, 
 def test_with_progress_sends_off_an_inline_reply_only_logs(window):
     window.ctx.settings.progress_sends = False
     window.open_for(draft(inline=True), task=RIGGING)
-    assert window.enter.text() == "Log" and window.after.text() == "Then the email comes to the front: press Send."
+    assert window.enter.text() == "Log" and window.after.text() == (
+        "Log progress sends is off in Settings: logged here, the email comes to the front. Press Send there.")
 
 
 def test_a_refused_send_comes_back_to_the_front(window, monkeypatch):
