@@ -96,7 +96,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
     },
     "Notes": {
         "notes.format": "Format text", "notes.heading": "Headings and the heading list", "notes.fold": "Fold, zoom or go to a heading",
-        "notes.tile": "Make a line a task", "notes.details": "Task details on the page", "notes.link": "Link words",
+        "notes.tile": "Make a line a task", "notes.details": "Task details on the page", "notes.link": "Link words", "notes.file_link": "Link notes to a file",
         "notes.move_line": "Move lines or list items", "notes.move_task": "Move lines to a task", "notes.markup": "Mark up a picture",
         "notes.all": "All notes, or its grouping", "notes.history": "History and its chapters", "notes.tidy": "Tidy the notes or follow-ups",
         "notes.topic": "Rename a topic",
@@ -305,7 +305,8 @@ LINKS: Mapping[str, str] = {
     "task": "task.open", "capture": "file.open", "conv": "mail.conversation", "meetrow": "capture.meeting", "meetingnotes": "capture.meeting", "allnotes": "notes.all",
     "notesgo": "notes.fold", "doc": "file.open", "person": "people.edit", "agenda": "agenda.open", "summary": "summary.open", "show": "file.show",
     "copylink": "file.copy", "opendoc": "file.open", "openpic": "file.open", "opensaved": "file.open", "markpic": "notes.markup",
-    "markorig": "notes.markup", "prepare": "meeting.guide", "openurl": "file.open", "openpath": "file.open", "copyaddr": "task.copy",
+    "markorig": "notes.markup", "prepare": "meeting.guide", "openurl": "file.open", "openpath": "file.open", "openfile": "file.open",
+    "noteat": "notes.fold", "copyaddr": "task.copy",
     "taskviewlinks": "find_files.open", "taskview": "find_files.open", "history": "notes.history", "chap": "notes.history",
     "chapall": "notes.history", "order": "notes.history", "scope": "notes.history", "update": "capture.update", "new": "capture.new_task",
     "progress": "progress.open", "copyref": "task.copy", "folder": "task.folder", "kd": "task.key_date",
@@ -344,7 +345,7 @@ CLASSES: Mapping[str, tuple[str, str]] = {
     "TaggedLabelDialog": ("people_forms", "tagged.edit"), "SuggestedPeopleDialog": ("people_forms", "people.suggested"),
     "LabelMatchDialog": ("people_forms", "labels.match"), "KeyMapDialog": ("keys", "tool.keys"), "UsageWindow": ("usage", "tool.usage"),
     "TidyDialog": ("form", "notes.tidy"), "TidyNotesDialog": ("form", "notes.tidy"), "RenameLinkDialog": ("form", "file.rename"),
-    "RenameTopicDialog": ("form", "notes.topic"), "LinkBox": ("form", "notes.link"), "ProblemsDialog": ("form", "tool.problems"),
+    "RenameTopicDialog": ("form", "notes.topic"), "LinkBox": ("form", "notes.link"), "FileLinkBox": ("form", "notes.link"), "ProblemsDialog": ("form", "tool.problems"),
     "ReportDialog": ("form", "tool.check"),
 }
 

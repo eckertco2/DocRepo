@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
 from docrepo.links import is_folder, is_link
 from docrepo.save import held_text
 from docrepo.text import typed_path
-from docrepo.ui import tokens
+from docrepo.ui import capture_file_links, tokens
 from docrepo.ui.capture_window import ContentEdit, FileEntry, _accept_copy, link_labels, note_drag, read_drop
 from docrepo.ui.icons import icon, icon_size
 from docrepo.ui.drop_target import DropOverlay
@@ -42,6 +42,7 @@ from docrepo.ui.save_link import SaveLinkZones, zone_at
 from docrepo.ui.items_panel import RefPopup
 from docrepo.ui.look import floating, tip
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress
 
 if TYPE_CHECKING:
     from docrepo.ui.capture_window import CaptureWindow
@@ -119,7 +120,7 @@ class PinWindow(QWidget):
         self.setObjectName("pinWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # so the style sheet draws its background and edge
         floating(self)  # Windows' round corners and edge (release 5.187, decision 862)
-        self.setWindowTitle("DocRepo Capture, pinned")
+        dress(self, "capture", "Pinned")
         self.setStyleSheet(style_sheet())
         self.setAcceptDrops(True)
         self.setFixedSize(WIDTH, HEIGHT)
@@ -173,12 +174,8 @@ class PinWindow(QWidget):
         lay.addWidget(self.text, 1)
         # The @ and # list (release 5.32): a window of its own, as the pinned window is too small to hold it, which
         # never takes the keyboard from the text, so typing goes on while it's open.
-        self.ref_popup = RefPopup(self)
-        self.ref_popup.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-                                      | Qt.WindowType.WindowDoesNotAcceptFocus)
-        floating(self.ref_popup)
-        self.ref_popup.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.ref_popup.setStyleSheet(style_sheet())
+        self.ref_popup = self._popup()
+        capture_file_links.follow(capture, self.text, self._popup)  # ``[[``'s list of files (release 5.324), as one of these
         self.ref_popup.picked.connect(capture._pick_ref)
         self.text.cursorPositionChanged.connect(capture._ref_list)
         self.text.cursorPositionChanged.connect(capture._keep_unfound_paths)  # a path line left behind is kept (release 5.214)
@@ -246,6 +243,16 @@ class PinWindow(QWidget):
         return button
 
     # ---- what it shows ----
+    def _popup(self) -> RefPopup:
+        """A list at the text: a window of its own, as this one is too small to hold it, that never takes the keyboard."""
+        popup = RefPopup(self)
+        popup.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+                             | Qt.WindowType.WindowDoesNotAcceptFocus)
+        floating(popup)
+        popup.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        popup.setStyleSheet(style_sheet())
+        return popup
+
     def sync(self) -> None:
         """The capture's task and types, the current file's description, and what's been added."""
         capture = self.capture
@@ -429,6 +436,7 @@ class PinWindow(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802 - the list goes with the window
         self.ref_popup.hide()
+        self.text.file_links.hide()
         super().hideEvent(event)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Alt+F4 closes it as Esc does: its capture goes to Drafts

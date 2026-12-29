@@ -607,7 +607,7 @@ def test_the_wheels_blank_capture_opens_another_window_while_one_holds_words(app
     second = app.host.last
     assert second is not app.window and second.isVisible() and not second.content.value()[0]
     assert app.window.isVisible() and app.window.content.value()[0] == "A draft about the pump"
-    assert drafts.listed(data_root) == [] and second.windowTitle() == "DocRepo Capture 2"
+    assert drafts.listed(data_root) == [] and second.windowTitle() == "Capture 2"
 
 
 def test_the_blank_capture_with_nothing_in_the_window_just_opens(capture, data_root):

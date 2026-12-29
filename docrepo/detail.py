@@ -213,6 +213,8 @@ def link_room(width: int | None) -> int:
 
 #: A name's type at its end, kept when the name is cut (release 5.278): a dot and up to five letters or digits.
 _TYPE_END = re.compile(r"\.[A-Za-z0-9]{1,5}\Z")
+#: A link to a file in a note's HTML (release 5.324, ``markup.link_href``): the document, and its words.
+_FILE_ANCHOR = re.compile(r'<a href="openfile:(D\d+)"[^>]*>(.*?)</a>', re.S)
 #: A cut name ends at a word when one ends this near the cut, else mid-word (release 5.278).
 CUT_BACK = 10
 
@@ -1637,6 +1639,19 @@ class Pages:
         return (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-top: 2px; margin-bottom: 4px"><tr>{pad}'
                 f'<td width="2" bgcolor="{colour(bar)}"></td><td width="10"></td><td>{inner}</td></tr></table>')
 
+    def file_words(self, html: str) -> str:
+        """A note's HTML with its links to files DocRepo has: one to a file that was discarded is its words (release 5.324,
+        decision 1603)."""
+        if 'href="openfile:' not in html:
+            return html
+        from docrepo import file_notes
+
+        def shown(found: re.Match) -> str:
+            f = file_notes.facts(self.m, found.group(1))
+            return found.group() if f is not None and f.live else found.group(2)
+
+        return _FILE_ANCHOR.sub(shown, html)
+
     def note_line_html(self, x: notes_page.Line, hit: bool = False, also_on: str | None = None, page: str = "") -> str:
         """One line of a notes page, read only (All notes and a meeting's unfolded notes): a day heading small and grey,
         the owner's headings in bold, links for file, picture and attachment lines, a task line as its task's tile and a
@@ -1649,7 +1664,8 @@ class Pages:
         # notes' 6 px and their line; a marked line keeps .hitline's none.
         line = "margin-top: 0px" if cls == "nl" else tight
         if x.kind == "heading":
-            return f'<p class="anday">{esc(x.text)}</p>' if notes_page.day_of(x.text) else f'<p class="{cls}" style="{line}"><b>{esc(x.text)}</b></p>'
+            words = self.file_words(markup.heading_html(x.marked)) if x.marked else esc(x.text)
+            return f'<p class="anday">{esc(x.text)}</p>' if notes_page.day_of(x.text) else f'<p class="{cls}" style="{line}"><b>{words}</b></p>'
         if x.kind == "task" and x.ref in self.m.tasks and not self.m.task(x.ref).discarded:  # its tile (decision 652)
             t = task_tile.tile(self.m, x.ref, self.today)
             inner = (f"{task_tile.circle_html(t)} {task_tile.title_html(t, lambda href, text: link(href, text, quiet='tl'))}"
@@ -1682,7 +1698,7 @@ class Pages:
             return f'<p class="{cls}" style="{line}">{cells}</p>'
         text = x.text
         indent = len(text) - len(text.lstrip(" "))
-        words = markup.to_line_html(text.lstrip(" ")) if text.strip() else "&nbsp;"
+        words = self.file_words(markup.to_line_html(text.lstrip(" "))) if text.strip() else "&nbsp;"
         also = (f' <span class="also">· also on {link(f"task:{also_on}", self.m.task(also_on).title, "", "also")}\'s page</span>'
                 if also_on and also_on in self.m.tasks else "")
         margin = f"; margin-left: {6 * indent}px" if indent else ""
@@ -1728,7 +1744,7 @@ class Pages:
         name = link(f"task:{task_id}", words, f"Open {self.m.task(task_id).title}", TASK_WORDS)
         kept = rest.lstrip(" ")
         # The rest is inside a line: one that would read as a list item or a heading at a line's start stays words.
-        after = ((" " if kept != rest else "") + markup.to_line_html(markup.escape_heading(markup.escape_line_start(kept)))
+        after = ((" " if kept != rest else "") + self.file_words(markup.to_line_html(markup.escape_heading(markup.escape_line_start(kept))))
                  if kept.strip() else "")
         indent = len(lead) - len(lead.lstrip(" "))
         margin = f"; margin-left: {6 * indent}px" if indent else ""
@@ -2518,7 +2534,7 @@ class Pages:
             return out + "</p>"
 
         def shown(text: str) -> str:
-            return markup.to_line_html(text) if r.formatted else multiline(text)
+            return self.file_words(markup.to_line_html(text)) if r.formatted else multiline(text)
 
         if r.summary:
             out += f'<br><span class="lead">Summary · {esc(r.summary_type or "")}</span><br>{multiline(r.summary)}'
@@ -2653,7 +2669,7 @@ class Pages:
                            "and sets the task in its capture.md; the folder stays where it is.") if self.hints
                        else f'<p>{chip("Unfiled", "st-ns")}</p>')
         content = items.unstore(content) if content else content  # each @ and # by its name (release 5.8)
-        shown = markup.to_html(content) if content and c.formatted else f'<span class="text">{multiline(content or "")}</span>'
+        shown = self.file_words(markup.to_html(content)) if content and c.formatted else f'<span class="text">{multiline(content or "")}</span>'
         # The content text under a section's head, as the page's body, with no band (release 5.186).
         text = (section("Content text") + f'<p style="margin-top: 0px">{shown}</p>' if content
                 else section("Content text") + '<p style="margin-top: 0px"><span class="sub">None</span></p>' if content == ""
@@ -2676,14 +2692,15 @@ class Pages:
                     ("Link", f"<span>{esc(d.original)}</span>"), ("Text", esc(f"No text: {NO_TEXT}")),
                     ("Tasks", ", ".join(self.task_link(x, "tl") for x in tasks) or none_text("Not filed yet")), *self.tagged_rows("document", d.id)]
             return (f'<p class="crumbs">Link {d.id}</p>{page_title(esc(listed_name(d)))}{fields_table(rows)}'
-                    '<p class="note">Open link hands it to your default browser, only when you click it (release 5.67). Copy link puts the address on the clipboard. DocRepo never fetches it.</p>')
+                    '<p class="note">Open link hands it to your default browser, only when you click it (release 5.67). Copy link puts the address on the clipboard. DocRepo never fetches it.</p>'
+                    + self.notes_about(document_id))
         if is_folder(d.original):
             # A folder (release 5.66, round 6's decision 318): kept by where it is, with no text, checks or saved file.
             rows = [("File description", esc(d.description) if d.description else none_text("None yet")), ("ID", d.id),
                     ("Folder", f"<span>{esc(d.original)}</span>"), ("Text", esc(f"No text: {FOLDER_TEXT}")),
                     ("Tasks", ", ".join(self.task_link(x, "tl") for x in tasks) or none_text("Not filed yet")), *self.tagged_rows("document", d.id)]
             return (f'<p class="crumbs">Folder {d.id}</p>{page_title(esc(d.name))}{fields_table(rows)}'
-                    '<p class="note">Show in File Explorer opens the folder.</p>')
+                    '<p class="note">Show in File Explorer opens the folder.</p>' + self.notes_about(document_id))
         # Release 5.145 (the save or link plan's decision 631): a saved file is a file of its own, and where it came from is
         # a fact; a linked file is read where it is.
         saved = [f for f in copies if not f.old]
@@ -2707,7 +2724,38 @@ class Pages:
             rows.append(("Old versions", "<br>".join(link(f"show:copy:{f.id}", f"Tasks\\{f.task}\\Files\\_old versions\\{f.name}", quiet="tl")
                                                      for f in copies if f.old)))
         rows += self.tagged_rows("document", d.id)
-        return f'<p class="crumbs">Document {d.id}</p>{page_title(esc(d.name))}{fields_table(rows)}'
+        return f'<p class="crumbs">Document {d.id}</p>{page_title(esc(d.name))}{fields_table(rows)}{self.notes_about(document_id)}'
+
+    #: How many lines of one link's notes a file's page shows, the link opening the rest.
+    NOTE_LINES = 12
+
+    def notes_about(self, document_id: str) -> str:
+        """**Notes about this file** (release 5.324, the design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``,
+        decision 1601): the notes that link to it, by day and task, newest first; each one's first line opens its place in
+        the notes (``noteat:``). "" with none. One written on a version since replaced says which (1603)."""
+        from docrepo import file_notes
+
+        m = self.m
+        groups = file_notes.notes_about(m, document_id)
+        if not groups:
+            return ""
+        out = [section("Notes about this file")]
+        for g in groups:
+            day = esc(self.long(g.day.isoformat())) if g.day else "No day"
+            out.append(f'<p style="margin: 10px 0px 2px 0px"><span class="sub">{day}</span> &nbsp;{self.task_link(g.task, "tl")}</p>')
+            for n in g.notes:
+                first, rest = n.lines[0].strip() if n.lines else n.words, n.lines[1:]
+                shown = [link(f"noteat:{g.task}:{document_id}:{n.nth}", first or "The link", "Opens it in the notes")]
+                for x in rest[:self.NOTE_LINES - 1]:
+                    shown.append("&nbsp;" * (len(x) - len(x.lstrip())) + esc(x.strip()))
+                if len(rest) >= self.NOTE_LINES:
+                    more = len(rest) - self.NOTE_LINES + 1
+                    shown.append(f'<span class="sub">and {more} more line{"s" if more != 1 else ""}</span>')
+                was = file_notes.version_words(m, document_id, n)
+                if was:
+                    shown.append(f'<span class="sub">{esc(was[:1].upper() + was[1:])}</span>')
+                out.append(f'<p style="margin: 0px 0px 6px 12px">{"<br>".join(shown)}</p>')
+        return "".join(out)
 
     # ---- tagged labels (release 5.79, the tagged labels plan, decisions 367, 376 and 379) ----
     def tagged_chip(self, lb: tagged.Label, n: int = 0, item: str = "") -> str:

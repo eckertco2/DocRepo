@@ -12,7 +12,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from docrepo import finder
+from docrepo import file_notes, finder
 from docrepo.dates import days_words, long_date, to_date
 from docrepo.detail import Pages, chip, esc, label_href, link, multiline, state_chip
 from docrepo.markup import page_title
@@ -116,6 +116,10 @@ def preview(model: Model, r: Record | None, today: date, words: list[str], slips
             rows.append(("Opened", f"{esc(ago(last_opened, today))}, from DocRepo"))
         warn = ('<p class="warn">&nbsp;Not found at its path when it was last opened. Show in File Explorer opens the nearest folder '
                 "that's there; relinking a moved file comes with phase 6.&nbsp;</p>" if missing else "")
+        about, more = file_notes.newest(model, r.id, today)  # Notes about this file (release 5.324, decision 1601)
+        if about:
+            rows.append(("Notes", "<br>".join([*(link(f"noteat:{t}:{r.id}:{nth}", said, "Opens it in the notes") for t, nth, said in about),
+                                               *([link(f"doc:{r.id}", f"and {more} more", "All of them, on the file's page")] if more else [])])))
         body = text_part(text, words, "Text", empty=("Links have no text: DocRepo never fetches them." if r.type == "link"
                                                     else "" if r.type == "picture" else "No text was pulled out of this file."))
         return head + warn + table(rows) + body

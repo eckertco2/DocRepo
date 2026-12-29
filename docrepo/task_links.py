@@ -93,6 +93,7 @@ def linked_words(line: str) -> list[tuple[str, str]]:
     last = ""
     for part, marks, _ in markup._segments(line):
         link = markup.link_of(marks)
+        link = "" if markup.is_file(link) else link  # a link to a file DocRepo keeps is no address (release 5.324)
         if link and link == last:
             out[-1][1] += part
         elif link:
@@ -107,7 +108,7 @@ def addresses_of(line: str) -> list[str]:
     out: list[str] = []
     for part, marks, _ in markup._segments(line):
         link = markup.link_of(marks)
-        if link:
+        if link and not markup.is_file(link):
             if markup.is_web(link):
                 out.append(link)
             continue

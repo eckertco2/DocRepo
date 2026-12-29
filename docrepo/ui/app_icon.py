@@ -9,13 +9,16 @@ pixels and stays sharp; at 32 and 48 px it's the same drawing at two and three t
 which depended on a font and read as a letter rather than as DocRepo."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 
 from docrepo.ui import tokens
 
-#: The sizes Windows asks for: the title bar and the tray (16, 20, 24 at 125% and 150%), Alt+Tab and the taskbar (32 to 64).
-SIZES = (16, 20, 24, 32, 40, 48, 64)
+#: The sizes Windows asks for: the title bar and the tray (16, 20, 24 at 125% and 150%), Alt+Tab and the taskbar (32 to 64),
+#: and the large ones up to 256 (release 5.323, decision 1597).
+SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 #: The grid the mark is drawn on; every edge below is a whole unit of it.
 GRID = 16
 #: The rounded square, inset half a unit so its edge isn't cut, and its corner.
@@ -36,28 +39,41 @@ BARS = (
 )
 
 
-def draw(size: int) -> QPixmap:
-    """The icon at ``size`` px square, transparent outside its rounded square."""
+def task_tree(p: QPainter, _ground: QColor) -> None:
+    """DocRepo's own mark, in the painter's brush."""
+    for r in DOTS:
+        p.drawEllipse(r)
+    for r in BARS:
+        p.drawRoundedRect(r, BAR_CORNER, BAR_CORNER)
+
+
+def draw(size: int, ground: str = "", glyph: Callable[[QPainter, QColor], None] = task_tree) -> QPixmap:
+    """The icon at ``size`` px square, transparent outside its rounded square: DocRepo's own, or since release 5.323 one of
+    the same form in the colour ``ground`` with another ``glyph`` (``window_kinds``), which draws on the grid with the
+    painter's brush in ``brand_ink`` and no pen, and is given the ground's colour."""
+    colour = QColor(ground or tokens.colour("brand"))
     pixmap = QPixmap(size, size)
     pixmap.fill(QColor(0, 0, 0, 0))
     p = QPainter(pixmap)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / GRID, size / GRID)
     p.setPen(QColor(0, 0, 0, 0))
-    p.setBrush(QColor(tokens.colour("brand")))
+    p.setBrush(colour)
     p.drawRoundedRect(SQUARE, CORNER, CORNER)
     p.setBrush(QColor(tokens.colour("brand_ink")))
-    for r in DOTS:
-        p.drawEllipse(r)
-    for r in BARS:
-        p.drawRoundedRect(r, BAR_CORNER, BAR_CORNER)
+    glyph(p, colour)
     p.end()
     return pixmap
 
 
-def make_icon() -> QIcon:
-    """The icon at every size Windows asks for, so it's drawn for the size shown rather than scaled."""
+def icon_of(ground: str = "", glyph: Callable[[QPainter, QColor], None] = task_tree) -> QIcon:
+    """An icon at every size Windows asks for, so it's drawn for the size shown rather than scaled."""
     icon = QIcon()
     for size in SIZES:
-        icon.addPixmap(draw(size))
+        icon.addPixmap(draw(size, ground, glyph))
     return icon
+
+
+def make_icon() -> QIcon:
+    """DocRepo's own icon."""
+    return icon_of()

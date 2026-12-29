@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
 
-from docrepo import agent_pack
+from docrepo import agent_pack, notes_page
 from docrepo.dates import minutes
 from docrepo.file_rows import DocPlace, doc_places
 from docrepo.links import document_lines, is_folder, is_link, kept_title, listed_name, own_words
@@ -52,6 +52,8 @@ KIND_WORDS = {
 }
 #: How much of a description, and of an email's subject, a file's line shows.
 DESCRIPTION_CUT = 120
+#: How many lines of one link's notes a card quotes (release 5.324): the rest are on the task's page.
+NOTE_LINES = 60
 SUBJECT_CUT = 60
 
 
@@ -287,7 +289,29 @@ def card(pages: Pages, d: Document) -> str:
                            else " · an AI's summary was pasted")
             out.append(f"- {minutes(v.at)} · {_one(v.difference) or 'changed'}{summary}")
         out.append("")
+    out += _notes_about(pages, d, here)
     return "\n".join(out)
+
+
+def _notes_about(pages: Pages, d: Document, here: list[str]) -> list[str]:
+    """Notes about this file (release 5.324, decision 1601): the notes that link to it, by day and task, newest first, each
+    day linking to the task's page. Quoted, as they're the owner's words, not the card's."""
+    from docrepo import file_notes  # reads notes pages, which this module is imported beside
+
+    m = pages.m
+    groups = file_notes.notes_about(m, d.id)
+    if not groups:
+        return []
+    out = ["## Notes about this file", ""]
+    for g in groups:
+        out += [f"### {notes_page.day_title(g.day) if g.day else 'No day'} · {_task_link(m, here, g.task)}", ""]
+        for n in g.notes:
+            was = file_notes.version_words(m, d.id, n)
+            if was:
+                out += [f"_{_text(was[:1].upper() + was[1:])}._", ""]
+            out += [*(f"> {x}" for x in n.lines[:NOTE_LINES]),
+                    *([f"> … and {len(n.lines) - NOTE_LINES} more lines"] if len(n.lines) > NOTE_LINES else []), ""]
+    return out
 
 
 def _transcript_of(pages: Pages, d: Document, here: list[str]) -> str:
@@ -419,19 +443,27 @@ def write_card(pages: Pages, data_root: Path, fs: SafeFS, document_id: str) -> i
     return _write(fs, data_root.joinpath(*card_parts(document_id)), card(pages, d)) if d is not None else 0
 
 
-def write_cards(pages: Pages, data_root: Path, fs: SafeFS, task_ids: list[str] | None, all_cards: bool = False) -> int:
-    """Write the cards, each only when its text changed. With ``task_ids``, those of the files of the tasks written. On a
+def write_cards(pages: Pages, data_root: Path, fs: SafeFS, task_ids: list[str] | None, all_cards: bool = False,
+                also: Iterable[str] = ()) -> int:
+    """Write the cards, each only when its text changed. With ``task_ids``, those of the files of the tasks written, and of
+    those their notes link to (release 5.324; ``also``, more documents). On a
     whole write (``task_ids`` None) with ``all_cards`` (``rebuild``), every one, retiring each whose file has no place any
     more; without it (the daily work), only those whose ``card.md`` isn't there, by a check that it exists (no read), and
     none retired: re-reading 7,504 cards to compare took 1.35 s of the daily work at three years (the amendment to decision
-    1187's timings). Returns how many were written."""
+    1187's timings), and those in ``also``, whose notes changed. Returns how many were written."""
     m, ix = pages.m, index(pages)
     if task_ids is None:
         wanted = [d for d in ix.places if d in m.documents]
         if not all_cards:
-            wanted = [d for d in wanted if not data_root.joinpath(*card_parts(d)).exists()]
+            named = set(also)  # release 5.324: a task discarded or brought back takes its notes about them with it
+            wanted = [d for d in wanted if d in named or not data_root.joinpath(*card_parts(d)).exists()]
     else:
-        wanted = list(dict.fromkeys(f.document for t in task_ids for f in pages.files_of(t) if f.document in ix.places))
+        from docrepo import file_notes
+
+        # And of the files these tasks' notes link to (release 5.324), wherever they are; ``also``, those just unlinked.
+        linked = [d for t in task_ids for d in sorted(file_notes.linked_in(m.pages.get(t) or ""))]
+        wanted = list(dict.fromkeys(d for d in [*(f.document for t in task_ids for f in pages.files_of(t)), *linked, *also]
+                                    if d in ix.places and d in m.documents))
     written = 0
     for d in wanted:
         written += _write(fs, data_root.joinpath(*card_parts(d)), card(pages, m.documents[d]))

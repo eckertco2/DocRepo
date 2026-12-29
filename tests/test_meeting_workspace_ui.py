@@ -873,7 +873,7 @@ def test_a_turn_on_a_from_the_meeting_blocks_said_in_line_shows_its_words_and_op
     QTest.mouseClick(notes.viewport(), Qt.MouseButton.LeftButton, CTRL, point)
     view = w.browse.transcript_view
     assert view.isVisible() and view.marked() == "T010"
-    assert view.windowTitle() == "Transcript · 2026-12-10 Pump trip debrief · DocRepo"
+    assert view.windowTitle() == "Meeting · Transcript · 2026-12-10 Pump trip debrief"
     view.close()
     assert "Said in: T010 T011 Notes" in notes_page.get(w.conn, task)  # the marks are never kept
     QTest.mouseClick(notes.viewport(), Qt.MouseButton.LeftButton, CTRL, at(notes, said, "Notes"))

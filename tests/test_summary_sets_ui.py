@@ -99,7 +99,7 @@ def test_save_as_shows_with_two_or_more_and_names_and_pins_them(window, ctx):
     assert window.subject.saved and window.view.subject.name == "Morning meeting"
     assert window.view.kind_line == "Saved set · 1 tag · 2 people · 1 agenda" and "Morning meeting" in window.header.toHtml()
     assert window.save_button.text() == "Rename…" and window.pin_button.isChecked() and not window.page_button.isEnabled()
-    assert window.windowTitle() == "Morning meeting: quick summary"
+    assert window.windowTitle() == "Look up · Quick summary · Morning meeting"
     assert window.message.text() == "Saved as Morning meeting, first in the box's list." and not window.undo_button.isHidden()
 
 

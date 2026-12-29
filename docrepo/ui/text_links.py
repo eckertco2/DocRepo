@@ -93,8 +93,15 @@ def words_of(doc: QTextDocument, start: int, end: int) -> str:
     return " ".join(c.selectedText().replace(OBJECT, "").replace(" ", " ").split())
 
 
-def tip(target: str) -> str:
-    """A link's tooltip: its address, and what Ctrl+click does."""
+def tip(target: str, facts=None) -> str:
+    """A link's tooltip: its address, and what Ctrl+click does; for a link to a file (release 5.324), its name, from its
+    ``facts`` (``file_notes.FileFacts``)."""
+    if markup.is_file(target):
+        if facts is None:
+            return "The file this linked to isn't in DocRepo any more"
+        if not facts.live:
+            return f"{facts.name}, which was discarded"
+        return f"Ctrl+click opens it: {facts.name}"
     if markup.is_web(target):
         return f"Ctrl+click opens it in your browser: {target}"
     if is_folder(target):
@@ -104,7 +111,7 @@ def tip(target: str) -> str:
 
 # ---- formats ----
 def as_link(fmt: QTextCharFormat, target: str) -> QTextCharFormat:
-    """``fmt`` made a link to ``target``, in the link colour."""
+    """``fmt`` made a link to ``target``, in the link colour. Its weight and size stay, a heading's too."""
     fmt.setAnchor(True)
     fmt.setAnchorHref(markup.link_href(target))
     fmt.setForeground(QColor(tokens.colour("accent")))
@@ -125,6 +132,51 @@ def plain(fmt: QTextCharFormat) -> QTextCharFormat:
         f.clearProperty(QTextFormat.Property.ImageWidth)
         f.clearProperty(QTextFormat.Property.ImageHeight)
     return f
+
+
+def has_icon(target: str) -> bool:
+    """Whether a link has its kind's icon before its words: a path's. A web link has none, nor one to a file DocRepo keeps
+    (release 5.324), which reads as part of the sentence and is marked in the margin."""
+    return bool(target) and not markup.is_web(target) and not markup.is_file(target)
+
+
+def file_runs(block) -> list[tuple[int, int, str]]:
+    """A block's links to files (release 5.324), as ``runs`` gives them."""
+    return [r for r in runs(block) if markup.is_file(r[2])]
+
+
+def any_files(doc: QTextDocument) -> bool:
+    """Whether a text has, or had, a link to a file: a look at its formats, not at its lines."""
+    return any(f.isCharFormat() and is_file_href(f.toCharFormat().anchorHref()) for f in doc.allFormats())
+
+
+def is_file_href(href: str) -> bool:
+    return href.startswith(tuple(f"{s}:" for s in markup.FILE_SCHEMES.values()))
+
+
+def settle(edit) -> None:
+    """Each link to a file that isn't there any more (discarded, or not DocRepo's) drawn as plain words (release 5.324,
+    decision 1603), and one that is as a link; it stays a link in the text, so a file brought back is linked again."""
+    doc = edit.document()
+    if edit.file_facts is None or not any_files(doc):
+        return
+    c = QTextCursor(doc)
+    b = doc.begin()
+    while b.isValid():
+        for s, e, target in file_runs(b):
+            facts = edit.file_facts(target)
+            live = facts is not None and facts.live
+            c.setPosition(e)
+            f = QTextCharFormat(c.charFormat())
+            if live != (f.foreground().style() != Qt.BrushStyle.NoBrush):
+                if live:
+                    f = as_link(f, target)
+                else:
+                    f.clearForeground()
+                c.setPosition(s)
+                c.setPosition(e, QTextCursor.MoveMode.KeepAnchor)
+                c.setCharFormat(f)
+        b = b.next()
 
 
 def kind_of(target: str) -> str:
@@ -208,10 +260,10 @@ def _changes_in(block) -> list[tuple[int, str]]:
         # An icon stays only just before its own link's words, a path's; two together, the second stays.
         after = pieces[n + 1][2] if n + 1 < len(pieces) else None
         target = target_of(fmt)
-        keep = bool(target) and not markup.is_web(target) and after is not None and not is_icon(after) and target_of(after) == target
+        keep = has_icon(target) and after is not None and not is_icon(after) and target_of(after) == target
         out += [(pos + k, "") for k in range(length - 1 if keep else length)]
     for start, _end, target in runs(block):
-        if markup.is_web(target):
+        if not has_icon(target):
             continue
         fmt = next((f for p, _n, f in pieces if p == start), None)
         if fmt is not None and not is_icon(fmt):
@@ -240,7 +292,7 @@ def apply(edit, start: int, end: int, target: str | None) -> None:
     pieces: list[tuple[int, int, QTextCharFormat]] = []
     b = doc.findBlock(start)
     while b.isValid() and b.position() < end:
-        if edit.links_here(b):
+        if edit.links_here(b) or (edit.files_here(b) and (not target or markup.is_file(target))):  # 5.324: a heading's file
             it = b.begin()
             while not it.atEnd():
                 frag = it.fragment()
@@ -282,7 +334,8 @@ def before_typing(edit) -> None:
 def keep_links(doc: QTextDocument) -> None:
     """Pasted HTML's links kept as links (release 5.257, replacing 5.66's address spelled out after the words): each
     anchor's address unwrapped from Outlook's Safe Links (``layer0.unwrap``) and tidied; an anchor that isn't a web address
-    or a path (``mailto:``, a page's own ``#name``) is its words alone."""
+    or a path (``mailto:``, a page's own ``#name``, or since release 5.324 one written like DocRepo's own link to a file) is
+    its words alone."""
     from docrepo.layer0 import unwrap
 
     changes: list[tuple[int, int, QTextCharFormat]] = []
@@ -295,10 +348,12 @@ def keep_links(doc: QTextDocument) -> None:
             if frag.isValid() and fmt.isAnchor():
                 href = fmt.anchorHref()
                 target = markup.link_target(unwrap(href)[0]) if href.strip() else ""
-                if target:  # one that isn't stays an anchor, which the markup reads as its words alone
+                if target and not markup.is_file(target):  # one that isn't stays an anchor, which the markup reads as its words alone
                     new = QTextCharFormat(fmt)
                     new.setAnchorHref(markup.link_href(target))
                     changes.append((frag.position(), frag.position() + frag.length(), new))
+                elif is_file_href(href.strip()) or target:
+                    changes.append((frag.position(), frag.position() + frag.length(), plain(fmt)))
             it += 1
         b = b.next()
     c = QTextCursor(doc)
@@ -327,6 +382,8 @@ def hover(edit, point: QPoint | None) -> str:
             mark.cursor, mark.format = c, f
             marks.append(mark)
         edit.set_link_hover(marks)
+    if run and markup.is_file(run[2]):
+        return tip(run[2], edit.file_facts(run[2]) if edit.file_facts is not None else None)
     return tip(run[2]) if run else ""
 
 
@@ -350,6 +407,8 @@ def open_target(target: str, say: Callable[[str, bool], None], parent: QObject) 
     """Open a link's address on the owner's Ctrl+click: a web address in the browser (``opener.start_link``, which checks
     it), a file on the allow-list in its own program (``opener.start``) and a folder in File Explorer, those two off the UI
     thread. ``say`` gets what happened and whether it's a problem."""
+    if markup.is_file(target):
+        return  # a file DocRepo keeps is opened by its window (``file_open``, release 5.324)
     if markup.is_web(target):
         problem = opener.start_link(target)
         say(problem or "Opened the link in your browser.", bool(problem))
@@ -378,6 +437,6 @@ def open_path(browse, path: str) -> None:
     """A path linked in a note's words, Ctrl+clicked on a notes page (``openpath:``): opened, the browse tool saying how it
     went."""
     target = markup.link_target(path)
-    if not target or markup.is_web(target):
+    if not has_icon(target):
         return
     open_target(target, lambda text, error: browse.say(text, error=error), browse)

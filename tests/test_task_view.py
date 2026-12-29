@@ -97,7 +97,7 @@ def finish_jobs(qapp) -> None:
 
 # ---- opening it ----
 def test_it_opens_on_overview_with_the_status_and_the_key_documents(view):
-    assert view.windowTitle() == "Find files: Line 2 debottleneck"  # decision 389
+    assert view.windowTitle() == "Look up · Find files · Line 2 debottleneck"  # decision 389
     assert view.count.text() == "Overview"
     # Files counts the table's rows, 74 older versions folded under theirs (release 5.279, decision 1360): 504 files in all
     assert [view.kinds.tabText(i) for i in range(5)] == ["All  809", "Files  430", "Emails  75", "Notes and updates  288", "Subtasks  16"]

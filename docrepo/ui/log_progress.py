@@ -106,9 +106,9 @@ from docrepo.model import Model
 from docrepo.save import EmailItem
 from docrepo.ui import back_row, tokens
 from docrepo.ui.front import bring_to_front
-from docrepo.ui.icons import icon
 from docrepo.ui.progress_form import ProgressForm, guarded, said_after
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress
 from docrepo.ui.task_picker import TaskPicker
 
 #: How the task picker says its task came from the current task (release 5.177, decision 830), as "from conversation" does.
@@ -167,8 +167,7 @@ class LogProgress(QWidget):
         self.app, self.ctx = app, app.ctx
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
-        self.setWindowTitle(progress.LABEL)
-        self.setWindowIcon(icon("mail"))
+        dress(self, "progress")
         self.setFixedWidth(WIDTH)
         self.draft: outlook.FrontDraft | None = None
         self.email: progress.Email | None = None

@@ -118,7 +118,7 @@ def month_words(month: str) -> str:
 
 
 def _printed(pages: Pages, t: Task, here: list[str], text: str) -> list[str]:
-    return notes_page.task_md(text, *pages._note_links(t, here), t.id)
+    return notes_page.task_md(text, *pages._note_links(t, here), t.id, pages.document_name)
 
 
 def _size(lines: list[str]) -> int:

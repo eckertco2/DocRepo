@@ -7,7 +7,7 @@ from collections.abc import Callable
 from urllib.parse import unquote
 
 from PySide6.QtCore import QPoint, QTimer, QUrl
-from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QMenu,
@@ -85,6 +85,37 @@ def open_notes_words(w, task_id: str, words: str) -> None:
         w.say("The words aren't on its notes page now: its page is open.")
         return
     notes.go_to_block(target)
+    QTimer.singleShot(0, w.task_pane.scroll_to_caret)
+
+
+def open_file_note(w, rest: str) -> None:
+    """A note under Notes about this file (release 5.324, decision 1601): its task's page, the caret on the line of the
+    page's link to the file (``rest``: the task, the document, and which of its links it is)."""
+    from docrepo import markup
+    from docrepo.ui import text_links
+
+    task_id, _, more = rest.partition(":")
+    doc, _, nth = more.partition(":")
+    if task_id not in w.model().tasks:
+        w.say("That task isn't there any more.", error=True)
+        return
+    w.go_task(task_id)
+    notes, left = w.task_pane.notes, int(nth) if nth.isdigit() else 0
+    found, row = None, None  # the last line with the link, and its table's row: a row is one line of the page, not one a cell
+    block = notes.document().begin()
+    while block.isValid():
+        table = QTextCursor(block).currentTable()
+        here = (table.firstPosition(), table.cellAt(block.position()).row()) if table is not None else (block.position(), -1)
+        if here != row and any(markup.document_of(t) == doc for _s, _e, t in text_links.file_runs(block)):
+            found, row = block, here
+            if left <= 0:
+                break
+            left -= 1
+        block = block.next()
+    if found is None:
+        w.say("The link isn't on its notes page now: its page is open.")
+        return
+    notes.go_to_block(found)
     QTimer.singleShot(0, w.task_pane.scroll_to_caret)
 
 
@@ -360,6 +391,14 @@ class PageCommands:
             from docrepo.ui import text_links
 
             text_links.open_path(self, unquote(rest))
+        elif kind == "openfile":  # a file linked in a note's words (release 5.324, decision 1599)
+            from docrepo import markup
+            from docrepo.ui import file_open
+
+            file_open.open_document(markup.link_target(url.toString()), self.model(), self.ctx.data_root,
+                                    lambda text, error: self.say(text, error=error), self, self.link_starter, self.reveal, self._used)
+        elif kind == "noteat":  # Notes about this file (release 5.324, decision 1601): the link's place in the notes
+            open_file_note(self, rest)
         elif kind == "copyaddr":
             QGuiApplication.clipboard().setText(unquote(rest))
             self.say("Copied the path." if is_folder(unquote(rest)) else "Copied the link.")

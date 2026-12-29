@@ -64,6 +64,7 @@ from docrepo.ui import confirm, icons, tokens
 from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_prepare import Picks, breakable, repolish
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 
 if TYPE_CHECKING:
     from docrepo.meeting_guide import Progress, Step
@@ -151,6 +152,7 @@ class RecordView(QWidget):
         super().__init__(None, Qt.WindowType.Window)
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
+        dress(self, "meeting", "Record")
         self.resize(760, 720)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 16, 20, 14)
@@ -171,7 +173,7 @@ class RecordView(QWidget):
         lay.addLayout(foot)
 
     def show_record(self, title: str, text: str) -> None:
-        self.setWindowTitle(f"Meeting record · {title} · DocRepo")
+        self.setWindowTitle(window_title("meeting", "Record", title))
         self.words.setPlainText(text)
 
 
@@ -228,6 +230,7 @@ class GuideWindow(QWidget):
         self.browse = browse
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
+        dress(self, "meeting", "Process with Copilot")
         self.setFixedWidth(WIDTH)
         self.meeting = ""
         #: What the window shows: where the run is, read last; the stamps it was read with; the last tick's.
@@ -304,7 +307,7 @@ class GuideWindow(QWidget):
             self.not_confirmed.clear()  # another meeting's files (after a separate review of 5.298)
             self.scroll_due = True
         t = self.browse.model().tasks.get(meeting_id)
-        self.setWindowTitle(f"Process with Copilot · {t.title if t is not None else meeting_id} · DocRepo")
+        self.setWindowTitle(window_title("meeting", "Process with Copilot", t.title if t is not None else meeting_id))
         self.reread()
 
     def _stamps(self) -> tuple:

@@ -18,8 +18,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 
-from docrepo import (activity, agenda, bulk, captures, current, markup, notes_page, page_lines, people, priorities, quick, repeats, search, tasks, urgency, views,
-                     waits, whatif)
+from docrepo import (activity, agenda, bulk, captures, current, file_notes, markup, notes_page, page_lines, people, priorities, quick, repeats, search, tasks,
+                     urgency, views, waits, whatif)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp, to_date, workday_numbers
 from docrepo.db import get_state, set_state, transaction
@@ -105,9 +105,14 @@ def hand_back(out: Outcome, after: Model) -> Model:
     return after
 
 
-def write_all_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, problems: list[str]) -> None:
+def write_all_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, problems: list[str],
+                    changed: Collection[str] = (), before: Model | None = None) -> None:
+    """Write every generated page. ``changed`` (release 5.324): the tasks discarded, brought back, or whose notes pages
+    changed, so the cards of the files their notes link to are written too, ``before`` the change as well as after it: a
+    whole write leaves the cards that are there alone."""
     try:
-        write_pages(Model(conn), data_root, fs, at.date(), at)
+        after = Model(conn)
+        write_pages(after, data_root, fs, at.date(), at, also_cards=file_notes.linked_from([before, after], changed))
     except OSError as e:
         problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
 
@@ -128,7 +133,8 @@ def write_touched_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, a
     after = after if after is not None else Model(conn)
     try:
         touched = pages_touched(after, task_ids) | (pages_touched(before, task_ids) if before is not None else set())
-        write_pages(after, data_root, fs, at.date(), at, touched, reach=reach_of(touched, after, before, today_only=today))
+        write_pages(after, data_root, fs, at.date(), at, touched, reach=reach_of(touched, after, before, today_only=today),
+                    also_cards=file_notes.linked_from([before], task_ids))
     except OSError as e:
         problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
     return after
@@ -231,7 +237,8 @@ def save_page(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: st
     if sync_descriptions(conn, data_root, task_id, body, after):
         after = Model(conn)  # a document's description changed: read again, as that's rare
     try:
-        write_task_page(after, data_root, fs, task_id, at.date(), at)
+        unlinked = file_notes.linked_in(before.pages.get(task_id) or "") - file_notes.linked_in(body)
+        write_task_page(after, data_root, fs, task_id, at.date(), at, sorted(unlinked))
     except OSError as e:
         out.problems.append(f"Task.md wasn't updated ({type(e).__name__}).")
     hand_back(out, model_after(after, conn))  # the index's writes since: its tagged labels and its state as it is now
@@ -314,6 +321,10 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
     (``tile_fields.Fields``), which its making sets, as Save sets an item's: its assignees and lead, Due, Start, Urgent and
     labels (a new label made), then Today and its agendas as agenda items, and its key dates.
 
+    A name that links to a file comes with its markup as a fourth part (release 5.324): the title is its words, and the
+    line, its link kept, starts the new task's notes, so the note still counts as one about the file. What's listed under
+    the tile stays on the page it's on.
+
     Made in one transaction, then the pages they reach written; the Model isn't read again but brought up to date for the
     new tasks (``model_after``, T8; with their agenda items and key dates when they had fields), or read again when a tile
     made a new label. The outcome's ``undo`` is the new tasks, in the order made, for ``unmake_tiles``, which takes a
@@ -328,6 +339,7 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
         raise EditError(f"There's no task {page_task} to make tasks under.")
     home = meeting_home(conn, page_task)
     made: list[str] = []
+    linked: dict[str, str] = {}  # the new tasks whose name links to a file, and their notes page
     fielded = labelled = False
     with transaction(conn):
         for name, parent, *rest in tiles:
@@ -353,6 +365,9 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
                     labelled = True
             task_id = tasks.create_task(conn, settings, title=title, at=at, created_by=TILE_VIA, parents=[under], **values)
             made.append(task_id)
+            if len(rest) > 1 and markup.has_file_links(rest[1]):
+                linked[task_id], _ = notes_page.place_note(notes_page.get(conn, task_id), [notes_page.text_line(rest[1])], at.date())
+                notes_page.put(conn, task_id, linked[task_id], at)
             if sets is None:
                 continue
             fielded = True
@@ -369,7 +384,10 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
                                                     for kd in sets.key_dates], at=at, via=TILE_VIA)
     # A new label is read again with the whole Model; otherwise the new tasks are brought in, with their agenda items and
     # key dates when their tiles had fields (release 5.248), and docs.db isn't read again.
-    after = Model(conn) if labelled else model_after(before, conn, new_tasks=made, fielded=fielded)
+    after = Model(conn) if labelled else model_after(before, conn, pages=linked, new_tasks=made, fielded=fielded)
+    if linked:
+        search.index_pages(conn, list(linked), after)
+        after = model_after(after, conn)  # the index's writes since
     first = after.tasks[made[0]].title if made else ""
     out = Outcome(f"{first} is now a task" if len(made) == 1 else f"{len(made)} tasks made", undo=made)
     try:
@@ -407,7 +425,9 @@ def unmake_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         for i, line in enumerate(lines):
             x = notes_page.read_line(line)
             if x.kind == "task" and x.ref in gone:
-                lines[i] = "  " * notes_page.tile_depth(x.level) + "- " + markup.escape_inline(x.text)
+                kept_link = next((y for y in (before.pages.get(x.ref) or "").split("\n") if markup.has_file_links(y)
+                                  and " ".join(markup.to_plain(y).split()) == " ".join(x.text.split())), None)  # its link to a file, back too (5.324)
+                lines[i] = "  " * notes_page.tile_depth(x.level) + "- " + (kept_link or markup.escape_inline(x.text))
         new = "\n".join(lines)
         changed = new != body and notes_page.put(conn, page_task, new, at, by_owner=True)
     if changed:
@@ -1719,7 +1739,7 @@ def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     off = f" It's off {len(removed)} agenda{'s' if len(removed) > 1 else ''}." if removed else ""
     out = Outcome(f"Discarded {t.title}.{off} It's in the Discarded view, where Bring back restores it.")
     if all_pages:
-        write_all_pages(conn, data_root, fs, at, out.problems)
+        write_all_pages(conn, data_root, fs, at, out.problems, [task_id])
     log.info("task %s discarded", task_id)
     return out
 
@@ -1735,7 +1755,7 @@ def bring_back_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, setti
         raise EditError(f"{t.title}'s parent is discarded too. Bring {m.task(parents[0]).title} back first.")
     tasks.set_discarded(conn, settings, task_id, None, at=at, via=BROWSE)
     out = Outcome(f"Brought back {t.title}.")
-    write_all_pages(conn, data_root, fs, at, out.problems)
+    write_all_pages(conn, data_root, fs, at, out.problems, [task_id])
     log.info("task %s brought back", task_id)
     return out
 
@@ -1764,7 +1784,7 @@ def discard_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, captu
     out = Outcome(f"Discarded {capture_id}. Its folder stays; it's in the Discarded view, where Bring back restores it."
                   + (" Its block stays on the notes page, as you'd edited it there." if kept else ""))
     if all_pages:
-        write_all_pages(conn, data_root, fs, at, out.problems)
+        write_all_pages(conn, data_root, fs, at, out.problems, list(pages), model)
     log.info("capture %s discarded", capture_id)
     return out
 
@@ -1776,8 +1796,8 @@ def bring_back_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, ca
     with transaction(conn):
         conn.execute("UPDATE captures SET discarded = NULL, discard_reason = NULL WHERE id = ?", (capture_id,))
     out = Outcome(f"Brought back {capture_id}.")
-    add_to_pages(conn, data_root, at, [(capture_id, None)], out.problems)  # its block goes back on its tasks' pages
-    write_all_pages(conn, data_root, fs, at, out.problems)
+    back = add_to_pages(conn, data_root, at, [(capture_id, None)], out.problems)  # its block goes back on its tasks' pages
+    write_all_pages(conn, data_root, fs, at, out.problems, back)
     log.info("capture %s brought back", capture_id)
     return out
 

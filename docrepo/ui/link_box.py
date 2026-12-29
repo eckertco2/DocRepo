@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from docrepo.links import KEEPS, full_template, read_address
@@ -112,7 +113,60 @@ class LinkBox(FormDialog):
         self.error.show()
 
 
-def run(box: LinkBox) -> bool:
+class FileLinkBox(FormDialog):
+    """Ctrl+K on a link to a file (release 5.324): the link's words, to change, and Remove link. ``name`` says which file."""
+
+    def __init__(self, parent: QWidget | None, words: str, name: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Link to a file")
+        self.setObjectName("capture")
+        self.setStyleSheet(style_sheet())
+        self.setMinimumWidth(460)
+        self.words = ""
+        self.removed = False
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setSpacing(16)
+        self.on = QLabel(f"To {name}" if name else "To a file that isn't in DocRepo any more")
+        self.on.setWordWrap(True)
+        self.on.setTextFormat(Qt.TextFormat.PlainText)
+        self.on.setStyleSheet(f"color: {C.text2}")
+        layout.addWidget(self.on)
+        self.box = QLineEdit(words)
+        layout.addWidget(field("Words", self.box))
+        layout.addWidget(Help("The link's words only. The file's name and description stay as they are."))
+        self.remove_button = QPushButton("Remove link")
+        self.remove_button.clicked.connect(lambda _=False: self._remove())
+        left = QWidget()
+        lay = QHBoxLayout(left)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.remove_button)
+        lay.addStretch()
+        layout.addLayout(dialog_buttons(self, "OK", self.save, self.reject, left))
+        self.box.selectAll()
+        self.box.setFocus()
+        self.mark_clean()
+
+    def _remove(self) -> None:
+        self.removed = True
+        self.accept()
+
+    def save(self) -> None:
+        """OK: the words, on one line; with none typed, the box stays."""
+        self.words = " ".join(self.box.text().split())
+        if self.words:
+            self.accept()
+
+
+def ask_file(parent: QWidget | None, words: str, name: str) -> str | None:
+    """A file link's words from ``FileLinkBox``: what OK keeps, "" for Remove link, None for Cancel."""
+    box = FileLinkBox(parent, words, name)
+    if not run(box):
+        return None
+    return "" if box.removed else box.words
+
+
+def run(box: FormDialog) -> bool:
     """Show the box until it's answered: True for OK or Remove link. Replaceable, so tests open no window."""
     return box.exec() == LinkBox.DialogCode.Accepted
 

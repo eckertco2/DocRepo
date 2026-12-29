@@ -45,6 +45,7 @@ from docrepo.ui.front import bring_to_front
 from docrepo.ui.meeting_guide import changed
 from docrepo.ui.meeting_prepare import repolish
 from docrepo.ui.style import style_sheet
+from docrepo.ui.window_kinds import dress, title as window_title
 from docrepo.ui.widgets import Chip, ChipPicker, people_options
 
 if TYPE_CHECKING:
@@ -105,6 +106,7 @@ class MeetingEmail(QWidget):
         self.browse = browse
         self.setObjectName("browse")
         self.setStyleSheet(style_sheet())
+        dress(self, "meeting", "Email")
         self.setMinimumSize(WIDTH, 480)
         self.resize(WIDTH, HEIGHT)
         self.meeting = ""
@@ -203,8 +205,8 @@ class MeetingEmail(QWidget):
         opened = po.done.opened if po.done is not None else {}
         self.index = next((i for i in usable if i not in opened), usable[0] if usable else 0)
         t = self.browse.model().tasks.get(task or meeting_id)
-        what = "Request" if task else "Meeting email"
-        self.setWindowTitle(f"{what} · {t.title if t is not None else task or meeting_id} · DocRepo")
+        what = "Request" if task else "Email"
+        self.setWindowTitle(window_title("meeting", what, t.title if t is not None else task or meeting_id))
         if task and self.height() < REQUEST_HEIGHT:
             self.resize(self.width(), REQUEST_HEIGHT)
         self.said_words = None

@@ -334,7 +334,7 @@ def test_a_links_address_its_words_and_its_html():
 
 
 def test_only_a_web_address_or_a_path_is_a_link():
-    for href in ("task:T000008", "document:D000001", "capimg:Crane.png", "mailto:dana@example.com", "javascript:alert(1)", "#top", ""):
+    for href in ("task:T000008", "document:C000001", "document:D1/..", "capimg:Crane.png", "mailto:dana@example.com", "javascript:alert(1)", "#top", ""):
         line = f'<a href="{href}">words</a> and </a>'
         assert markup.to_plain(line) == line and not markup.is_formatted(line), href  # words, as they were
         assert markup.link_target(href) == ""

@@ -234,7 +234,7 @@ def test_a_persons_sections_in_order_other_work_folded(window):
     assert "Tom's other work" not in titles(window)  # his one other task is on his agenda, so it's there alone
     assert window.sections["waiting_on"].is_open
     assert "Tom Becker" in window.header.toPlainText() and "1 to raise" in window.header.toPlainText()
-    assert window.windowTitle() == "Tom Becker: quick summary"
+    assert window.windowTitle() == "Look up · Quick summary · Tom Becker"
     window.open_it(None, f"person:{MIKE}")
     assert "Mike's other work" in titles(window) and not window.sections["other"].is_open
 
