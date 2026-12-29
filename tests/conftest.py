@@ -189,6 +189,44 @@ def close_log_file():
         handler.close()
 
 
+def _windows() -> list:
+    """Every window there is now; none where Qt was never imported (the fast run)."""
+    if "PySide6.QtWidgets" not in sys.modules:
+        return []
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.topLevelWidgets() if QApplication.instance() is not None else []
+
+
+@pytest.fixture(autouse=True)
+def windows_let_go():
+    """After each test, the windows it opened freed (release 5.326, decision 1607). ``deleteLater`` waits for an event loop
+    the tests never go back to, so every window of every test stayed until the process ended: gigabytes, and few processes
+    at once. First what the windows put off (``QTimer.singleShot(0, ...)``) is run while they're still there. A window
+    that was open before the test (a module's fixture's) is left alone: this fixture is set up after those."""
+    before = _windows()
+    yield
+    if "PySide6.QtWidgets" not in sys.modules:
+        return
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    if QApplication.instance() is None:
+        return
+    for _ in range(3):  # one put-off call may put off another
+        QApplication.processEvents()
+    opened = [w for w in _windows() if w not in before and w.parent() is None]
+    # A pinned window shows its capture window's own document, so it goes first: it would be left reading freed memory.
+    for pins in (True, False):
+        for w in opened:
+            if shiboken6.isValid(w) and (type(w).__name__ == "PinWindow") is pins:
+                w.deleteLater()
+                if pins:
+                    QCoreApplication.sendPostedEvents(w, QEvent.Type.DeferredDelete.value)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+
 @pytest.fixture(autouse=True)
 def no_keys_held():
     """After each test that used Qt, no modifier key held (release 5.236). ``QTest.keyClick`` with Shift leaves Qt's
