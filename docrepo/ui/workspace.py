@@ -47,7 +47,7 @@ from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
-from docrepo import all_notes, db, edits, file_list, meeting_rows, meetings, notes_page, pins, progress, task_tile, topics, waits
+from docrepo import all_notes, db, edits, file_list, meeting_rows, meetings, notes_page, pins, progress, task_tile, topics, usage_count, waits
 from docrepo import progress_report
 from docrepo import workspace as ws
 from docrepo.dates import days_words, long_date, short, to_date
@@ -338,6 +338,7 @@ class Workspace(QWidget):
         sl.setSpacing(12)
         self.tabs = PageTabs()
         self.tabs.picked.connect(self.show_page)
+        self.tabs.picked.connect(lambda _key: usage_count.step("work.pages"))  # release 5.322
         self.scope = ScopeLine()  # what's gathered, and Back to this task (moved from Resources' top)
         self.scope.linked.connect(self.on_link)
         sl.addWidget(self.tabs)
@@ -1165,6 +1166,7 @@ class Workspace(QWidget):
                                                      **values), task, stop)
         if done is None:
             return
+        usage_count.step("progress.logged")  # release 5.322
         self.card.box.clear()
         self.card.set_more(False)
         b.ctx.today_changed()
@@ -1182,6 +1184,7 @@ class Workspace(QWidget):
         except (SaveError, TaskError, WriteRefused, OSError, sqlite3.Error, ValueError) as e:
             host.say(f"The update wasn't kept: {e}", error=True)
             return
+        usage_count.step("work.note")  # release 5.322
         b.ctx.today_changed()
         b.refresh()
         capture = result.capture_id
@@ -1206,6 +1209,7 @@ class Workspace(QWidget):
         out = host.do(lambda: edits.save_page(b.conn, b.ctx.data_root, b.ctx.fs, task_id, after, b._now()))
         if out is None:
             return
+        usage_count.step("work.note")  # release 5.322
 
         def undo() -> None:
             now = b.model().pages.get(task_id, "")

@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from docrepo import agent_pack, db, edits, meeting_email, meeting_file, meeting_groups, meeting_pack, meeting_record, meeting_settle, meeting_steps
+from docrepo import agent_pack, db, edits, meeting_email, meeting_file, meeting_groups, meeting_pack, meeting_record, meeting_settle, meeting_steps, usage_count
 from docrepo import meeting_runs, tagged
 from docrepo.meeting_check import fold
 from docrepo.meeting_file import Settled
@@ -128,6 +128,7 @@ def undo_settled(browse: BrowseWindow, settled: Settled, parent: QWidget, say: C
     except edits.EditError as e:
         say(str(e), True)
         return None
+    usage_count.step("meeting.undo")  # release 5.322
     ctx.keep(out.model)  # release 5.308: the Model the undo read after its writes
     changed(browse)
     win = workspace_of(browse)
@@ -318,7 +319,7 @@ class MeetingWorkspace(QWidget):
         self.screen_view.current = None
         self.screen_view.build()
         self.screen_view.scroll.verticalScrollBar().setValue(0)
-        self.open_column(column or (GROUP if settled is not None or ws.blocks else SCREEN), glide=False)
+        self.open_column(column or (GROUP if settled is not None or ws.blocks else SCREEN), glide=False, by_owner=False)
 
     def _execute_alone(self, model: Model) -> bool:
         """Execute alone, for a meeting settled before what an Undo needs was kept, or whose proposals are gone from Copilot's
@@ -429,11 +430,14 @@ class MeetingWorkspace(QWidget):
         self.say("The pack's path is copied.")
 
     # ---- the columns (decision 1521) ----
-    def open_column(self, name: str, glide: bool = True) -> None:
-        """Open a column; the others give up their room. Execute waits for the tasks."""
+    def open_column(self, name: str, glide: bool = True, by_owner: bool = True) -> None:
+        """Open a column; the others give up their room. Execute waits for the tasks. ``by_owner`` False: the one it opens
+        on, which isn't counted as used (release 5.322)."""
         if self.groups is None or (name == EXECUTE and not self.can_execute()):
             return
         self.commit()
+        if by_owner and name != self.open_at:
+            usage_count.step(f"meeting.{name}")  # release 5.322: one of the three columns
         self.open_at = name
         self.refresh(glide)
         self.setFocus()
@@ -645,6 +649,7 @@ class MeetingWorkspace(QWidget):
         except GroupError as e:
             self.say(str(e), error=True)
             return False
+        usage_count.step("meeting.screen")  # release 5.322
         self._keep()
         if self.open_at == SCREEN:
             self.screen_view.refresh_row(row)
@@ -776,6 +781,7 @@ class MeetingWorkspace(QWidget):
             return False
         if len(g.history) == steps and b is None:
             return False
+        usage_count.step("meeting.group")  # release 5.322
         self.picked, self.anchor = [], None
         self.cursor = self._next_loose(rows) if to != OUT else rows[0]
         self.groups_changed()
@@ -985,6 +991,7 @@ class MeetingWorkspace(QWidget):
         except edits.EditError as e:
             self.say(str(e), error=True)
             return None
+        usage_count.step("meeting.make")  # release 5.322
         self.settled = out.undo
         self.picked, self.cursor = [], None
         ctx.keep(out.model)  # release 5.308: the Model Settle read after its writes, so nothing reads docs.db again

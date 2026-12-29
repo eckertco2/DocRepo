@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QFileSystemWatcher, QObject, QPointF, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
 
-from docrepo import hotkey, selection, wheels_config
+from docrepo import hotkey, selection, usage_count, wheels_config
 from docrepo.ui.palette import Command
 from docrepo.ui.wheel_commands import REGISTRY, SPECS, icon_names
 from docrepo.ui.wheel_window import Pick, WheelWindow
@@ -182,6 +182,7 @@ class Wheels(QObject):
         except OSError as e:
             log.warning("the wheel's usage log wasn't written: %s", type(e).__name__)
         log.info("wheel %s: %s, %s, in %d ms", pick.wheel.id, pick.direction, pick.slot.command, pick.pick_ms)
+        usage_count.wheel_picked(pick.slot.command)  # release 5.322
         self.run(pick.slot.command, pick.slot.args)
         if registered.gives_back:
             self.give_back()
@@ -232,6 +233,7 @@ class Wheels(QObject):
     def _run_from_palette(self, slot) -> None:
         """From the palette, the window you were in is DocRepo's own: there's no selection to read."""
         self.snapshot = None
+        usage_count.wheel(slot.command)  # release 5.322
         self.run(slot.command, slot.args)
 
     # ---- what the commands open ----

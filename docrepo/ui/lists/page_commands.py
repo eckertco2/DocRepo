@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from docrepo import edits, opener, progress_report, prompts, task_commands
+from docrepo import edits, opener, progress_report, prompts, task_commands, usage_count
 from docrepo.captures import capture_md_path
 from docrepo.detail import SCOPE_NAMES
 from docrepo.links import is_folder, is_link
@@ -286,6 +286,7 @@ class PageCommands:
 
     def on_link(self, url: QUrl) -> None:
         kind, _, rest = url.toString().partition(":")
+        usage_count.link(kind)  # release 5.322
         st = self.state
         if kind == "state":  # the task page's state (release 5.76, decision 361): its menu, at the pointer
             self.popup_state_menu(rest, QCursor.pos())
@@ -428,6 +429,7 @@ class PageCommands:
 
         title = self.model().task(task_id).title
         if progress.got_it(self.conn, self.ctx.settings, task_id, self.ctx.now()):
+            usage_count.step("progress.got_it")  # release 5.322
             (say or self.say)(f"{title} isn't waiting any more; its follow-up is gone.", False)
             self.ctx.today_changed()
             self.refresh()

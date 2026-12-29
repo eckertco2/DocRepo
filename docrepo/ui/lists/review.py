@@ -28,7 +28,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QLabel, QMenu, QPushButton
 
 from docrepo.ui.empty_state import LEFT, Empty, say  # empty states (release 5.196)
-from docrepo import activity, edits, progress_report, review
+from docrepo import activity, edits, progress_report, review, usage_count
 from docrepo.dates import long_date, short, to_date
 from docrepo.detail import esc
 from docrepo.tasks import REVIEW_WEEKS, review_every_words
@@ -91,6 +91,7 @@ def go(w: BrowseWindow, back: bool = False) -> None:
     if s.step == len(review.STEPS) - 1:
         s = review.finish(s, w._now())
     keep(w, s)
+    usage_count.step("review.step")  # release 5.322
     w.sel = None
     w.close_find()
     w._select_first()
@@ -246,6 +247,7 @@ def mark_reviewed(w: BrowseWindow, task_id: str | None = None) -> None:
                 ("task", after) if after else None)
     if out is None:
         return
+    usage_count.step("review.marked")  # release 5.322
     if after is None:
         w._select_first()
         w.render_all()

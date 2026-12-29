@@ -31,7 +31,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QToolButton, QWidget
 
-from docrepo import items, meetings
+from docrepo import items, meetings, usage_count
 from docrepo.dates import long_date
 from docrepo.save import meeting_case
 from docrepo.ui import motion, tokens
@@ -334,6 +334,7 @@ def pick(c: CaptureWindow, a: meetings.Appointment) -> None:
     does: its task (a meeting's, or one the new meeting goes under) and the agenda a new meeting's notes work through,
     which a link that brings none clears. Then its name (``meetings.pick_name``), counted as typed, so a task picked after
     doesn't overwrite it; a one-off meeting's is its own. Nothing is written; the cursor goes to the notes."""
+    usage_count.step("capture.meeting_pick")  # release 5.322
     m = c.ctx.model()
     if not c.task:
         before = c.notes_agenda(m)

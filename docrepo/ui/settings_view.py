@@ -524,6 +524,7 @@ class SettingsView(QWidget):
         # ---- Outlook (release 5.33) ----
         self._build_outlook(lay)
         # ---- the troubleshooting report, to bring to the personal computer ----
+        self._build_usage(lay)
         self._build_troubleshooting(lay)
         lay.addStretch()
         # ---- the foot, outside the scroll so it's always in view (release 5.193) ----
@@ -890,6 +891,25 @@ class SettingsView(QWidget):
                             "other links.", self.other_links),
         ])
 
+    def _build_usage(self, lay) -> None:
+        """What you use (release 5.322, the design workspace's docs/mods/email-notes-2026-12-28-plan.md, decisions 1589 and
+        1590): the switch, on by default, and the page that shows what's counted."""
+        from docrepo.ui import usage_page
+
+        self.usage_on = QCheckBox("Count which features I use")
+        self.usage_on.setToolTip("Off, DocRepo counts nothing. What it counted before stays in its file")
+        show = QPushButton(usage_page.NAME)
+        show.setToolTip("Which features you use, how you reach them, and the time in each kind of window")
+        show.clicked.connect(lambda _=False: usage_page.run_for(self.ctx, self))
+        self._card(lay, "What you use", [
+            ("Counting", "DocRepo keeps how often you use each of its features and the minutes each kind of window is in front, never what "
+                         "you write, search for or open. It notes whether you came by a wheel, a hotkey, a key, a menu or a button. It keeps a "
+                         "day's totals under DocRepo's own names, in System\\logs\\feature-usage.csv: no title, name, path or address, and no "
+                         "time of day. Nothing leaves this computer by itself.", self.usage_on),
+            (usage_page.NAME.rstrip("…"), "The last 7, 30 and 90 days: the most used first, what you never use, and a copy to plan from.",
+             _row(show)),
+        ])
+
     def _build_troubleshooting(self, lay) -> None:
         """The troubleshooting report, to bring to the personal computer (part of ``__init__``, release 5.95)."""
         self.try_category = QCheckBox("Also try a test category on the selected email")
@@ -1086,6 +1106,7 @@ class SettingsView(QWidget):
         self.colour.setCurrentIndex(max(0, self.colour.findData(s.outlook_category_colour)))
         self.meetings_on.setChecked(s.today_meetings)
         self.cards_on.setChecked(s.task_cards)  # release 5.218
+        self.usage_on.setChecked(s.count_usage)  # release 5.322
         self.meeting_links.load()
         self.progress_sends.setChecked(s.progress_sends)
         self.progress_category.setChecked(s.progress_category)  # release 5.237
@@ -1118,7 +1139,7 @@ class SettingsView(QWidget):
             "show_hints": self.hints.isChecked(), "outlook_categories": self.categories.isChecked(),
             "open_tasks_in": self.open_tasks_in.currentData(), "theme": self.theme.currentData(),
             "outlook_category_colour": self.colour.currentData(), "today_meetings": self.meetings_on.isChecked(),
-            "task_cards": self.cards_on.isChecked(),
+            "task_cards": self.cards_on.isChecked(), "count_usage": self.usage_on.isChecked(),
             "progress_sends": self.progress_sends.isChecked(), "progress_category": self.progress_category.isChecked(),
             "reply_category": self.reply_category.isChecked(),
             "email_intake": self.intake_on.isChecked(), "intake_folders": self.intake_folders.lines(), "intake_days": self.intake_days.value(),

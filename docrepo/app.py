@@ -27,7 +27,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, intake, notes_page, people, prompts, reply_watch,
-                     search, sent_watch, system_idle, tagged)
+                     search, sent_watch, system_idle, tagged, usage_count)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp
 from docrepo.model import Model
@@ -40,7 +40,7 @@ from docrepo.ui import current_ui, follow_run, suggested_people
 from docrepo.ui.browse_window import BrowseWindow
 from docrepo.ui.capture_window import CaptureWindow
 from docrepo.ui.context import AppContext
-from docrepo.ui import motion, selection_bar
+from docrepo.ui import motion, selection_bar, usage_watch
 from docrepo.ui.app_icon import make_icon  # drawn in the accent (release 5.196, decision 871)
 from docrepo.ui.style import apply_look
 from docrepo.ui.wheels import Wheels
@@ -95,6 +95,8 @@ class IdleWatch(QObject):
         super().__init__()
         self.clock = clock
         self.last = clock()
+        #: What counts the features used, while it runs (release 5.322, decision 1586: ``ui/usage_watch.py``).
+        self.listener: Callable[[QObject, QEvent], None] | None = None
         #: Seconds since the last input anywhere on the computer, or None when Windows can't say (release 5.304,
         #: decision 1486: ``system_idle.seconds``, which ``of`` gives it). None here: DocRepo's own measure alone.
         self.system = system
@@ -129,6 +131,8 @@ class IdleWatch(QObject):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
         if event.type() in self.PRESSES:
             self.last = self.clock()
+        if self.listener is not None and event.type() in usage_watch.HEARD:
+            self.listener(watched, event)
         return False
 
 
@@ -152,6 +156,7 @@ class _MessageFilter(QAbstractNativeEventFilter):
             return False, 0
         if msg.message == hotkey.WM_HOTKEY and msg.wParam in self.app.hotkey_actions:
             self.app.idle.pressed()  # a hotkey is the owner at work, as a key pressed in DocRepo is (release 5.265)
+            usage_count.hotkey(hotkey.SETTING_OF.get(msg.wParam, ""))  # release 5.322; a wheel's is counted as it opens
             self.app.hotkey_actions[msg.wParam]()
             return True, 0
         if self.show_id and msg.message == self.show_id:
@@ -200,6 +205,7 @@ class CaptureApp(QObject):
         ctx.open_lookup = self.wheels.glossary_lookup_from_palette  # the glossary lookup, from Ctrl+K (release 5.172)
         self.panel: TodayPanel | None = None  # the Today side panel, made the first time it opens (release 5.43)
         menu = QMenu()
+        menu.aboutToShow.connect(lambda: usage_count.begin("menu", "outside"))  # what it opens is counted (release 5.322)
         # The tray's capture lines act on the last-used capture window (release 5.253, decision 1157).
         menu.addAction("New capture", lambda: self.host.open())
         menu.addAction("Drafts…", lambda: self.host.last.open_drafts())  # captures closed before they were saved (release 5.77)
@@ -345,6 +351,8 @@ class CaptureApp(QObject):
         if any(k in ("email_intake", "intake_folders", "intake_days") for k in keys):  # release 5.265: a sweep at once
             self.intake.last_sweep = None
             self.tick_intake()
+        if "count_usage" in keys:  # release 5.322 (decision 1590): counting starts or stops at once
+            usage_watch.follow(self)
         if any(k in ("links_keep", "links_drop", "other_links") for k in keys):
             self.host.each(lambda w: w.links_changed())  # every capture window's (release 5.253, decision 1159)
             self.browse.settings_view.show_link_lists()
@@ -824,6 +832,7 @@ def run(data_root: Path, settings: Settings, fs: SafeFS, browse: bool = False) -
     # then, the minute's tick takes it up.
     QTimer.singleShot((intake.IDLE_SECONDS + 1) * 1000, app.tick_follow)
     gc_policy = start_gc_policy(qt, app.idle.idle_for)  # full collections at idle, not in the owner's actions (release 5.309)
+    usage_watch.begin(app)  # which features are used, counted while the switch is on (release 5.322, decision 1590)
     log.info("capture app started")
     code = qt.exec()
     del gc_policy

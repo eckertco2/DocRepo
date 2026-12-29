@@ -36,7 +36,7 @@ from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QTabBar,
                                QVBoxLayout, QWidget)
 
-from docrepo import edits, items, sort_apply, sort_file, unfiled_page
+from docrepo import edits, items, sort_apply, sort_file, unfiled_page, usage_count
 from docrepo.dates import WEEKDAYS
 from docrepo.due_words import shown_iso
 from docrepo.model import Capture, Model, Task
@@ -290,6 +290,7 @@ def undo_batch(browse: BrowseWindow, sort_id: int, say: Callable[[str, bool], No
         tell(str(e), True)
         return False
     ctx.keep(out.model)
+    usage_count.step("sort.undo")  # release 5.322
     changed(browse)
     review = review_of(browse)
     if review is not None and review.isVisible():
@@ -1046,8 +1047,9 @@ class SortReview(QWidget):
         super().keyPressEvent(event)
 
     # ---- doing ----
-    def _do(self, run: Callable[[], edits.Outcome], undo: tuple[Any, ...] | None = None) -> edits.Outcome | None:
-        """Run one of ``sort_apply``'s changes: what it did said, the windows drawn again, and it on Ctrl+Z's list."""
+    def _do(self, run: Callable[[], edits.Outcome], undo: tuple[Any, ...] | None = None, counts: str = "sort.undo") -> edits.Outcome | None:
+        """Run one of ``sort_apply``'s changes: what it did said, the windows drawn again, and it on Ctrl+Z's list. ``counts``:
+        what it's counted as (release 5.322), an undo when nothing's said."""
         try:
             out = run()
         except edits.EditError as e:
@@ -1060,6 +1062,7 @@ class SortReview(QWidget):
             self.redraw()
             return None
         self.ctx.keep(out.model)
+        usage_count.step(counts)
         if undo is not None:
             self.done_here.append(undo)
         changed(self.browse)
@@ -1078,14 +1081,14 @@ class SortReview(QWidget):
         sid, now, settings = self.sort.id, self.ctx.now(), self.ctx.settings
         title = self.retitled.get(x.pos, "")
         if title and x.project:
-            self._do(lambda: sort_apply.new_task_for(*self._args(), settings, sid, x.pos, title, x.project or "", now), (EMAIL, x.pos))
+            self._do(lambda: sort_apply.new_task_for(*self._args(), settings, sid, x.pos, title, x.project or "", now), (EMAIL, x.pos), "sort.made")
         else:
-            self._do(lambda: sort_apply.accept(*self._args(), settings, sid, x.pos, now), (EMAIL, x.pos))
+            self._do(lambda: sort_apply.accept(*self._args(), settings, sid, x.pos, now), (EMAIL, x.pos), "sort.filed")
 
     def leave(self, x: Item) -> None:
         assert self.sort is not None
         sid, now = self.sort.id, self.ctx.now()
-        if self._do(lambda: sort_apply.leave(self.ctx.conn, sid, x.pos, now), (EMAIL, x.pos)) is not None:
+        if self._do(lambda: sort_apply.leave(self.ctx.conn, sid, x.pos, now), (EMAIL, x.pos), "sort.left") is not None:
             self.left_here = True
 
     def _write_list(self) -> None:
@@ -1157,7 +1160,7 @@ class SortReview(QWidget):
     def _file_to(self, x: Item, task_id: str) -> None:
         assert self.sort is not None
         sid, now = self.sort.id, self.ctx.now()
-        self._do(lambda: sort_apply.file_to(*self._args(), sid, x.pos, task_id, now), (EMAIL, x.pos))
+        self._do(lambda: sort_apply.file_to(*self._args(), sid, x.pos, task_id, now), (EMAIL, x.pos), "sort.filed")
 
     def _new_task(self, x: Item, words: str, at: QPoint) -> None:
         """The list's last line: the task or project it goes under, picked from a second ``#`` list."""
@@ -1171,7 +1174,7 @@ class SortReview(QWidget):
     def _made_under(self, x: Item, words: str, parent: str) -> None:
         assert self.sort is not None
         sid, now, settings = self.sort.id, self.ctx.now(), self.ctx.settings
-        self._do(lambda: sort_apply.new_task_for(*self._args(), settings, sid, x.pos, words, parent, now), (EMAIL, x.pos))
+        self._do(lambda: sort_apply.new_task_for(*self._args(), settings, sid, x.pos, words, parent, now), (EMAIL, x.pos), "sort.made")
 
     def _move_proposal(self, x: Item, task_id: str) -> None:
         self.task_of[x.key] = task_id
@@ -1182,7 +1185,7 @@ class SortReview(QWidget):
         assert self.sort is not None
         sid, now = self.sort.id, self.ctx.now()
         self.ticks.discard(x.key)
-        self._do(lambda: sort_apply.decline(self.ctx.conn, sid, x.part, x.pos, now), ("left", x.part, x.pos))
+        self._do(lambda: sort_apply.decline(self.ctx.conn, sid, x.part, x.pos, now), ("left", x.part, x.pos), "sort.left")
 
     def choice(self, x: Item) -> sort_apply.Choice:
         return sort_apply.Choice(x.part, x.pos, self.words_of(x), self.task_of.get(x.key, x.task or ""),
@@ -1206,6 +1209,7 @@ class SortReview(QWidget):
             self.say(str(e), error=True)
             return
         self.ctx.keep(out.model)
+        usage_count.step("sort.made")  # release 5.322
         done = out.undo
         self.ticks -= {x.key for x in ticked}
         self.done_here.append(("make", done))

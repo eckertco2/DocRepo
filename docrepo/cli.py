@@ -115,7 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("app", help="start the capture app: the tray icon, the hotkey and the capture window (use pythonw for no console)")
     commands.add_parser("browse", help="open the browse tool, starting the app if it isn't running (use pythonw for no console)")
     commands.add_parser("backup", help="back up docs.db and the data root's files to the backup folder now")
-    usage = commands.add_parser("usage", help="how often each wheel command and each kind of thing in the Activity view was used in the last 7 and 30 days. It changes nothing")
+    usage = commands.add_parser("usage", help="which features are used, how often and how they're reached, and the time in each kind of window, over 7, 30 and 90 days; "
+                                             "then the wheels' commands and the Activity view's kinds. It changes nothing")
     usage.add_argument("--as-of", type=as_of, metavar="WHEN", help=as_of_help)
     commands.add_parser("check", help="check the data root against docs.db: missing capture.md files, extracted text and saved files, "
                                       "the search index and SQLite's quick check. It changes nothing, and writes its list to System\\check-<date>.md")
@@ -1072,7 +1073,8 @@ def cmd_email_ids(args: argparse.Namespace) -> int:
 
 
 def cmd_usage(args: argparse.Namespace) -> int:
-    """What's used (release 5.96): the wheels' commands and the Activity view's kinds, over 7 and 30 days. Reads only."""
+    """What's used: which features (release 5.322, decision 1589), then the wheels' commands and the Activity view's kinds
+    (release 5.96). Reads only."""
     from docrepo.usage import report
 
     opened = _open(args)

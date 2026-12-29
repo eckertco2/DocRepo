@@ -40,7 +40,7 @@ from PySide6.QtGui import QFontMetrics, QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QLineEdit, QMenu, QPushButton, QSizePolicy,
                                QStyleOptionViewItem, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from docrepo import db, edits, file_edits, file_list, opener, pins
+from docrepo import db, edits, file_edits, file_list, opener, pins, usage_count
 from docrepo.file_list import FileRow
 from docrepo.ui import file_drag, file_menu, tokens
 from docrepo.ui.empty_state import FIRST, Empty
@@ -465,7 +465,9 @@ class FilesTree(RowTree):
         r = self.row_of(item)
         if r is not None:
             (self.page.unfolded.add if opened else self.page.unfolded.discard)(r.key)
-            if not opened:
+            if opened:
+                usage_count.step("file.versions")  # release 5.322
+            else:
                 self.page.found_open.discard(r.key)
 
     # ---- the mouse ----
@@ -800,6 +802,7 @@ class FilesPage(QWidget):
     def open_row(self, r: FileRow) -> None:
         """Enter or a double-click: a file opens in its own program (on the allow-list), a link in the browser, a folder in
         File Explorer; an email's attachment and anything else is shown in File Explorer, saying why."""
+        usage_count.file_act("open")  # release 5.322
         b = self.owner.browse
         if r.is_link:
             problem = opener.start_link(r.address, b.link_starter)
@@ -854,6 +857,7 @@ class FilesPage(QWidget):
 
     def show_row(self, r: FileRow) -> None:
         """Ctrl+Enter: the file in File Explorer. A web link has no place there: it's said so."""
+        usage_count.file_act("show")
         if r.is_link:
             self.say(f"{r.name} is a link: Enter opens it in your browser, Ctrl+Shift+C copies it.")
             return
@@ -879,6 +883,7 @@ class FilesPage(QWidget):
 
     def copy_row(self, r: FileRow) -> None:
         """Ctrl+Shift+C: its path, or a link's address, on the clipboard."""
+        usage_count.file_act("copy")
         if r.is_link:
             QGuiApplication.clipboard().setText(r.address.strip())
             self._use(r, "copy_link")
@@ -894,6 +899,7 @@ class FilesPage(QWidget):
 
     def pin_row(self, r: FileRow) -> None:
         """P: pinned on the task picked, first in the owner's places (Files and At hand in the work window); or unpinned."""
+        usage_count.file_act("pin")
         picked = self.owner.picked or self.owner.here
         if not r.document:
             self.say("Only a file or a link DocRepo keeps can be pinned: this one is in a reference field or the notes.")

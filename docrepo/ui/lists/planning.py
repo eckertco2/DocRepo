@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import edits, priorities, ties, whatif
+from docrepo import edits, priorities, ties, usage_count, whatif
 from docrepo.agenda import AgendaError
 from docrepo.dates import long_date, to_date
 from docrepo.people import PeopleError
@@ -27,8 +27,9 @@ class PlanningHooks:
         """A card dragged, or moved by its key or the buckets above the board. No view's count follows a priority, so the
         views pane isn't drawn again, and only an open Find files window of the task, or of a task above it, reads its
         records again (release 5.159, decision 730)."""
-        self._do(lambda: edits.set_priority(self.conn, self.ctx.data_root, self.ctx.fs, task_id, bucket, before, self._now()), ("task", task_id),
-                 counts=False, reach=priorities.reach(self.model(), task_id))
+        if self._do(lambda: edits.set_priority(self.conn, self.ctx.data_root, self.ctx.fs, task_id, bucket, before, self._now()), ("task", task_id),
+                    counts=False, reach=priorities.reach(self.model(), task_id)) is not None:
+            usage_count.step("task.priority")  # release 5.322
 
     def set_timeline_key_date(self, task_id: str, key_id: int, start: str | None, end: str | None, said: str) -> None:
         """A key date dragged in Plan mode, or put back by Ctrl+Z (release 5.31, decision 152): saved and logged."""

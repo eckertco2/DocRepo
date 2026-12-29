@@ -56,7 +56,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from docrepo import agent_files, meeting_record, meeting_runs, meeting_steps, opener
+from docrepo import agent_files, meeting_record, meeting_runs, meeting_steps, opener, usage_count
 from docrepo import meeting_guide as mg
 from docrepo import meeting_prepare as mp
 from docrepo.meeting_pack import PackError
@@ -129,6 +129,8 @@ def keep(browse: BrowseWindow, meeting_id: str, say: Callable[[str, bool], None]
     ctx = browse.ctx
     out = meeting_steps.keep_record(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, ctx.now(), model=browse.model())
     words, error = out.words, out.error
+    if out.kept is not None:
+        usage_count.step("meeting.keep")  # release 5.322
     if out.kept is not None and not out.kept.already and out.kept.summary == "left":
         if ASK(parent or browse, SUMMARY_TITLE, SUMMARY_TEXT, SUMMARY_YES, SUMMARY_NO):
             used = meeting_steps.use_abstract(browse.conn, ctx.data_root, ctx.fs, ctx.settings, meeting_id, out.kept,
@@ -594,6 +596,7 @@ class GuideWindow(QWidget):
         go, said = self._ask_first()
         if not go:
             return
+        usage_count.step("meeting.again")  # release 5.322
         if kind == mg.PREPARE:
             self.prepare_again()
         elif kind == mg.SPEAKERS:
@@ -983,6 +986,7 @@ class GuideWindow(QWidget):
         """Copy (MG11): exactly the command on the clipboard; Copied with a tick for 2 s; the line under the box until the
         step changes."""
         QGuiApplication.clipboard().setText(mg.command(agent, self.meeting))
+        usage_count.step("meeting.copy_command")  # release 5.322
         first = self.copied_kind != kind
         self.copied_kind = kind
         self.copied_timer.start()
@@ -1028,6 +1032,7 @@ class GuideWindow(QWidget):
         except OSError as e:
             self.say(f"The confirmation couldn't be written ({type(e).__name__}).", True)
             return
+        usage_count.step("meeting.as_written")  # release 5.322
         mg.clear_again(self.browse.conn, self.meeting)  # step 2 done again, this way (release 5.313)
         changed(self.browse)
         if out.problems:

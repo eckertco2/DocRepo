@@ -24,8 +24,8 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QWidget
 
-from docrepo import diagnose, msg
-from docrepo.ui import tokens
+from docrepo import diagnose, msg, usage_count
+from docrepo.ui import tokens, usage_watch
 from docrepo.ui.tokens import C
 
 try:
@@ -175,15 +175,18 @@ def read(obj) -> DropRead:
 class DropTarget:
     """The OLE drop target (``IDropTarget``), as a pywin32 COM object. ``dropped`` gets what a drop held, after the drop.
     ``allowed``, when given, says whether the pointer is somewhere a drop can go (the Today side panel's tasks, release
-    5.106): elsewhere the pointer says no, and a drop there takes nothing."""
+    5.106): elsewhere the pointer says no, and a drop there takes nothing. ``window`` says the kind of window it's on, for
+    counting which features are used (release 5.322)."""
 
     _com_interfaces_ = [pythoncom.IID_IDropTarget] if pythoncom else []
     _public_methods_ = ["DragEnter", "DragOver", "DragLeave", "Drop"]
 
-    def __init__(self, dropped: Callable[[DropRead], None], left: Callable[[], None], allowed: Callable[[], bool] | None = None) -> None:
+    def __init__(self, dropped: Callable[[DropRead], None], left: Callable[[], None], allowed: Callable[[], bool] | None = None,
+                 window: Callable[[], str] | None = None) -> None:
         self.dropped = dropped
         self.left = left
         self.allowed = allowed
+        self.window = window
         self.ok = False
 
     def _here(self) -> bool:
@@ -218,6 +221,9 @@ class DropTarget:
         except Exception as e:  # noqa: BLE001
             found = DropRead(problems=[f"the drop couldn't be read ({type(e).__name__})"])
         diagnose.note_drop(found.formats, found.outlook, found.forms, [len(x.data) for x in found.items], found.problems)
+        if found.items:  # counted here, as Qt never hears of this drop (release 5.322)
+            usage_count.begin("drop", self.window() if self.window is not None else None)
+            usage_count.step("capture.attach")
         QTimer.singleShot(0, lambda: self.dropped(found))  # after the drop: Outlook's drag is over by then
         return DROPEFFECT_COPY if found.items else DROPEFFECT_NONE
 
@@ -247,7 +253,7 @@ class DropOverlay(QLabel):
             # Only this cover gets a window handle of its own; the widgets beside it stay drawn by their window.
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
             self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
-            self.target = wrap(DropTarget(dropped, self.uncover, allowed), pythoncom.IID_IDropTarget)
+            self.target = wrap(DropTarget(dropped, self.uncover, allowed, lambda: usage_watch.kind_of(self)[0]), pythoncom.IID_IDropTarget)
             self.hwnd = int(self.winId())
             pythoncom.RegisterDragDrop(self.hwnd, self.target)
             self.available = True

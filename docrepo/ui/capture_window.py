@@ -70,7 +70,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import captures, conversations, current, diagnose, drafts, edits, items, key_dates, meeting_topics, meetings, msg, notes_page, outlook, timeline, topics
+from docrepo import captures, conversations, current, diagnose, drafts, edits, items, key_dates, meeting_topics, meetings, msg, notes_page, outlook, timeline, topics, usage_count
 from docrepo.dates import short, workday_numbers
 from docrepo.duplicates import REPLACE, USE
 from docrepo.db import RECURRENCES, STATES
@@ -1611,6 +1611,8 @@ class CaptureWindow(QWidget):
         note = ""
         command = is_command({"keep": keep, "task": task, "from_capture": from_capture, "meeting": meeting, "content": content,
                               "title": title})
+        if self.pinned:  # opened out again, not opened (release 5.322)
+            usage_count.skip("capture.open")
         showing = self.isVisible() or (self.pinned and self.pin_window is not None and self.pin_window.isVisible())
         if command and showing and self.holds_draft() and self.file_draft():
             note = "Your other capture is in Drafts."
@@ -2357,6 +2359,7 @@ class CaptureWindow(QWidget):
         """The window, or the pinned window, closed: what it held goes to Drafts, without asking (decision 333)."""
         self._close_drafts_list()
         if self.holds_draft() and self.file_draft():
+            usage_count.step("capture.unsaved")  # release 5.322
             self.ctx.notify("Kept in Drafts", "The capture window's Drafts button opens it.")
 
     # ---- the Drafts list (decision 335) ----
@@ -2428,6 +2431,7 @@ class CaptureWindow(QWidget):
             return
         self.reset_draft()
         lost = self._restore_draft(draft_id, data)
+        usage_count.step("capture.draft")  # release 5.322
         self.draft_id, self._kept = draft_id, None
         log.info("draft %s opened", draft_id)
         self._drafts_changed()  # it leaves every window's list (decision 1158)
@@ -2796,7 +2800,10 @@ class CaptureWindow(QWidget):
     def _add_dropped_outlook(self) -> None:
         """An email dropped from Outlook, read through Outlook, then the window forward. The Outlook email hotkey leaves the
         keyboard in Outlook instead (release 5.33.1)."""
+        held = len(self.files)
         self.add_outlook()
+        if len(self.files) > held:
+            usage_count.step("capture.attach")  # release 5.322
         self._come_forward()
 
     def _come_forward(self) -> None:
@@ -3521,6 +3528,7 @@ class CaptureWindow(QWidget):
         file all the same, its row saying so (release 5.214, decisions 923 and 924)."""
         unfound: list[str] = []
         folders_linked = []
+        held = len(self.files)
         placed: list[FileEntry] = []  # files dropped on the content text, which get a line there too (release 5.255)
         for p in paths:
             path = Path(p)
@@ -3551,6 +3559,8 @@ class CaptureWindow(QWidget):
                 self._add_file(FileRow(path.name, to_unc(str(path)), save_a_copy=saved), "dropped", focus=self._place_at is None)
                 placed.append(self.files[-1])
         self._place_files(placed)
+        if len(self.files) > held:
+            usage_count.step("capture.attach")  # release 5.322
         if self.pinned and self.pin_window is not None and (unfound or folders_linked):  # its rows aren't in view: it says so
             said = [unfound_words(unfound)] * bool(unfound)
             said += [f"{and_list(folders_linked)}: a folder isn't copied, so it's linked."] * bool(folders_linked)
@@ -3584,6 +3594,7 @@ class CaptureWindow(QWidget):
             self._fail(f"{self.listed_as(there)} is already added.", self.content)  # by the name its row shows (release 5.270)
         else:
             self._add_file(FileRow(short_name(name) or link_name(a.value), a.value), "added")
+            usage_count.step("capture.attach")  # release 5.322
 
     def _paste_link(self, box: "ContentEdit", address: str, name: str) -> bool:
         """A paste that is one link (release 5.66, decision 319). On a line of its own in the full window, it goes in as
@@ -4581,6 +4592,7 @@ class CaptureWindow(QWidget):
             QGuiApplication.restoreOverrideCursor()
         finally:
             self._saving = False
+        usage_count.step("capture.saved")  # release 5.322
         self.ctx.keep(result.model)  # release 5.303: the Model the save read after, so what's drawn next doesn't read again
         found = list(result.problems)
         message = result.message

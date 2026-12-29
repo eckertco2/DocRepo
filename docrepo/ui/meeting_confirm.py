@@ -38,7 +38,7 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QScrollArea, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
-from docrepo import agent_pack, items, meeting_check, meeting_clean, meeting_pack, meeting_steps, tagged, vocabulary
+from docrepo import agent_pack, items, meeting_check, meeting_clean, meeting_pack, meeting_steps, tagged, usage_count, vocabulary
 from docrepo.meeting_check import Finding, fold
 from docrepo.meeting_clean import Choices, Named
 from docrepo.meeting_pack import PackError
@@ -1007,6 +1007,7 @@ class ConfirmWindow(QWidget):
             self.toast.say(f"The confirmation couldn't be kept ({type(e).__name__}). Nothing was confirmed.", error=True)
             return None
         getattr(self.browse, "meeting_confirm_picks", {}).pop(self.meeting, None)
+        usage_count.step("meeting.confirm")  # release 5.322
         self.done = True
         self.close()
         changed(self.browse)

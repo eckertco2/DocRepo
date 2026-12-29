@@ -43,7 +43,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySe
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabBar, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from docrepo import db, file_edits, file_list, finder, opener, overview, pins, task_tile
+from docrepo import db, file_edits, file_list, finder, opener, overview, pins, task_tile, usage_count
 from docrepo import task_view_pages as pages
 from docrepo.captures import capture_folder
 from docrepo.file_list import FileRow
@@ -1231,6 +1231,7 @@ class TaskView(QWidget):
 
     # ================= actions =================
     def act(self, name: str, index: int | None = None) -> None:
+        usage_count.file_act(name)  # release 5.322
         if self.on_table():  # the table's row chosen, by the table's own actions (release 5.279)
             self._act_on_row(name)
             return

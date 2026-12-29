@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from docrepo import email_conversations, opener, outlook
+from docrepo import email_conversations, opener, outlook, usage_count
 from docrepo.captures import capture_folder
 from docrepo.ui import t_mails
 
@@ -84,6 +84,7 @@ def open_email(w: BrowseWindow, capture_id: str, pos: int, say: Callable[[str, b
     if e.entry_id:
         try:
             if outlook.show_email(e.entry_id, e.store_id):
+                usage_count.step("mail.outlook")  # release 5.322
                 tell(f"Opened “{e.subject or '(no subject)'}” in Outlook.")
                 return
         except outlook.OutlookError as err:
@@ -95,6 +96,7 @@ def open_email(w: BrowseWindow, capture_id: str, pos: int, say: Callable[[str, b
     if failed:
         tell(f"Open in Outlook: {failed}", True)
         return
+    usage_count.step("mail.outlook")  # release 5.322
     tell(f"Opened the saved copy of “{e.subject or '(no subject)'}” in Outlook." if e.entry_id else
          f"Opened “{e.subject or '(no subject)'}” in Outlook, from its saved .msg.")
 

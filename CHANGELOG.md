@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.322 | 2026-12-28 | What you use (the design workspace's `docs/mods/email-notes-2026-12-28-plan.md`, decisions 1586 to 1590). DocRepo counts which of its features you use, how you reach each one (a wheel, a hotkey, the palette, a key, a menu, a button) and the minutes each kind of window is in front, leaving out time with no key or mouse for a minute. The steps of processing a meeting, a capture, Log progress, the email sort and an agent action are each counted. It keeps a day's totals in `System\logs\feature-usage.csv`, under a fixed list of DocRepo's own names: nothing you write, search for or open, and no time of day. **What you use…**, in the command palette and Settings, shows the last 7, 30 and 90 days, what you never use, and the time by window; **Copy as Markdown** copies it to plan from, and the `usage` command prints it. On by default; **Count which features I use** in Settings turns it off. No schema change, no new package; one new setting; two new terms, **What you use** and **feature** |
+
 ## Third train of 2026-12-28
 
 Release 5.320, pushed to GitHub on Monday 2026-12-28, alone, at the owner's word ("yes, go ahead and plan, build, and then ship"), after the second train of that day: people suggested from the captured emails. The database moves to schema 38. No new setting or package.

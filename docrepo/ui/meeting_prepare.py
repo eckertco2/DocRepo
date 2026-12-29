@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
-from docrepo import meeting_pack
+from docrepo import meeting_pack, usage_count
 from docrepo import meeting_prepare as mp
 from docrepo.safe_fs import WriteRefused
 
@@ -250,8 +250,10 @@ class Picks(QWidget):
         stay; None then."""
         ctx = self.w.ctx
         try:
-            return mp.prepare(ctx.data_root, ctx.settings, ctx.fs, self.meeting_id, self.picked_tier(), self.picked_transcript(),
+            made = mp.prepare(ctx.data_root, ctx.settings, ctx.fs, self.meeting_id, self.picked_tier(), self.picked_transcript(),
                               ctx.now().replace(second=0, microsecond=0))
+            usage_count.step("meeting.prepare")  # release 5.322
+            return made
         except meeting_pack.PackError as e:
             self._refused(str(e))
         except WriteRefused as e:
