@@ -15,7 +15,7 @@ as an Update on that task, with what was dropped in it (decisions 407 and 408).
 
 Release 5.119 (``docs/mods/rows-and-bullets-plan.md``, decisions 440 to 443, the owner's voice memo of 2026-11-11): a row's
 title has its line to itself. Its state, as its icon, and its date, short ("8 d"), are on its second line, at the right,
-where Later, Done and Remove show on the pointer; Due in the next 7 days has the short date too.
+where Later, Done and Remove show on the pointer; Overdue and Next 7 days have the short date too.
 
 Release 5.148 (``docs/mods/today-order-plan.md``, decisions 643 to 648): Today's rows are one list in the owner's order.
 While the panel is widened a row can be dragged, with a line where it will land; Alt+Up and Alt+Down move the one the
@@ -27,12 +27,12 @@ under the pointer, in place of Done and Remove, and W on the keyboard's row does
 Done is still Space, the right-click menu, the detail's bar and Log progress; Remove is Delete, the menu and the detail's bar.
 
 Release 5.200 (the same plan, decisions 885 to 889): while it's widened, the pointer resting on a Today row, Now or a row of
-Due in the next 7 days shows the task's preview beside the panel (``ui/task_preview.py``), in place of the row's tooltip;
+Overdue and Next 7 days show the task's preview beside the panel (``ui/task_preview.py``), in place of the row's tooltip;
 a Due row's click, double-click and right-click are a Today row's, its detail with Add to Today; and the panel shows the
 tooltips it keeps while it isn't the active window.
 
 Release 5.235 (``docs/mods/fixes-2026-12-03-plan.md``, decisions 1039 and 1040): a single click on a task's row, in a band,
-under Now or in Due in the next 7 days, does nothing; the task's detail is Enter on the keyboard's row, or **Details** on its
+under Now or in Overdue and Next 7 days, does nothing; the task's detail is Enter on the keyboard's row, or **Details** on its
 right-click menu, and a double-click still opens it as Settings' Open a task in says. A note's row keeps its click. The top
 line's menu has **Clear finished**: closed tasks off Today, and today's done ones out of sight until tomorrow.
 
@@ -52,7 +52,7 @@ keys are off but Esc, which saves the notes and gives the keyboard back to them.
 opens, never at rest. A note's detail is its words, as before.
 
 Release 5.327 (``docs/mods/email-notes-2026-12-29-plan.md``, decisions 1612 and 1613; ``ui/panel_select.py``): a click on a
-task's row, under Now, in a band, in Due in the next 7 days or in Done today, selects it and gives the panel the keyboard;
+task's row, under Now, in a band, in Overdue and Next 7 days or in Done today, selects it and gives the panel the keyboard;
 nothing opens. The keys act on the row selected, a work window's letters among them (N is its Note; with no task selected
 it's still Add a task), and Esc gives the keyboard back. A click on a row's circle or links, on a note or on anything else
 still leaves the keyboard where it is.
@@ -94,9 +94,8 @@ from docrepo import current as now_list
 from docrepo import appbar, db, edits, key_dates, meetings, panel_rules, selection, task_tile, urgency, waits
 from docrepo.detail import esc
 from docrepo.dates import WEEKDAYS
-from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model, Task, is_person
+from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model, is_person
 from docrepo.panel_rules import OPEN_KEY, REST_WIDTH_KEY, WIDE_WIDTH_KEY, Hover, Monitor, Place, Rect
-from docrepo.kinds import is_work
 from docrepo.ui import look, tokens
 from docrepo.ui.browse_window import TODAY_MINE_KEY
 from docrepo.ui.capture_window import note_drag, read_drop
@@ -107,7 +106,6 @@ from docrepo.ui.page_view import PageView
 from docrepo.ui import current_ui, panel_select, task_preview, today_bins, today_meetings
 from docrepo.ui.panel_detail import PanelDetail
 from docrepo.ui.task_preview import windows_hover_ms  # Windows' hover time, in the card's module since release 5.218
-from docrepo.ui.tree_view import PRIORITY_EDGES
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui import today_dock
 from docrepo.ui.state_menu import UNDO_MS, UndoButton
@@ -116,7 +114,7 @@ from docrepo.ui.tokens import C
 from docrepo.ui.wheel_window import animations_on
 from docrepo.ui.window_kinds import kind_icon
 from docrepo.ui.workspace import WORK_ON_IT
-from docrepo.views import DueCell, due_cell, project_text, since_text, today_bands, today_due_entries
+from docrepo.views import OVERDUE, DueCell, due_cell, due_groups, project_text, since_text, today_bands, today_due_entries
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -127,6 +125,8 @@ log = logging.getLogger(__name__)
 PLACE_KEY = "today_panel_place"
 REMINDERS_OPEN_KEY = "today_panel_reminders_open"
 DUE_OPEN_KEY = "today_panel_due_open"
+#: Overdue's fold (release 5.340, decision 1665): as Next 7 days' until it's clicked.
+OVERDUE_OPEN_KEY = "today_panel_overdue_open"
 DONE_OPEN_KEY = "today_panel_done_open"
 HOVER_TICK_MS = 40
 FULL_SCREEN_CHECK_MS = 1500
@@ -162,27 +162,34 @@ QWidget#todayPanel {{ background: {content}; border: 1px solid {stroke_strong}; 
 QWidget#tpTop, QWidget#tpList {{ background: {content}; border: none; }}
 QLabel#tpHead {{ color: {text}; font-size: {view_title}pt; font-weight: 600; }}
 QLabel#tpGroup {{ color: {text3}; font-size: {caption}pt; font-weight: 400; }}
-QFrame#tpRow {{ background: transparent; border-radius: {radius_s}px; }}
+QFrame#tpRow {{ background: transparent; border-radius: {radius_s}px; margin: 1px 0; }}
 QFrame#tpRow:hover {{ background: {hover}; }}
-QFrame#tpRow[current="true"] {{ background: {selected}; }}
+/* a project's teal and a collection's grey (release 5.340, decision 1660), under the selection's */
+QFrame#tpRow[tint="project"] {{ background: {project_bg}; }}
+QFrame#tpRow[tint="project"]:hover {{ background: {project_hover}; }}
+QFrame#tpRow[tint="collection"] {{ background: {collection_bg}; }}
+QFrame#tpRow[tint="collection"]:hover {{ background: {collection_hover}; }}
+QFrame#tpRow[current="true"], QFrame#tpRow[current="true"]:hover {{ background: {selected}; }}
 QFrame#tpRow[lit="true"], QFrame#tpRow[lit="true"]:hover {{ background: {selected}; border-radius: 0; }}
-QWidget#tpBand[lit="true"] {{ background: {selected}; }}
 QFrame#tpRow[drop="true"] {{ background: {selected}; border: 1px solid {accent}; }}
 QFrame#tpDropLine {{ background: {accent}; border: 0; }}
 QLabel#tpTitle {{ color: {text}; }}
 QLabel#tpSub, QLabel#tpDue {{ color: {text3}; font-size: {caption}pt; }}
-QWidget#tpHoverBar {{ background: {hover}; border-radius: {radius_s}px; }}
-QFrame#tpRow[current="true"] QWidget#tpHoverBar {{ background: {selected}; }}
+QWidget#tpHoverBar {{ background: transparent; border: none; }}
 QLabel#tpDone {{ color: {disabled}; text-decoration: line-through; }}
-QToolButton#tpFold {{ border: 0; color: {text2}; background: {head}; border-radius: {radius_s}px; font-size: {label}pt; font-weight: 600;
+QToolButton#tpFold {{ border: 0; color: {text2}; background: transparent; border-radius: {radius_s}px; font-size: {label}pt; font-weight: 600;
   margin: {air}px 0; padding: 5px 4px 5px 6px; }}
+QToolButton#tpFold[late="true"] {{ color: {critical}; }}
 QToolButton#tpFold:hover {{ background: {hover}; }}
 QPushButton#tpLink {{ border: 0; background: transparent; color: {text2}; padding: 0 3px; min-height: 0; font-size: {caption}pt; }}
 QPushButton#tpLink:hover {{ color: {text}; text-decoration: underline; }}
+/* a row's icon buttons (release 5.340, decision 1664) */
+QPushButton#tpLink[icon="true"] {{ border-radius: {radius_s}px; padding: 0; min-height: 26px; max-height: 26px; }}
+QPushButton#tpLink[icon="true"]:hover {{ background: {pressed}; }}
 QPushButton#tpState {{ border: 0; border-radius: {radius_s}px; background: transparent; color: {text2}; padding: 0 3px; min-height: 0; font-size: {caption}pt; }}
 QPushButton#tpState:hover {{ background: {pressed}; }}
 QWidget#tpNow {{ background: transparent; border: none; }}
-QLabel#tpNowHead {{ color: {text2}; background: {head}; border-radius: {radius_s}px; font-size: {label}pt; font-weight: 600;
+QLabel#tpNowHead {{ color: {text2}; background: transparent; font-size: {label}pt; font-weight: 600;
   margin: {air}px 0; padding: 5px 4px 5px 10px; }}
 QFrame#tpRow[now="true"] {{ background: {selected}; }}
 QFrame#tpRow[now="true"]:hover {{ background: {selected}; }}
@@ -195,7 +202,8 @@ QPushButton#tpAdd:hover {{ color: {text}; background: {hover}; border-radius: {r
 
 def panel_qss() -> str:
     """The panel's own sheet in the active theme, its sizes from the tokens' scales (release 5.189). Since release 5.225
-    (decisions 962 and 1003) Now's heading and the folds lie on the heads' faint ground, ``air`` clear of the rows round them."""
+    (decisions 962 and 1003) Now's heading and the folds stand ``air`` clear of the rows round them; since release 5.340
+    (decision 1662) on no ground of their own, which is the priority zones'."""
     return QSS.format(caption=tokens.CAPTION, label=tokens.LABEL, view_title=tokens.VIEW_TITLE, radius=tokens.RADIUS,
                       radius_s=tokens.RADIUS_S, air=tokens.HEAD_AIR, **tokens.active())
 
@@ -223,13 +231,9 @@ class _Elided(QLabel):
         self.setText(QFontMetrics(self.font()).elidedText(self.full, Qt.TextElideMode.ElideRight, max(0, self.width())))
 
 
-def edge_of(t: Task | None) -> str:
-    """An open task's priority, as the colour of its row's left edge (release 5.81, decision L9), or "" for none."""
-    return tokens.colour(PRIORITY_EDGES[t.priority]) if t is not None and is_work(t) and t.priority in PRIORITY_EDGES else ""
-
-
 class _EdgeFrame(QFrame):
-    """A row with its task's priority down its left edge, as the browse window's lists have it."""
+    """A row, with a coloured left edge when it has one: the current task's accent. A priority's strip went with release 5.340
+    (decision 1665): a zone says its rows' priority."""
 
     edge = ""
     #: The hairline's colour over the first of a band's rest (release 5.176, the urgency plan's decision 821), or "": drawn in
@@ -275,7 +279,7 @@ class _EdgeFrame(QFrame):
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(QPen(QColor(tokens.colour("accent" if self.window().isActiveWindow() else "stroke_strong")), 1))
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), tokens.RADIUS_S, tokens.RADIUS_S)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 1.5, -0.5, -1.5), tokens.RADIUS_S, tokens.RADIUS_S)
             p.end()
 
 
@@ -312,13 +316,70 @@ def fill_due(label: QLabel, cell: DueCell | task_tile.Days) -> None:
 
 #: A band head's dot, in pixels.
 DOT = 7
+#: A priority zone's block (release 5.340, decision 1662): the room over its head's words' ground, how far it runs past its
+#: last row and past its rows' sides, so 8 px of the panel show between two zones.
+ZONE_TOP, ZONE_END, ZONE_SIDE = 11, 3, 4
+#: A row's icon buttons (release 5.340, decision 1664), by what each does: its words are its name and start its tooltip.
+ROW_ICONS = {"Later": "clock", WORK_ON_IT: "play", "Add to Today": "add", current_ui.LOG: "edit", current_ui.WORKSPACE: "workspace"}
+ICON_W, ICON_H = 28, 26
+
+
+def icon_button(label: str, do: Callable[[], object], tip: str) -> QPushButton:
+    """One of a row's icon buttons."""
+    b = QPushButton(objectName="tpLink")
+    b.setProperty("icon", True)
+    b.setIcon(icon(ROW_ICONS[label], tokens.colour("text2")))
+    b.setIconSize(icon_size(16))
+    b.setFixedSize(ICON_W, ICON_H)
+    b.setAccessibleName(label)
+    b.setToolTip(f"{label}: {tip}")
+    b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    b.clicked.connect(lambda _=False: do())
+    return b
+
+
+class _ZoneList(QWidget):
+    """The list's own ground, with each priority band's zone on it (release 5.340, decision 1662): one faint rounded block
+    behind the band's head and its rows, in the band's hue. Painted rather than a box round them, so every row stays the
+    list's own child, as the drags measure them. A band lit in a drag is the drop's colour."""
+
+    def __init__(self, panel: TodayPanel) -> None:
+        super().__init__(objectName="tpList")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.panel = panel
+
+    def zones(self) -> list[tuple[_GroupHead, QRect]]:
+        """Each band showing, by its head, and its block."""
+        out = []
+        for head in getattr(self.panel, "heads", []):
+            if head.isHidden():
+                continue
+            box = head.ground_rect().translated(head.pos())
+            rows = [r for half in self.panel.band_rows.get(head.band, ([], [])) for r in half]
+            if rows:
+                box.setBottom(max(r.geometry().bottom() for r in rows) + ZONE_END)
+            out.append((head, box.adjusted(-ZONE_SIDE, 0, ZONE_SIDE, 0)))
+        return out
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        for head, box in self.zones():
+            p.setBrush(QColor(tokens.colour("selected" if head.lit else today_bins.ground_of(head.band))))
+            p.drawRoundedRect(box, tokens.RADIUS, tokens.RADIUS)
+        p.end()
 
 
 class _GroupHead(QWidget):
     """A priority band's head on Today (release 5.189, the redesign's decision 864, in place of decision 772's thin rule): a
-    dot in its priority's colour, its name in sentence case and its count, shown at rest as well as widened, since release
-    5.225 (decisions 962 and 1003) on a faint ground in its band's own hue, ``tokens.HEAD_AIR`` clear of the rows above and
-    below. While a task's row is dragged it's a target: the count gives way to what a drop does ("Make it High") when it's
+    dot in its priority's colour, its name in sentence case, in its band's ink, and its count, shown at rest as well as
+    widened, since release 5.340 (decision 1662) at the top of its band's zone, which ``_ZoneList`` paints. While a task's row is dragged it's a target: the count gives way to what a drop does ("Make it High") when it's
     lit, on the drop's ground in place of its own, and an Urgent chip at its right end takes a drop that ticks Urgent. A band
     with nothing on Today has a head too, hidden but for a drag, when it's a slim target."""
 
@@ -331,8 +392,8 @@ class _GroupHead(QWidget):
         self.lit = False
         self.urgent_lit = False
         self.show_urgent = False
-        # its ground ``today_head`` high, with the air above and below it (release 5.225)
-        self.setFixedHeight(tokens.SIZE["today_head"] + 2 * tokens.HEAD_AIR if count else tokens.SIZE["today_head_empty"])
+        # its words ``today_head`` high, with the room above its zone (release 5.225; the zone's since 5.340)
+        self.setFixedHeight(ZONE_TOP + tokens.SIZE["today_head"] if count else tokens.SIZE["today_head_empty"])
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
     def text(self) -> str:
@@ -345,43 +406,45 @@ class _GroupHead(QWidget):
             return
         self.words, self.lit, self.urgent_lit, self.show_urgent = words, lit, urgent_lit, show_urgent
         self.setProperty("lit", lit)
-        self.style().unpolish(self)
-        self.style().polish(self)
         self.update()
+        if self.parentWidget() is not None:
+            self.parentWidget().update()  # its zone's colour
 
     def urgent_rect(self) -> QRect:
         """The Urgent chip's rectangle, in the head's coordinates."""
-        return today_bins.chip_rect(self.rect().adjusted(0, 0, -4, 0))
+        return today_bins.chip_rect(self.ground_rect().adjusted(0, 0, -4, 0))
 
     def ground_rect(self) -> QRect:
-        """Its faint ground (release 5.225): the head's width, ``tokens.HEAD_AIR`` in from its top and bottom."""
+        """Its part of its zone (release 5.340, decision 1662): from ``ZONE_TOP`` down, or, for an empty band's slim target,
+        all of it but the air round it."""
         air = tokens.HEAD_AIR
-        return self.rect().adjusted(0, air, 0, -air)
+        return self.rect().adjusted(0, ZONE_TOP, 0, 0) if self.count else self.rect().adjusted(0, air, 0, -air)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        if not self.lit:  # lit in a drag, the drop's ground (the style sheet's) is its own
-            p.setBrush(QColor(tokens.colour(today_bins.ground_of(self.band))))
-            p.drawRoundedRect(self.ground_rect(), tokens.RADIUS_S, tokens.RADIUS_S)
+        ground = self.ground_rect()  # painted by the list, with its rows' (release 5.340, decision 1662)
+        top, height = ground.top(), ground.height()
         p.setBrush(self.colour)  # the dot keeps its full colour: it names the band (decision 1003)
-        p.drawEllipse(10, (self.height() - DOT) // 2, DOT, DOT)
+        p.drawEllipse(10, top + (height - DOT) // 2, DOT, DOT)
         right = self.urgent_rect().left() - 6 if self.show_urgent else self.width() - 6
         name_font = tokens.ui_font(tokens.LABEL, semibold=True)
         x = 10 + DOT + 8
         p.setFont(name_font)
-        # the second grey on the ground, which keeps 4.5:1 there as the third doesn't (release 5.225, decision 1003)
-        p.setPen(QColor(tokens.colour("accent" if self.lit else "text2")))
+        # its band's own ink, 4.5:1 or more on its ground (release 5.340, decision 1662; the second grey since 5.225)
+        p.setPen(QColor(tokens.colour("accent" if self.lit else today_bins.ink_of(self.band))))
         fm = QFontMetrics(name_font)
         name = fm.elidedText(self.name, Qt.TextElideMode.ElideRight, max(0, right - x))
-        p.drawText(QRect(x, 0, max(0, right - x), self.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
+        p.drawText(QRect(x, top, max(0, right - x), height), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
         x += fm.horizontalAdvance(name) + 6
         tail = self.words if self.lit and self.words else str(self.count)
         if x < right:  # the count, or the drop's words, goes first when the panel is narrow
+            if not self.lit:
+                p.setPen(QColor(tokens.colour("text2")))
             p.setFont(tokens.ui_font(tokens.LABEL, semibold=bool(self.lit and self.words)))
-            p.drawText(QRect(x, 0, right - x, self.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            p.drawText(QRect(x, top, right - x, height), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                        QFontMetrics(p.font()).elidedText(tail, Qt.TextElideMode.ElideRight, right - x))
         if self.show_urgent:
             today_bins.paint_chip(p, self.urgent_rect(), self.urgent_lit, self.devicePixelRatioF())
@@ -448,9 +511,7 @@ class _Row(_EdgeFrame):
             self.tick.setFixedSize(0, 0)
             self.tick.hide()
         else:
-            self.tick = _Circle()
-            self.tick.setToolTip("Done: take it off Today")
-            self.tick.clicked.connect(lambda: panel.done(self.item_id))
+            self.tick = self.lead()
             lay.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignVCenter)
         self.title_label = _Elided(title)
         #: What the second line said until release 5.165 (its project, "reminder", "since…"): the row's tooltip now.
@@ -460,6 +521,8 @@ class _Row(_EdgeFrame):
         self.tile: tile_ui.TileWidget | None = None
         if task_id and tile is not None:
             self.tile = tile_ui.TileWidget(tile)
+            self.tile.quiet = "text2"  # its days read on its zone's ground (release 5.340)
+            self.setProperty("tint", task_tile.tint_of(tile))  # a project's teal, a collection's grey (decision 1660)
             cards = panel.cards_on()  # Settings' switch (release 5.218, decision 945): off, its tooltips as before 5.200
             if cards:
                 self.tile.set_previewed()  # its preview takes the place of its tooltip (release 5.200, decision 887)
@@ -484,17 +547,21 @@ class _Row(_EdgeFrame):
         self.buttons = QWidget(self, objectName="tpHoverBar")
         self.buttons.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         bl = QHBoxLayout(self.buttons)
-        bl.setContentsMargins(4, 0, 2, 0)
-        bl.setSpacing(0)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(2)
         for label, how, tip in self.bar_links():
-            b = QPushButton(label, objectName="tpLink")
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            b.setToolTip(tip)
-            b.clicked.connect(how)
-            bl.addWidget(b)
+            bl.addWidget(icon_button(label, how, tip))
+        self.buttons.setFixedHeight(ICON_H)  # before its buttons have their sheet's height
         self.buttons.hide()
         self.setMouseTracking(True)
         self._press: QPoint | None = None  # where the left button went down, for a drag (release 5.148)
+
+    def lead(self) -> QWidget:
+        """What stands before a row with no tile: a note's circle, which ticks it Done."""
+        tick = _Circle()
+        tick.setToolTip("Done: take it off Today")
+        tick.clicked.connect(lambda: self.panel.done(self.item_id))
+        return tick
 
     def bar_links(self) -> list[tuple[str, Callable[[], None], str]]:
         """What's drawn over the row's right-hand end (release 5.199, the design workspace's
@@ -507,18 +574,21 @@ class _Row(_EdgeFrame):
                 (WORK_ON_IT, self.work_clicked, WORK_ON_TIP)]
 
     def show_buttons(self, on: bool) -> None:
-        """The bar's links over the row's right-hand end, outside the layout (decision 772); never for a row with none."""
+        """The bar's icon buttons at the row's right-hand end, outside the layout (decision 772), in place of its days, its
+        title stopping short of them (release 5.340, decision 1664); never for a row with none."""
         on = on and bool(self.buttons.findChildren(QPushButton))
         if on:
             self.buttons.adjustSize()
             size = self.buttons.sizeHint()
-            self.buttons.setGeometry(self.width() - size.width() - 4, (self.height() - size.height()) // 2, size.width(), size.height())
+            self.buttons.setGeometry(self.width() - size.width() - 4, (self.height() - ICON_H) // 2, size.width(), ICON_H)
             self.buttons.raise_()
         self.buttons.setVisible(on)
+        if self.tile is not None:  # the tile ends 8 px in from the row, the buttons 4
+            self.tile.set_reserve(self.buttons.width() if on else 0)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(event)
-        if self.buttons.isVisible():
+        if not self.buttons.isHidden():  # placed for the new width, also before the panel shows
             self.show_buttons(True)
 
     def later_clicked(self) -> None:
@@ -573,25 +643,40 @@ class _Row(_EdgeFrame):
         self.panel.row_menu(self, event.globalPos())
 
 
-class _DueRow(_EdgeFrame):
-    """A row of Due in the next 7 days (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``,
-    decision 888, amending 440 to 443 for these rows): its clicks are a Today row's, for its task (a key date's row, its
-    task's). Since release 5.235 (``docs/mods/fixes-2026-12-03-plan.md``, decision 1040) a click does nothing, as on a
-    task's Today row; its right-click menu's **Details** opens the panel's detail, with Add to Today in place of Done and
-    Remove. A double-click opens it as Settings' Open a task in says (its work window, to start); a right-click is the tile's
-    menu, with Add to Today, Later… and Details on top. Its Add and Later links stay, and it stays a drop target (decision
-    407). Since release 5.327 (decision 1612) a click selects it, for the keys."""
+class _DueRow(_Row):
+    """A row of Overdue or Next 7 days (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``,
+    decision 888). Since release 5.340 (decision 1665) it's drawn as a Today row is: its task's tile, the same size, with Add
+    to Today and Later as icon buttons at its end under the pointer or while it's selected; a key date's has a calendar, its
+    words and no buttons. Its clicks are a Today row's, for its task (a key date's, its task's): a click selects it (release
+    5.327, decision 1612), a double-click opens it as Settings' Open a task in says, a right-click is the tile's menu, with
+    Add to Today, Later… and Details on top. It's a drop target (decision 407), and isn't dragged."""
 
     part = panel_select.DUE
 
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
+    def lead(self) -> QWidget:
+        mark = QLabel()
+        mark.setPixmap(icon("calendar", tokens.colour("text2"), size=16).pixmap(icon_size(16)))
+        mark.setToolTip("A key date")
+        return mark
+
+    def bar_links(self) -> list[tuple[str, Callable[[], None], str]]:
+        if self.tile is None:
+            return []
+        return [("Add to Today", lambda: self.panel.browse.add_to_today(self.task_id), "Put it on Today (D)"),
+                ("Later", self.later_clicked, "Off this list until a later day, when its reminder puts it on Today")]
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt's name: it isn't on Today, so there's nothing to move
+        self._press = None
+        super().mouseMoveEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name: a tile's own is the tile's ``opened``
         event.accept()
-        if self.task_id and self.panel is not None:
+        if self.task_id and self.tile is None:
             self.panel.open_in_browse(self.task_id)
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt's name
         event.accept()
-        if self.task_id and self.panel is not None:
+        if self.task_id:
             self.panel.due_menu(self, event.globalPos())
 
 
@@ -853,8 +938,7 @@ class TodayPanel(QWidget):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.list_widget = QWidget(objectName="tpList")
-        self.list_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.list_widget = _ZoneList(self)
         self.list_widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # the panel's width decides, not its rows
         self.list_lay = QVBoxLayout(self.list_widget)
         self.list_lay.setContentsMargins(6, 0, 6, 6)
@@ -1090,8 +1174,8 @@ class TodayPanel(QWidget):
         self.place_window()
 
     def _build_rows(self, m: Model, today: date) -> None:
-        """The list's rows made again from the model: the old ones taken away, then the meeting line, Now, the bands, Due
-        in the next 7 days and Done today (``refresh``'s, release 5.306)."""
+        """The list's rows made again from the model: the old ones taken away, then the meeting line, Now, the bands,
+        Overdue and Next 7 days, and Done today (``refresh``'s, release 5.306)."""
         while self.list_lay.count():
             w = self.list_lay.takeAt(0).widget()
             if w is not None:
@@ -1178,10 +1262,13 @@ class TodayPanel(QWidget):
         self.list_lay.addWidget(widget)
         widget.show()
 
-    def _fold(self, key: str, label: str) -> bool:
-        """A folded heading, which remembers whether it's open. Returns whether it's open."""
-        is_open = db.get_state(self.ctx.conn, key) == "1"
+    def _fold(self, key: str, label: str, late: bool = False) -> bool:
+        """A folded heading, which remembers whether it's open; ``late`` is Overdue's, in the late red. Returns whether it's
+        open."""
+        kept = db.get_state(self.ctx.conn, key)
+        is_open = (db.get_state(self.ctx.conn, DUE_OPEN_KEY) if kept is None and late else kept) == "1"
         fold = QToolButton(objectName="tpFold")
+        fold.setProperty("late", late)
         fold.setText(label)
         fold.setIcon(icon("chevron-down" if is_open else "chevron-right"))
         fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -1192,14 +1279,12 @@ class TodayPanel(QWidget):
         self._add(fold)
         return is_open
 
-    def _add_line(self, text: str, when: DueCell | None, links: list[tuple[str, str, Callable[[], object]]], edge: str = "",
-                  task_id: str | None = None, kind: type[_EdgeFrame] | None = None) -> _EdgeFrame:
-        """A row under a folded heading: its words, its date, each link's name, tooltip and what it does, its task's
-        priority as its edge, and its task, where a drop on it goes. ``kind`` is the row's class (``_DueRow`` for Due in
-        the next 7 days, release 5.200). Returns the row."""
-        line = (kind or _EdgeFrame)(objectName="tpRow")
+    def _add_line(self, text: str, when: DueCell | None, links: list[tuple[str, str, Callable[[], object]]],
+                  task_id: str | None = None) -> _EdgeFrame:
+        """A line of words: its words, its date, each link's name, tooltip and what it does, and its task, where a drop on
+        it goes. Returns the row."""
+        line = _EdgeFrame(objectName="tpRow")
         line.panel = self
-        line.edge = edge
         line.task_id, line.title = task_id, text
         lay = QHBoxLayout(line)
         lay.setContentsMargins(4, 2, 4, 2)
@@ -1286,28 +1371,27 @@ class TodayPanel(QWidget):
                 fill_due(label, today_meetings.time_cell(day.lead, self._today()))
 
     def _add_due_section(self, m: Model, today: date) -> None:
-        """Due in the next 7 days, folded. Since release 5.200 (decisions 887 and 888) each row previews its task on hover,
-        a key date's its task's, and its click, double-click and right-click are a Today row's (``_DueRow``): since release
-        5.235 (decision 1040) a click does nothing, and the right-click menu's Details opens the detail."""
+        """Overdue and Next 7 days, each a fold (release 5.340, decision 1665; one, Due in the next 7 days, before), Overdue
+        only when something is and open or shut as the other until it's clicked. Each row is a ``_DueRow``."""
         mine = db.get_state(self.ctx.conn, TODAY_MINE_KEY) == "1"
-        entries = today_due_entries(m, today, self.ctx.settings.me, mine)
-        if not self._fold(DUE_OPEN_KEY, f"Due in the next 7 days · {len(entries)}"):
-            return
-        for t in entries:
-            is_key_date = isinstance(t, key_dates.Due)
-            task = t.task if is_key_date else t
-            text = (key_dates.label(t.key_date, today) + " · " + task.title) if is_key_date else task.title
-            cell = task_tile.days(task, today) if not is_key_date else None  # the tile's number (release 5.138, decision 568)
-            links = [] if is_key_date else [("Add", "Put it on Today", lambda i=task.id: self.browse.add_to_today(i)),
-                                            ("Later", "Off this list until a later day, when its reminder puts it on Today",
-                                             lambda i=task.id: self.later(i, None))]
-            line = self._add_line(text, cell, links, edge_of(task), task.id, kind=_DueRow)
-            if not self.cards_on():  # Settings' switch off (release 5.218, decision 945): its title's tooltip, no card
+        marks = task_tile.marks(m, today)
+        for name, entries in due_groups(today_due_entries(m, today, self.ctx.settings.me, mine), today):
+            late = name == OVERDUE
+            if not self._fold(OVERDUE_OPEN_KEY if late else DUE_OPEN_KEY, f"{name} · {len(entries)}", late=late):
                 continue
-            line.preview_task = task.id
-            line.preview_note = key_dates.label(t.key_date, today) if is_key_date else ""  # its own words, whole
-            for label in line.findChildren(_Elided):  # its preview has the whole title (decision 887)
-                label.setToolTip("")
+            for t in entries:
+                is_key_date = isinstance(t, key_dates.Due)
+                task = t.task if is_key_date else t
+                words = key_dates.label(t.key_date, today) if is_key_date else ""  # a key date's own, whole
+                row = _DueRow(self, None, task.id, f"{words} · {task.title}" if is_key_date else task.title,
+                              words or project_text(m, task.id), None, task.state, "",
+                              None if is_key_date else task_tile.tile(m, task.id, today, marks, hide=("today",), flat=True), note=words)
+                if is_key_date and self.cards_on():  # its task's card, its own words under it (decision 887)
+                    row.preview_task, row.preview_note = task.id, words
+                    row.title_label.setToolTip("")
+                    row.setToolTip("")
+                self.extras.append(row)
+                self._add(row)
 
     def _add_done_section(self, m: Model, today: date) -> None:
         """Done today, each row with Back on Today (release 5.115, decision 420). Since release 5.235 (decision 1039) what
@@ -1758,13 +1842,16 @@ class TodayPanel(QWidget):
         def box(w: QWidget) -> QRect:
             return QRect(w.mapTo(self, QPoint(0, 0)) - area.topLeft(), w.size())
 
+        def head_box(w: _GroupHead) -> QRect:  # its zone's top, not the room over it (release 5.340)
+            return w.ground_rect().translated(box(w).topLeft())
+
         groups = []
         for head in self.heads:
             if not head.isVisibleTo(self):
                 continue
             urgent, rest = self.band_rows.get(head.band, ([], []))
-            hb = box(head)
-            chip = head.urgent_rect().translated(hb.topLeft())
+            hb = head_box(head)
+            chip = head.urgent_rect().translated(box(head).topLeft())
             groups.append(today_bins.make_group(head.band, hb, chip, [box(r) for r in urgent], [box(r) for r in rest], head.count))
         return area, groups
 
@@ -1942,7 +2029,7 @@ class TodayPanel(QWidget):
 
     def open_detail(self, item_id: int | None, task_id: str | None = None) -> None:
         """The detail: the panel widens to show the task's page. A note shows its text. Since release 5.200 (decision 888) a
-        task with no Today item (``item_id`` None, from Due in the next 7 days) opens the same way, with Add to Today in place
+        task with no Today item (``item_id`` None, from Overdue and Next 7 days) opens the same way, with Add to Today in place
         of Done and Remove; one that's on Today after all opens as its Today row does. Since release 5.235 (decision 1040) a
         task's is Enter's and its right-click menu's Details; only a note's row opens it on a click. Since release 5.230
         (the design workspace's ``docs/mods/views-standard-plan.md``, decision 1015) a task's is its task page, in the
@@ -2103,7 +2190,7 @@ class TodayPanel(QWidget):
                 and self.stack.currentIndex() == 0)
 
     def preview_rows(self) -> list[_EdgeFrame]:
-        """The rows that preview a task: Today's tasks, Now's (release 5.219: each task on Now), and Due in the next 7 days,
+        """The rows that preview a task: Today's tasks, Now's (release 5.219: each task on Now), and Overdue and Next 7 days,
         as shown."""
         rows = [*self.rows, *self.now_rows, *getattr(self, "extras", [])]
         return [w for w in rows if isinstance(w, _EdgeFrame) and w.preview_task and w.isVisibleTo(self)]
@@ -2312,7 +2399,7 @@ class TodayPanel(QWidget):
 
     # ================= drops on a task (release 5.106, decisions 407 and 408) =================
     def drop_targets(self) -> list[_EdgeFrame]:
-        """The rows a drop can go to: Today's tasks, and the tasks under Reminders and Due in the next 7 days, as shown; the
+        """The rows a drop can go to: Today's tasks, and the tasks under Reminders and Overdue and Next 7 days, as shown; the
         meeting line's task, once it's linked to one (release 5.127); and the current task's row under Now, on Today or
         off it (release 5.197, decision 873), which stays out of ``rows`` and ``extras``: it isn't a keyboard row. Since release
         5.219 each task's row under Now (decision 951). Not Done today's, a row since release 5.228: it's done."""

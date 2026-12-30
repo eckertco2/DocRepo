@@ -402,12 +402,12 @@ class ChainCard(QFrame):
         self.task_id = tile.task_id
         self.setProperty("picked", picked)
         self.setProperty("this", this)
+        self.setProperty("tint", task_tile.tint_of(tile))  # its ground (release 5.340)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 5, 8, 5 if not compact else 4)  # a row in the chain's panel (release 5.185)
         lay.setSpacing(1)
-        # A project's name Semibold, the chain being a tree of tasks (release 5.221, decision 977).
-        self.tile = TileWidget(tile, self, font=tokens.ui_font(semibold=True) if tile.project else None)
+        self.tile = TileWidget(tile, self)
         self.tile.state_clicked.connect(self.state_clicked)
         self.tile.opened.connect(self.opened)
         lay.addWidget(self.tile)

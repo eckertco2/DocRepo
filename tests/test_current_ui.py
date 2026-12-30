@@ -144,10 +144,13 @@ def test_now_in_the_side_panel_at_rest_with_its_two_buttons(browse, panel):
     panel.refresh()
     assert panel.now_row is not None and panel.now_row.task_id == RIGGING
     assert RIGGING not in [r.task_id for r in panel.rows] and HOLIDAY in [r.task_id for r in panel.rows]  # shown once
-    box = panel.now_row.parentWidget()
-    shown = [b.text() for b in box.findChildren(QPushButton) if b.isVisibleTo(panel) and b.text() in (current_ui.LOG, current_ui.WORKSPACE)]
+    shown = [b.accessibleName() for b in panel.now_row.findChildren(QPushButton, "tpLink") if b.isVisibleTo(panel)]
     assert not panel.hover.wide and shown == [current_ui.LOG, current_ui.WORKSPACE]  # at rest, always shown
-    assert box.height() > panel.rows[0].height()  # the one taller row
+    bar = panel.now_row.buttons
+    assert abs(bar.geometry().center().y() - panel.now_row.rect().center().y()) <= 1
+    assert bar.geometry().right() < panel.now_row.width() and bar.height() == today_panel.ICON_H  # placed for its real width
+    assert {(b.width(), b.height()) for b in bar.findChildren(QPushButton)} == {(today_panel.ICON_W, today_panel.ICON_H)}
+    assert panel.now_row.sizeHint().height() == panel.rows[0].sizeHint().height()  # one line, as every row (release 5.340)
     assert panel.count.property("total") == 2
     current.stop(browse.conn)
     panel.refresh()

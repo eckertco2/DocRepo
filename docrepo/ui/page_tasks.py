@@ -173,7 +173,7 @@ class _Delegate(QStyledItemDelegate):
     @staticmethod
     def _circle(p: QPainter, row: pt.Row, box: QRect, scale: float) -> None:
         if row.made and row.tile is not None:
-            icon_name, colour = tile_ui.STATE_ICONS.get(row.tile.state, tile_ui.STATE_ICONS["Not started"])
+            icon_name, colour = tile_ui.lead_icon(row.tile)
             p.drawPixmap(box.topLeft(), tinted(icon_name, tokens.colour(colour), CIRCLE, scale))
             return
         pen = QPen(_colour("text3" if not row.off else "disabled"), 1.3)  # a tile to make (decision 1090): dashed
@@ -187,7 +187,7 @@ class _Delegate(QStyledItemDelegate):
         if row.tile is not None:
             x = tile_ui.paint_kind(p, x, mid, row.tile, scale, [])
         elif row.project:  # a tile to make that Save makes a project: the layers a made one's tile has (decision 977)
-            p.drawPixmap(QPoint(x, mid - tile_ui.KIND // 2), tinted(task_tile.PROJECT_ICON, tokens.colour("text2"), tile_ui.KIND, scale))
+            p.drawPixmap(QPoint(x, mid - tile_ui.KIND // 2), tinted(task_tile.PROJECT_ICON, tokens.colour("project"), tile_ui.KIND, scale))
             x += tile_ui.KIND + tile_ui.KIND_GAP
         font = tokens.ui_font(tokens.BODY, semibold=bool(row.tile is not None and row.tile.project and row.level == 0))
         font.setStrikeOut(row.closed or row.off)

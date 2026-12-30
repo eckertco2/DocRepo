@@ -30,3 +30,6 @@ A link's app (release 5.270, the file navigation plan's decision 1322) marks a l
 type-teams (T), type-onenote (N), type-powerbi (BI), type-sharepoint (SP) and type-onedrive (OD), each a filled rounded
 square in currentColor, tinted with its own colour token (type_teams and the rest, in both themes), its letters drawn in
 white on it. Tinted, so none has a copy in dark/.
+A row's icon buttons (release 5.340) are play, a triangle, on Work on it, and clock on Later, beside add, edit and workspace;
+a project's kind-project stands in its circle's place since then, not in the kind slot. In currentColor, tinted, so neither
+has a copy in dark/.

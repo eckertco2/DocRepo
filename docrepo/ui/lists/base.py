@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.detail import esc
+from docrepo.task_tile import PROJECT_ICON
 from docrepo.ui import empty_state
 from docrepo.ui.empty_state import list_empty
 from docrepo.ui.icons import icon
@@ -93,7 +94,7 @@ class ListBasics:
             line = item.data(0, LINE_ROLE)
             task_id = self.tree.row_task(item)
             t = m.tasks.get(task_id) if task_id and line is not None else None
-            if t is not None and not t.discarded and line.icon_tip == t.state and line.icon == state_icon(t.state)[0]:
+            if t is not None and not t.discarded and line.icon_tip == t.state and line.icon in (state_icon(t.state)[0], PROJECT_ICON):
                 self.tree.mark_state(item, 0, t.id, t.state)
 
     def _row_to_select(self):

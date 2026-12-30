@@ -56,7 +56,9 @@ def test_the_tree_rows_carry_the_mark(browse):
     assert line(browse, INSTALLATION).kind == "kind-parent" and line(browse, INSTALLATION).kind_tip.startswith("Parent task: ")
     assert line(browse, REPORT).kind == "kind-routine" and line(browse, REPORT).kind_tip == "Routine task: Monthly"
     assert line(browse, RIGGING).kind == ""
-    assert line(browse, REACTOR).kind == "kind-project" and line(browse, REACTOR).kind_tip.startswith("Project: ")
+    project = line(browse, REACTOR)  # its layers in the circle's place, its row tinted (release 5.340, decision 1660)
+    assert project.kind == "" and project.icon == "kind-project" and project.tint == "project"
+    assert project.kind_tip.startswith("Project: ") and project.icon_tip == "In progress"
 
 
 def test_the_painted_tile_draws_it_and_says_it(browse):
@@ -75,10 +77,11 @@ def test_the_painted_tile_draws_it_and_says_it(browse):
 
 def test_a_priorities_card_has_the_mark(browse):
     browse.set_view("priorities")
-    kind = browse.priorities.cards[REACTOR].findChild(QLabel, "prKind")
-    assert kind is not None and kind.toolTip().startswith("Project: ")  # a project's layers (release 5.221)
-    holiday = browse.priorities.cards[HOLIDAY].findChild(QLabel, "prKind")
-    assert holiday is not None and holiday.toolTip() == "Project: no subtasks yet"
+    for task_id in (REACTOR, HOLIDAY):  # a project's card is tinted, its layers in the circle's place (release 5.340)
+        card = browse.priorities.cards[task_id]
+        assert card.property("tint") == "project" and card.findChild(QLabel, "prKind") is None
+    parent = browse.priorities.cards[INSTALLATION]
+    assert parent.property("tint") == "" and parent.findChild(QLabel, "prKind").toolTip().startswith("Parent task: ")
 
 
 def test_a_page_draws_the_marks_pictures():

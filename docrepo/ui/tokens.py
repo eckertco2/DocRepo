@@ -596,6 +596,8 @@ QTreeView#rowTree { show-decoration-selected: 0; selection-background-color: tra
 QTreeView#rowTree::branch:selected, QTreeView#rowTree::branch:hover { background: transparent; }
 /* a row's actions sit inside its ground, at its end */
 QWidget#rowActions { background: $hover; border-top-right-radius: ${radius_s}px; border-bottom-right-radius: ${radius_s}px; }
+QWidget#rowActions[tint="project"] { background: $project_hover; }
+QWidget#rowActions[tint="collection"] { background: $collection_hover; }
 QWidget#rowActions[sel="true"] { background: $selected; }
 /* column heads, on the three real tables only */
 QTreeView#rowTree QHeaderView::section { background: $content; color: $text3; border: none; border-bottom: 1px solid $stroke;
@@ -642,6 +644,12 @@ QLabel#wsCaption { padding-top: 6px; }
 QLabel#wsNote { color: $text2; }
 QFrame#wsChainCard { background: transparent; border: none; border-radius: ${radius_s}px; }
 QFrame#wsChainCard:hover { background: $hover; }
+/* a project's teal and a collection's grey (release 5.340, decision 1660), under the selection's */
+QFrame#wsChainCard[tint="project"] { background: $project_bg; }
+QFrame#wsChainCard[tint="project"]:hover { background: $project_hover; }
+QFrame#wsChainCard[tint="collection"] { background: $collection_bg; }
+QFrame#wsChainCard[tint="collection"]:hover { background: $collection_hover; }
+QFrame#wsChainCard[picked="true"]:hover { background: $selected; }
 QFrame#wsChainCard[picked="true"] { background: $selected; }
 QLabel#wsBanner { background: $sunken; border-radius: ${radius}px; padding: 7px 10px; margin-bottom: 6px; }
 QLabel#wsOn { color: $text2; background: $sunken; border-radius: ${radius_s}px; padding: 2px 9px; }
@@ -975,10 +983,14 @@ QWidget#prColBody, QWidget#prRail { background: transparent; }
 QLabel#prColName { color: $text; font-size: ${section}pt; font-weight: 600; }
 QFrame#prCard { background: $content; border: 1px solid $stroke; border-radius: ${radius}px; }
 QFrame#prCard:hover { border-color: $stroke_strong; }
+QFrame#prCard[tint="project"] { background: $project_bg; }
+QFrame#prCard[tint="collection"] { background: $collection_bg; }
 QFrame#prCard[sel="true"] { background: $selected; border-color: $info_line; }
 QLabel#prFacts { color: $text3; font-size: ${caption}pt; }
 QFrame#prRow { border-radius: ${radius_s}px; }
-QFrame#prRow[sel="true"] { background: $selected; border-color: $info_line; }
+QFrame#prRow[tint="project"] { background: $project_bg; }
+QFrame#prRow[tint="project"]:hover { background: $project_hover; }
+QFrame#prRow[sel="true"], QFrame#prRow[sel="true"]:hover { background: $selected; border-color: $info_line; }
 QPushButton#prOpener { border-radius: ${radius_s}px; }
 QFrame#prDrop { background: $accent; border: none; border-radius: ${radius_hair}px; }
 QFrame#prStrip { background: $sunken; border: none; border-radius: ${radius_l}px; }

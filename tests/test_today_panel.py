@@ -11,7 +11,7 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QEnterEvent, QKeyEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSystemTrayIcon  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton, QSystemTrayIcon  # noqa: E402
 
 from docrepo import capacity, current, db, edits, hotkey, panel_rules, prompts, wheels_config as wc  # noqa: E402
 from docrepo.app import CaptureApp  # noqa: E402
@@ -571,7 +571,7 @@ def test_a_click_only_takes_the_keyboard_on_the_box():
 def test_folds_remember(app, panel):
     assert db.get_state(app.ctx.conn, "today_panel_due_open") in (None, "0")
     panel._fold_clicked = None
-    fold = next(w for w in panel.extras if w.objectName() == "tpFold" and "Due in the next 7 days" in w.text())
+    fold = next(w for w in panel.extras if w.objectName() == "tpFold" and "Next 7 days" in w.text())
     fold.click()
     assert db.get_state(app.ctx.conn, "today_panel_due_open") == "1"
 
@@ -606,7 +606,7 @@ def test_later_from_a_panel_row(app, panel, monkeypatch):
     release 5.199 (decision 880) Later and Work on it are its links, in place of Later, Done and Remove."""
     put_on_today(app)
     row = next(r for r in panel.rows if r.task_id == "T000008")
-    assert [b.text() for b in row.buttons.findChildren(QPushButton)] == ["Later", "Work on it"]
+    assert [b.accessibleName() for b in row.buttons.findChildren(QPushButton)] == ["Later", "Work on it"]
     monkeypatch.setattr(today_list, "show_menu", lambda menu, at: menu.actions()[0].trigger())  # Tomorrow
     row.later_clicked()
     m = Model(app.ctx.conn)
@@ -675,15 +675,15 @@ def test_a_row_keeps_one_height_at_rest_widened_and_under_the_pointer(app, panel
 
 def test_a_band_head_is_a_dot_a_name_and_a_count_at_rest(app, panel):
     """Release 5.189 (decision 864, in place of 772's thin rule): a band's head is a dot, its name in sentence case and its
-    count, at rest as well as widened; since release 5.225 (decision 1003) on a ground 26 px high, with 3 px of air above and
-    below it."""
+    count, at rest as well as widened; since release 5.340 (decision 1662) at the top of its zone, 26 px high under the room
+    between two zones."""
     put_on_today(app)
     panel.hover.contract()
     panel.refresh()
     band = next(h for h in panel.heads if h.count)
     tokens = today_panel.tokens
-    assert band.isVisibleTo(panel) and band.height() == tokens.SIZE["today_head"] + 2 * tokens.HEAD_AIR
-    assert band.ground_rect().height() == tokens.SIZE["today_head"] and band.ground_rect().top() == tokens.HEAD_AIR
+    assert band.isVisibleTo(panel) and band.height() == tokens.SIZE["today_head"] + today_panel.ZONE_TOP
+    assert band.ground_rect().height() == tokens.SIZE["today_head"] and band.ground_rect().top() == today_panel.ZONE_TOP
     assert band.text() == f"{band.name} {band.count}" and band.name in ("Critical", "High", "Medium", "Not ranked", "Parking lot")
 
 
@@ -717,13 +717,27 @@ def test_a_note_s_row_shows_nothing_under_the_pointer(app, panel):
     assert not row.buttons.isVisibleTo(row) and row.tick.isVisibleTo(row)  # its circle still ticks it
 
 
-def test_due_in_the_next_7_days_has_the_short_date(app, panel):
-    """Decision 443."""
+def test_overdue_and_next_7_days_are_two_groups_of_tiles(app, panel):
+    """Release 5.340 (decision 1665, amending 443): each task its tile, with its days, no priority down its edge; Overdue
+    opens as Next 7 days does until it's clicked, then keeps its own."""
+    tasks_ = app.ctx.conn
+    tasks_.execute("UPDATE tasks SET due = '2026-10-01', reminder = NULL WHERE id = 'T000012'")
+    tasks_.commit()
+    put_on_today(app)
     app.ctx.keep_state(today_panel.DUE_OPEN_KEY, "1")
     panel.refresh()
     _wide(panel)
-    dates = [w for line in panel.extras for w in line.findChildren(QLabel, "tpDue")]
-    assert dates and all("·" not in w.text() and w.toolTip() for w in dates)  # short: the tile's days, with their unit since 5.183
+    folds = [w for w in panel.extras if w.objectName() == "tpFold"]
+    assert folds[0].text() == "Overdue · 1" and folds[0].property("late") and folds[1].text().startswith("Next 7 days · ")
+    rows = [w for w in panel.extras if isinstance(w, today_panel._DueRow)]
+    assert rows[0].task_id == "T000012" and rows[0].tile.tile.days and not rows[0].edge
+    assert [b.accessibleName() for b in rows[0].buttons.findChildren(QPushButton)] == ["Add to Today", "Later"]
+    assert rows[0].sizeHint().height() == panel.rows[0].sizeHint().height()  # the same size as Today's
+    folds[0].click()
+    assert app.ctx.conn.execute("SELECT value FROM app_state WHERE key = ?", (today_panel.OVERDUE_OPEN_KEY,)).fetchone()[0] == "0"
+    folds = [w for w in panel.extras if w.objectName() == "tpFold"]
+    assert panel.extras.index(folds[1]) == panel.extras.index(folds[0]) + 1  # Overdue shut, Next 7 days still open
+    assert db.get_state(app.ctx.conn, today_panel.DUE_OPEN_KEY) == "1"
 
 
 # ---- the width at rest (release 5.106, decision 406) ----
@@ -1134,7 +1148,8 @@ def test_a_tasks_row_has_later_and_work_on_it_and_it_works_it(app, panel, monkey
     put_on_today(app, "T000012")
     _wide(panel)
     row = next(r for r in panel.rows if r.task_id == "T000008")
-    links = {b.text(): b for b in row.buttons.findChildren(QPushButton)}
+    links = {b.accessibleName(): b for b in row.buttons.findChildren(QPushButton)}
+    assert all(not b.text() and not b.icon().isNull() for b in links.values())  # icons (release 5.340, decision 1664)
     assert list(links) == ["Later", "Work on it"] and "Done" not in links and "Remove" not in links
     assert "work window" in links["Work on it"].toolTip() and "(W)" in links["Work on it"].toolTip()
     opened = _opened(monkeypatch)
@@ -1168,17 +1183,18 @@ def test_work_on_it_puts_it_first_and_keeps_the_one_before_second(app, panel, mo
 
 
 @pytest.mark.parametrize("on_today", [True, False])
-def test_the_now_row_has_no_links(app, panel, on_today):
-    """Decision 882: Now is being worked, with Log progress and Work window of its own (Workspace until release 5.227);
-    on Today or off it."""
+def test_the_now_row_has_its_own_two_always(app, panel, on_today):
+    """Decision 882: Now is being worked, with Log progress and Work window of its own; since release 5.340 (decision 1664)
+    icon buttons at its end, always shown; on Today or off it."""
     _now_on(app, panel, on_today=on_today)
     now = panel.now_row
-    assert now.buttons.findChildren(QPushButton) == []
+    def shown() -> list[str]:
+        return [b.accessibleName() for b in now.buttons.findChildren(QPushButton) if b.isVisibleTo(panel)]
+
+    assert shown() == ["Log progress", "Work window"] and now.tile.reserve == now.buttons.width()  # the title stops short
     QApplication.sendEvent(now, QEnterEvent(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2)))
-    QApplication.processEvents()
-    assert not now.buttons.isVisibleTo(now)
-    words = [b.text() for b in now.parent().findChildren(QPushButton) if b.isVisibleTo(panel)]
-    assert words == ["Log progress", "Work window"]
+    QApplication.sendEvent(now, QEvent(QEvent.Type.Leave))
+    assert shown() == ["Log progress", "Work window"]
 
 
 def test_the_now_rows_menu_keeps_done_and_remove(app, panel, monkeypatch):

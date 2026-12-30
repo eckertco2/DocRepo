@@ -88,7 +88,8 @@ def avatar(key: str, scale: float) -> QImage:
 def mark(state: str, scale: float) -> QImage:
     image, p = _canvas(MARK, MARK, scale)
     colour = MARK_COLOURS.get(state, "text2")
-    p.drawPixmap(QPointF(0, 0), tinted("folder" if state == "co" else f"state-{state}", tokens.active().get(colour, colour), MARK, scale))
+    name = {"co": "folder", "pr": "kind-project", "prc": "kind-project"}.get(state, f"state-{state}")  # a project's (release 5.340)
+    p.drawPixmap(QPointF(0, 0), tinted(name, tokens.active().get(colour, colour), MARK, scale))
     p.end()
     return image
 
@@ -140,7 +141,7 @@ def ringed_file_mark(kind: str, scale: float) -> QImage:
 TILE_MARKS = {"sun": ("sun", "text2", 14), "agenda": ("agenda", "text2", 14), "waiting": ("waiting", "text2", 14),
               "waiting-late": ("waiting", "caution", 14), "urgent": ("urgent", "critical", 13), "parents": ("parents", "text2", 13),
               "blank": ("", "", 14), "kind-parent": ("kind-parent", "text2", 12), "kind-routine": ("kind-routine", "text2", 12),  # 5.168
-              "kind-project": ("kind-project", "text2", 12)}  # a project's mark (release 5.221, decision 977)
+              "kind-project": ("kind-project", "project", 12)}  # a project's mark (release 5.221, decision 977), teal since 5.340
 
 
 def tile_mark(key: str, scale: float) -> QImage:

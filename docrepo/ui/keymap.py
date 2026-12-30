@@ -186,9 +186,9 @@ WHEEL_KEYS = (
 
 #: The Today side panel (release 5.43), once a click on a task's row (release 5.327) or its hotkey has given it the keyboard.
 PANEL_KEYS = (
-    ("Click", "Selects a task's row, under Now, on Today, in Due in the next 7 days or in Done today, so the keys below act on it; "
+    ("Click", "Selects a task's row, under Now, on Today, in Overdue or Next 7 days, or in Done today, so the keys below act on it; "
               "nothing opens. Its circle and its links do what they did, and leave the keyboard where it was (release 5.327)"),
-    ("Up, Down", "Selects the row above or below, through Now, Today, Due in the next 7 days and Done today"),
+    ("Up, Down", "Selects the row above or below, through Now, Today, Overdue, Next 7 days and Done today"),
     ("Alt+Up, Alt+Down", "Moves the item itself up or down Today's list (release 5.148), or up or down Now"),
     ("Enter", "Shows the item's detail"),
     ("Space", "Done, for an item on Today: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today"),

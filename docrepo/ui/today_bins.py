@@ -31,8 +31,10 @@ Target = tuple[str, bool]
 
 #: Each band's two colour tokens: its head's dot, then since release 5.225 (decisions 962 and 1003) its head's ground, a token
 #: of the heads' own (decision 690's bins' tints until then), never a row's, so Medium's head isn't the selected row's colour.
-COLOURS = {"critical": ("pri_critical", "head_critical"), "high": ("pri_high", "head_high"), "medium": ("pri_medium", "head_medium"),
-           "": ("control", "head"), "parking": ("pri_parking", "head")}
+#: Since release 5.340 (decision 1662) the ground is the whole zone's, under its rows too, and a third token is its head's ink.
+COLOURS = {"critical": ("pri_critical", "head_critical", "ink_critical"), "high": ("pri_high", "head_high", "ink_high"),
+           "medium": ("pri_medium", "head_medium", "ink_medium"), "": ("control", "zone_none", "text2"),
+           "parking": ("pri_parking", "zone_parking", "ink_parking")}
 #: How far a group's outline stands outside its head and rows, and the outline's and the insert line's widths, in pixels.
 OUTSET, OUTLINE, INSERT = 2, 1.5, 3
 #: The Urgent chip on a band's head, while a drag is on: its height, and the room round its words.
@@ -266,6 +268,11 @@ def colour_of(key: str) -> QColor:
 
 
 def ground_of(key: str) -> str:
-    """The token of a band's head's ground (release 5.225, decision 1003): its own hue, faint; ``head`` for Not ranked and
-    Parking lot."""
+    """The token of a band's zone's ground (release 5.225, decision 1003; its rows' too since release 5.340, decision 1662):
+    its own hue, faint; two greys for Not ranked and Parking lot."""
     return COLOURS.get(key, COLOURS[""])[1]
+
+
+def ink_of(key: str) -> str:
+    """The token of a band's head's words (release 5.340, decision 1662)."""
+    return COLOURS.get(key, COLOURS[""])[2]

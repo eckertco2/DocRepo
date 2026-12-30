@@ -130,7 +130,7 @@ def test_a_drop_on_a_heading_or_a_note_is_refused(app, tmp_path):
 def test_a_link_dropped_on_a_due_row(app):
     browse = _today(app)
     due = next(browse.tree.topLevelItem(i) for i in range(browse.tree.topLevelItemCount())
-               if "Due in the next 7 days" in (browse.tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole + 1) or ""))
+               if "Next 7 days" in (browse.tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole + 1) or ""))
     row = due.child(0)
     key = row.data(0, KEY_ROLE)
     assert isinstance(key, tuple) and key[0] == "task"
@@ -212,7 +212,7 @@ def _menu(browse, item) -> list[str]:
 
 
 def test_a_tasks_strip_has_work_on_it_and_its_menu_done_and_remove(app, monkeypatch):
-    """Decision 883: the strip is Edit, Note, Later… and Work on it, its icon the workspace's; Done and Remove are on the
+    """Decision 883: the strip is Edit, Note, Later… and Work on it, its icon a play mark since release 5.340; Done and Remove are on the
     right-click menu, with the tile's own Work on it there once."""
     from docrepo import current
     from docrepo.ui import tree_view
@@ -221,7 +221,7 @@ def test_a_tasks_strip_has_work_on_it_and_its_menu_done_and_remove(app, monkeypa
     browse = _today(app, "T000008", "T000012")
     item = _row(browse.tree, ("task", "T000008"))
     assert _strip(browse, item) == ["Edit", "Note", "Later…", "Work on it"]
-    assert tree_view.ACTION_ICONS["Work on it"] == "workspace"
+    assert tree_view.ACTION_ICONS["Work on it"] == "play"
     words = _menu(browse, item)
     assert {"Done", "Remove"} <= set(words) and words.count("Work on it") == 1
     assert words.index("Later…") < words.index("Done") == words.index("Remove") - 1 < words.index("Note…")  # Today's own, on top

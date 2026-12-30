@@ -862,7 +862,7 @@ class NotesEdit(RichEdit):
         mid = r.center().y() + 1
         x = round(tile_edit.circle_rect(self, b).left()) if tile_edit.is_tile(b) else r.left() - TILE_INDENT + 3
         out = [(QRect(x - 2, mid - tile_ui.STATE // 2 - 2, tile_ui.STATE + 4, tile_ui.STATE + 4), "circle", t.task_id,
-                f"{t.state}. Click to change the state.")]
+                task_tile.state_words(t))]
         mark = task_tile.kind_mark(t) if tile_edit.is_tile(b) else None
         if mark is not None:  # a made tile's kind (release 5.245), between its circle and its name, as a tile has it
             out.append((QRect(x + tile_ui.STATE + 4, mid - tile_ui.KIND // 2, tile_ui.KIND, tile_ui.KIND), "kind", t.task_id, mark[1]))
@@ -894,7 +894,7 @@ class NotesEdit(RichEdit):
         t = self.tile(parts[0][2])
         scale = self.devicePixelRatioF()
         circle = parts[0][0]
-        name, colour = tile_ui.STATE_ICONS.get(t.state, tile_ui.STATE_ICONS["Not started"])
+        name, colour = tile_ui.lead_icon(t)
         p.drawPixmap(QPoint(circle.left() + 2, circle.top() + 2), tinted(name, tokens.colour(colour), tile_ui.STATE, scale))
         mark = task_tile.kind_mark(t)
         for box, what, _task, _tip in parts[1:]:

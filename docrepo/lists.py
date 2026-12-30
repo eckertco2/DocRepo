@@ -54,7 +54,7 @@ LISTS = (
 
 
 def key_dates_due(model: Model, today: date, me: str | None = None, mine_only: bool = False) -> list[key_dates.Due]:
-    """The key dates on Overdue and next 7 days and Today's Due in the next 7 days (release 5.31, decisions 148 and 150):
+    """The key dates on Overdue and next 7 days and Today's Overdue and Next 7 days (release 5.31, decisions 148 and 150):
     open ones on open tasks, overdue or due (or starting) in the next 7 days, soonest first, each a row of its own. With
     Mine only, those on tasks I lead or am assigned to."""
     ids = {t.id for t in model.tasks.values() if me in t.leads or me in t.assignees} if mine_only else None

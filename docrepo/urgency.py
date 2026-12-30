@@ -9,7 +9,7 @@ A task on Today is **urgent** when any of these holds (decision 819):
 
 A note is never urgent. Importance is a judgement that holds, and is the band; urgency is about time, so the dates do most
 of it. Inside each of Today's priority bands the urgent tasks come first, each half in the owner's order (decision 820).
-Only Today's bands use it: the Priorities board, the lists, Due in the next 7 days and the quick summary keep their own
+Only Today's bands use it: the Priorities board, the lists, Overdue and Next 7 days and the quick summary keep their own
 rules for the tick (decision 823).
 """
 from __future__ import annotations

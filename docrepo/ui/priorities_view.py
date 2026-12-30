@@ -258,15 +258,16 @@ class Card(_Picked, QFrame):
         self.lay.setSpacing(2)
         # A task tile's parts on a card (release 5.138, the task tile plan's decision 575): the state's circle before the
         # title, which still wraps, and the marks and days at the end of the facts line.
+        self.setProperty("tint", task_tile.tint_of(tile) if tile is not None else "")  # its ground (release 5.340)
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(6)
         self.circle = QLabel(objectName="prCircle")
-        name, colour_key = tile_ui.STATE_ICONS.get(t.state, tile_ui.STATE_ICONS["Not started"])
+        name, colour_key = tile_ui.lead_icon(tile) if tile is not None else tile_ui.lead_of(t.state)
         self.circle.setPixmap(tinted(name, tokens.colour(colour_key), tile_ui.STATE, self.devicePixelRatioF()))
         self.circle.setFixedSize(tile_ui.STATE + 4, tile_ui.STATE + 4)
         self.circle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.circle.setToolTip(f"{t.state}. Click to change the state.")
+        self.circle.setToolTip(task_tile.state_words(tile) if tile is not None else f"{t.state}. Click to change the state.")
         top.addWidget(self.circle, 0, Qt.AlignmentFlag.AlignTop)
         mark = task_tile.kind_mark(tile) if tile is not None else None
         if mark is not None:  # the kind's mark between the circle and the title (release 5.168, decision 786)
@@ -343,6 +344,7 @@ class Row(_Picked, QFrame):
         # cut to fit, the flag, the marks and the days.
         self.tile = tile_ui.TileWidget(task_tile.tile(m, t.id, today, task_tile.marks(m, today)), font=tokens.ui_font(tokens.CAPTION))
         self.tile.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setProperty("tint", task_tile.tint_of(self.tile.tile))  # its ground (release 5.340)
         lay.addWidget(self.tile, 1)
         #: Its bucket, in words, for its card's note: the column it's in is its parent's.
         self.priority_words = f"Priority: {priorities.name(t.priority)}"

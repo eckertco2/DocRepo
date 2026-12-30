@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Not on GitHub yet
+
+| Release | Date | What |
+|---|---|---|
+| 5.340 | 2026-12-29 | Projects told apart, and Today in zones (the design workspace's `docs/mods/email-notes-2026-12-29-second-plan.md`, decisions 1660 to 1665). **A project's row is teal**, its title semibold, its layers in the state circle's place (a click there is still the state menu), wherever tasks are listed; **a collection's row is grey**. **In the task tree a thin line** runs from a project, or any open parent, down to its last row. **Each priority on Today is one coloured block**, its head and its tasks together, with room between two blocks, in the side panel and the main window. **Later, Work on it, Add to Today, Log progress and Work window are icon buttons** at a row's end in the side panel, the title stopping short of them; each says what it does when the pointer rests on it. **Due in the next 7 days is two lists**, Overdue and Next 7 days, whose rows look as Today's do. No schema change, no new setting or package |
+
 ## Second train of 2026-12-29
 
 | Release | Date | What |

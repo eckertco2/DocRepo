@@ -55,6 +55,19 @@ STATE_ICONS = {"Not started": ("state-ns", "text3"), "In progress": ("state-ip",
                "Closed": ("state-cl", "success"), "Collection": ("folder", "text2")}  # a collection's folder (release 5.167)
 
 
+def lead_of(state: str, project: bool = False) -> tuple[str, str]:
+    """What stands before a task's title, as (icon, colour token): its state's circle or a collection's folder, or a project's
+    layers in its own colour, grey once it's closed (release 5.340, decision 1660). The one recipe for every tile."""
+    if project:
+        return task_tile.PROJECT_ICON, "text2" if state == "Closed" else "project"
+    return STATE_ICONS.get(state, STATE_ICONS["Not started"])
+
+
+def lead_icon(t: task_tile.Tile) -> tuple[str, str]:
+    """``lead_of`` for a tile."""
+    return lead_of(t.state, t.project)
+
+
 def marks_width(marks: tuple) -> int:
     """The room a tile's marks take: a slot for each kind the view shows."""
     return len(marks) * MARK + max(0, len(marks) - 1) * MARK_GAP if marks else 0
@@ -413,6 +426,8 @@ class TileWidget(QWidget):
         self.tile = tile
         self.edge = edge
         self.circle = circle
+        if tile.project:  # a project's title is Semibold wherever its tile is (release 5.340, decision 1660)
+            font = tokens.ui_font(font.pointSizeF() if font is not None else tokens.BODY, semibold=True)
         self._font = font or tokens.ui_font()
         self._hits: list[tuple[QRect, str]] = []
         self._circle_rect = QRect()
@@ -426,6 +441,10 @@ class TileWidget(QWidget):
         #: Its hover is a preview card's (release 5.200, the design workspace's today-work-preview-plan.md, decision 887): no
         #: tooltip of its own, so none covers the card; its circle's, its marks' and its days' stay.
         self.previewed = False
+        #: Room kept clear at its right end for the place's own buttons, in place of the days (release 5.340, decision 1664),
+        #: and the token of its quiet days: the panel's zones ask for the second grey, which reads on their grounds.
+        self.reserve = 0
+        self.quiet = "text3"
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(f"{tile.title}, {tile.state}")
@@ -464,6 +483,12 @@ class TileWidget(QWidget):
             self.compact = on
             self.update()
 
+    def set_reserve(self, width: int) -> None:
+        """Keep ``width`` pixels clear at the right end, the days going while it's kept (release 5.340); 0 for none."""
+        if width != self.reserve:
+            self.reserve = width
+            self.update()
+
     def circle_rect(self) -> QRect:
         return QRect(self._circle_rect)
 
@@ -482,7 +507,7 @@ class TileWidget(QWidget):
             x += TICK_SLOT + 2
         self._hits = []
         if self.circle:
-            name, colour = STATE_ICONS.get(t.state, STATE_ICONS["Not started"])
+            name, colour = lead_icon(t)
             self._circle_rect = QRect(x - 2, mid - STATE // 2 - 2, STATE + 4, STATE + 4)
             if self._lit:
                 p.setPen(Qt.PenStyle.NoPen)
@@ -493,14 +518,14 @@ class TileWidget(QWidget):
         x = paint_kind(p, x, mid, t, scale, self._hits)
         right = r.right() - 4
         fm = QFontMetrics(self._font)
-        if t.days is not None:
+        if t.days is not None and not self.reserve:
             p.setFont(tokens.ui_font(tokens.CAPTION, semibold=bool(t.days.kind)))  # semibold only when soon or late (decision 857)
-            p.setPen(QColor(tokens.colour(days_colour(t.days))))
+            p.setPen(QColor(tokens.colour(days_colour(t.days) if t.days.kind else self.quiet)))
             text = ("◆ " if t.days.deadline else "") + t.days.shown
             box = QRect(right - DAYS_W, r.top(), DAYS_W, r.height())
             p.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, text)
             self._hits.append((box, t.days.tip))
-        right -= DAYS_W + 4
+        right -= self.reserve or DAYS_W + 4
         if t.marks and not self.compact:
             self._hits += paint_marks(p, right, mid, t.marks, scale)
             right -= marks_width(t.marks) + 6
@@ -528,7 +553,7 @@ class TileWidget(QWidget):
                     QToolTip.showText(e.globalPos(), tip, self)
                     return True
             if self.circle and self._circle_rect.contains(e.pos()):
-                QToolTip.showText(e.globalPos(), f"{self.tile.state}. Click to change the state.", self)
+                QToolTip.showText(e.globalPos(), task_tile.state_words(self.tile), self)
                 return True
         return super().event(e)
 

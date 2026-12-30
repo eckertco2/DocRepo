@@ -161,8 +161,10 @@ def test_a_rows_last_words_stop_inside_its_ground(browse):
         rect = browse.tree.visualItemRect(item)
         if not rect.isValid() or item.isSelected() or rect.bottom() > browse.tree.viewport().height():
             continue
-        colours = {img.pixelColor(x, y).name() for x in range(w - ROW_INSET - ROW_END, w) for y in range(rect.top(), rect.bottom())}
-        assert colours <= {tokens.colour("content")}, item.data(0, KEY_ROLE)
+        tint = browse.tree.row_tint(item)  # a project's or a collection's ground (release 5.340), read clear of its round corners
+        in_ = tokens.RADIUS_S + 1 if tint else 0
+        colours = {img.pixelColor(x, y).name() for x in range(w - ROW_INSET - ROW_END, w) for y in range(rect.top() + in_, rect.bottom() - in_)}
+        assert colours <= {tokens.colour("content"), tokens.colour(f"{tint}_bg" if tint else "content")}, item.data(0, KEY_ROLE)
 
 
 def test_the_action_strip_sits_inside_the_ground(browse, ctx):
