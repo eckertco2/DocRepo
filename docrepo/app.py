@@ -18,7 +18,6 @@ import threading
 import time as time_module
 from collections.abc import Callable
 from ctypes import wintypes
-from datetime import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,7 +25,7 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObjec
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
-from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, intake, notes_page, people, prompts, reply_watch,
+from docrepo import (agent_files, backup, capacity, db, diagnose, edits, hotkey, intake, lists, notes_page, people, prompts, reply_watch,
                      search, sent_watch, system_idle, tagged, usage_count)
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp
@@ -572,15 +571,32 @@ class CaptureApp(QObject):
         used = edits.reminders_to_today(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, self.ctx.now(),
                                         self.ctx.model(), self.ctx.keep)
         if used:
-            # The browse window drawn again only when it's showing, else marked to be (release 5.304, decision 1486: a
-            # hidden one's refresh was 0.85 s); the work windows and the Today side panel are drawn again as before.
-            if self.browse.isVisible() and self.browse.view != "settings":
-                self.browse.refresh()
-            else:
-                self.browse.dirty = True
-                self.browse.redraw_work()
-                self.ctx.today_changed()
+            self._today_moved()
         return used
+
+    def _today_moved(self) -> None:
+        """Today drawn again once something went on it, or off it, by itself. The browse window only when it's showing, else marked to
+        be (release 5.304, decision 1486: a hidden one's refresh was 0.85 s); the work windows and the Today side panel are
+        drawn again as before."""
+        if self.browse.isVisible() and self.browse.view != "settings":
+            self.browse.refresh()
+        else:
+            self.browse.dirty = True
+            self.browse.redraw_work()
+            self.ctx.today_changed()
+
+    def due_to_today(self) -> list[str]:
+        """Release 5.335 (decisions 1640 to 1647 and 1652): each task whose date has come goes on Today, without a
+        notification, and one whose date has gone leaves it. Most minutes neither has: docs.db says so, and no Model is read."""
+        conn, now = self.ctx.conn, self.ctx.now()
+        if not edits.due_waiting(conn, now.date(), self.ctx.settings):
+            if db.get_state(conn, edits.DUE_FIRST) is None:  # the first day, with nothing to say (decision 1647)
+                self.ctx.keep_state(edits.DUE_FIRST, "")
+            return []
+        moved = edits.due_to_today(conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, now, self.ctx.model(), self.ctx.keep)
+        if moved:
+            self._today_moved()
+        return moved
 
     def daily_waits(self) -> bool:
         """Whether the daily work is due but should wait a little (release 5.304, decision 1486): from the minute's tick it
@@ -604,9 +620,10 @@ class CaptureApp(QObject):
             if not self.daily_waits():
                 self.daily()
                 self.daily_due_since = None
-            if self.ctx.now().time() >= _reminder_time(self.ctx.settings):
+            if self.ctx.now().time() >= lists.reminder_time(self.ctx.settings):
                 self.show_reminders()
                 self.reminders_to_today()
+                self.due_to_today()  # after the reminders, which say why first (release 5.335)
         except Exception:  # noqa: BLE001 - a background check must never stop the app
             log.exception("background check failed")
         try:
@@ -714,13 +731,6 @@ class CaptureApp(QObject):
         self.unregister_hotkeys()
         self.tray.hide()
         self.qt.quit()
-
-
-def _reminder_time(settings: Settings) -> time:
-    try:
-        return time.fromisoformat(settings.reminder_time)
-    except ValueError:
-        return time(8, 0)
 
 
 def ask_who_i_am(ctx: AppContext) -> None:

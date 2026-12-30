@@ -118,6 +118,7 @@ from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
 from docrepo.ui import link_filter
 from docrepo.ui import capture_waiting
+from docrepo.ui import reminder_note
 from docrepo.ui import file_versions
 from docrepo.ui import meeting_start
 from docrepo.ui import meeting_pick
@@ -1365,9 +1366,12 @@ class CaptureWindow(QWidget):
         self.n_recurrence.currentIndexChanged.connect(self.refresh)
         self.n_lead_hours, self.n_asg_hours = HoursField(), HoursField()
         self.n_repeat_field = field("Repeat until", self.n_repeat, "repeatUntil")
+        n_fields = {}
         for i, (w, label, key) in enumerate(((self.n_state, "State", "state"), (self.n_start, "Start", "start"),
                                              (self.n_reminder, "Reminder", "reminder"), (self.n_recurrence, "Recurrence", "recurrence"))):
-            more.addWidget(field(label, w, key), i // 2, i % 2)
+            n_fields[key] = field(label, w, key)
+            more.addWidget(n_fields[key], i // 2, i % 2)
+        self.n_reminder_late = reminder_note.watch(n_fields["reminder"], self.n_reminder, self.n_due, self.n_deadline)  # 5.335, 1643
         more.addWidget(self.n_repeat_field, 2, 0)
         # Release 5.46: hours with their unit, and a Duration. What they come to is worked out when it's saved.
         n_week = lambda: self._week(self.n_calendar)  # noqa: E731
@@ -1448,9 +1452,11 @@ class CaptureWindow(QWidget):
         self.u_recurrence.addItems(["No recurrence", *RECURRENCES])
         self.u_urgent, self.u_meeting, self.u_plant = QCheckBox("Urgent"), QCheckBox("Meeting"), QCheckBox("Plant event")
         self.u_repeat_field = field("Repeat until", self.u_repeat, "repeatUntil")
+        reminder_field = field("Reminder", self.u_reminder, "reminder")
+        self.u_reminder_late = reminder_note.watch(reminder_field, self.u_reminder, self.u_due, self.u_deadline)  # 5.335, 1643
         cells = [(field("Lead", self.u_leads, "leads"), 0, 0), (field("Assignees", self.u_assignees, "assignees"), 0, 1),
                  (field("Lead hours", self.u_lead_row, "hours"), 1, 0), (field("Assignee hours", self.u_asg_row), 1, 1),
-                 (field("Start", self.u_start, "start"), 2, 0), (field("Reminder", self.u_reminder, "reminder"), 2, 1),
+                 (field("Start", self.u_start, "start"), 2, 0), (reminder_field, 2, 1),
                  (field("Recurrence", self.u_recurrence, "recurrence"), 3, 0), (self.u_repeat_field, 3, 1),
                  (self.u_urgent, 4, 0), (self.u_meeting, 4, 1), (self.u_plant, 5, 0)]
         for w, r, c in cells:

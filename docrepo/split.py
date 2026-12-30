@@ -41,7 +41,7 @@ from docrepo.config import Settings
 from docrepo.dates import long_date, to_date
 from docrepo.db import transaction
 from docrepo.edits import BROWSE, EditError, Outcome, hand_back, model_now, write_touched_pages
-from docrepo.model import PRIORITY_NAMES, TODAY, KeyDate, Model, Task, Tie
+from docrepo.model import DUE_BY, PRIORITY_NAMES, TODAY, KeyDate, Model, Task, Tie
 from docrepo.pages import num
 from docrepo.safe_fs import SafeFS
 
@@ -400,6 +400,9 @@ def split_off(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: S
         today_items, done_items, agenda_items = _items(conn, t, go)
         items = list(dict.fromkeys([*today_items, *done_items, *agenda_items]))
         conn.executemany("UPDATE agenda_items SET subject = ? WHERE id = ?", [(new, i) for i in items])
+        if not go.dates and not go.key_dates:  # moved by the owner without the date that put it there, so it's theirs (release 5.335)
+            conn.executemany("UPDATE agenda_items SET added_by = ? WHERE id = ? AND added_by = ? AND closed IS NULL",
+                             [(VIA, i, DUE_BY) for i in today_items])
         # Its ties and key dates, before its dates are cleared, so nothing tied to it loses its dates.
         own = tuple(r["field"] for r in conn.execute("SELECT field FROM task_ties WHERE task = ? ORDER BY field", (task_id,))) if go.dates else ()
         followers = tuple((r["task"], r["field"]) for r in conn.execute(

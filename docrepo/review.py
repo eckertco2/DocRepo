@@ -39,7 +39,7 @@ from docrepo import kinds
 from docrepo.activity import Group, Heading, Line
 from docrepo.dates import WEEKDAYS, monday_of, stamp, to_date
 from docrepo.lists import LISTS, key_dates_due, list_tasks
-from docrepo.model import TODAY, Model, Task
+from docrepo.model import DUE_BY, TODAY, Model, Task
 from docrepo.schedule import due_of
 from docrepo.summary import touched
 from docrepo.views import Node, last_updated
@@ -209,8 +209,9 @@ def no_next_step(m: Model, today: date) -> list[Task]:
     """Step 6: open projects with no open subtask, no Due (nor a deadline in its place), no reminder and nothing on Today,
     in tree order. A project is a task marked as one (``kinds.is_project``, since release 5.220, decision 975), so a plant
     event that's one comes up too. No meeting is a next step, a regular one included, but an open task under a meeting
-    under the project is one (release 5.336, decision 1650)."""
-    on_today = {a.subject for a in m.today_items() if a.subject}
+    under the project is one (release 5.336, decision 1650). Being put on Today by a key date (release 5.335) isn't one: the
+    owner did nothing."""
+    on_today = {a.subject for a in m.today_items() if a.subject and a.added_by != DUE_BY}
     order = tree_order(m)
     out = []
     for t in m.tasks.values():

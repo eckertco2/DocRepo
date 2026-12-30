@@ -462,6 +462,16 @@ QToolButton#linkMark { border: none; background: transparent; padding: 0 3px; co
 QToolButton#linkMark:hover { background: $hover; color: $accent; }
 QLabel#linkLeaving { color: $caution; font-size: ${caption}pt; }
 QLabel#progressProblem { color: $caution; font-size: ${caption}pt; }
+QLabel#reminderLate { color: $caution; font-size: ${caption}pt; }  /* release 5.335, decision 1643 */
+/* release 5.335: New dates… (decision 1645), and Today's line about the first day's overdue tasks (1647) */
+QWidget#newDatesBody { background: transparent; }
+QLabel#newDatesWhat, QLabel#newDatesLate { color: $text2; font-size: ${caption}pt; }
+QLabel#newDatesLate { color: $critical; }
+QPushButton#newDatesPick:checked { background: $selected; border-color: $accent; color: $accent; }
+QWidget#firstDue { background: $sunken; border-radius: ${radius}px; }
+QLabel#firstDueWords { background: transparent; color: $text; }
+QPushButton#firstDueHide { background: transparent; border: none; padding: 0; min-height: 0; border-radius: ${radius_s}px; }
+QPushButton#firstDueHide:hover { background: $hover; }
 QScrollArea#progressToBox, QScrollArea#progressToBox > QWidget > QWidget { background: transparent; border: none; }
 QLineEdit[worked="true"] { color: $text2; font-style: italic; }
 QWidget#checkRow QCheckBox { spacing: 0; padding-top: 3px; }

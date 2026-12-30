@@ -386,6 +386,9 @@ class FileEntry:
 
 #: Today (mods log round 1, M0016): the built-in agenda target that is the owner's list for the day.
 TODAY = "today"
+#: A Today item's ``added_by`` when its task's date put it there (release 5.335, the design workspace's
+#: ``docs/mods/work-and-places-plan.md``, decisions 1640 and 1641).
+DUE_BY = "Due"
 #: The priorities (mods log round 2, M0029, M0030, decision 23), in order: each bucket's key and name. A task with none
 #: is Not ranked. ``docrepo/priorities.py`` ranks tasks.
 PRIORITY_NAMES = {"critical": "Critical", "high": "High", "medium": "Medium", "parking": "Parking lot"}
@@ -1225,7 +1228,9 @@ class Model:
     # ---- the status log ----
     def status_log_of(self, task_id: str) -> list[StatusEntry]:
         """The task's field changes, then its agenda items as they were added and closed (release 5.90: from indexes of
-        the status log and the agenda, built once)."""
+        the status log and the agenda, built once). A Today item the task's date put there (release 5.335, ``DUE_BY``) comes
+        back each day until the task is done or has a new date, by nobody's hand, so its coming and its being taken off
+        Today aren't told, and aren't the task's activity; Done for today is."""
         if self._status_by_task is None:
             by_task: dict[str, list[StatusEntry]] = {}
             for e in self.status:
@@ -1238,19 +1243,41 @@ class Model:
         out = list(self._status_by_task.get(task_id, ()))
         for a in self._agenda_by_subject.get(task_id, ()):
             name = self.target_name(a.target)
-            out.append(StatusEntry(task_id, a.added, "Agenda", None, name, a.added_by, a.target))
-            if a.closed:
+            by_date = a.target == TODAY and a.added_by == DUE_BY
+            if not by_date:
+                out.append(StatusEntry(task_id, a.added, "Agenda", None, name, a.added_by, a.target))
+            if a.closed and not (by_date and a.how == "Removed"):
                 out.append(StatusEntry(task_id, a.closed, "Agenda", name, a.how, a.closed_by or "", a.target))
         return out
+
+    def agenda_of(self, task_id: str) -> list[AgendaItem]:
+        """A task's agenda items, open and closed, from ``status_log_of``'s index."""
+        self.status_log_of(task_id)
+        return list((self._agenda_by_subject or {}).get(task_id, ()))
 
     # ---- agendas ----
     def open_items_for(self, target: str) -> list[AgendaItem]:
         """An agenda target's open agenda items."""
-        return [a for a in self.agenda if a.target == target and not a.closed]
+        return list(self._open_agenda()[0].get(target, ()))
 
     def agendas_on(self, task_id: str) -> list[AgendaItem]:
         """The open agenda items that bring this task up."""
-        return [a for a in self.agenda if a.subject == task_id and not a.closed]
+        return list(self._open_agenda()[1].get(task_id, ()))
+
+    def _open_agenda(self) -> tuple[dict[str, list[AgendaItem]], dict[str, list[AgendaItem]]]:
+        """The open agenda items by target and by subject, built once (release 5.335): a task's date puts it on Today again
+        each day, so a year of closed Today items isn't read through for each task asked about."""
+        def build() -> tuple[dict[str, list[AgendaItem]], dict[str, list[AgendaItem]]]:
+            by_target: dict[str, list[AgendaItem]] = {}
+            by_subject: dict[str, list[AgendaItem]] = {}
+            for a in self.agenda:
+                if not a.closed:
+                    by_target.setdefault(a.target, []).append(a)
+                    if a.subject:
+                        by_subject.setdefault(a.subject, []).append(a)
+            return by_target, by_subject
+
+        return self.memo("model.open_agenda", build)
 
     def open_meetings(self) -> list[Task]:
         """The open tasks with Meeting ticked."""

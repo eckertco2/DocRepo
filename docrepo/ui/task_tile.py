@@ -412,6 +412,10 @@ class MarksDays(QWidget):
 
 
 # ---- a tile as a widget: the Today side panel and the Priorities board ----
+#: The least of a title left in sight beside a tile's ``named`` words (release 5.335), in pixels.
+NAMED_TITLE = 76
+
+
 class TileWidget(QWidget):
     """A ``task_tile.Tile`` painted on one line (the panel's rows, a Priorities card's title line and the rows inside a
     card). Its circle is a button (``state_clicked``); a double-click sends ``opened``; the right-click is the owner's
@@ -445,6 +449,9 @@ class TileWidget(QWidget):
         #: and the token of its quiet days: the panel's zones ask for the second grey, which reads on their grounds.
         self.reserve = 0
         self.quiet = "text3"
+        #: Quiet words after the title, kept in sight, the title cut before them; none at rest (release 5.335, decision 1652:
+        #: a key date whose day has come, on Today's rows in the side panel).
+        self.named = ""
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(f"{tile.title}, {tile.state}")
@@ -531,6 +538,11 @@ class TileWidget(QWidget):
             right -= marks_width(t.marks) + 6
         extras = [(n, tip) for n, tip, on in (("urgent", "Urgent", t.urgent), ("parents", t.parents, bool(t.parents))) if on]
         room = right - x - sum(FLAG + 6 for _ in extras)
+        named = ""
+        if self.named and not self.compact and room - NAMED_TITLE >= 48:
+            named = task_tile.fit_named(self.named, room - NAMED_TITLE, fm.horizontalAdvance,
+                                        lambda s, w: fm.elidedText(s, Qt.TextElideMode.ElideRight, int(w)))
+            room -= fm.horizontalAdvance(named) + 8
         title = task_tile.fit_title(t.title, room, fm.horizontalAdvance, lambda s, w: fm.elidedText(s, Qt.TextElideMode.ElideRight, int(w)))
         f = QFont(self._font)
         f.setStrikeOut(t.closed)
@@ -544,6 +556,12 @@ class TileWidget(QWidget):
             p.drawPixmap(box.topLeft(), tinted(name, tokens.colour("critical" if name == "urgent" else "text2"), FLAG, scale))
             self._hits.append((box, tip))
             x += FLAG + 6
+        if named:
+            p.setFont(self._font)
+            p.setPen(QColor(tokens.colour("text2")))
+            box = QRect(x + 2, r.top(), fm.horizontalAdvance(named) + 2, r.height())
+            p.drawText(box, Qt.AlignmentFlag.AlignVCenter, named)
+            self._hits.append((box, self.named))
         p.end()
 
     def event(self, e) -> bool:  # noqa: D102 - Qt's

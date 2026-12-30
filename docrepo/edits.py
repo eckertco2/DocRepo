@@ -10,6 +10,7 @@ and summary can be fixed in docs.db, and its words on its tasks' notes pages.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -23,12 +24,12 @@ from docrepo import (activity, agenda, bulk, captures, current, file_notes, mark
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp, to_date, workday_numbers
 from docrepo.db import get_state, set_state, transaction
-from docrepo.lists import reminders_due
-from docrepo.model import TODAY, TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, is_person, place_key
+from docrepo.lists import day_began, due_for_today, due_gone, key_dates_come, reminders_due
+from docrepo.model import DUE_BY, TODAY, TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, Task, is_person, place_key
 from docrepo.pages import write_pages, write_task_page
 from docrepo.safe_fs import SafeFS
-from docrepo.kinds import is_work
-from docrepo.schedule import start_of
+from docrepo.kinds import is_project, is_work
+from docrepo.schedule import due_of, start_of
 from docrepo.stories import Stories
 
 log = logging.getLogger(__name__)
@@ -1199,7 +1200,8 @@ def add_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, subject:
     m = model_now(conn, model)
     if subject and subject in m.tasks and m.task(subject).collection:  # release 5.167, decision 780: a collection isn't work
         raise EditError(f"{m.task(subject).title} is a collection, not a task: put one of its tasks on Today.")
-    if subject and any(a.subject == subject for a in m.today_items()):
+    here = next((a for a in m.today_items() if a.subject == subject), None) if subject else None
+    if here is not None and here.added_by != DUE_BY:
         return Outcome(f"{m.task(subject).title} is on Today already.")
     agenda.add_item(conn, subject=subject, target=TODAY, note=" ".join(note.split()), added=stamp(at), added_by=BROWSE)
     out = Outcome(f"{m.task(subject).title} is on Today. Its history says so." if subject else "Note added to Today.")
@@ -1336,7 +1338,7 @@ def reminders_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
                        model: Model | None = None, keep: Callable[[Model], object] | None = None) -> list[str]:
     """Decision 415: each open task whose reminder has come, today or before, goes on Today by itself, as an item added by
     "Reminder", and the reminder is used up: cleared, with "Put on Today" in its status log. A task already on Today just
-    has its reminder cleared. Returns the tasks whose reminder it used.
+    has its reminder cleared (one its date put there is the reminder's from then on, release 5.335). Returns the tasks whose reminder it used.
 
     Since release 5.163 (decision 747) ``model`` is the Model as docs.db is now, when the caller has one, and ``keep`` is
     given the one read after the change (the app's ``AppContext.keep``), as an outcome's ``model`` is."""
@@ -1348,8 +1350,8 @@ def reminders_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
     on_today = {a.subject for a in before.today_items() if a.subject}
     put: list[str] = []
     for t in due:
+        agenda.add_item(conn, subject=t.id, target=TODAY, note="", added=stamp(at), added_by=REMINDER)  # one there stays as it is
         if t.id not in on_today:
-            agenda.add_item(conn, subject=t.id, target=TODAY, note="", added=stamp(at), added_by=REMINDER)
             put.append(t.id)
         # an open wait's follow-up still to come takes the reminder's place (release 5.139, decision 588)
         tasks.update_task(conn, settings, t.id, at=at, via=PUT_ON_TODAY, reminder=waits.after_reminder(before, t.id, today, next_reminder(t.id, before, settings, today)))
@@ -1366,6 +1368,99 @@ def reminders_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
         keep(out.model)
     log.info("reminders put on Today: %s", ", ".join(put) or "none new")
     return [t.id for t in (*due, *waiting)]
+
+
+# ---- a due task onto Today by itself (release 5.335, the design workspace's docs/mods/work-and-places-plan.md, 1640 to 1652) ----
+#: A Today item's ``added_by`` when its task's date put it there.
+DUE = DUE_BY
+#: How many overdue tasks the first day put on Today (decision 1647), kept in ``app_state``: "" once its line's × is used.
+DUE_FIRST = "due_today_first"
+#: The most tasks whose own pages are written as they go on Today, or off it. With more (the first day, or after days away: 60 of them
+#: reached 96 pages and took 0.9 to 2.1 s at three years of work), only Contents.md is, which lists Today, and the day's
+#: work is due again, which writes every page once the computer is idle, or 10 minutes on.
+PAGES_AT_ONCE = 10
+#: A task that can go on Today by a date (``lists.days_come``), as docs.db has it.
+_CAN_COME = """(t.state IN ('Not started', 'In progress') AND coalesce(t.discarded, '') = '' AND NOT t.collection AND NOT t.meeting
+  AND coalesce(t.recurrence, '') = '')"""
+#: And one of its dates come.
+_COME = """((NOT t.project AND coalesce(nullif(t.due, ''), nullif(t.deadline, ''), '9999') <= :day)
+  OR EXISTS (SELECT 1 FROM task_dates d WHERE d.task = t.id AND coalesce(d.done, '') = ''
+             AND coalesce(nullif(d.end_day, ''), d.start_day) <= :day))"""
+#: ``lists.day_picked``: a repeating task's Reminder is a day the owner picked.
+_PICKED = """(EXISTS (SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended IS NULL AND w.follow_up = t.reminder)
+  OR EXISTS (SELECT 1 FROM agenda_items a WHERE a.subject = t.id AND a.target = :today AND a.closed_by = 'Later'
+             AND a.closed >= coalesce((SELECT max(s.at) FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder'), ''))
+  OR coalesce((SELECT s.via IN ('Later', 'Log progress') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (
+                 SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended = s.at AND w.reminder_before = t.reminder))
+               FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder' ORDER BY s.id DESC LIMIT 1), 0))"""
+#: ``lists.due_for_today`` asked of docs.db, so a minute with nothing to add reads no Model: the same rules, so a task that
+#: stays off Today (a Parked one, a meeting, one taken off today, one held back) doesn't have a Model read each minute either.
+#: Today's items are read once, not once for each due task: a year of them coming back daily is 15,000.
+_DUE_NOW = f"""
+SELECT 1 FROM tasks t
+WHERE {_CAN_COME} AND {_COME}
+  AND t.id NOT IN (SELECT a.subject FROM agenda_items a WHERE a.target = :today AND a.subject IS NOT NULL
+                   AND (a.closed IS NULL OR (a.closed >= :since AND coalesce(a.closed_by, '') <> :by)))
+  AND (coalesce(substr(t.reminder, 1, 10), '') <= :day OR (coalesce(t.reminder_repeat, '') <> '' AND NOT {_PICKED}))
+LIMIT 1"""  # noqa: S608 - DocRepo's own SQL; values are parameters
+#: ``lists.due_gone`` the same way: a Today item a date put there, its task with no date come now.
+_DUE_GONE = f"""
+SELECT 1 FROM agenda_items a JOIN tasks t ON t.id = a.subject
+WHERE a.target = :today AND a.closed IS NULL AND a.added_by = :by AND t.state <> 'Closed' AND coalesce(t.discarded, '') = ''
+  AND NOT ({_CAN_COME} AND {_COME}) AND t.id NOT IN (SELECT value FROM json_each(:now))
+LIMIT 1"""  # noqa: S608 - DocRepo's own SQL; values are parameters
+
+
+def due_waiting(conn: sqlite3.Connection, today: date, settings: Settings) -> bool:
+    """Whether a task's date would put it on Today now, or one a date put there should leave it, in two queries."""
+    ask = {"day": today.isoformat(), "since": day_began(today, settings), "today": TODAY, "by": DUE}
+    return (conn.execute(_DUE_NOW, ask).fetchone() is not None
+            or conn.execute(_DUE_GONE, {"day": ask["day"], "today": TODAY, "by": DUE, "now": json.dumps(current.stored(conn))}).fetchone() is not None)
+
+
+def due_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, at: datetime,
+                 model: Model | None = None, keep: Callable[[Model], object] | None = None) -> list[str]:
+    """Decisions 1640 to 1643 and 1652: each task whose date has come (``lists.due_for_today``) goes on Today by itself, as
+    an item added by "Due". Nothing on the task changes, so it comes back the next day until it's done or has a new date;
+    taken off Today, it stays off for the day. One put there so whose dates have all gone (``lists.due_gone``: a new date, a
+    key date done, Parked) leaves it the same way, closed as Removed by "Due" and untold, as its coming was. The first time, how many were overdue is kept for Today's one line about them
+    (``DUE_FIRST``, decision 1647). Returns the tasks put there and taken off. ``model`` and ``keep`` are ``reminders_to_today``'s."""
+    before = model_now(conn, model)
+    today = at.date()
+    found = due_for_today(before, today, settings)
+    gone = due_gone(before, today, current.stored(conn))
+    first = get_state(conn, DUE_FIRST) is None
+    if not found and not gone and not first:
+        return []
+    with transaction(conn):
+        for t in found:
+            agenda.add_item(conn, subject=t.id, target=TODAY, note="", added=stamp(at), added_by=DUE)
+        for a in gone:
+            agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=DUE)
+        if first:
+            set_state(conn, DUE_FIRST, str(_overdue(before, found, today) or ""))
+        touched = [*(t.id for t in found), *(a.subject for a in gone if a.subject)]
+        many = len(touched) > PAGES_AT_ONCE
+        if many:
+            set_state(conn, "daily", "")
+    if not touched:
+        return []
+    out = Outcome("")
+    hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [] if many else touched, before, today=True))
+    if keep is not None and out.model is not None:
+        keep(out.model)
+    log.info("due put on Today: %d, off it: %d", len(found), len(gone))
+    return touched
+
+
+def _overdue(m: Model, found: Iterable[Task], today: date) -> int:
+    """How many of these are overdue: by the Due, else the Deadline (a project's isn't, decision 1642), or by a key date."""
+    come = key_dates_come(m, today)
+    n = 0
+    for t in found:
+        due = None if is_project(t) else due_of(t, today)
+        n += (due is not None and due.date < today) or any(d.overdue for d in come.get(t.id, ()))
+    return n
 
 
 def later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, day: date, at: datetime,
@@ -1700,7 +1795,7 @@ def add_activity_to_agenda(conn: sqlite3.Connection, data_root: Path, fs: SafeFS
     refused: list[str] = []  # collections, which aren't put on Today (release 5.167)
     with transaction(conn):
         for subject, note in entries:
-            if subject and any(a.subject == subject for a in m.open_items_for(target)):
+            if subject and any(a.subject == subject and not (target == TODAY and a.added_by == DUE_BY) for a in m.open_items_for(target)):
                 skipped.append(m.task(subject).title)
                 continue
             if subject and target == TODAY and m.task(subject).collection:  # release 5.167, decision 780

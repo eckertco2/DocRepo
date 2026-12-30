@@ -156,6 +156,14 @@ def _elide(text: str, room: float, measure: Callable[[str], float]) -> str:
     return text[:lo].rstrip() + ELLIPSIS if lo else ELLIPSIS
 
 
+def fit_named(words: str, room: float, measure: Callable[[str], float], elide: Callable[[str, float], str]) -> str:
+    """A row's reason in ``room`` (release 5.335, decision 1652): "Key date: Vendor test, today" when it fits, else from the
+    date's own name, "Vendor test, today", cut there if it must be."""
+    if measure(words) > room:
+        words = words.removeprefix("Key date: ")
+    return words if measure(words) <= room else elide(words, room)
+
+
 def fit_title(title: str, room: float, measure: Callable[[str], float], elide: Callable[[str, float], str] | None = None) -> str:
     """The title as a tile shows it in ``room``: whole when it fits; else its first sentence, then its first clause, with "…";
     else the shortest of those (or the whole title) cut at the edge. ``measure`` gives a text's width, and ``elide`` cuts one

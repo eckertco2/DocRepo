@@ -18,7 +18,7 @@ import sqlite3
 from collections.abc import Sequence
 
 from docrepo.db import check_names, transaction
-from docrepo.model import TODAY, is_person
+from docrepo.model import DUE_BY, TODAY, is_person
 
 HOW = ("Discussed", "Removed")
 #: How a Today item closes.
@@ -26,6 +26,10 @@ TODAY_HOW = ("Done", "Removed")
 #: How a list's open items are ordered (decision 647), as ``model.place_key`` orders them: by their places, then any
 #: without one by when they were added.
 ORDER = "pos IS NULL, coalesce(pos, 0), added, id"
+
+
+#: Who added a Today item its task's date had put there, once the owner puts it back with Back on Today (release 5.335).
+BACK = "Back on Today"
 
 
 class AgendaError(ValueError):
@@ -54,7 +58,8 @@ def _exists(conn: sqlite3.Connection, table: str, item_id: str) -> bool:
 
 def add_item(conn: sqlite3.Connection, *, subject: str | None, target: str, note: str, added: str, added_by: str) -> int:
     """Put ``subject`` (a task ID), or the note alone, on ``target``'s agenda. ``added`` is a stored time.
-    A task already open on Today isn't added again: its item's number is returned. Once the list has an order of the
+    A task already open on Today isn't added again: its item's number is returned. One its date put there (release 5.335,
+    ``DUE_BY``) becomes the adder's, added now, so it no longer leaves with the date. Once the list has an order of the
     owner's, a new item goes after the last (release 5.148, decision 645); until then it's last as the newest."""
     if not subject and not note.strip():
         raise AgendaError("An agenda item needs a task or a note.")
@@ -68,8 +73,10 @@ def add_item(conn: sqlite3.Connection, *, subject: str | None, target: str, note
         raise AgendaError(COLLECTION_NOT_ON_TODAY.format(title=conn.execute("SELECT title FROM tasks WHERE id = ?", (subject,)).fetchone()[0]))
     with transaction(conn):
         if target == TODAY and subject:
-            row = conn.execute("SELECT id FROM agenda_items WHERE target = ? AND subject = ? AND closed IS NULL", (TODAY, subject)).fetchone()
+            row = conn.execute("SELECT id, added_by FROM agenda_items WHERE target = ? AND subject = ? AND closed IS NULL", (TODAY, subject)).fetchone()
             if row:
+                if row["added_by"] == DUE_BY and added_by != DUE_BY:
+                    conn.execute("UPDATE agenda_items SET added = ?, added_by = ?, note = ? WHERE id = ?", (added, added_by, note, row["id"]))
                 return int(row["id"])
         cur = conn.execute(
             "INSERT INTO agenda_items (subject, target, note, added, added_by, pos) VALUES (?, ?, ?, ?, ?, ?)",
@@ -123,7 +130,8 @@ def close_item(conn: sqlite3.Connection, item_id: int, *, how: str, closed: str,
 def reopen_item(conn: sqlite3.Connection, item_id: int, *, at_end: bool = False) -> None:
     """Undo a close (release 5.91): the item is open again, as it was, in its place. Its task's status log reads the
     agenda's own rows, so the closing line goes with it. ``at_end``: Back on Today's (release 5.148, decision 645), which
-    puts it after the last instead, as a new item goes, giving every open item its place if they had none."""
+    puts it after the last instead, as a new item goes, giving every open item its place if they had none; one its task's
+    date had put there (release 5.335) is the owner's from then on."""
     with transaction(conn):
         row = conn.execute("SELECT target, closed FROM agenda_items WHERE id = ?", (item_id,)).fetchone()
         if row is None:
@@ -132,6 +140,7 @@ def reopen_item(conn: sqlite3.Connection, item_id: int, *, at_end: bool = False)
             raise AgendaError(f"Agenda item {item_id} is open already.")
         conn.execute("UPDATE agenda_items SET closed = NULL, how = NULL, closed_by = NULL WHERE id = ?", (item_id,))
         if at_end:
+            conn.execute("UPDATE agenda_items SET added_by = ? WHERE id = ? AND added_by = ?", (BACK, item_id, DUE_BY))
             order = [i for i in order_of(conn, row["target"]) if i != item_id]
             _place(conn, [*order, item_id])
 

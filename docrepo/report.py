@@ -14,7 +14,7 @@ from docrepo import capacity
 from docrepo.config import Settings
 from docrepo.dates import day_diff, short
 from docrepo.lists import LISTS, list_tasks
-from docrepo.model import TODAY, AgendaItem, Model, is_person
+from docrepo.model import DUE_BY, TODAY, AgendaItem, Model, is_person
 from docrepo.kinds import is_work
 from docrepo.schedule import due_of
 
@@ -85,7 +85,9 @@ def build_report(conn: sqlite3.Connection, model: Model, today: date, settings: 
     for target in dict.fromkeys(a.target for a in m.agenda):
         name = "Today" if target == TODAY else f"{target} {m.person_name(target)}" if is_person(target) else tl(target)
         open_items = "; ".join(item(a) for a in m.agenda if a.target == target and not a.closed) or "none"
-        closed_items = "; ".join(item(a) for a in m.agenda if a.target == target and a.closed) or "none"
+        # what a task's date put on Today and was taken off again isn't told, as in its history (release 5.335)
+        closed_items = "; ".join(item(a) for a in m.agenda if a.target == target and a.closed
+                                 and not (target == TODAY and a.added_by == DUE_BY and a.how == "Removed")) or "none"
         out.append(f"| {name} | {open_items} | {closed_items} |")
     out.append("")
     for t in m.tasks.values():

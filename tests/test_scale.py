@@ -18,6 +18,7 @@ import os
 import shutil
 import sqlite3
 import time
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -223,8 +224,6 @@ def test_a_years_meeting_states_within_their_budget(scale_root: Path, tmp_path: 
     Meetings over a year, under 100 ms, timed alone (``-k years_meeting_states``). The scale root has one meeting, so a copy
     of its docs.db is given ``meetings_root``'s (a weekly meeting that met 156 times and 20 one-off ones), and each run's
     files by name: a quarter packed out, processed, in progress and ready. The states, then the whole of the lines."""
-    from datetime import timedelta
-
     import meetings_root
 
     from docrepo import agent_pack, meeting_pack, meeting_state, transcripts, tree_files
@@ -281,6 +280,73 @@ def test_a_years_meeting_states_within_their_budget(scale_root: Path, tmp_path: 
     finally:
         conn.close()
     assert seconds <= MEETING_STATES_SECONDS, f"a year's meeting states took {timings.duration(seconds)}"
+
+
+@pytest.mark.parametrize("days", [0, 250], ids=["the_first_day", "a_year_on"])
+def test_sixty_overdue_onto_today_within_a_state_changes_budget(scale_root: Path, tmp_path: Path, days: int):
+    """Release 5.335 (the design workspace's docs/mods/work-and-places-plan.md): 60 overdue tasks put on Today at once, within
+    a state change's budget (their own pages are the day's work's); the minute's question, most minutes the whole of it, in 20
+    ms; and every task's open agenda items in 100 ms. On the first day, and with the 15,000 closed Today items that 60 tasks
+    taken off each day leave in a year. On a copy of docs.db, timed alone (``-k sixty_overdue``)."""
+    from docrepo import edits, lists
+    from docrepo.model import Model
+    from docrepo.safe_fs import SafeFS
+
+    root, day = tmp_path / "DocRepoData", SAMPLE_AS_OF.date()
+    db.db_path(root).parent.mkdir(parents=True)
+    shutil.copyfile(db.db_path(scale_root), db.db_path(root))
+    fs, settings = SafeFS([root]), Settings.load(scale_root)
+    conn = db.connect(fs, root)
+    try:
+        due = lists.due_for_today(Model(conn), day, settings)
+        conn.executemany("UPDATE tasks SET due = NULL, deadline = NULL WHERE id = ?", [(t.id,) for t in due[60:]])
+        if len(due) < 60:
+            spare = [t.id for t in Model(conn).tasks.values() if t.state == "Not started" and not t.discarded and not t.meeting
+                     and not t.recurrence and not t.collection and not t.project and not t.reminder and t not in due]
+            conn.executemany("UPDATE tasks SET due = '2026-01-05', deadline = NULL WHERE id = ?", [(x,) for x in spare[:60 - len(due)]])
+        ids = [t.id for t in lists.due_for_today(Model(conn), day, settings)]
+        assert len(ids) >= 60 and edits.due_waiting(conn, day, settings)
+        for n in range(days, 0, -1):
+            was = SAMPLE_AS_OF - timedelta(days=n)
+            conn.executemany("INSERT INTO agenda_items (subject, target, note, added, added_by, closed, how, closed_by) "
+                             "VALUES (?, 'today', '', ?, 'Due', ?, 'Removed', 'Today')", [(x, f"{was:%Y-%m-%d} 08:00:00", f"{was:%Y-%m-%d} 17:00:00") for x in ids])
+        held = ids[:10]  # with a repeating reminder and a day picked with Later: asked of the status log each minute
+        conn.commit()
+        seconds = []
+        for n in range(4):  # a day on each time, all of them come back
+            at = SAMPLE_AS_OF + timedelta(days=n)
+            before = Model(conn)
+            clock = time.perf_counter()
+            put = edits.due_to_today(conn, root, fs, settings, at, before)
+            seconds.append(time.perf_counter() - clock)
+            assert len(put) >= 60
+            conn.executemany("UPDATE agenda_items SET closed = ?, how = 'Removed', closed_by = 'Today' WHERE subject = ? AND closed IS NULL",
+                             [(f"{at:%Y-%m-%d} 18:00:00", t) for t in put])
+            conn.commit()
+        last = SAMPLE_AS_OF + timedelta(days=3)
+        conn.executemany("UPDATE tasks SET reminder_repeat = 'week:mon', reminder = '2027-12-01' WHERE id = ?", [(x,) for x in held])
+        conn.executemany("INSERT INTO status_log (task, at, field, from_value, to_value, via) VALUES (?, ?, 'Reminder', NULL, '2027-12-01', 'Later')",
+                         [(x, f"{last:%Y-%m-%d} 18:00:00") for x in held])
+        conn.execute("DELETE FROM agenda_items WHERE target = 'today' AND closed >= ? AND subject IN (SELECT id FROM tasks WHERE reminder_repeat IS NOT NULL)",
+                     (f"{last:%Y-%m-%d}",))
+        conn.commit()
+        asked, _ = timings._clock(lambda: edits.due_waiting(conn, last.date(), settings), 5)
+        assert not edits.due_waiting(conn, last.date(), settings)
+        m = Model(conn)
+        assert len(m.agenda) >= 60 * days
+        clock = time.perf_counter()
+        for t in m.tasks:
+            m.agendas_on(t)
+            m.open_items_for(t)
+        every = time.perf_counter() - clock
+    finally:
+        conn.close()
+    took = min(seconds[1:])
+    print(f"60 overdue onto Today, {len(m.agenda)} agenda items: {timings.duration(took)}; the quiet minute's question: "
+          f"{timings.duration(asked)}; every task's open items: {timings.duration(every)}")
+    assert took <= timings.BUDGET["state"].seconds, timings.duration(took)
+    assert asked <= 0.02, timings.duration(asked)
+    assert every <= 0.1, timings.duration(every)
 
 
 #: Release 5.314 (the design workspace's docs/mods/meeting-workspace-build-plan.md, section 6, Speed): with 70 follow-ups, an
