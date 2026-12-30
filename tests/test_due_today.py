@@ -1,4 +1,4 @@
-"""Due dates onto Today by themselves, and New dates… (release 5.335, the design workspace's
+"""Due dates onto Today by themselves, and the dates given them in Bulk today edit (release 5.335, the design workspace's
 ``docs/mods/work-and-places-plan.md``, decisions 1640 to 1647 and 1652). No Qt. Every task is made up."""
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import capacity, current, db, edits, lists, model as model_module, new_dates, report, review, tasks, views
+from docrepo import capacity, current, db, edits, lists, model as model_module, report, review, tasks, today_bulk, views
 from docrepo.config import Settings
 from docrepo.later import later_day
 from docrepo.model import Model, Tie
-from docrepo.new_dates import NewDate
+from docrepo.today_bulk import Edit
 from docrepo.tasks import KeyDateRow
 
 NOW = datetime(2026, 10, 8, 9, 0)  # a Thursday
@@ -184,10 +184,10 @@ def test_a_start_alone_brings_it_from_its_day_until_its_done_or_moved(env):
     m = Model(env[0])
     assert views.come_words(lists.key_dates_come(m, sunday.date())[t], sunday.date()) == "Key date: Site access, started 3 d ago"
     assert views.come_words(lists.key_dates_come(m, DAY)[t], DAY) == "Key date: Site access, today"
-    line = new_dates.lines(m, sunday.date())[0]
-    assert (line.key_date, line.day, line.starts) == (kid, date(2026, 10, 8), True)
-    assert new_dates.first_words(env[0], m, sunday.date()) == ""  # begun, not overdue
-    change(env, (t, kid, "2026-10-08", "2026-10-14"), at=sunday)
+    line = rows(env, sunday)[0].keys[0]
+    assert (line.id, line.day, line.starts) == (kid, date(2026, 10, 8), True)
+    assert today_bulk.first_words(env[0], m, sunday.date()) == ""  # begun, not overdue
+    change(env, (t, kid, "2026-10-14"), at=sunday)
     assert Model(env[0]).key_dates_of(t)[0].start == "2026-10-14" and on_today(env) == []
 
 
@@ -228,7 +228,7 @@ def test_the_first_days_line_counts_the_overdue_and_stays_away_once_hidden(env):
     ids = [make(env, f"Late {n}", due="2026-10-01") for n in range(3)]
     make(env, "Today's own", due="2026-10-08")
     put(env)
-    words = lambda at=DAY: new_dates.first_words(env[0], Model(env[0]), at)  # noqa: E731
+    words = lambda at=DAY: today_bulk.first_words(env[0], Model(env[0]), at)  # noqa: E731
     assert words() == "3 overdue tasks were added."
     make(env, "Late too", due="2026-10-08")
     put(env, NOW + timedelta(days=1))
@@ -281,28 +281,29 @@ def test_a_project_brought_by_a_key_date_still_wants_a_next_step(env):
     assert [t.id for t in review.no_next_step(Model(env[0]), DAY)] == [p]
 
 
-# ---- New dates… ----
-def test_the_lines_are_the_latest_first_with_a_key_date_as_its_own(env):
-    a = make(env, "A", due="2026-10-01")
-    b = make(env, "B", deadline="2026-10-07")
-    make(env, "Not come", due="2026-10-20")
-    c = make(env, "C", due="2026-10-01")
-    kid = key_date(env, c, None, "2026-10-08")
-    edits.add_to_today(*env, None, "A note", NOW)
-    put(env)
-    assert [(x.task, x.day.day, x.what, x.key_date) for x in new_dates.lines(Model(env[0]), DAY)] == [
-        (c, 8, "Vendor test", kid), (b, 7, "Deadline", None), (a, 1, "Due", None), (c, 1, "Due", None)]
-
-
+# ---- Bulk today edit's dates (tests/test_today_bulk.py has the rest) ----
 def test_the_three_choices():
-    assert new_dates.choices(DAY, WEEK) == [("Tomorrow", date(2026, 10, 9)), ("Monday", date(2026, 10, 12)), ("In a week", date(2026, 10, 15))]
+    assert today_bulk.choices(DAY, WEEK) == [("Tomorrow", date(2026, 10, 9)), ("Monday", date(2026, 10, 12)), ("In a week", date(2026, 10, 15))]
     monday = date(2026, 10, 12)
-    assert new_dates.choices(monday, WEEK)[1] == ("Monday", date(2026, 10, 19))  # never today
-    assert new_dates.choices(DAY, frozenset({1, 2, 3, 4}))[1] == ("Monday", date(2026, 10, 13))  # a week that starts on Tuesday
+    assert today_bulk.choices(monday, WEEK)[1] == ("Monday", date(2026, 10, 19))  # never today
+    assert today_bulk.choices(DAY, frozenset({1, 2, 3, 4}))[1] == ("Monday", date(2026, 10, 13))  # a week that starts on Tuesday
 
 
-def change(env, *picks: tuple[str, int | None, str, str], at=NOW):
-    return new_dates.change(*env, SETTINGS, [NewDate(t, k, date.fromisoformat(was), date.fromisoformat(day)) for t, k, was, day in picks], at)
+def rows(env, at=NOW) -> list[today_bulk.Row]:
+    """Every row Bulk today edit would show."""
+    m = Model(env[0])
+    return [r for g in today_bulk.groups(m, current.listed(env[0], m), at.date(), WEEK) for r in g.rows]
+
+
+def edit_of(row: today_bulk.Row, key: int | None, day: str) -> Edit:
+    return Edit(row.task, keys={key: day}) if key is not None else Edit(row.task, dates={"due" if row.due else "deadline": day})
+
+
+def change(env, *picks: tuple[str, int | None, str], at=NOW, shown=None):
+    """Each task's own date (its Due, else its Deadline), or a key date, moved to a day, in one bulk edit."""
+    shown = shown if shown is not None else rows(env, at)
+    by = {r.task: r for r in shown}
+    return today_bulk.apply(*env, SETTINGS, shown, [edit_of(by[t], k, day) for t, k, day in picks], at)
 
 
 def dates_kept(env) -> dict:
@@ -327,27 +328,27 @@ def test_one_save_moves_the_dates_and_undo_puts_everything_back(env):
     before = dates_kept(env)
     commits: list[int] = []
     env[0].set_trace_callback(lambda s: commits.append(1) if s.strip().upper().startswith("COMMIT") else None)
-    out = change(env, (due, None, "2026-10-01", "2026-10-12"), (deadline, None, "2026-10-07", "2026-10-15"), (with_key, kid, "2026-10-07", "2026-10-13"))
+    out = change(env, (due, None, "2026-10-12"), (deadline, None, "2026-10-15"), (with_key, kid, "2026-10-13"))
     env[0].set_trace_callback(None)
     m = Model(env[0])
     assert len(commits) == 1
     assert (m.task(due).due, m.task(due).deadline) == ("2026-10-12", None) and m.task(due).start > "2026-09-28"  # its Duration kept
-    assert (m.task(deadline).due, m.task(deadline).deadline) == ("2026-10-15", "2026-10-07")  # the Deadline kept, the Due in front
+    assert (m.task(deadline).due, m.task(deadline).deadline) == (None, "2026-10-15")  # the Deadline itself
     k = m.key_dates_of(with_key)[0]
     assert (k.start, k.end, m.task(with_key).due) == ("2026-10-11", "2026-10-13", "2026-11-20")  # the key date moved, whole
     assert m.task(after).due != "2026-10-20"  # tied to the first, with no line of its own, it followed
     assert kept in on_today(env) and not {due, deadline, with_key} & set(on_today(env))
     assert deadline not in current.stored(env[0])
-    assert out.message.startswith("3 new dates. 3 tasks off Today until their days. Moved 1 task with it.")
+    assert out.message.startswith("3 changes. 3 tasks off Today. Moved 1 task with it.")
     assert put(env, NOW + timedelta(minutes=1)) == []
     assert out.model is not None and out.model.task(due).due == "2026-10-12"
 
-    back = new_dates.undo(*env, SETTINGS, out.undo, NOW + timedelta(minutes=2))
-    assert back.message == "The dates are as they were."
+    back = today_bulk.undo(*env, SETTINGS, out.undo, NOW + timedelta(minutes=2))
+    assert back.message == "Everything is as it was."
     assert dates_kept(env) == before
     assert deadline in current.stored(env[0])
     with pytest.raises(edits.EditError):  # and once
-        new_dates.undo(*env, SETTINGS, out.undo, NOW + timedelta(minutes=3))
+        today_bulk.undo(*env, SETTINGS, out.undo, NOW + timedelta(minutes=3))
 
 
 def test_over_the_sample_every_date_moves_a_week_and_undo_brings_all_of_it_back(sample_conn, data_root, fs):
@@ -356,47 +357,53 @@ def test_over_the_sample_every_date_moves_a_week_and_undo_brings_all_of_it_back(
     capacity.rebuild_all(sample_conn, day.date(), SETTINGS)
     assert len(put(env, day)) > 5
     before = dates_kept(env)
-    lines = new_dates.lines(Model(sample_conn), day.date())
+    shown = rows(env, day)
+    late = [(r, None) for r in shown if {"Due", "Deadline"} & set(r.why)] + [(r, k.id) for r in shown for k in r.keys if k.come]
     week = later_day("1w", day.date(), WEEK)
-    out = new_dates.change(*env, SETTINGS, [NewDate(x.task, x.key_date, x.day, week) for x in lines], day)
+    edits_ = {}
+    for x, k in late:
+        e = edits_.get(x.task, Edit(x.task))
+        new = edit_of(x, k, week.isoformat())
+        edits_[x.task] = Edit(x.task, dates={**e.dates, **new.dates}, keys={**e.keys, **new.keys})
+    out = today_bulk.apply(*env, SETTINGS, shown, list(edits_.values()), day)
     m = Model(sample_conn)
-    assert dates_kept(env) != before and new_dates.lines(m, day.date()) == [] and put(env, day) == []
-    assert all(m.task(x.task).due == week.isoformat() for x in lines if x.key_date is None)
-    new_dates.undo(*env, SETTINGS, out.undo, day)
+    assert dates_kept(env) != before and put(env, day) == [] and not any(x.late(day.date()) for x in rows(env, day))
+    assert all((m.task(x.task).due if x.due else m.task(x.task).deadline) == week.isoformat() for x, k in late if k is None)
+    today_bulk.undo(*env, SETTINGS, out.undo, day)
     assert dates_kept(env) == before
 
 
 def test_undo_is_refused_once_anything_it_touches_has_changed(env):
     t, other = make(env, due="2026-10-01"), make(env, "Another", due="2026-10-01")
     put(env)
-    out = change(env, (t, None, "2026-10-01", "2026-10-12"))
+    out = change(env, (t, None, "2026-10-12"))
     edits.change_task(*env, SETTINGS, other, NOW, due="2026-10-30")  # not one of its own: nothing to refuse
-    assert not new_dates.changed_since(env[0], out.undo)
+    assert not today_bulk.changed_since(env[0], out.undo)
     edits.change_task(*env, SETTINGS, t, NOW, due="2026-10-13")
     before = dates_kept(env)
-    with pytest.raises(edits.EditError, match="Rigging plan has changed since its new date"):
-        new_dates.undo(*env, SETTINGS, out.undo, NOW)
+    with pytest.raises(edits.EditError, match="Rigging plan has changed since the bulk edit"):
+        today_bulk.undo(*env, SETTINGS, out.undo, NOW)
     assert dates_kept(env) == before
 
 
 def test_undo_is_refused_once_the_task_is_on_today_again(env):
     t = make(env, due="2026-10-01")
     put(env)
-    out = change(env, (t, None, "2026-10-01", "2026-10-12"))
+    out = change(env, (t, None, "2026-10-12"))
     edits.add_to_today(*env, t, "", NOW)
     with pytest.raises(edits.EditError):
-        new_dates.undo(*env, SETTINGS, out.undo, NOW)
+        today_bulk.undo(*env, SETTINGS, out.undo, NOW)
 
 
 def test_a_line_that_changed_while_the_window_was_open_refuses_the_whole_save(env):
     a, b = make(env, "A", due="2026-10-01"), make(env, "B", due="2026-10-02")
     put(env)
+    shown = rows(env)
     edits.change_task(*env, SETTINGS, b, NOW, due="2026-10-03")
     before = dates_kept(env)
-    for picks in ([(a, None, "2026-10-01", "2026-10-12"), (b, None, "2026-10-02", "2026-10-12")],
-                  [(a, None, "2026-10-01", "2026-10-12"), (b, None, "2026-10-03", "2026-10-07")], []):
+    for old, day in ((shown, "2026-10-12"), (rows(env), "2026-10-07")):  # not as shown; a day before today
         with pytest.raises(edits.EditError):
-            change(env, *picks)
+            change(env, (a, None, "2026-10-12"), (b, None, day), shown=old)
         assert dates_kept(env) == before
 
 
@@ -404,9 +411,9 @@ def test_a_task_with_another_date_come_stays_on_today_and_so_does_one_given_toda
     t, u = make(env, "Two dates", due="2026-10-01"), make(env, "Today after all", due="2026-10-01")
     kid = key_date(env, t, None, "2026-10-08")
     put(env)
-    change(env, (t, None, "2026-10-01", "2026-10-12"), (u, None, "2026-10-01", "2026-10-08"))
+    change(env, (t, None, "2026-10-12"), (u, None, "2026-10-08"))
     assert set(on_today(env)) == {t, u}
-    change(env, (t, kid, "2026-10-08", "2026-10-09"))
+    change(env, (t, kid, "2026-10-09"))
     assert on_today(env) == [u]
 
 
@@ -422,9 +429,9 @@ def test_sixty_overdue_at_once_are_all_there_after_one_minute(env, monkeypatch):
 def test_the_task_page_has_the_new_date(env):
     t = make(env, due="2026-10-01")
     put(env)
-    out = change(env, (t, None, "2026-10-01", "2026-10-12"))
+    out = change(env, (t, None, "2026-10-12"))
     assert not out.problems
-    assert "2026-10-12 · New dates" in (env[1] / "Tasks" / t / "Task.md").read_text(encoding="utf-8")
+    assert "2026-10-12 · Bulk today edit" in (env[1] / "Tasks" / t / "Task.md").read_text(encoding="utf-8")
 
 
 def test_a_key_dates_words_lose_their_first_two_before_its_name_is_cut():
@@ -462,14 +469,14 @@ def test_a_line_left_alone_keeps_its_date_though_its_tied_to_one_that_moved(env)
     tie(env, unseen, first)
     tie(env, after, left)
     put(env)
-    out = change(env, (first, None, "2026-10-01", "2026-10-22"))
+    out = change(env, (first, None, "2026-10-22"))
     m = Model(env[0])
     assert m.task(left).due == "2026-10-05" and left in on_today(env)
     assert m.task(left).ties["due"].source == first  # still tied, with a new gap
     assert m.task(after).due == "2026-11-20"  # tied to the one that stayed
     assert m.task(unseen).due > "2026-11-05" and "Moved 1 task with it" in out.message
     before = {t: m.task(t).due for t in (left, after)}
-    new_dates.undo(*env, SETTINGS, out.undo, NOW)
+    today_bulk.undo(*env, SETTINGS, out.undo, NOW)
     m = Model(env[0])
     assert {t: m.task(t).due for t in (left, after)} == before and m.task(first).due == "2026-10-01" and m.task(unseen).due == "2026-11-05"
 
@@ -478,19 +485,18 @@ def test_only_the_dates_the_window_showed_are_left_alone(env):
     first, came = make(env, "First", due="2026-10-01"), make(env, "Came while it was open", due="2026-10-05")
     tie(env, came, first)
     put(env)
-    pick = [NewDate(first, None, date(2026, 10, 1), date(2026, 10, 22))]
-    new_dates.change(*env, SETTINGS, pick, NOW, listed=[first])
+    change(env, (first, None, "2026-10-22"), shown=[x for x in rows(env) if x.task == first])
     assert Model(env[0]).task(came).due > "2026-10-05"
 
 
-def test_a_task_picked_for_its_key_date_alone_still_follows_its_tie(env):
+def test_a_due_ahead_the_window_showed_stays_too(env):
     first, both = make(env, "First", due="2026-10-01"), make(env, "Key date come", due="2026-11-05")
     tie(env, both, first)
     kid = key_date(env, both, None, "2026-10-07")
     put(env)
-    change(env, (first, None, "2026-10-01", "2026-10-22"), (both, kid, "2026-10-07", "2026-10-12"))
+    change(env, (first, None, "2026-10-22"), (both, kid, "2026-10-12"))
     m = Model(env[0])
-    assert m.task(both).due > "2026-11-05" and m.key_dates_of(both)[0].end == "2026-10-12"
+    assert m.task(both).due == "2026-11-05" and m.key_dates_of(both)[0].end == "2026-10-12"
 
 
 def test_a_key_date_picked_leaves_its_own_line_beside_it_alone(env):
@@ -498,7 +504,7 @@ def test_a_key_date_picked_leaves_its_own_line_beside_it_alone(env):
     tie(env, both, first)
     kid = key_date(env, both, None, "2026-10-07")
     put(env)
-    change(env, (first, None, "2026-10-01", "2026-10-22"), (both, kid, "2026-10-07", "2026-10-12"))
+    change(env, (first, None, "2026-10-22"), (both, kid, "2026-10-12"))
     assert Model(env[0]).task(both).due == "2026-10-05" and both in on_today(env)
 
 
@@ -562,6 +568,17 @@ def test_later_undone_on_a_repeating_task_holds_nothing(env):
     edits.undo_later(*env, SETTINGS, t, "2026-10-12", NOW, i)
     edits.close_today_item(*env, i, "Removed", NOW)
     assert put(env, NOW + timedelta(days=1)) == [t]
+
+
+def test_a_day_picked_with_later_is_kept_when_a_second_later_is_undone(env):
+    t = repeating(env, "2026-10-12")
+    put(env)
+    i = item(env, t)
+    edits.later(*env, SETTINGS, t, date(2026, 10, 13), NOW, i)
+    for day in ("2026-10-20", "2026-10-21"):  # and again after an Undo
+        edits.later(*env, SETTINGS, t, date.fromisoformat(day), NOW + timedelta(minutes=1))
+        edits.undo_later(*env, SETTINGS, t, "2026-10-13", NOW + timedelta(minutes=1))
+        assert put(env, NOW + timedelta(days=1)) == []
 
 
 def test_log_progresss_day_and_a_waits_follow_up_hold_a_repeating_task(env):
@@ -685,12 +702,12 @@ def test_one_the_owner_put_on_today_is_never_taken_off(env):
 
 
 # ---- the rest of the review ----
-def test_a_projects_own_dates_are_no_line_and_dont_keep_it_on_today(env):
+def test_a_projects_own_dates_arent_why_and_dont_keep_it_on_today(env):
     p = make(env, "Pump upgrade", project=True, due="2026-10-01")
     kid = key_date(env, p, None, "2026-10-08")
     put(env)
-    assert [(x.task, x.key_date) for x in new_dates.lines(Model(env[0]), DAY)] == [(p, kid)]
-    change(env, (p, kid, "2026-10-08", "2026-10-12"))
+    assert [(x.task, x.why) for x in rows(env)] == [(p, ("Key date",))]
+    change(env, (p, kid, "2026-10-12"))
     assert on_today(env) == [] and Model(env[0]).task(p).due == "2026-10-01" and put(env) == []
 
 

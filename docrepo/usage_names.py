@@ -57,7 +57,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
         "work.open": "Open a work window", "work.on_it": "Work on it", "work.now": "Add to Now, or take it off",
         "work.back": "Back to the task you're working on", "work.pages": "A work window's pages", "work.note": "Quick entry on a task",
         "today.add": "Add to Today", "today.panel": "Today side panel", "today.done": "Finish or remove a Today item",
-        "today.later": "Later…", "today.move": "Reorder Today", "today.new_dates": "New dates…", "agenda.add": "Add to an agenda", "agenda.open": "Open an agenda",
+        "today.later": "Later…", "today.move": "Reorder Today", "today.new_dates": "Bulk today edit…", "agenda.add": "Add to an agenda", "agenda.open": "Open an agenda",
         "agenda.discussed": "Agenda item discussed",
     },
     "Log progress and waits": {
@@ -187,7 +187,7 @@ PALETTE_FIXED = frozenset({"", "Task", "Capture", "Attach", "File"})
 
 #: Rows that only save, close or move about.
 PALETTE_QUIET = frozenset({"save", "close the window (anything unsaved goes to drafts)", "close this work window", "add a summary", "pick its task",
-                           "save files in docrepo", "link files", "a link", "new dates"})
+                           "save files in docrepo", "link files", "a link", "bulk today edit: new dates, states and discards"})
 
 #: Keys, by the window they're pressed in and the key as Qt writes it (``QKeySequence``); "" is any window. One not here is
 #: "other", unless ``KEYS_QUIET`` has it.
@@ -265,7 +265,7 @@ MENUS_QUIET = frozenset({"cancel", "quit", "pause hotkeys", "resume hotkeys", "h
                          "put under", "also put under", "remove from under", "discard", "bring back", "not started", "in progress", "parked",
                          "closed", "reply all", "reply all to the latest email", "open in outlook", "find in outlook", "save files",
                          "link files", "a link", "open", "show in file explorer", "copy path", "copy link", "pin", "unpin",
-                         "new dates", "key date done"})
+                         "bulk today edit", "key date done"})
 
 #: A button by its words, or its accessible name (``plain``), with "window/words" for words other windows use for something
 #: else. The rule of ``MENUS`` holds: common words, and a button that can do nothing, are counted where they succeed.
@@ -293,6 +293,7 @@ BUTTONS: Mapping[str, str] = {
 }
 #: Buttons that only confirm, close, move about or pick, or whose feature is counted as its window opens or where it succeeds.
 BUTTONS_QUIET = frozenset({
+    "bulk today edit", "set", "clear ticks",
     "", "ok", "yes", "no", "save", "close", "cancel", "done", "apply", "add", "remove", "browse", "choose", "more", "more options", "more commands",
     "more fields", "people", "labels", "show", "copy", "import", "export", "dismiss", "remove link", "add key date", "+ add key date", "undo changes",
     "log, then next", "draft with copilot", "make tasks", "prepare", "confirm", "ask copilot", "open in outlook", "edit it in outlook", "email", "open page",
@@ -346,7 +347,7 @@ CLASSES: Mapping[str, tuple[str, str]] = {
     "TaggedImportDialog": ("imports", "tagged.edit"), "TreeImportDialog": ("imports", "task.tree"), "EditReviewDialog": ("imports", "task.tree"),
     "PersonDialog": ("people_forms", "people.edit"), "LabelDialog": ("people_forms", "labels.edit"),
     "TaggedLabelDialog": ("people_forms", "tagged.edit"), "SuggestedPeopleDialog": ("people_forms", "people.suggested"),
-    "FiledItselfDialog": ("form", "mail.filed_itself"), "NewDatesDialog": ("form", "today.new_dates"),
+    "FiledItselfDialog": ("form", "mail.filed_itself"), "BulkTodayDialog": ("form", "today.new_dates"),
     "LabelMatchDialog": ("people_forms", "labels.match"), "KeyMapDialog": ("keys", "tool.keys"), "UsageWindow": ("usage", "tool.usage"),
     "TidyDialog": ("form", "notes.tidy"), "TidyNotesDialog": ("form", "notes.tidy"), "RenameLinkDialog": ("form", "file.rename"),
     "RenameTopicDialog": ("form", "notes.topic"), "LinkBox": ("form", "notes.link"), "FileLinkBox": ("form", "notes.link"), "ProblemsDialog": ("form", "tool.problems"),

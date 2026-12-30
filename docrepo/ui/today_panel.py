@@ -103,7 +103,7 @@ from docrepo.ui.context import AppContext
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.page_view import PageView
-from docrepo.ui import current_ui, new_dates, panel_select, task_preview, today_bins, today_meetings
+from docrepo.ui import current_ui, panel_select, task_preview, today_bins, today_bulk, today_meetings
 from docrepo.ui.panel_detail import PanelDetail
 from docrepo.ui.task_preview import windows_hover_ms  # Windows' hover time, in the card's module since release 5.218
 from docrepo.ui import task_tile as tile_ui
@@ -921,6 +921,15 @@ class TodayPanel(QWidget):
         self.count.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # dragged narrow, the width decides (decision 406)
         self.count.setProperty("total", 0)
         tl.addWidget(self.count, 1)
+        bulk = QToolButton()  # release 5.339, decision 1696
+        bulk.setIcon(icon("checklist"))  # not Log progress's pencil, just under it
+        bulk.setToolTip(today_bulk.NAME)
+        bulk.setAccessibleName(today_bulk.TITLE)
+        bulk.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        bulk.setAutoRaise(True)
+        bulk.clicked.connect(lambda: self.bulk_edit())
+        tl.addWidget(bulk)
+        self.bulk_button = bulk  # shown while widened, with tasks on Today
         close = QToolButton()
         close.setIcon(icon("close"))
         close.setToolTip("Close the panel")
@@ -1187,7 +1196,7 @@ class TodayPanel(QWidget):
         self.heads = []
         self.band_rows = {}
         # The first day's overdue tasks, one line about them until its × (release 5.335, decision 1647).
-        first = new_dates.first_line(self.browse, self.new_dates, self.hide_first_due)
+        first = today_bulk.first_line(self.browse, lambda: self.bulk_edit(late=True), self.hide_first_due)
         if first is not None:
             self._add(first)
         come = lists.key_dates_come(m, today)  # the key dates whose day has come, named on their task's row (decision 1652)
@@ -2291,6 +2300,7 @@ class TodayPanel(QWidget):
             w.setVisible(wide)
         self.box_row.setVisible(wide and self._detail is None)
         self.close_button.setVisible(wide)
+        self.bulk_button.setVisible(wide and any(r.task_id for r in (*self.rows, *self.now_rows)))
         self._mark_cursor()  # a row in Due or Done is selected only while it shows (release 5.327)
 
     def pin_wide(self, on: bool) -> None:
@@ -2714,7 +2724,7 @@ class TodayPanel(QWidget):
         menu.setToolTipsVisible(True)
         clear = menu.addAction("Clear finished", self.clear_finished)  # release 5.235, decision 1039
         clear.setToolTip(CLEAR_TIP)
-        menu.addAction(new_dates.NAME, self.new_dates).setToolTip(new_dates.TIP)  # release 5.335, decision 1645
+        menu.addAction(today_bulk.NAME, self.bulk_edit).setToolTip(today_bulk.TIP)  # release 5.339, decision 1696
         menu.addSeparator()
         menu.addAction("Open wheels config", self.wheels.open_config)
         return menu
@@ -2729,13 +2739,14 @@ class TodayPanel(QWidget):
         self.refresh()
         self._update_state()
 
-    def new_dates(self) -> None:
-        """New dates… (release 5.335, decision 1645), on the top line's menu and the line about the first day's overdue tasks:
-        the browse tool's own window, what it did said under the list with Undo. The panel stays open while it is."""
+    def bulk_edit(self, late: bool = False) -> None:
+        """Bulk today edit… (release 5.339, decision 1696), on the top line's button and menu, and the line about the first
+        day's overdue tasks (``late``: at the first of them): the browse tool's own window, what it did said under the list
+        with Undo. The panel stays open while it is."""
         self._menu_open = True
         try:
             with self._drawn_once():
-                new_dates.run(self.browse, tell=self.tell_state)
+                today_bulk.run(self.browse, tell=self.tell_state, late=late)
         finally:
             self._menu_open = False
         self.refresh()

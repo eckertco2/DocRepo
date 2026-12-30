@@ -8,7 +8,7 @@ calendar are rebuilt in the same transaction, so the calendar always matches.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
@@ -819,13 +819,14 @@ def set_project(conn: sqlite3.Connection, task_id: str, on: bool, *, at: datetim
     return change
 
 
-# ---- dates put back (release 5.335, New dates…'s Undo) ----
+# ---- fields put back (release 5.335's New dates…; release 5.339, Bulk today edit's Undo) ----
 @dataclass(frozen=True)
-class Dates:
-    """What a change of dates can move on a task: its Start, Due and Duration, the hours worked out from its days, its ties'
-    gaps and the fields that follow its template."""
+class Fields:
+    """What a bulk edit of Today can change on a task: its state (and the day it closed), its Start, Due, Deadline, Reminder
+    and Duration, the hours worked out from its days, its ties' gaps and the fields that follow its template."""
 
     values: dict[str, Any]
+    closed: str | None
     ties: dict[str, Tie]
     links: tuple[str, ...]
 
@@ -838,20 +839,28 @@ def all_links(conn: sqlite3.Connection) -> dict[str, tuple[str, ...]]:
     return out
 
 
-def dates_of(task: Task, links: Sequence[str] = ()) -> Dates:
-    """A task's dates now, for ``put_dates_back``."""
-    return Dates({k: getattr(task, k) for k in ("start", "due", "duration", *HOUR_FIELDS)}, dict(task.ties), tuple(links))
+def fields_of(task: Task, links: Sequence[str] = ()) -> Fields:
+    """A task's fields now, for ``put_fields_back``."""
+    return Fields({k: getattr(task, k) for k in ("state", "start", "due", "deadline", "reminder", "duration", *HOUR_FIELDS)}, task.closed,
+                  dict(task.ties), tuple(links))
 
 
-def put_dates_back(conn: sqlite3.Connection, settings: Settings, task_id: str, was: Dates, *, at: datetime, via: str) -> list[Change]:
-    """A task's dates exactly as they were, nothing worked out or followed, each change logged. The caller puts back every
-    task the change moved, in one transaction."""
+def put_fields_back(conn: sqlite3.Connection, settings: Settings, task_id: str, was: Fields, *, at: datetime, via: str,
+                    key_ids: Mapping[int, int] | None = None, reminder_via: str | None = None) -> list[Change]:
+    """A task's fields exactly as they were, nothing worked out or followed, each change logged. The caller puts back every
+    task the change moved, and Today's items, in one transaction. ``key_ids``: a key date's new ID where it couldn't have
+    its old one again (``put_key_dates_back``), for the ties to it. ``reminder_via``: the Reminder's line's own via."""
     task = get_task(conn, task_id)
     columns = {k: v for k, v in was.values.items() if getattr(task, k) != v}
     logged = [Change(name, _shown(conn, k, getattr(task, k)), _shown(conn, k, columns[k])) for k, name in FIELDS if k in columns]
+    if "state" in columns:
+        columns["closed"] = was.closed
     _apply_columns(conn, task_id, columns)
-    logged += _store_ties(conn, task_id, task.ties, was.ties)
-    _log(conn, task_id, at, via, logged)
+    new = key_ids or {}
+    logged += _store_ties(conn, task_id, task.ties, {f: replace(x, key_date=new.get(x.key_date, x.key_date)) if x.key_date is not None else x
+                                                     for f, x in was.ties.items()})
+    for c in logged:
+        _log(conn, task_id, at, reminder_via if reminder_via and c.field == FIELD_NAMES["reminder"] else via, [c])
     logged += set_links(conn, task_id, was.links, at=at, via=via)
     capacity.rebuild_task(conn, task_id, at.date(), settings)
     return logged
@@ -1092,6 +1101,26 @@ def key_date_rows(conn: sqlite3.Connection, task_id: str) -> list[KeyDateRow]:
     """A task's key dates as rows, in its order, to change some and give them all back to ``set_key_dates``."""
     return [KeyDateRow(r["start_day"], r["end_day"], r["description"], bool(r["plant"]), bool(r["deadline"]), bool(r["done"]), r["id"])
             for r in conn.execute("SELECT * FROM task_dates WHERE task = ? ORDER BY pos, id", (task_id,))]
+
+
+def put_key_dates_back(conn: sqlite3.Connection, task_id: str, rows: Sequence[KeyDateRow], *, at: datetime, via: str) -> dict[int, int]:
+    """A task's key dates as they were (release 5.339, Bulk today edit's Undo), one taken off with its own ID again. Another
+    key date made since may have taken that ID: then it has a new one, given back as {old: new}, for the ties to it."""
+    out: dict[int, int] = {}
+    with transaction(conn):
+        here = {r["id"] for r in conn.execute("SELECT id FROM task_dates WHERE task = ?", (task_id,))}
+        gone = [r for r in rows if r.id not in here]
+        for r in gone:
+            free = conn.execute("SELECT 1 FROM task_dates WHERE id = ?", (r.id,)).fetchone() is None
+            cur = conn.execute("INSERT INTO task_dates (id, task, start_day, end_day, description, plant, deadline, done, pos) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0)",
+                               (r.id if free else None, task_id, r.start, r.end, r.description, int(r.plant), int(r.deadline)))
+            if not free:
+                out[r.id] = int(cur.lastrowid)  # type: ignore[index]
+            from docrepo import key_dates
+
+            _log(conn, task_id, at, via, [Change("Key date", None, key_dates.log_text(_key_date(r, task_id, None, 0)))])
+        set_key_dates(conn, task_id, [replace(r, id=out.get(r.id, r.id)) for r in rows], at=at, via=via)  # type: ignore[arg-type]
+    return out
 
 
 def add_key_dates(conn: sqlite3.Connection, task_id: str, rows: Sequence[KeyDateRow], *, at: datetime, via: str) -> list[Change]:

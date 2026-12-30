@@ -24,7 +24,7 @@ from docrepo import (activity, agenda, bulk, captures, current, file_notes, mark
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp, to_date, workday_numbers
 from docrepo.db import get_state, set_state, transaction
-from docrepo.lists import day_began, due_for_today, due_gone, key_dates_come, reminders_due
+from docrepo.lists import day_began, day_picked, due_for_today, due_gone, key_dates_come, reminders_due
 from docrepo.model import DUE_BY, TODAY, TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, Task, is_person, place_key
 from docrepo.pages import write_pages, write_task_page
 from docrepo.safe_fs import SafeFS
@@ -1390,7 +1390,7 @@ _COME = """((NOT t.project AND coalesce(nullif(t.due, ''), nullif(t.deadline, ''
 _PICKED = """(EXISTS (SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended IS NULL AND w.follow_up = t.reminder)
   OR EXISTS (SELECT 1 FROM agenda_items a WHERE a.subject = t.id AND a.target = :today AND a.closed_by = 'Later'
              AND a.closed >= coalesce((SELECT max(s.at) FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder'), ''))
-  OR coalesce((SELECT s.via IN ('Later', 'Log progress') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (
+  OR coalesce((SELECT s.via IN ('Later', 'Log progress', 'Bulk today edit') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (
                  SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended = s.at AND w.reminder_before = t.reminder))
                FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder' ORDER BY s.id DESC LIMIT 1), 0))"""
 #: ``lists.due_for_today`` asked of docs.db, so a minute with nothing to add reads no Model: the same rules, so a task that
@@ -1487,12 +1487,15 @@ def later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Setti
 def undo_later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, reminder: str | None,
                at: datetime, item_id: int | None = None, model: Model | None = None, now: Sequence[str] = ()) -> Outcome:
     """Later's Undo: the reminder the task had, its Today item open again, and its place on Now, when it was in ``now``
-    (``current.stored`` before Later; release 5.327, decision 1610)."""
+    (``current.stored`` before Later; release 5.327, decision 1610). A Reminder that was a day the owner had picked is one
+    still (``lists.day_picked``, release 5.339): its line says Later, not Undo."""
     before = model_now(conn, model)
+    t = before.task(task_id)
+    picked = bool(t.reminder_repeat and reminder and t.reminder != reminder and day_picked(before, t, before_last=True, besides=item_id))
     with transaction(conn):
         if item_id is not None:
             agenda.reopen_item(conn, item_id)
-        tasks.update_task(conn, settings, task_id, at=at, via="Undo", reminder=reminder)
+        tasks.update_task(conn, settings, task_id, at=at, via=LATER if picked else "Undo", reminder=reminder)
         current.restore(conn, now, [task_id])
     out = Outcome("Back on Today, as it was." if item_id is not None else "Back as it was.")
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before, today=True))
@@ -1826,6 +1829,17 @@ def clip_note(note: str, limit: int = 40) -> str:
 DISCARD_REASON = "Made by mistake"
 
 
+def discard_problem(m: Model, task_id: str, going: Collection[str] = ()) -> str:
+    """Why a task can't be discarded, or "": subtasks that aren't discarded, or open items on its own agenda. ``going``: the
+    tasks being discarded with it (release 5.339, decision 1713), whose own items go too."""
+    t = m.task(task_id)
+    if any(not m.task(k).discarded and k not in going for k in m.children_of(task_id)):
+        return f"{t.title} has subtasks. Move them somewhere else, or discard them first."
+    if any(a.subject not in going for a in m.open_items_for(task_id)):
+        return f"{t.title}'s agenda has open items. Mark them Discussed or Remove them first."
+    return ""
+
+
 def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, reason: str, at: datetime,
                  *, all_pages: bool = True) -> Outcome:
     """Discard a task made by mistake. It's hidden from the task tree, the lists, the pickers, search and the capacity
@@ -1839,10 +1853,9 @@ def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         t = m.tasks.get(task_id)
         if t is None:
             raise EditError(f"There's no task {task_id}.")
-        if any(not m.task(k).discarded for k in m.children_of(task_id)):
-            raise EditError(f"{t.title} has subtasks. Move them somewhere else, or discard them first.")
-        if m.open_items_for(task_id):
-            raise EditError(f"{t.title}'s agenda has open items. Mark them Discussed or Remove them first.")
+        problem = discard_problem(m, task_id)
+        if problem:
+            raise EditError(problem)
         removed = m.agendas_on(task_id)
         for a in removed:
             agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=BROWSE)

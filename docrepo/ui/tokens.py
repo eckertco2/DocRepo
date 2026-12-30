@@ -463,11 +463,12 @@ QToolButton#linkMark:hover { background: $hover; color: $accent; }
 QLabel#linkLeaving { color: $caution; font-size: ${caption}pt; }
 QLabel#progressProblem { color: $caution; font-size: ${caption}pt; }
 QLabel#reminderLate { color: $caution; font-size: ${caption}pt; }  /* release 5.335, decision 1643 */
-/* release 5.335: New dates… (decision 1645), and Today's line about the first day's overdue tasks (1647) */
-QWidget#newDatesBody { background: transparent; }
-QLabel#newDatesWhat, QLabel#newDatesLate { color: $text2; font-size: ${caption}pt; }
-QLabel#newDatesLate { color: $critical; }
-QPushButton#newDatesPick:checked { background: $selected; border-color: $accent; color: $accent; }
+/* release 5.339: Bulk today edit (decision 1707), and Today's line about the first day's overdue tasks (1647) */
+QWidget#bulkBody { background: transparent; }
+QLabel#bulkHow, QLabel#bulkSaid, QLabel#bulkFoot { color: $text2; }
+QLabel#bulkTicked { font-weight: 600; }
+QLineEdit#dateCellBox { min-height: 24px; max-height: 24px; padding: 1px 7px; border-radius: ${radius_s}px; }
+QLineEdit#dateCellBox:focus { padding: 0 6px; }
 QWidget#firstDue { background: $sunken; border-radius: ${radius}px; }
 QLabel#firstDueWords { background: transparent; color: $text; }
 QPushButton#firstDueHide { background: transparent; border: none; padding: 0; min-height: 0; border-radius: ${radius_s}px; }

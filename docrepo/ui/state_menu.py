@@ -120,6 +120,21 @@ def state_menu(parent: QWidget | None, model: Model, task_id: str, pick: Callabl
     return menu
 
 
+def states_menu(parent: QWidget | None, state: str, pick: Callable[[str], None]) -> QMenu:
+    """The four states alone, ``state`` ticked ("" for none): Bulk today edit's (release 5.339, decision 1712), where a pick
+    waits for OK and is that task's alone, so it has no branch line and asks nothing."""
+    menu = StateMenu("State", parent)
+    menu.setObjectName("stateMenu")
+    for s in STATES:
+        a = menu.addAction(state_icon(s), s)
+        a.setCheckable(True)
+        a.setChecked(s == state)
+        a.triggered.connect(lambda _=False, s=s: pick(s))
+        if s == state:
+            menu.setActiveAction(a)
+    return menu
+
+
 def _pick(model: Model, task_id: str, state: str, pick: Callable[[str, bool], None]) -> None:
     """A state picked from the menu (release 5.240, decision 1062): Closed on a project with open work under it asks first,
     over the window in front; any other pick is made at once."""
