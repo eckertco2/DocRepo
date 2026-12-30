@@ -6,7 +6,7 @@ narrowing and what a pick gives; this draws them and takes the keys.
   Outlook (Alt+Down)". It takes the mouse only, as the row's other buttons do (decision 1303), so the name box keeps the
   keyboard. Hidden, and Alt+Down doing nothing, for a one-off meeting picked at the top (its name is its own) and with
   Settings' Today's meetings off (decision 494: then nothing is read). The list never opens by itself.
-- **The list** (1338): a ``RefPopup`` under the name box, the box keeping the keyboard, as the task box's list: at least
+- **The list** (1338): a ``RefPopup`` under the name box, the box keeping the keyboard, as the item box's list: at least
   360 px wide, up to 12 rows. Today and the next 6 days by day, under heads that can't be picked; each meeting's time, its
   subject (grey for a Free one) and what it's linked to. It opens on the meeting chosen (``meetings.chosen``), and the words
   typed in the box since it opened narrow it (``meetings.narrow``, day words too). Up and Down; Ctrl+Down and Ctrl+Up to
@@ -520,7 +520,7 @@ def pick(c: CaptureWindow, a: meetings.Appointment, day: date | None = None) -> 
     """A meeting picked from the list (decision 1339). With no task picked, what its link brings first, as its Today row
     does: its task (a meeting's, or one the new meeting goes under) and the agenda a new meeting's notes work through,
     which a link that brings none clears. Then its name (``meetings.pick_name``), counted as typed, so a task picked after
-    doesn't overwrite it; a one-off meeting's is its own. With tasks to make in the task box (release 5.328, decision 1616)
+    doesn't overwrite it; a one-off meeting's is its own. With tasks to make in the item box (release 5.328, decision 1616)
     the new meeting goes under them, so a pick only names it. ``day``: the other day it was picked from (Another date…); from
     a past one, the meeting starts on its own day, the one in its name (``meet_day``), as the notes are written late; else it's
     made today, as before. Nothing is written; the cursor goes to the notes."""

@@ -23,7 +23,7 @@ NAMES = ("Notes", "Summary", "Transcript")
 KEYS = ("Alt+1", "Alt+2", "Alt+3")
 DOT = " •"
 TRANSCRIPT_HINT = ("Paste the transcript here. It's kept whole, as transcript.md in the meeting's files: nothing in it makes "
-                   "an item, and it isn't put on the notes page.")
+                   "an entry, and it isn't put on the notes page.")
 
 
 class MeetingTabs(QWidget):

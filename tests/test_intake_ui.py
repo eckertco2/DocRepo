@@ -115,6 +115,9 @@ def test_the_app_ticks_the_intake_and_slices_only_once_the_owner_is_idle(qapp, c
     ctx.settings.email_intake = True
     app = CaptureApp(qapp, ctx)
     clock = app.idle.clock  # the application's one idle measure: its clock put back after
+    # The slice's 300 ms budget is timed by a clock that stands still here: in a full round, with a dozen parts going, a real
+    # one could run out before the one email was started (release 5.337). The budget has its own tests, in test_intake.py.
+    app.intake.clock = lambda: 0.0
     try:
         assert ctx.intake_report is not None and ctx.intake_report()[0].startswith("The switch: on")
         assert IdleWatch.of(qapp) is app.idle  # one for the application

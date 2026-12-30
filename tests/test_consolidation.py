@@ -294,6 +294,7 @@ def test_the_capture_windows_key_dates_sit_inside_more_fields_with_no_fold(brows
         assert more.isAncestorOf(editor) and isinstance(editor.toggle, QLabel) and not editor.body.isHidden()
     capture.show_capture(mode="new_task")
     assert capture.n_more.isHidden()  # behind More fields, as Edit task's are behind More options
+    capture.hide()
 
 
 def test_the_rule_against_new_date_kinds_is_in_claude_md():

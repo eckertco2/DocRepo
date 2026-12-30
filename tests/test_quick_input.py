@@ -152,7 +152,7 @@ def test_an_empty_field_fills_and_a_filled_one_stays(sample_root):
     r, m = save(sample_root, CaptureDraft(content="Walkdown.\n**due, 5 Nov.\n**reminder, 5 Nov.\n**work order, #48213.", task="T000012"))
     t = m.tasks["T000012"]
     assert (t.due, t.reminder, t.references) == ("2026-10-14", "2026-11-05", {"Work order #": "48213"})
-    assert r.made == {"param": 2} and "Made 2 fields from its items." in r.message and "1 line wasn't used: it stays in the notes." in r.message
+    assert r.made == {"param": 2} and "Made 2 fields from its entries." in r.message and "1 line wasn't used: it stays in the notes." in r.message
     # A note of text alone is no capture (release 5.69): the fields are logged as the capture window's, and the page keeps the lines.
     log = sample_root[0].execute("SELECT field, via FROM status_log WHERE task = 'T000012' AND via = 'Capture window'").fetchall()
     assert r.capture_id is None and sorted(x["field"] for x in log) == ["Reminder", "Work order #"]

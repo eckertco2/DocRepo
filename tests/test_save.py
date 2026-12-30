@@ -94,6 +94,28 @@ def test_a_new_subtask_with_new_people_and_labels(env):
     assert "created_task" in capture_md(root, "C000026")
 
 
+def test_a_home_is_made_as_its_kind_with_its_first_update_and_state(env):
+    """Release 5.337 (decisions 1670 to 1676): a project named in the item box, its flag as a project's always was, the
+    update line its first latest update, its state from the start, and the chain above it each as its kind."""
+    fields = NewTaskFields(title="Pump trials", named=True, kind="project", current_status="Waiting for the seals", state="In progress")
+    r = save(env, CaptureDraft(content="Three runs planned.", types={"new_task"}, new_task=fields, chain=["Site trials", "Wet trials"],
+                               chain_kinds=["collection"]))
+    model = Model(env[0])
+    new = model.task(r.created_task)
+    wet = model.task(model.parents_of(new.id)[0])
+    site = model.task(model.parents_of(wet.id)[0])
+    assert (new.title, new.project, new.collection) == ("Pump trials", True, False)
+    assert (new.current_status, new.state, new.description) == ("Waiting for the seals", "In progress", "Three runs planned.")
+    assert (site.title, site.project, site.collection) == ("Site trials", False, True)
+    assert (wet.title, wet.project, wet.collection) == ("Wet trials", False, False)  # a kind not given is a task
+
+
+def test_a_kind_it_doesnt_know_is_a_task(env):
+    r = save(env, CaptureDraft(types={"new_task"}, new_task=NewTaskFields(title="Order seals", named=True, kind="folder")))
+    new = Model(env[0]).task(r.created_task)
+    assert (new.title, new.project, new.collection) == ("Order seals", False, False)
+
+
 def test_a_new_task_takes_its_title_from_the_content_text(env):
     content = "Remind Tyler tomorrow that he needs to book the alignment contractor. Urgent: hard deadline is the turnaround on Oct 19."
     r = save(env, CaptureDraft(content=content, types={"new_task"}))

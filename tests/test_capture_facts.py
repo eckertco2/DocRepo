@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home, make_it_a_task  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -58,7 +59,9 @@ def window(ctx):
 
 
 def parsed(w: CaptureWindow, text: str = MOCK) -> CaptureWindow:
-    w.set_type("new_task", True)
+    """Make it a task's window, the one new task Parse and populate fills in (release 5.337, decision 1682)."""
+    task = w.task
+    make_it_a_task(w, "Words", under=task)
     w.content.setPlainText(text)
     w.parse()
     return w
@@ -77,21 +80,24 @@ def backgrounds(w: CaptureWindow, n: int = 0) -> list[tuple[int, int, str]]:
 def test_the_mocks_sentence_gives_its_chips_in_order(window):
     parsed(window)
     texts = chip_texts(window)
-    assert texts[:3] == ["Due Fri 16 Oct", "Deadline Fri 30 Oct", f"Lead {Model(window.ctx.conn).person_name('P002')} · 6 h"] or (
-        texts[0] == "Due Fri 16 Oct" and texts[1] == "Deadline Fri 30 Oct" and texts[2].startswith("Lead Mike") and texts[2].endswith("· 6 h"))
+    # "@Mike leads" was his lead while a new task's own line had operators; Make it a task reads words only (decision 1682).
+    assert texts[:3] == ["Due Fri 16 Oct", "Deadline Fri 30 Oct", f"Assignees {Model(window.ctx.conn).person_name('P003')} · 6 h"] or (
+        texts[2].startswith("Assignees Mike") and texts[2].endswith("· 6 h"))
     assert window.fact_chips.more_chip.isVisibleTo(window) and not window.fields_open
     assert window.n_more.isHidden() and window.n_main.isHidden()
 
 
 def test_a_value_typed_by_hand_shows_as_a_chip(window):
-    window.set_type("new_task", True)
+    make_home(window, "Pump seal")
     window.fact_chips.more_chip.click()
     assert window.fields_open and window.n_main.isVisibleTo(window)
-    window.n_due.set_value("2026-10-20")
+    window.n_deadline.set_value("2026-10-20")
+    window.n_due.set_value("2026-10-16")
     window.refresh()
     window.fact_chips.more_chip.click()
     assert not window.fields_open
-    assert "Due Tue 20 Oct" in chip_texts(window)
+    assert "Deadline Tue 20 Oct" in chip_texts(window)
+    assert not any(t.startswith("Due") for t in chip_texts(window))  # beside its chip in the item box (release 5.337)
 
 
 def test_what_isnt_tinted():
@@ -129,7 +135,6 @@ def test_the_understood_words_are_tinted_and_cleared(window):
 
 
 def test_the_tint_is_no_change_to_the_text(window):
-    window.set_type("new_task", True)
     window.content.setPlainText(MOCK)
     window.draft_dirty = False
     doc = window.content.document()
@@ -156,20 +161,20 @@ def test_the_same_phrases_colour_nothing_again(window, monkeypatch):
 
 
 def test_more_fields_opens_and_shuts(window):
-    window.set_type("new_task", True)
+    make_it_a_task(window, "Words")
     assert not window.fields_open
     window._show_found([])  # Parse found nothing (a new task always has its title, so it's rare): the fields, to fill by hand
     assert window.fields_open and window.n_main.isVisibleTo(window) and "Nothing found" in window.found_label.text()
     window.reset_draft()
     assert not window.fields_open
+    make_home(window, "Pump seal")
     window.fact_chips.more_chip.click()
     window.fact_chips.more_chip.click()
     assert not window.fields_open and window.n_main.isHidden()
 
 
 def test_a_save_that_fails_opens_the_field_at_fault(window):
-    window.set_type("new_task", True)
-    window.content.setPlainText("Rigging plan")
+    make_home(window, "Rigging plan")
     window.n_due.line.setText("not a date")
     assert not window.fields_open
     window.save()
@@ -228,13 +233,13 @@ def test_save_shows_its_key(window):
 def test_a_pickers_list_grows_the_popover(window):
     parsed(window)
     window.show()  # offscreen: the picker shows its list only with the keyboard in its box
-    window.fact_chips.chip_for("new.leads").click()
+    window.fact_chips.chip_for("new.assignees").click()
     pop = window.fact_popover
     before = pop.height()
-    window.n_leads.edit.setFocus()
-    QTest.keyClicks(window.n_leads.edit, "a")
+    window.n_assignees.edit.setFocus()
+    QTest.keyClicks(window.n_assignees.edit, "a")
     for _ in range(5):  # the layout's request travels up a widget at a time
         QApplication.processEvents()
-    assert window.n_leads.list.isVisible()
-    assert pop.height() > before and pop.isAncestorOf(window.n_leads.list)
+    assert window.n_assignees.list.isVisible()
+    assert pop.height() > before and pop.isAncestorOf(window.n_assignees.list)
     pop.close_it()

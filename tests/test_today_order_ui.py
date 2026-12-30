@@ -241,7 +241,7 @@ def test_a_file_dropped_on_a_row_still_opens_an_update(app, tmp_path):
     QApplication.processEvents()
     assert enter.isAccepted() and move.isAccepted() and drop.isAccepted()  # decision 648: told apart by what's dragged
     w = app.window
-    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert w.isVisible() and w.task == "T000008" and w.asked == "update"
     assert order(app, [carried, note, task]) == [carried, note, task]
 
 

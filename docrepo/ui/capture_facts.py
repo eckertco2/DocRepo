@@ -97,13 +97,14 @@ def _value(widget: Any) -> Any:
 
 
 def _more_fields(w: Any) -> list[tuple[str, str, QWidget]]:
-    """The new task's fields under the old More fields link, in the order the chips list them: (key, label, widget)."""
-    fields = [("new.state", "State", w.n_state), ("new.start", "Start", w.n_start), ("new.reminder", "Reminder", w.n_reminder),
+    """The new task's fields under the old More fields link, in the order the chips list them: (key, label, widget). Not
+    State or who it waits on, which show at the update line (release 5.337)."""
+    fields = [("new.start", "Start", w.n_start), ("new.reminder", "Reminder", w.n_reminder),
               ("new.recurrence", "Recurrence", w.n_recurrence), ("new.duration", "Duration", w.n_duration)]
     fields += [(f"new.ref:{name}", name, box) for name, box in w.n_refs.items()]
     fields += [("new.deadline_desc", "Deadline description", w.n_deadline_desc), ("new.urgent", "Urgent", w.n_urgent),
                ("new.meeting", "Meeting", w.n_meeting), ("new.plant_event", "Plant event", w.n_plant),
-               ("new.key_dates", "Key dates", w.n_keydates), ("new.waiting", "Waiting on", w.n_waiting)]
+               ("new.key_dates", "Key dates", w.n_keydates)]
     return fields
 
 
@@ -138,21 +139,28 @@ def _tip(w: Any, prefix: str, key: str, field_name: str = "") -> str:
     return ""
 
 
+#: A new item's facts its bubble covers (release 5.337, decision 1686): shown on its chip in the item box, not here.
+COVERED = {"new.due", "new.leads", "new.assignees", "new.labels", "new.start", "new.urgent", "new.key_dates"}
+
+
 def _new_facts(w: Any, today: date) -> list[Fact]:
     out: list[Fact] = []
+    covered = set() if w.from_capture else COVERED  # the item's chip in the item box shows them
     for key, label, field in (("due", "Due", w.n_due), ("deadline", "Deadline", w.n_deadline)):
-        if field.value():
+        if field.value() and f"new.{key}" not in covered:
             out.append(Fact(f"new.{key}", label, _day(field.value(), today), field, _tip(w, "new", key)))
     for key, label, chips, hours in (("leads", "Lead", w.n_leads, w.n_lead_hours), ("assignees", "Assignees", w.n_assignees, w.n_asg_hours)):
-        if chips.chips():
+        if chips.chips() and f"new.{key}" not in covered:
             words = _people(chips) + (f" · {_hours(hours.value())}" if hours.value() is not None else "")
             out.append(Fact(f"new.{key}", label, _cut(words), chips, _tip(w, "new", key)))
-    if w.n_labels.chips():
+    if w.n_labels.chips() and "new.labels" not in covered:
         out.append(Fact("new.labels", "Label" if len(w.n_labels.chips()) == 1 else "Labels", _cut(_people(w.n_labels)), w.n_labels,
                         _tip(w, "new", "labels")))
     was = getattr(w, "_fact_snapshot", {})
     for key, label, field in _more_fields(w):
         now = _value(field)
+        if key in covered:
+            continue
         if (now == was[key]) if key in was else not now:  # a field made after the snapshot (a reference field) shows once it has words
             continue
         if isinstance(field, QCheckBox):
@@ -163,8 +171,6 @@ def _new_facts(w: Any, today: date) -> list[Fact]:
             words = now + (f" until {_day(w.n_repeat.value(), today)}" if w.n_repeat.value() else "")
         elif key == "new.duration":
             words = f"{now} days" if now else ""
-        elif key == "new.waiting":
-            words = ", ".join(w.ctx.model().person_name(p) for p in now)
         else:
             words = str(now)
         if words == "" and not isinstance(field, QCheckBox):
@@ -189,7 +195,6 @@ def _update_facts(w: Any, today: date) -> list[Fact]:
     t = w.ctx.model().tasks.get(w.task) if w.task else None
     if t is None:
         return []
-    lead = "Update: " if "new_task" in w.types else ""
     changes = w.update_changes(t)
     fields = _update_fields(w)
     out: list[Fact] = []
@@ -203,11 +208,11 @@ def _update_facts(w: Any, today: date) -> list[Fact]:
             words = _day(value, today)
         else:
             words = w._short(value)
-        out.append(Fact(f"upd.{key}", lead + label, _cut(words), widget, _tip(w, "upd", key)))
+        out.append(Fact(f"upd.{key}", label, _cut(words), widget, _tip(w, "upd", key)))
     for name, value in changes.get("references", {}).items():
-        out.append(Fact(f"upd.ref:{name}", lead + name, _cut(value or "none"), w.u_refs.get(name), _tip(w, "upd", "refs", name)))
+        out.append(Fact(f"upd.ref:{name}", name, _cut(value or "none"), w.u_refs.get(name), _tip(w, "upd", "refs", name)))
     if w.update_key_dates() is not None:
-        out.append(Fact("upd.key_dates", lead + "Key dates", f"{len(w.u_keydates.rows())} in all", w.u_keydates))
+        out.append(Fact("upd.key_dates", "Key dates", f"{len(w.u_keydates.rows())} in all", w.u_keydates))
     return out
 
 
@@ -216,9 +221,9 @@ def facts(w: Any) -> list[Fact]:
     under its More fields that isn't as a new capture leaves it), then an update's changes, as its history line lists them."""
     today = w.ctx.now().date()
     out: list[Fact] = []
-    if "new_task" in w.types:
+    if w._making():
         out += _new_facts(w, today)
-    if "update" in w.types and w.task:
+    elif w._home_there():
         out += _update_facts(w, today)
     return out
 

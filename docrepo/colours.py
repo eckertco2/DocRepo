@@ -102,6 +102,9 @@ LIGHT = {
     # the task tree, a project's (55% of its teal) and any other parent's.
     "project": "#0f7a6c", "project_bg": "#dbebe9", "project_hover": "#cae2df",
     "collection_bg": "#f5f5f5", "collection_hover": "#ebebeb", "project_line": "#7bb6ae", "tree_line": "#cfcfd6",
+    # Release 5.337 (the design workspace's docs/mods/capture-two-parts-plan.md, decision 1670): the item box's chips. A project's
+    # name on ``project_bg``, 4.5:1 or more on it (its teal alone is 4.25), and the dashed edge of a collection still to make.
+    "project_ink": "#0b6458", "collection_line": "#a9a9b3",
     # Its heads' words in each priority zone's own colour (decision 1662), 4.5:1 or more on the zone's ground.
     "ink_critical": "#b8281a", "ink_high": "#955900", "ink_medium": "#2f69ad", "ink_parking": "#606b77",
     "zone_none": "#f5f5f7", "zone_parking": "#f8f8fa",
@@ -148,6 +151,7 @@ DARK = {
     # Release 5.340: a project's teal (20% of it on ``content``, 28% under the pointer), a collection's grey, the tree's lines.
     "project": "#5fc9b6", "project_bg": "#293e3c", "project_hover": "#2e4c49",
     "collection_bg": "#242427", "collection_hover": "#2d2d30", "project_line": "#407b72", "tree_line": "#4a4a53",
+    "project_ink": "#5fc9b6", "collection_line": "#5f5f68",
     "ink_critical": "#f3968e", "ink_high": "#e8b85c", "ink_medium": "#6fa6e8", "ink_parking": "#8a949e",
     "zone_none": "#212124", "zone_parking": "#1f1f22",
 }

@@ -109,7 +109,7 @@ def test_a_file_dropped_on_a_task_row_opens_an_update_with_it(app, tmp_path):
     enter, move, drop = _drop(browse.tree, _mime(path), browse.tree.visualItemRect(item).center())
     assert enter.isAccepted() and move.isAccepted() and drop.isAccepted()
     w = app.window
-    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert w.isVisible() and w.task == "T000008" and w.asked == "update"
     assert [e.row.path for e in w.files] == [str(path)]
 
 

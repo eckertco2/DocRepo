@@ -107,9 +107,8 @@ SIZE = {
     "preview_width": 280,
     "preview_gap": 6,
     # lane D, release 5.268: the capture window's top line (the design workspace's notes-tasks-plan.md, release E, decisions
-    # 1300 to 1304): the type switch's padding and segment height, the task box's height, a crumb's, and its list's width
+    # 1300 to 1304): a switch's padding (the work window's pages', since release 5.337), the item box's height, a crumb's, and its list's width
     "switch_pad": 2,
-    "switch_segment": 32,
     "task_box": 36,
     "crumb": 24,
     "crumb_max": 240,
@@ -325,11 +324,6 @@ QToolButton#iconButton:checked:hover { background: $hover; }
 
 /* the capture types: toggles that combine, in one segmented strip, the height of the controls beside it */
 QWidget#typeStrip { background: $sunken; border: 1px solid transparent; border-radius: ${radius}px; min-height: 30px; max-height: 30px; }
-QCheckBox#typeToggle { color: $text2; padding: 2px 12px; border-radius: ${radius_s}px; spacing: 0; border: 1px solid transparent; }
-QCheckBox#typeToggle::indicator { width: 0; height: 0; border: none; }
-QCheckBox#typeToggle:hover { color: $text; background: $hover; }
-QCheckBox#typeToggle:checked { background: $content; color: $text; font-weight: 600; border: 1px solid $stroke; }
-QCheckBox#typeToggle:disabled { color: $disabled; }
 
 /* tick boxes and radio buttons */
 QCheckBox, QRadioButton { spacing: 8px; color: $text; }
@@ -487,8 +481,6 @@ QWidget#pinWindow { background: $content; border: 1px solid $stroke_strong; }
 QWidget#pinWindow QTextEdit { padding: 4px 6px; }
 QPushButton#pinTask { text-align: left; padding: 2px 6px; font-weight: 600; background: transparent; border: 1px solid transparent; }
 QPushButton#pinTask:hover { background: $hover; border-color: $stroke; }
-QCheckBox#typeToggle[compact="true"] { padding: 2px 8px; font-size: ${caption}pt; border: 1px solid transparent; }
-QCheckBox#typeToggle[compact="true"]:checked { border: 1px solid $stroke; }
 QFrame#dropZone QLineEdit { border: none; background: transparent; padding: 0 2px; min-height: 0; }
 QWidget#pinWindow QLineEdit { min-height: 0; padding: 1px 6px; }
 QFrame#dropZone { background: $sunken; border: 1px dashed $stroke_strong; border-radius: ${radius_l}px; }
@@ -748,7 +740,15 @@ QToolButton#fact:hover, QToolButton#factMore:hover { background: $hover; }
 QToolButton#factMore { border: none; border-radius: ${radius_s}px; background: transparent; color: $text3;
     padding: 0 8px; min-height: 24px; max-height: 24px; font-size: ${caption}pt; }
 QToolButton#factMore:checked { background: $sunken; color: $text; }
-QFrame#factPopover { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }
+/* release 5.337 (capture-two-parts-plan.md, decision 1683): an item to make's bubble, its Kind as pills. */
+QWidget#kindPills { border: 1px solid transparent; border-radius: ${radius}px; }
+QWidget#kindPills:focus { border-color: $accent; }
+QToolButton#kindPill { background: $content; color: $text2; border: 1px solid $stroke_strong; border-radius: 10px; padding: 0 8px;
+    min-height: 18px; max-height: 18px; font-size: ${caption}pt; }
+QToolButton#kindPill:hover { background: $hover; }
+QToolButton#kindPill[lit="true"] { background: $accent_fill; color: $on_accent; border-color: $accent_fill; }
+QToolButton#kindPill:disabled { color: $disabled; }
+QFrame#factPopover, QFrame#itemBubble { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }
 QPushButton#primary[keyed="true"] { padding: 5px 86px 5px 16px; text-align: left; }
 QLabel#saveKey { background: rgba(255, 255, 255, 0.18); color: $on_accent; border-radius: ${radius_box}px; padding: 1px 6px;
     font-size: ${caption}pt; font-weight: 400; }
@@ -857,14 +857,20 @@ QLabel#mgCommandSmall { background: transparent; color: $text2; font-family: 'Ca
    the caution colour. */
 QLabel#meWarn { color: $caution; font-size: ${caption}pt; }
 /* release 5.268 (the design workspace's notes-tasks-plan.md, release E, decisions 1300 to 1305), lane D: the capture window's
-   top line. The type switch draws its own track and segments (ui/type_switch.py); the task box is a field, its accent edge
+   top line. The item box is a field, its accent edge
    when it has the cursor, with the chain picked as crumbs in it, a task to make dashed; its list is the # list's. */
-QLabel#joinWord { color: $text3; }
 QFrame#taskBox { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius}px; }
 QFrame#taskBox[focused="true"] { border: 2px solid $accent; }
 QLineEdit#taskBoxEdit, QLineEdit#taskBoxEdit:focus { border: none; background: transparent; padding: 0; min-height: 24px; max-height: 24px; }
 QLabel#crumb { background: $sunken; color: $text; border: 1px solid transparent; border-radius: ${radius_s}px; padding: 0 8px; }
 QLabel#crumb[make="true"] { background: $info_bg; color: $accent; border: 1px dashed $stroke_strong; }
+/* release 5.337 (the design workspace's capture-two-parts-plan.md, decision 1670): a chip says its kind. An item that's there has
+   its row's ground (5.340); one to make a dashed edge too, a project's teal, a collection's grey. The room at the left is for
+   its symbol (ui/task_box.py's Crumb). */
+QLabel#crumb[kind="project"] { background: $project_bg; color: $text; padding-left: 26px; }
+QLabel#crumb[kind="collection"] { background: $collection_bg; color: $text; padding-left: 26px; }
+QLabel#crumb[make="true"][kind="project"] { color: $project_ink; border: 1px dashed $project_line; }
+QLabel#crumb[make="true"][kind="collection"] { color: $text2; border: 1px dashed $collection_line; }
 QLabel#crumb[ghost="true"] { background: transparent; color: $text3; border: 1px dashed $stroke_strong; }
 QLabel#crumbSep, QLabel#crumbNote { color: $text3; }
 QFrame#chainCard { background: $content; border: 1px solid $stroke; border-radius: ${radius}px; }

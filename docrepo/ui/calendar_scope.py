@@ -48,7 +48,7 @@ log = logging.getLogger(__name__)
 #: The tag says Outlook, so the placeholder beside it needn't: "Search Outlook events" didn't fit beside it in the top line.
 TAG, PLACEHOLDER = "Outlook", "Search events"
 #: The box's width while it searches Outlook, so its tag and placeholder show whole with the top line's other controls in
-#: view at the window's usual 940 px (the task box keeps its least width); and the list's most width, so an event's linked
+#: view at the window's usual 940 px (the item box keeps its least width); and the list's most width, so an event's linked
 #: words show too.
 SCOPED_WIDTH, LIST_MOST = 240, 480
 TIP = "Search Outlook events (or type cal and a space)"

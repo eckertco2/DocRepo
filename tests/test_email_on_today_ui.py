@@ -150,7 +150,7 @@ def opened(app) -> bool:
 
 
 def is_an_update(app, task=RIGGING) -> None:
-    assert not opened(app) and app.window.isVisible() and app.window.task == task and app.window.types == {"update"}
+    assert not opened(app) and app.window.isVisible() and app.window.task == task and app.window.asked == "update"
 
 
 # ---- what opens (decisions 1636, 1637 and 1639) ----
