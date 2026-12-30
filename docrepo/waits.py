@@ -148,7 +148,8 @@ def start(conn: sqlite3.Connection, m: Model, task_id: str, *, at: str, line: st
     Returns its ID."""
     old = current(m, task_id)
     own = _own_reminder(m, task_id)
-    if old is not None:
+    if old is not None and conn.execute("SELECT 1 FROM waits WHERE id = ? AND ended IS NULL", (old.id,)).fetchone():
+        # not one the email kept with this log has just ended as a reply (release 5.334): it's logged once
         end(conn, m, old, at, LOGGED_AGAIN, via)
     day = follow_up.isoformat() if follow_up else None
     kept = own if day and own and own > day else None

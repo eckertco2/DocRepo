@@ -9,7 +9,9 @@ Since release 5.240 (the design workspace's docs/mods/group-b-2026-12-03-plan.md
 the bucket, not a step, and closes when the work under it is done (1061). Closing one while work under it is still open
 asks first (1062): ``open_under`` is what's open under it, the same tasks "Closed, with its n open subtasks" closes, and
 ``close_count``, ``CLOSE_TITLE``, ``close_words`` and ``KEPT_OPEN`` are the question's rule and words, with no Qt, for
-the state menus and the forms (``docrepo.ui.projects_ui`` asks it). **Split off the doing…** (``SPLIT``, 1063) is
+the state menus and the forms (``docrepo.ui.projects_ui`` asks it). Since release 5.336 (the design workspace's
+docs/mods/work-and-places-plan.md, decisions 1649 and 1651) a one-off meeting or an occurrence is neither counted nor
+closed, while a regular meeting, and any task under a meeting, still are. **Split off the doing…** (``SPLIT``, 1063) is
 ``docrepo.split``'s.
 """
 from __future__ import annotations
@@ -65,8 +67,14 @@ def branch_line(n: int) -> str:
 # ---- closing a project with open work under it (release 5.240, decision 1062) ----
 def open_under(m: Model, task_id: str) -> list[str]:
     """Every task below ``task_id``, at every level, that isn't Closed or discarded, in the tree's order: what "Closed, with
-    its open subtasks" closes too (decision 364, as mocked), and what the question before closing a project counts."""
-    return [x for x in m.descendants_of(task_id) if x in m.tasks and m.tasks[x].state != "Closed" and not m.tasks[x].discarded]
+    its open subtasks" closes too (decision 364, as mocked), and what the question before closing a project counts.
+
+    A one-off meeting and an occurrence of a regular one are left as they are (release 5.336, decisions 1649 and 1651); a
+    regular meeting is closed, and so is a task under any meeting. Under a collection every meeting is still taken, since
+    its line says "Archive, with everything under it"."""
+    whole = task_id in m.tasks and kinds.is_collection(m.tasks[task_id])
+    return [x for x in m.descendants_of(task_id) if x in m.tasks and m.tasks[x].state != "Closed" and not m.tasks[x].discarded
+            and (whole or kinds.is_line(m, m.tasks[x]))]
 
 
 def close_count(m: Model, task_id: str, project: bool | None = None) -> int:

@@ -62,8 +62,9 @@ def listed(c: Capture) -> bool:
 
 
 def sent_copies(m: Model) -> set[str]:
-    """The captures that are a T-mail's sent copy (release 5.123)."""
-    return {t.capture for t in m.t_mails if t.capture}
+    """The captures that are a T-mail's sent copy (release 5.123). Not an Update that holds its email itself, one dropped on
+    a Today task (release 5.334): that's the update."""
+    return {t.capture for t in m.t_mails if t.capture and not (t.capture in m.captures and m.captures[t.capture].has("update"))}
 
 
 def kind_of(c: Capture, t_mail_copies: Iterable[str] = ()) -> str:

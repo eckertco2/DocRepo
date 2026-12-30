@@ -22,6 +22,7 @@ from docrepo.wheels_config import ConfigError, Wheel, WheelsConfig
 
 if TYPE_CHECKING:
     from docrepo.app import CaptureApp
+    from docrepo.save import EmailItem
 
 log = logging.getLogger(__name__)
 
@@ -264,12 +265,14 @@ class Wheels(QObject):
             self._quick_summary = QuickSummary(self.app)
         self._quick_summary.open_it(self._screen_for(self.snapshot.hwnd if self.snapshot else 0), key, set_name)
 
-    def log_progress(self, task: str | None = None, with_email: bool = True, state: str | None = None) -> None:
+    def log_progress(self, task: str | None = None, with_email: bool = True, state: str | None = None,
+                     dropped: EmailItem | None = None) -> None:
         """Log progress (release 5.139, decision 583): its window, on the email being written in Outlook's active window
         (decision 584; since release 5.332 from its hotkey only), or on ``task`` with no email (the status card's Log
         progress…, the Execution wheel's and the palette's). Outlook is asked only when it's
         open, and a failure leaves the window for a call or a talk, saying why. ``state`` is the state it opens on (release
-        5.166)."""
+        5.166). ``dropped`` (release 5.334, decision 1636) is a sent email dropped on ``task`` on Today: no draft is looked
+        for, and nothing is sent."""
         from docrepo import outlook
         from docrepo.ui.log_progress import LogProgress
 
@@ -290,7 +293,7 @@ class Wheels(QObject):
             if problem:
                 unseen = f"Outlook didn't give DocRepo the email ({problem.rstrip('.')}), so nothing was sent."
         self._log_progress.open_for(draft, task, self._screen_for(self.snapshot.hwnd if self.snapshot else 0), state=state,
-                                    looked=looked, unseen=unseen)
+                                    looked=looked, unseen=unseen, dropped=dropped)
         if problem:
             self._log_progress.message.setText(f"Outlook didn't give DocRepo the email ({problem}).")
 

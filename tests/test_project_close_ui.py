@@ -14,7 +14,7 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
-from docrepo import progress, project_edits, tasks  # noqa: E402
+from docrepo import progress, project_edits, tasks, views  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.model import Model  # noqa: E402
 from docrepo.ui import confirm, state_menu  # noqa: E402
@@ -269,3 +269,33 @@ def test_an_update_that_closes_a_project_asks_first(browse, asked):
         QApplication.processEvents()
         window.hide()
         window.deleteLater()
+
+
+# ---- meetings aren't open work (release 5.336, the design workspace's docs/mods/work-and-places-plan.md) ----
+def test_a_projects_meetings_are_neither_asked_about_nor_closed(browse, asked):
+    """Decisions 1649 and 1651: a one-off meeting and an occurrence are left as they are; a regular meeting closes."""
+    w, x = browse
+    call = new(w.conn, "Vendor call 1 Dec", (x.lone,), meeting=True, state="In progress", due="2026-12-01")
+    menu = w.state_menu_for(x.lone, None)
+    assert not [a for a in menu.actions() if a.text().startswith("Closed, with")]
+    action(menu, "Closed").trigger()
+    assert asked.boxes == [] and state_of(w.conn, x.lone) == "Closed" and state_of(w.conn, call) == "In progress"
+
+    series = new(w.conn, "Trial team meeting", (x.task,), meeting=True, state="In progress", start="2026-11-30", recurrence="Weekly")
+    occ = new(w.conn, "Trial team meeting 30 Nov", (series,), meeting=True, state="In progress", start="2026-11-30")
+    menu = w.state_menu_for(x.task, None)
+    action(menu, "Closed, with its 4 open subtasks").trigger()
+    assert state_of(w.conn, series) == "Closed" and state_of(w.conn, occ) == "In progress"
+    w._status_link("undo")
+    assert state_of(w.conn, series) == state_of(w.conn, x.task) == "In progress"
+
+
+def test_the_task_trees_count_leaves_meetings_out(browse):
+    """Decision 1649: the header's count is the sidebar's."""
+    w, x = browse
+    w.set_view("tasks")
+    was = views.open_tasks(w.model())
+    assert f"{was} open" in w.head.count.text()
+    new(w.conn, "Vendor call 1 Dec", (x.lone,), meeting=True, state="In progress", due="2026-12-01")
+    w.render_all()
+    assert views.open_tasks(w.model()) == was and f"{was} open" in w.head.count.text()

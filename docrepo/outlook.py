@@ -1803,9 +1803,23 @@ def try_out(desk: foreground.Desktop, click: Callable[[Callable[[], None]], bool
     return "\n".join([*lines, ""])
 
 
+@dataclass(frozen=True)
+class Selected:
+    """What's selected in Outlook's main window (release 5.334): its emails, and whether that's one email and nothing else (no
+    meeting beside it, nor a conversation's header, whose newest email is the one read)."""
+
+    emails: list[EmailItem]
+    alone: bool
+
+
 def selected_emails(scratch: Path | None = None) -> list[EmailItem]:
     """The emails selected in Outlook's main window. Other kinds of item (meetings, tasks) are left out. With ``scratch``
     (a path in the data root), each is copied whole first (``copy_whole``); one that can't be is read field by field."""
+    return selected(scratch).emails
+
+
+def selected(scratch: Path | None = None) -> Selected:
+    """``selected_emails``, and whether the selection is one email alone. It asks Outlook nothing more."""
     outlook, _how = connect()
     step = "opening Outlook's main window (ActiveExplorer)"
     try:
@@ -1824,6 +1838,7 @@ def selected_emails(scratch: Path | None = None) -> list[EmailItem]:
         detail = record_problem(step, e)
         raise OutlookError(f"Outlook didn't say which email is selected ({detail}). Click the email in Outlook and try again; "
                            "if it keeps failing, Settings → Troubleshooting report collects the details.", step, detail) from e
+    alone = len(items) == len(mails) == 1
     if not mails:
         mails = _conversation_mails(selection)  # a conversation's header selected, rather than an email
     if not mails:
@@ -1844,7 +1859,7 @@ def selected_emails(scratch: Path | None = None) -> list[EmailItem]:
             raise OutlookError(f"Outlook didn't give DocRepo the email ({detail}).", "reading the email", detail) from e
     log.info("Outlook: read %d selected email(s)%s", len(emails),
              "; refused " + ", ".join(sorted({f for e in emails for f in e.refused})) if any(e.refused for e in emails) else "")
-    return emails
+    return Selected(emails, alone)
 
 
 OL_INSPECTOR = 35  # olInspector: an email open in its own window

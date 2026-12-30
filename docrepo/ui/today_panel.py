@@ -91,7 +91,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo import current as now_list
-from docrepo import appbar, db, edits, key_dates, meetings, panel_rules, selection, task_tile, urgency, waits
+from docrepo import appbar, db, edits, key_dates, lists, meetings, panel_rules, selection, task_tile, urgency, waits
 from docrepo.detail import esc
 from docrepo.dates import WEEKDAYS
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model, is_person
@@ -103,7 +103,7 @@ from docrepo.ui.context import AppContext
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.page_view import PageView
-from docrepo.ui import current_ui, panel_select, task_preview, today_bins, today_meetings
+from docrepo.ui import current_ui, new_dates, panel_select, task_preview, today_bins, today_meetings
 from docrepo.ui.panel_detail import PanelDetail
 from docrepo.ui.task_preview import windows_hover_ms  # Windows' hover time, in the card's module since release 5.218
 from docrepo.ui import task_tile as tile_ui
@@ -114,7 +114,7 @@ from docrepo.ui.tokens import C
 from docrepo.ui.wheel_window import animations_on
 from docrepo.ui.window_kinds import kind_icon
 from docrepo.ui.workspace import WORK_ON_IT
-from docrepo.views import OVERDUE, DueCell, due_cell, due_groups, project_text, since_text, today_bands, today_due_entries
+from docrepo.views import OVERDUE, DueCell, come_words, due_cell, due_groups, project_text, since_text, today_bands, today_due_entries
 
 if TYPE_CHECKING:
     from docrepo.ui.browse_window import BrowseWindow
@@ -1186,6 +1186,11 @@ class TodayPanel(QWidget):
         self.extras = []
         self.heads = []
         self.band_rows = {}
+        # The first day's overdue tasks, one line about them until its × (release 5.335, decision 1647).
+        first = new_dates.first_line(self.browse, self.new_dates, self.hide_first_due)
+        if first is not None:
+            self._add(first)
+        come = lists.key_dates_come(m, today)  # the key dates whose day has come, named on their task's row (decision 1652)
         self._add_meeting_line(m)  # first, the next meeting (release 5.127, decision 490)
         # Now: the current task (release 5.177, the current task plan's decision 828), and since release 5.219 every task on
         # Now in the owner's order (decision 951), each shown once, so its band leaves it out.
@@ -1235,11 +1240,14 @@ class TodayPanel(QWidget):
                 # A task first in its band by its date says why (decision 821).
                 why = f"Urgent: {urgency.why(m, t, today, workdays)}" if t is not None and a.id in hot and not t.urgent else ""
                 # A task's preview has its project and its wait (release 5.200, decision 887): under them, the row's own words.
-                note = " · ".join(x for x in (f"On Today {since.rstrip(' ·')}" if since else "",
+                dates = come_words(come.get(t.id, []), today) if t is not None else ""
+                note = " · ".join(x for x in (dates, f"On Today {since.rstrip(' ·')}" if since else "",
                                               "Put on Today by its reminder" if put else "") if x) + (f"\n{why}" if why else "")
                 row = _Row(self, a.id, t.id if t else None, t.title if t else a.note,
-                           " · ".join(x for x in (where, reminder, since.rstrip(" ·")) if x) + (f"\n{why}" if why else ""),
+                           " · ".join(x for x in (where, dates, reminder, since.rstrip(" ·")) if x) + (f"\n{why}" if why else ""),
                            cell, state, "", tile, note=note.strip())  # its group's head says its priority: no edge (release 5.189)
+                if row.tile is not None:
+                    row.tile.named = dates  # why it's here, if by a key date (release 5.335, decision 1652)
                 row.band = band
                 row.urgent = a.id in hot  # its half (decision 820)
                 self.band_rows[band][0 if row.urgent else 1].append(row)
@@ -1456,9 +1464,11 @@ class TodayPanel(QWidget):
                 menu.addAction(label, do).setToolTip(tip)
         else:
             # Details (release 5.235, decision 1040): the panel's detail, as Enter on the row selected.
+            came = lists.key_dates_come(self._model(), self._today()).get(task_id, [])  # its key dates come (release 5.335)
             own = [("Done for today\tSpace", lambda: self.done(item_id), DONE_TIP),  # release 5.199, decision 884
                    ("Later…", lambda: self.later(task_id, item_id), "Off Today until a later day, when its reminder puts it back"),
                    ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today; the task stays as it is"),
+                   *self.browse.key_dates_done_lines(came),
                    ("Details\tEnter", lambda: self.open_detail(item_id), DETAILS_TIP), *moves]
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
                                      state_pick=lambda to, branch: self.browse.set_state(task_id, to, branch, self.refresh, self.tell_state))
@@ -2704,6 +2714,7 @@ class TodayPanel(QWidget):
         menu.setToolTipsVisible(True)
         clear = menu.addAction("Clear finished", self.clear_finished)  # release 5.235, decision 1039
         clear.setToolTip(CLEAR_TIP)
+        menu.addAction(new_dates.NAME, self.new_dates).setToolTip(new_dates.TIP)  # release 5.335, decision 1645
         menu.addSeparator()
         menu.addAction("Open wheels config", self.wheels.open_config)
         return menu
@@ -2717,6 +2728,23 @@ class TodayPanel(QWidget):
             self.browse.clear_finished(tell=self.tell_state)
         self.refresh()
         self._update_state()
+
+    def new_dates(self) -> None:
+        """New dates… (release 5.335, decision 1645), on the top line's menu and the line about the first day's overdue tasks:
+        the browse tool's own window, what it did said under the list with Undo. The panel stays open while it is."""
+        self._menu_open = True
+        try:
+            with self._drawn_once():
+                new_dates.run(self.browse, tell=self.tell_state)
+        finally:
+            self._menu_open = False
+        self.refresh()
+        self._update_state()
+        self._hover_timer.start()
+
+    def hide_first_due(self) -> None:
+        self.browse.hide_first_due()
+        self.refresh()
 
     def move_to_next_screen(self) -> None:
         screens = QGuiApplication.screens()

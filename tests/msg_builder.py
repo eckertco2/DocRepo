@@ -72,6 +72,9 @@ class FakeEmail:
     sender_addrtype: str | None = None
     flags: int | None = None
     message_class: str | None = None  # PR_MESSAGE_CLASS (release 5.332)
+    # Release 5.334: whether it has a time sent (``sent``), and a time received of its own.
+    submitted: bool = True
+    delivered: datetime | None = None
     recipients: list[FakeRecipient] | None = None
 
 
@@ -104,7 +107,9 @@ def _message(root, email: FakeEmail, header: int) -> None:
     """The email's properties and attachments, in ``root``: the .msg itself, or an embedded message's storage."""
     for pid, text in ((msg.SUBJECT, email.subject), (msg.SENDER_NAME, email.sender), (msg.DISPLAY_TO, email.to), (msg.BODY, email.body)):
         _write(root, pid, msg.PT_UNICODE, (text + "\0").encode("utf-16-le"))
-    fixed = [(msg.CLIENT_SUBMIT_TIME, msg.PT_SYSTIME, struct.pack("<q", _filetime(email.sent)))]
+    fixed = [(msg.CLIENT_SUBMIT_TIME, msg.PT_SYSTIME, struct.pack("<q", _filetime(email.sent)))] if email.submitted else []
+    if email.delivered is not None:
+        fixed.append((msg.MESSAGE_DELIVERY_TIME, msg.PT_SYSTIME, struct.pack("<q", _filetime(email.delivered))))
     if email.entry_id:
         _write(root, msg.ENTRY_ID, msg.PT_BINARY, email.entry_id)
     for pid, data in ((msg.CONVERSATION_INDEX, email.conversation_index), (msg.CONVERSATION_ID, email.conversation_id)):

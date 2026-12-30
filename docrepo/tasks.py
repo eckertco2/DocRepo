@@ -819,6 +819,54 @@ def set_project(conn: sqlite3.Connection, task_id: str, on: bool, *, at: datetim
     return change
 
 
+# ---- dates put back (release 5.335, New dates…'s Undo) ----
+@dataclass(frozen=True)
+class Dates:
+    """What a change of dates can move on a task: its Start, Due and Duration, the hours worked out from its days, its ties'
+    gaps and the fields that follow its template."""
+
+    values: dict[str, Any]
+    ties: dict[str, Tie]
+    links: tuple[str, ...]
+
+
+def all_links(conn: sqlite3.Connection) -> dict[str, tuple[str, ...]]:
+    """Every task's fields that follow its template."""
+    out: dict[str, tuple[str, ...]] = {}
+    for r in conn.execute("SELECT task, field FROM task_links ORDER BY task, field"):
+        out[r["task"]] = (*out.get(r["task"], ()), r["field"])
+    return out
+
+
+def dates_of(task: Task, links: Sequence[str] = ()) -> Dates:
+    """A task's dates now, for ``put_dates_back``."""
+    return Dates({k: getattr(task, k) for k in ("start", "due", "duration", *HOUR_FIELDS)}, dict(task.ties), tuple(links))
+
+
+def put_dates_back(conn: sqlite3.Connection, settings: Settings, task_id: str, was: Dates, *, at: datetime, via: str) -> list[Change]:
+    """A task's dates exactly as they were, nothing worked out or followed, each change logged. The caller puts back every
+    task the change moved, in one transaction."""
+    task = get_task(conn, task_id)
+    columns = {k: v for k, v in was.values.items() if getattr(task, k) != v}
+    logged = [Change(name, _shown(conn, k, getattr(task, k)), _shown(conn, k, columns[k])) for k, name in FIELDS if k in columns]
+    _apply_columns(conn, task_id, columns)
+    logged += _store_ties(conn, task_id, task.ties, was.ties)
+    _log(conn, task_id, at, via, logged)
+    logged += set_links(conn, task_id, was.links, at=at, via=via)
+    capacity.rebuild_task(conn, task_id, at.date(), settings)
+    return logged
+
+
+def last_log(conn: sqlite3.Connection) -> int:
+    """The status log's newest line."""
+    return int(conn.execute("SELECT max(id) FROM status_log").fetchone()[0] or 0)
+
+
+def logged_since(conn: sqlite3.Connection, line: int) -> list[str]:
+    """The tasks with a status log line after this one."""
+    return [r["task"] for r in conn.execute("SELECT DISTINCT task FROM status_log WHERE id > ? ORDER BY task", (line,))]
+
+
 def record(conn: sqlite3.Connection, task_id: str, at: datetime, via: str, changes: list[Change]) -> None:
     """Put changes made outside ``update_task`` into the status log, such as a move on the Priorities board."""
     _log(conn, task_id, at, via, changes)

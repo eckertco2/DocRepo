@@ -55,9 +55,9 @@ PROJECT, COLLECTION = "project", "collection"
 
 
 def _subtasks_words(m: Model, t: Task) -> str:
-    """"3 subtasks, 2 open": a task's subtasks that are tasks (a discarded one and a collection don't count), and how many
-    are open work."""
-    subs = [m.tasks[c] for c in m.children_of(t.id) if c in m.tasks and not m.tasks[c].discarded and not m.tasks[c].collection]
+    """"3 subtasks, 2 open": a task's subtasks that are tasks (a discarded one and a collection don't count, nor, since
+    release 5.336, a one-off meeting or an occurrence, whose own subtasks count in its place), and how many are open work."""
+    subs = [x for x in kinds.subtasks(m, t.id) if not x.discarded and not x.collection]
     n, still = len(subs), sum(kinds.is_work(x) for x in subs)
     return f"{n} subtask{'s' if n != 1 else ''}, {still} open"
 
@@ -154,6 +154,14 @@ def _elide(text: str, room: float, measure: Callable[[str], float]) -> str:
         else:
             hi = mid - 1
     return text[:lo].rstrip() + ELLIPSIS if lo else ELLIPSIS
+
+
+def fit_named(words: str, room: float, measure: Callable[[str], float], elide: Callable[[str, float], str]) -> str:
+    """A row's reason in ``room`` (release 5.335, decision 1652): "Key date: Vendor test, today" when it fits, else from the
+    date's own name, "Vendor test, today", cut there if it must be."""
+    if measure(words) > room:
+        words = words.removeprefix("Key date: ")
+    return words if measure(words) <= room else elide(words, room)
 
 
 def fit_title(title: str, room: float, measure: Callable[[str], float], elide: Callable[[str, float], str] | None = None) -> str:

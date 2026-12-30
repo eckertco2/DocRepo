@@ -76,6 +76,12 @@ progress sends still turns it all off. In place of those tests:
 - **what Enter did is said, and why it didn't send** (1593), and kept as codes for the troubleshooting report
   (``diagnose.note_progress``). The draft's subject, index and place are read again too (``outlook.look_again``), as its
   sent copy is known by them.
+
+Since release 5.334 (the design workspace's ``docs/mods/log-progress-outlook-plan.md``, decisions 1636 to 1639) an email that
+has been sent, dropped on a task on Today, opens it too (``open_for``'s ``dropped``). It's held as an attached email is
+(759), never as a draft, so nothing can be sent, whatever is in front in Outlook. The owner's own fills Waiting on from its
+To; one received opens on In progress. The window says when a capture has the email already, and one with something of
+the owner's in it is left as it is (``_in_use``).
 """
 from __future__ import annotations
 
@@ -99,7 +105,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import current, diagnose, outlook, progress, recipients, request_pass, usage_count, waits
+from docrepo import current, diagnose, email_drop, outlook, progress, recipients, request_pass, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.detail import esc
 from docrepo.model import Model
@@ -152,12 +158,6 @@ def email_of(draft: outlook.FrontDraft | None) -> progress.Email | None:
                           c.in_reply_to if c else "", c.refs if c else "", c.message_id if c else "")
 
 
-def email_of_item(item: EmailItem) -> progress.Email:
-    """An attached email (decision 759) as ``progress.task_for`` reads it: its conversation and what it answers."""
-    return progress.Email(item.subject, item.conversation_index, item.entry_id, item.store_id, False, item.to, item.in_reply_to,
-                          item.refs, item.message_id)
-
-
 def breakable(text: str) -> str:
     """A long word with places to break it, so an address wider than the window wraps rather than being cut (1591)."""
     return re.sub(r"\S{30,}", lambda m: "\u200b".join(m.group()[n:n + 24] for n in range(0, len(m.group()), 24)), text)
@@ -177,6 +177,11 @@ class LogProgress(QWidget):
         self.draft: outlook.FrontDraft | None = None
         self.email: progress.Email | None = None
         self.attached: EmailItem | None = None  # an email selected in Outlook, kept on the Update (decision 759)
+        #: Whether ``attached`` was dropped on a Today task, whether the owner sent it, whether the task has it already, and
+        #: what's said of a capture that has it (release 5.334, decisions 1636 to 1639).
+        self.dropped = self.own = self.on_task = False
+        self.captured_note = ""
+        self.filled: tuple = ()  # the fields as DocRepo opened them (``_fields``), so a drop knows what the owner changed
         self.task_how = ""
         self.next_parent: str | None = None
         self.next_after = ""  # the task just logged, for the email line
@@ -374,17 +379,25 @@ class LogProgress(QWidget):
 
     # ---- opening ----
     def open_for(self, draft: outlook.FrontDraft | None, task: str | None = None, screen=None, state: str | None = None,
-                 looked: str = "", unseen: str = "") -> None:
+                 looked: str = "", unseen: str = "", dropped: EmailItem | None = None) -> None:
         """Open for the draft (or none, a call or a talk) on ``task``, or the task its email's conversation names, or since
         release 5.296 (RQ7) the task of the waiting T-mail that is this draft (``progress.draft_t_mail``), before the
         current task: a new T-mail Outlook wouldn't let DocRepo tag has only its draft to go by. ``state``
         (release 5.166) is where State starts: Closed from a Today tick (decision 755), Waiting on a reply from the state
         menu (decision 762). A draft that's a request DocRepo opened brings its line, selected (RQ6). ``looked`` (release 5.325, decision 1593) is what looking for a draft found when it found none, in a
-        code for the troubleshooting report, and ``unseen`` the same in words, said after Enter."""
+        code for the troubleshooting report, and ``unseen`` the same in words, said after Enter.
+        ``dropped`` (release 5.334, decision 1639) is a sent email dropped on ``task`` on Today, with no draft: the owner's own
+        fills Waiting on from its To, one received opens on In progress. A window open with something of the owner's in it
+        isn't written over: it comes forward and says what to do with the email."""
+        if dropped is not None and self._in_use():
+            self._come_first(dropped)
+            return
         m = self.model()
         request: request_pass.LogRequest | None = None
         self.request, self.docrepos = None, False
-        self.draft, self.email, self.attached = draft, email_of(draft), None
+        self.draft, self.email, self.attached = draft, email_of(draft), dropped
+        self.dropped = dropped is not None
+        self.own = dropped is not None and email_drop.owners(m, self.ctx.settings.me, dropped)
         self.goes_to = recipients.of(getattr(draft, "copy", None))
         self.shown_before: recipients.Held | None = None
         self.unseen, self.over, self.hold_until = unseen, False, 0.0
@@ -414,8 +427,10 @@ class LogProgress(QWidget):
                 found, self.task_how = now, CURRENT_HOW
         to_people = self._to_people(m)
         self.form.reset(found, to_people, state)
+        self._look_for_copies()
         if request is not None and request.line:
             self.line.setText(request.line)
+        self.filled = self._fields()
         self.clear_problems()
         self.kept, self.busy = None, False
         self.enter.setEnabled(True)
@@ -455,7 +470,49 @@ class LogProgress(QWidget):
             return progress.people_in(m, recipients.as_text(self.goes_to), me)
         if self.request is not None:
             return [p for p in self.request.to if p in m.people and p != me]
+        if self.dropped:  # sent already: who the owner sent it to; nobody for one received (release 5.334, decision 1639)
+            if not self.own or self.attached is None:
+                return []
+            held = recipients.of(self.attached)
+            return progress.people_in(m, recipients.as_text(held) if held.whole and held.rows else self.attached.to, me)
         return progress.people_in(m, self.email.to, me) if self.email is not None and self.email.to else []
+
+    def _in_use(self) -> bool:
+        """Whether the window is open with something of the owner's in it (release 5.334, decision 1639): words typed, a person,
+        a state, a task or anything on the Today row picked, an email attached, or a log half kept. What DocRepo filled in
+        itself (a draft's To, a request's line) isn't."""
+        return self.isVisible() and (self.busy or self.kept is not None or bool(self.who.text().strip()) or self.form.picked
+                                     or (self.attached is not None and not self.dropped) or self._fields() != self.filled)
+
+    def _fields(self) -> tuple:
+        """What the owner may change and DocRepo may have filled in: the line, Waiting on, State, and the task (or where the
+        next step goes)."""
+        return self.line.text().strip(), tuple(self.form.people), self.form.state_key, self.task, self.next_parent
+
+    def _come_first(self, dropped: EmailItem) -> None:
+        """In use, so the dropped email waits (release 5.334): the window comes forward as it is, saying what Enter does here.
+        With a draft it would send, it says so, and Enter waits as when the window opens on one (decision 1592). Said under
+        the email, the window's whole width: the foot's line is too narrow for it."""
+        again = f"drop “{dropped.subject[:60]}” again."
+        if self.email is not None and self.sends():
+            self.say("to", f"The email “{(self.email.subject or '(no subject yet)')[:60]}” isn’t sent or logged yet. Enter sends and logs it; "
+                           f"Esc leaves it. Then {again}")
+        else:
+            self.say("to", f"This isn’t logged yet. Press Enter to log it, or Esc, then {again}")
+        self.adjustSize()
+        bring_to_front(self)
+        if self.email is not None:
+            self.hold_until = self.clock() + HOLD_SECONDS
+
+    def _look_for_copies(self) -> None:
+        """Whether a capture has the dropped email already (release 5.334, decision 1638): on this task, so only the line is
+        kept, or elsewhere, which a drop says and allows."""
+        self.on_task, self.captured_note = False, ""
+        if self.dropped and self.attached is not None:
+            m = self.model()
+            self.on_task = email_drop.held_on(self.ctx.conn, m, self.attached, self.task, besides=self.kept) is not None
+            note = email_drop.captured_note(self.ctx.conn, m, self.attached, self.today())
+            self.captured_note = note[0] if note is not None and self.kept is None else ""
 
     def _read_code(self) -> str:
         return "read" if self.goes_to.known else "read, an address missing" if self.goes_to.whole else "partly read" if self.goes_to.rows else "not read"
@@ -468,11 +525,13 @@ class LogProgress(QWidget):
         self.next_after = after
         self.next_parent = parents[0] if parents else None
         self.draft = self.email = self.attached = None
+        self._not_dropped()
         self.request, self.docrepos = None, False
         self.goes_to, self.shown_before, self.unseen, self.tried = recipients.UNREAD, None, "", None
         self.over, self.hold_until = False, 0.0
         self.task_how = ""
         self.form.reset_next()
+        self.filled = self._fields()
         self.clear_problems()
         self.kept, self.busy = None, False
         self.enter.setEnabled(True)
@@ -504,8 +563,12 @@ class LogProgress(QWidget):
                                     f"<span style='{soft}'>{where[0].upper()}{where[1:]}</span>")
         elif a is not None:
             sender = a.sender.split("<")[0].strip() or "an unknown sender"
+            whose = "Sent by you" if self.own else f"From {esc(sender)}"
+            kept = ("already on this task: only the line is kept" if self.on_task else
+                    f"{'dropped here' if self.dropped else 'attached'}: kept on the update with the line")
             self.email_line.setText(f"<span style='{strong}'>{esc(a.subject or '(no subject)')}</span><br>"
-                                    f"<span style='{soft}'>From {esc(sender)} · attached: kept on the update with the line</span>")
+                                    f"<span style='{soft}'>{whose} · {kept}</span>"
+                                    + (f"<br><span style='{soft}'>{esc(self.captured_note)}</span>" if self.captured_note and not self.on_task else ""))
         else:
             self.email_line.setText(f"<span style='{strong}'>No email in front</span><br>"
                                     f"<span style='{soft}'>A call, a talk or a message: logged the same way, with nothing to "
@@ -572,7 +635,9 @@ class LogProgress(QWidget):
         if nxt:
             self.after.setText("Nothing is logged on it: it's a task to do, with no update yet.")
         elif self.email is None:
-            self.after.setText("Nothing is sent: the line and the email you attached are kept on the task." if self.attached is not None
+            self.after.setText("Nothing is sent: the email is on the task already, so only the line is kept." if self.on_task
+                               else "Nothing is sent: the line and the email are kept on the task." if self.dropped and self.attached is not None
+                               else "Nothing is sent: the line and the email you attached are kept on the task." if self.attached is not None
                                else "Nothing is sent: the line, the wait and the day it comes back are kept.")
         elif not self.ctx.settings.progress_sends:
             self.after.setText("Log progress sends is off in Settings: logged here, the email comes to the front. Press Send there.")
@@ -606,6 +671,7 @@ class LogProgress(QWidget):
                 self.clear_problems()
             self.form.set_task(task_id)
             self.task_how = ""
+            self._look_for_copies()
             self.render()
             self.line.setFocus()
 
@@ -657,11 +723,14 @@ class LogProgress(QWidget):
             self.render()
             bring_to_front(self)
             self.line.setFocus()
+            if self.email is not None:  # an Enter meant for Edit task doesn't send the draft (release 5.334)
+                self.hold_until = self.clock() + HOLD_SECONDS
 
     def attach(self) -> None:
         """Attach the selected email (decision 759, Alt+E): the one email selected in Outlook, read as Add selected Outlook
-        email reads it. Never without the key or a click; with several selected, it says to select one."""
-        if self.email is not None or self.next_step:
+        email reads it. Never without the key or a click; with several selected, it says to select one. Not over an email
+        dropped here (release 5.334): its cross takes that off first."""
+        if self.email is not None or self.next_step or self.dropped:
             return
         try:
             found = outlook.selected_emails(outlook.copy_path(self.ctx.fs, self.ctx.data_root))
@@ -680,7 +749,7 @@ class LogProgress(QWidget):
         self.attached = found[0]
         self.clear_problems()
         if not self.task:
-            task, self.task_how = progress.task_for(self.model(), email_of_item(self.attached))
+            task, self.task_how = progress.task_for(self.model(), progress.email_of_item(self.attached))
             self.form.set_task(task)
         self.render()
         if self.task:
@@ -688,8 +757,13 @@ class LogProgress(QWidget):
         else:
             self.pick_task()
 
+    def _not_dropped(self) -> None:
+        self.dropped = self.own = self.on_task = False
+        self.captured_note = ""
+
     def detach(self) -> None:
         self.attached = None
+        self._not_dropped()
         self.render()
         self.line.setFocus()
 
@@ -788,6 +862,8 @@ class LogProgress(QWidget):
         self.shown_before, self.goes_to = self.goes_to, now
         people = self._to_people(self.model()) if now.whole else self.form.to_people
         if followed and people and self.form.people:
+            if self.filled and self.filled[1] == tuple(self.form.people):  # DocRepo's own change, not the owner's
+                self.filled = (self.filled[0], tuple(people), *self.filled[2:])
             self.form.people = list(people)
         self.form.to_people = list(people)
 
@@ -809,7 +885,7 @@ class LogProgress(QWidget):
         def keep():
             return progress.log_progress(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id=self.task or "",
                                          at=self.ctx.now(), email=self.email, kept=self.kept, attached=self.attached,
-                                         t_mail=t_mail, **values)
+                                         t_mail=t_mail, dropped=self.dropped, own=self.own, **values)
 
         done = guarded(keep, self.task, self.stop, lambda capture: setattr(self, "kept", capture))
         if done is not None:
@@ -848,17 +924,20 @@ class LogProgress(QWidget):
         usage_count.step("progress.logged")  # release 5.322
         sends = self.sends()
         draft, subject = self.draft, self.email.subject if self.email else ""
-        attached = self.attached is not None
+        attached, dropped = self.attached, self.dropped
         tried, unseen, shown = self.tried, self.unseen, self.goes_to
         on = self.ctx.settings.progress_sends
         self.draft = self.email = self.attached = None  # the window holds nothing of Outlook's (decision 751)
         self.request, self.docrepos, self.goes_to, self.tried = None, False, recipients.UNREAD, None
+        self._not_dropped()
         if draft is not None:  # while DocRepo is still in front, Outlook is let come forward (release 5.198, decision 875)
             outlook.allow_outlook("Log progress")
         self.hide()  # before Outlook is asked, so no prompt of Outlook's sits under it (decision 752)
         said, trouble = said_after(self.model(), done, self.state_key, self.today()), False
-        if attached:
-            said = f"{said} The email is kept with it."
+        if attached is not None:
+            said = f"{said} {'The email was on the task already.' if done.already else 'The email is kept with it.'}"
+            if dropped:
+                said += self._categorise(attached, done.task)
         elif draft is None and unseen:  # looked for, and none seen: nothing was sent (release 5.325, decision 1593)
             said = f"{said} {unseen}"
         came = "logged, no draft to send"
@@ -899,6 +978,14 @@ class LogProgress(QWidget):
         if done.done_today and not done.back:  # decision 697: what Enter did says so, last
             said = f"{said} Done for today."
         self.app.progress_logged(done, said, trouble)
+
+    def _categorise(self, email: EmailItem, task: str) -> str:
+        """With Settings' "Mark filed emails in Outlook" on, the dropped email gets its task's name as a category, as a dropped
+        email does at a capture's Save (release 5.334, decision 1638); what to say of it, a space first."""
+        if not self.ctx.settings.outlook_categories:
+            return ""
+        marked, trouble = outlook.mark_filed([(email, task)], self.model(), self.ctx.settings.outlook_category_colour)
+        return (" Marked 1 email in Outlook with its task's name." if marked else "") + "".join(f" {t}" for t in trouble)
 
     def _mark(self, how, done: progress.Logged, *args) -> None:
         """Mark the kept draft around the send (decision 751). The log is kept already, so a database too busy for the

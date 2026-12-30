@@ -18,9 +18,9 @@ from datetime import date, timedelta
 
 from docrepo import capacity, priorities, urgency
 from docrepo.dates import day_diff, days_text, long_date, monday_of, short, to_date
-from docrepo.lists import LISTS, TaskList, key_dates_due, list_tasks
+from docrepo.lists import LISTS, TaskList, held_back, key_dates_due, list_tasks
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, Task, place_key
-from docrepo.kinds import NOT_IN_A_PROJECT, is_work
+from docrepo.kinds import NOT_IN_A_PROJECT, is_line, is_work
 from docrepo.meetings import PickRow
 from docrepo.schedule import DueDate, due_of
 
@@ -107,12 +107,18 @@ ASKS = frozenset({"today", "unfiled", *LIST_IDS})
 TASK_VIEWS = ("today", "review", "tasks", *LIST_IDS, "agenda", "activity", "meetings", "search")
 
 
+def open_tasks(m: Model) -> int:
+    """How many open tasks there are: the Task tree's count, beside it in the sidebar and in its header. A collection isn't
+    counted (release 5.167, decision 780), nor a one-off meeting or an occurrence (release 5.336, decision 1649)."""
+    return sum(1 for t in m.tasks.values() if is_work(t) and is_line(m, t))
+
+
 def view_counts(m: Model, today: date, me: str | None) -> dict[str, int]:
     """The numbers shown next to the views."""
     counts = {
         "today": len(m.today_items()),
         "unfiled": len(m.unfiled_captures()),
-        "tasks": sum(1 for t in m.tasks.values() if is_work(t)),  # a collection isn't counted (release 5.167, decision 780)
+        "tasks": open_tasks(m),
         "people": len(m.active_people()),
         "labels": len(m.active_labels()),
         "docs": sum(1 for d in m.documents if not m.only_in_discarded(d)),
@@ -628,10 +634,29 @@ def today_due_entries(m: Model, today: date, me: str | None, mine_only: bool = F
     then soonest first; on the same day, a key date before a task."""
     tasks = due_this_week(m, today, me, mine_only)
     # Each key date a row of its own (release 5.31, decision 150); a task waiting for its reminder is left out (decision 418).
-    dues = [d for d in key_dates_due(m, today, me, mine_only) if not waiting_for_reminder(d.task, today)]
+    # One whose day has come and whose task is on Today is named on its row there instead (release 5.335, decision 1652).
+    on_today = {a.subject for a in m.today_items() if a.subject}
+    dues = [d for d in key_dates_due(m, today, me, mine_only)
+            if not waiting_for_reminder(m, d.task, today, d.day) and not (d.day <= today and d.task.id in on_today)]
     entries = sorted([*((not t.urgent, d.date if (d := due_of(t, today)) else date.max, 1, i, t) for i, t in enumerate(tasks)),
                       *((not d.task.urgent, d.day, 0, i, d) for i, d in enumerate(dues))], key=lambda e: e[:4])
     return [e[4] for e in entries]
+
+
+def late_words(days: int, starts: bool = False) -> str:
+    """How long ago a date come was: "today", "3 d late", or "started 3 d ago" for a key date with only a start."""
+    return "today" if not days else f"started {days} d ago" if starts else f"{days} d late"
+
+
+def come_words(come: list, today: date) -> str:
+    """A Today row's words for its task's key dates whose day has come (release 5.335, decision 1652): "Key date: Vendor
+    test, today", "3 d late", or "started 3 d ago" for one with only a start; the first of them, then how many more."""
+    if not come:
+        return ""
+    first = come[0]
+    late = (today - first.day).days
+    what = f"Key date: {first.key_date.description}" if first.key_date.description else "Key date"
+    return f"{what}, {late_words(late, first.starts)}" + (f", and {len(come) - 1} more" if len(come) > 1 else "")
 
 
 #: The two groups what's due is shown in on Today (release 5.340, decision 1665).
@@ -664,10 +689,14 @@ def find_text(m: Model, task_id: str) -> str:
     return " ".join([t.id, t.title, t.description, t.current_status, *(name for name, _ in m.labels_of(task_id)), *names]).lower()
 
 
-def waiting_for_reminder(t: Task, today: date) -> bool:
+def waiting_for_reminder(m: Model, t: Task, today: date, day: date | None) -> bool:
     """A task whose reminder is still to come (release 5.116, decision 418): a reminder says when you want to hear about it,
-    so Overdue and Next 7 days leave it out until then. That's how Later takes a row off that list."""
-    return bool(t.reminder) and to_date(t.reminder) > today
+    so Overdue and Next 7 days leave it out until then. That's how Later takes a row off that list.
+    Since release 5.335 a repeating reminder's next time, always ahead, doesn't hide a date (``day``) that has come; a day the
+    owner picked still does (``lists.held_back``)."""
+    if not t.reminder or to_date(t.reminder) <= today:
+        return False
+    return day is None or day > today or held_back(m, t, today)
 
 
 def due_this_week(m: Model, today: date, me: str | None, mine_only: bool = False) -> list[Task]:
@@ -677,7 +706,7 @@ def due_this_week(m: Model, today: date, me: str | None, mine_only: bool = False
     on_today = {a.subject for a in m.today_items() if a.subject}
     due = next(x for x in LISTS if x.id == "due")
     return [t for t in list_tasks(m, due, today, me)
-            if t.id not in on_today and not waiting_for_reminder(t, today) and (not mine_only or me in t.leads or me in t.assignees)]
+            if t.id not in on_today and not waiting_for_reminder(m, t, today, d.date if (d := due_of(t, today)) else None) and (not mine_only or me in t.leads or me in t.assignees)]
 
 
 # ---- agendas ----

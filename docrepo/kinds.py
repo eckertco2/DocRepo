@@ -8,11 +8,16 @@ in this order:
 - **routine:** Recurrence is set, or it's an occurrence of a regular meeting (a meeting with no recurrence of its own
   under a meeting with one, as Meeting notes makes it);
 - **parent:** it has at least one subtask that's a task. A discarded subtask doesn't count, a closed one does, and a
-  collection under it doesn't;
+  collection under it doesn't, nor (since release 5.336) a meeting that isn't a regular one, whose own subtasks count in
+  its place;
 - **single:** the rest.
 
 So a single task turns into a parent the moment a task is made under it, and back when the last one is moved away.
 ``is_work`` is what every list of work asks where it asked ``is_open`` before (decision 780).
+
+``is_line`` (release 5.336, the design workspace's docs/mods/work-and-places-plan.md, decisions 1648 to 1651) is a question
+beside it: a meeting held or to come is a record, not a line of work, so what counts a task's subtasks, the open tasks or
+what closes with a project asks it. ``is_work`` still says yes to an open meeting, as agendas and the meeting lists need.
 
 A **project** (release 5.220, the design workspace's docs/mods/project-plan.md, decisions 971 and 994) isn't a kind: it's a
 mark the owner sets on a task, usually a parent task, as the hub for the work under it (``Task.project``, schema 32). A
@@ -21,6 +26,7 @@ made back into a task. ``is_project`` says which marks count.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from docrepo.schedule import is_open
@@ -84,13 +90,35 @@ def is_routine(m: Model, t: Task) -> bool:
     return not is_collection(t) and (bool(t.recurrence) or is_occurrence(m, t))
 
 
+def is_line(m: Model, t: Task) -> bool:
+    """Whether a task tree entry counts as a line of work (release 5.336, decision 1648): not a one-off meeting, nor an
+    occurrence of a regular one, which are both meetings with no recurrence of their own. A regular meeting is one, and so
+    is everything else. Closed or discarded doesn't matter here: a list of open work asks ``is_work`` too."""
+    return is_collection(t) or not t.meeting or bool(t.recurrence)
+
+
+def subtasks(m: Model, task_id: str, through: Callable[[Task], bool] | None = None) -> Iterator[Task]:
+    """A task's subtasks, each once in the tree's order, with the subtasks of a meeting that isn't a line (or of what
+    ``through`` says) standing in its place. Closed, discarded ones and collections are the caller's to leave out."""
+    skip = through or (lambda t: not is_line(m, t))
+    seen = {task_id}
+    stack = list(reversed(m.children_of(task_id)))
+    while stack:
+        x = stack.pop()
+        if x in seen or x not in m.tasks:
+            continue
+        seen.add(x)
+        t = m.tasks[x]
+        if skip(t):
+            stack.extend(reversed(m.children_of(x)))
+        else:
+            yield t
+
+
 def has_subtasks(m: Model, t: Task) -> bool:
-    """Whether a task has a subtask that's a task: not discarded, and not a collection. A closed one counts."""
-    for c in m.children_of(t.id):
-        child = m.tasks.get(c)
-        if child is not None and not child.discarded and not child.collection:
-            return True
-    return False
+    """Whether a task has a subtask that's a task: not discarded, and not a collection. A closed one counts. A one-off
+    meeting or an occurrence doesn't, but a task under it does (release 5.336, decision 1649)."""
+    return any(not x.discarded and not x.collection for x in subtasks(m, t.id))
 
 
 def kind_of(m: Model, t: Task) -> str:

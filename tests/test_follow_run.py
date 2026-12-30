@@ -127,7 +127,7 @@ def test_the_app_s_minute_tick_runs_a_sweep(qapp, world, monkeypatch):
     monkeypatch.setattr(selection, "bring_forward", lambda hwnd: None)
     monkeypatch.setattr(outlook, "outlook_window_open", lambda: False)
     app = CaptureApp(qapp, world.ctx)
-    for name in ("daily", "show_reminders", "reminders_to_today", "tick_replies", "tick_sort", "tick_intake"):
+    for name in ("daily", "show_reminders", "reminders_to_today", "due_to_today", "tick_replies", "tick_sort", "tick_intake"):
         monkeypatch.setattr(app, name, lambda: None)  # the minute's other work, which isn't this test's
     monkeypatch.setattr(app.sent, "tick", lambda: None)
     clock = app.idle.clock

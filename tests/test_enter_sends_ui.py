@@ -497,3 +497,15 @@ def test_what_was_shown_goes_with_the_draft_and_a_late_change_is_said(window, ou
     assert text.startswith("Logged on Rigging plan") and "Outlook didn't" not in text
     assert text.endswith("DocRepo didn't send it: who it goes to wasn't what the window showed just before sending. Check it and press Send in Outlook.")
     assert diagnose.PROGRESS_TRIES[-1].came[-1].endswith("logged, stopped at checking who it goes to: changed")
+
+
+def test_back_from_dates_and_reminder_enter_waits_as_when_the_window_opened(window, out):
+    """A second Enter meant for Edit task's window doesn't send the draft (release 5.334, found in its review)."""
+    open_on(window, copy_of(TO_MIKE))
+    window.app.edit_task_dates = lambda task: None
+    window.open_dates()
+    window.submit()
+    assert "send" not in did(out) and window.isVisible()
+    window.now[0] += HOLD_SECONDS + 0.1
+    window.submit()
+    assert "send" in did(out)

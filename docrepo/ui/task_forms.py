@@ -49,6 +49,7 @@ from docrepo.tasks import REVIEW_WEEKS, TIE_LINKS, KeyDateRow, hours_values, rev
 from docrepo.ui.tokens import C
 from docrepo.ui.icons import icon, set_fold
 from docrepo.ui.look import Help
+from docrepo.ui import reminder_note
 from docrepo.ui.repeat_field import RepeatField
 from docrepo.ui.style import page_css, style_sheet
 from docrepo.ui.task_picker import full_path, path_text
@@ -1133,7 +1134,9 @@ class TaskEditDialog(FormDialog):
         later_dates = QGridLayout()
         later_dates.setHorizontalSpacing(16)
         later_dates.setVerticalSpacing(16)
-        for w, r, c in ((field("Reminder", self.reminder, "reminder"), 0, 0), (recurrence_field, 0, 1), (self.repeat_field, 1, 1),
+        reminder_field = field("Reminder", self.reminder, "reminder")
+        self.reminder_late = reminder_note.watch(reminder_field, self.reminder, self.due, self.deadline, self.reminder_repeat)  # release 5.335, decision 1643
+        for w, r, c in ((reminder_field, 0, 0), (recurrence_field, 0, 1), (self.repeat_field, 1, 1),
                         (field("Reminder repeats", self.reminder_repeat, "reminderRepeats"), 1, 0), (self.reminder_until_field, 2, 0)):
             later_dates.addWidget(w, r, c)
         # How often it comes up in the weekly review (release 5.128, decision 499): Settings' interval for a project, its own,

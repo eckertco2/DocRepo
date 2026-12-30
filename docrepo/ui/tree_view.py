@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QMen
 
 from docrepo.detail import chip, esc
 from docrepo.model import PRIORITY_NAMES
-from docrepo.task_tile import PROJECT_ICON, fit_title
+from docrepo.task_tile import PROJECT_ICON, fit_named, fit_title
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.look import paint_focus_ring
@@ -118,6 +118,10 @@ def state_icon(state: str) -> tuple[str, str]:
     return STATE_ICONS.get(state, STATE_ICONS["Not started"])
 
 
+#: The least of a title left in sight beside a row's ``named`` words (release 5.335), in pixels.
+NAMED_TITLE = 90
+
+
 @dataclass
 class Line:
     """A row's first column (the list rows review, release 5.78): one line, or two in a two-line view, painted
@@ -137,6 +141,9 @@ class Line:
     muted: tuple[str, ...] = ()
     #: Quiet words last: the project, the people, "1 document".
     context: str = ""
+    #: Quiet words after the title that say why the row's here, kept in sight: the title is cut before them, down to
+    #: ``NAMED_TITLE`` (release 5.335, the work and places plan's decision 1652: Today's "Key date: Vendor test, today").
+    named: str = ""
     #: The second line, in a two-line view. None is a one-line row.
     second: str | None = None
     #: A parent's open subtasks, shown while it's folded (decision L8).
@@ -199,8 +206,9 @@ class Line:
             out += f' <span class="faint">&nbsp;{esc(" · ".join(self.muted))}</span>'
         if self.hint:
             out += f' <span class="faint">&nbsp;{esc(self.hint)}</span>'
-        if self.context:
-            out += f' <span class="faint">&nbsp;{esc(self.context)}</span>'
+        for words in (self.named, self.context):
+            if words:
+                out += f' <span class="faint">&nbsp;{esc(words)}</span>'
         if self.second:
             out += f'<br><span class="sub">{esc(self.second)}</span>'
         return out
@@ -208,7 +216,7 @@ class Line:
     def words(self) -> str:
         """Everything the row says, as plain text, for its tooltip and for Find."""
         return " ".join(x for x in (self.icon_tip, self.lead, self.title, "Urgent" if self.flag else "", *(t for t, _ in self.chips), *self.muted,
-                                    self.hint, self.context, self.second or "") if x)
+                                    self.hint, self.named, self.context, self.second or "") if x)
 
 
 def tint(group: int, depth: int) -> QColor | None:
@@ -477,6 +485,9 @@ class HtmlDelegate(QStyledItemDelegate):
             parts.append(["muted", text, fm.horizontalAdvance(text), 2, True])
         if line.hint:
             parts.append(["hint", line.hint, fm.horizontalAdvance(line.hint), 4, True])
+        if line.named and (room := width - NAMED_TITLE - gap) >= 48:
+            text = fit_named(line.named, room, fm.horizontalAdvance, lambda s, w: fm.elidedText(s, Qt.TextElideMode.ElideRight, int(w)))
+            parts.append(["named", text, fm.horizontalAdvance(text), 10, False])
         if line.context:
             parts.append(["context", line.context, fm.horizontalAdvance(line.context), 1, True])
 

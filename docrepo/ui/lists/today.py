@@ -9,12 +9,16 @@ Today or Overdue and Next 7 days have Later (decision 417). Since release 5.148 
 to 648) Today's items are one list in the owner's order: dragged, moved with Alt+Up and Alt+Down, or by Move to top and Move
 to bottom on the right-click menu, while a file dropped on a task's row still opens an Update. Since release 5.154
 (``docs/mods/today-priority-plan.md``, decisions 688 to 692) the list is in priority bands, each under a quiet heading, the
-moves keep to a band, and a task's drag opens the bins (``ui/today_bins.py``), where a drop sets its priority."""
+moves keep to a band, and a task's drag opens the bins (``ui/today_bins.py``), where a drop sets its priority.
+Since release 5.335 (``docs/mods/work-and-places-plan.md``, decisions 1645, 1647 and 1652) the Today heading's right-click menu
+has New dates… (``ui/new_dates.py``), the first day's overdue tasks have one line above the list, and a row names its key date
+whose day has come, with Key date done on its menu."""
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date
 
 from PySide6.QtCore import QPoint, Qt
@@ -29,10 +33,10 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty states (release 5.196)
-from docrepo import current, db, edits, key_dates, later, meeting_rows, priorities, urgency, usage_count, waits
+from docrepo import current, db, edits, key_dates, later, lists, meeting_rows, priorities, urgency, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
-from docrepo.ui import current_ui, today_bins, today_meetings
+from docrepo.ui import current_ui, new_dates, today_bins, today_drop, today_meetings
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.tree_view import HEAD_ROLE, MOVE_ROLE, NOTE_ROLE, RULE_ROLE, ZONE_ROLE, Line, group_ground, state_icon, with_actions
 from docrepo.views import (
@@ -42,6 +46,7 @@ from docrepo.views import (
     OVERDUE,
     due_groups,
     today_due_entries,
+    come_words,
     full_path,
     since_text,
     today_bands,
@@ -200,6 +205,8 @@ class TodayList:
         self._button("Add", self.add_today_item, where="tool")
         self.tree.set_columns(*_cols(*with_actions(["Item", "State", "Due"], [0, 96, DAYS_COL], 220)))
         grey = group_ground()
+        # The first day's overdue tasks, one line about them until its × (release 5.335, decision 1647).
+        new_dates.add_first_line(self)
         # Now first: the current task (release 5.177, the current task plan's decision 828), and since release 5.219 every task
         # on Now in the owner's order (decision 951), each shown once, so its band leaves it out.
         now = current_ui.add_now_view(self, m, today)
@@ -214,6 +221,9 @@ class TodayList:
         #: Each band's head row and its rows by half, for the drop targets (release 5.189, decision 864).
         self._today_groups: dict[str, tuple] = {}
         head = self.tree.add_row(None, None, ["<b>Today</b>"], grey, selectable=False, span=True) if bands else None
+        if head is not None:  # its right-click menu (release 5.335, decision 1645)
+            self.tree.set_menu_lines(head, [(new_dates.NAME, lambda: new_dates.run(self), new_dates.TIP)])
+        come = lists.key_dates_come(m, today)  # the key dates whose day has come, named on their task's row (1652)
         by_band = {band: (name, group) for band, name, group in bands}
         for band in TODAY_BANDS if bands else ():
             colour = today_bins.colour_of(band).name()
@@ -247,10 +257,12 @@ class TodayList:
                 wait = waits.current(m, t.id) if t else None
                 if wait is not None and wait.late(today):
                     reminder = f"Follow up: {waits.words(m, wait, today)}"
+                dates = come.get(t.id, []) if t else []
                 context = " · ".join(x for x in (project_text(m, t.id) if t else "", a.note if t else "", reminder, since) if x)
                 icon, colour = state_icon(t.state) if t else ("note", "text2")
                 if t:  # a tile (release 5.138): depth ticks, as Today is flat, and no sun, as every task here is on it
                     line, days = tile_cells(m, t.id, today, context=context, flat=True, hide=("today",))
+                    line = replace(line, named=come_words(dates, today))  # why it's here, if by a key date (decision 1652)
                 else:
                     line = Line(t.title if t else a.note, icon=icon, icon_colour=colour, icon_tip=t.state if t else "Note", context=context)
                     days = _due_html(due_cell(t, today) if t else None)
@@ -270,7 +282,7 @@ class TodayList:
                     item.setData(0, NOTE_ROLE, f"{own}\n{RULE_TIP}")
                 self._movable(item, a.id, first=a.id == half[0], last=a.id == half[-1], band=name if len(bands) > 1 else "",
                               urgent=(a.id in hot) if halves[True] and halves[False] else None,
-                              own=self._today_closers(a.id, t.id if t else None))  # Done and Remove, the menu's (decision 883)
+                              own=[*self._today_closers(a.id, t.id if t else None), *self.key_dates_done_lines(dates)])  # Done and Remove, the menu's (decision 883)
         if head is not None:
             head.setExpanded(True)
         # Done today leaves out what Clear finished cleared today (release 5.235, decision 1039), as the side panel does.
@@ -307,6 +319,19 @@ class TodayList:
                 row.setFlags(row.flags() & ~Qt.ItemFlag.ItemIsDragEnabled)
         self.tree.take_file_drops(lambda key: isinstance(key, tuple) and key[0] == "task" and key[1] in m.tasks,
                                   lambda key, kind, paths: self.drop_on_task(key[1], kind, paths))
+
+    # ---- due dates onto Today (release 5.335, decisions 1640 to 1652) ----
+    def hide_first_due(self) -> None:
+        """The × on the line about the first day's overdue tasks: gone for good, here and in the side panel."""
+        new_dates.hide_first(self)
+        self.render_list()
+        self.ctx.today_changed()
+
+    def key_dates_done_lines(self, dates: list[key_dates.Due]) -> list[tuple[str, Callable[[], None], str]]:
+        """A Done line for each key date whose day has come, for its task's menu on Today (decision 1652), as its own row in
+        Overdue has. On Today by nothing else, the task stays until it's taken off, as any task there does."""
+        return [("Key date done" + (f"\t{d.key_date.description}" if d.key_date.description else ""),
+                 lambda i=d.key_date.id: self.key_date_done(i, True), "Marks this key date done; the task stays as it is") for d in dates]
 
     # ---- Today in the owner's order (release 5.148, decisions 643 to 646) ----
     def _movable(self, item, item_id: int, first: bool, last: bool, band: str = "", urgent: bool | None = None,
@@ -604,7 +629,11 @@ class TodayList:
         an Update on the task, with what was dropped in it, as if it had been dropped there. ``found``: what DocRepo's own
         drop target took, for an email or a file only a program holds. Since release 5.253 (decision 1156) a capture window
         holding words stays as it is and another opens for the drop, up to four; at four the last-used one's capture goes
-        to Drafts first. The drop lands in the window it opened; an Update on the task open already takes it."""
+        to Drafts first. The drop lands in the window it opened; an Update on the task open already takes it.
+        Since release 5.334 (decisions 1636 and 1637) one email that has been sent opens Log progress on the task instead
+        (``ui/today_drop.py``); everything else is as it was."""
+        if today_drop.taken(self, task_id, kind, found):
+            return
         w = self.open_capture(task=task_id, mode="update")
         if w is None:
             return

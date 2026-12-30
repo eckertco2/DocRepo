@@ -53,6 +53,12 @@ its copy gets the category and its replies are watched for (release 5.251), as a
 too. Logged on another task, that T-mail moves there with the email: the owner's choice of task wins, and a wait of the
 first task's that names it stays there. From the hotkey, a draft whose conversation names no task takes its task from
 that T-mail (``draft_t_mail``) before the current task.
+
+Since release 5.334 (the design workspace's ``docs/mods/log-progress-outlook-plan.md``, decisions 1636 to 1639) an email
+that has been sent, dropped on a task on Today, is logged here too (``dropped``): kept on the Update as an attached one is
+(759), unless a capture on the task holds it already, and then only the line is kept. The owner's own (``own``) is kept as
+a T-mail of kind ``progress`` that has its copy (``_sent_t_mail``), so nothing waits for one and any reply in its
+conversation ends the wait. Nothing is sent.
 """
 from __future__ import annotations
 
@@ -64,7 +70,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from docrepo import agenda, conversations, current, edits, later, sent_watch, tasks, waits
+from docrepo import agenda, conversations, current, edits, email_drop, later, sent_watch, tasks, waits
 from docrepo.db import set_state, transaction
 from docrepo.layer0 import LinkRules
 from docrepo.model import TODAY, Model, TMail
@@ -226,6 +232,35 @@ def t_mail_for(conn: sqlite3.Connection, m: Model, task_id: str, email: Email, a
     return next((t for t in mine if is_draft(t, kept, email)), None) or next((t for t in found if is_draft(t, kept, email)), None)
 
 
+def email_of_item(item: EmailItem) -> Email:
+    """An email DocRepo has read whole (attached, decision 759, or dropped) as ``task_for`` and ``t_mail_for`` read one."""
+    return Email(item.subject, item.conversation_index, item.entry_id, item.store_id, False, item.to, item.in_reply_to,
+                 item.refs, item.message_id)
+
+
+def _sent_t_mail(conn: sqlite3.Connection, m: Model, task_id: str, item: EmailItem, holder: str, at: datetime) -> int | None:
+    """The T-mail of an email the owner has sent already, dropped on ``task_id`` and held by the capture ``holder`` (release
+    5.334, decision 1639): one email, one T-mail. First one of this task's whose sent copy is ``holder``'s email; it becomes
+    kind ``progress``, its time as it was. Then one still waiting for this email's copy (``t_mail_for``), which stops
+    waiting: this is its copy. Else a new one. None when the email has no conversation, as nothing could follow it."""
+    index = conversations.clean_hex(item.conversation_index)
+    found = next((t for t in m.t_mails if t.task == task_id and t.capture == holder and conversations.clean_hex(t.conversation_index) == index), None)
+    if found is not None:
+        conn.execute("UPDATE t_mails SET kind = ? WHERE id = ?", (KIND, found.id))
+        return found.id
+    stamp = waits.stamp_of(at)
+    waiting = t_mail_for(conn, m, task_id, email_of_item(item), at)
+    if waiting is not None:
+        conversations.take_over(conn, waiting.id, KIND, stamp, item.conversation_index, task=task_id if waiting.task != task_id else None)
+        sent_watch.drop_draft(conn, waiting.id)
+        kept: int | None = waiting.id
+    else:
+        kept = conversations.record_t_mail(conn, task_id, KIND, stamp, item.conversation_index)
+    if kept is not None:
+        conn.execute("UPDATE t_mails SET capture = ? WHERE id = ?", (holder, kept))
+    return kept
+
+
 class NotAllKept(SaveError):
     """The Update was kept and what comes after it wasn't (decision 754): ``capture`` is the Update, for ``kept`` on the
     next try."""
@@ -250,12 +285,14 @@ class Logged:
     done_today: bool = False
     #: The day it comes back on Today (release 5.166, decision 757), or None.
     back: str | None = None
+    #: Whether a dropped email was on the task already, so only the line was kept (release 5.334, decision 1638).
+    already: bool = False
 
 
 def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, *, task_id: str, line: str,
                  on: Sequence[str], follow_up: date | None, at: datetime, email: Email | None = None, choice: str = "",
                  state: str | None = None, done_today: bool = False, kept: str | None = None, back: date | None = None,
-                 attached: EmailItem | None = None, t_mail: int | None = None) -> Logged:
+                 attached: EmailItem | None = None, t_mail: int | None = None, dropped: bool = False, own: bool = False) -> Logged:
     """Keep one Log progress (decisions 586 to 592). Raises SaveError, keeping nothing, when the task is gone or closed,
     the line is empty, or it's to wait with nobody named.
 
@@ -281,7 +318,10 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     the owner's choice of task; a wait of that task's that names it (an Ask for an update's) stays there as it was, open,
     naming it still, and ends as any wait there does: by a reply filed on that task, Got it, or another log there. The lookup and
     the takeover are inside the transaction, so a failure in either keeps nothing but the Update and the T-mail is left
-    as it was."""
+    as it was.
+
+    ``dropped`` (release 5.334, decision 1638): ``attached`` was dropped on a task on Today, and isn't kept a second time
+    when a capture on the task holds it. ``own`` (1639): the owner sent it, so it's kept as a T-mail too (``_sent_t_mail``)."""
     line = " ".join(line.split())
     m = Model(conn)
     t = m.tasks.get(task_id)
@@ -314,10 +354,11 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     # Since release 5.235 (decision 1038) the Update's own Closed takes the task off Today as it saves, so whether it was on
     # Today is noted first: Closed then still says it closed its Today item (``Logged.done_today``, the workspace's words).
     had_today = any(a.subject == task_id for a in m.today_items())
+    held = email_drop.held_on(conn, m, attached, task_id, besides=kept) if dropped and attached is not None else None
     if kept:
         capture = kept
     else:
-        files = email_rows(attached, LinkRules.of(settings)) if attached is not None else []
+        files = email_rows(attached, LinkRules.of(settings)) if attached is not None and held is None else []
         result = save_capture(conn, data_root, fs, settings,
                               CaptureDraft(content=line, task=task_id, types={"update"}, update=update, files=files), at)
         capture = result.capture_id or ""
@@ -337,9 +378,18 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     t_mail = conversations.record_t_mail(conn, task_id, KIND, stamp, email.index, untagged=True)
                 if t_mail is not None:  # every email, whatever its index, with no place too (release 5.237, decision 1042)
                     sent_watch.keep_draft(conn, t_mail, email.entry_id, email.store_id, email.subject)
+            elif own and attached is not None:  # sent already, by the owner (release 5.334, decision 1639)
+                t_mail = _sent_t_mail(conn, m, task_id, attached, held or capture, at)
             if people:
                 wait = waits.start(conn, m, task_id, at=stamp, line=line, on=people, follow_up=day, via=capture or LABEL, t_mail=t_mail,
                                    capture=capture or None)
+            # Kept on the Update, the email may have ended the task's last wait as a reply, and with it a reminder on the very
+            # day picked here, a wait's follow-up or Back on Today: it's put back (release 5.334). Read as it stands now, as a
+            # second try keeps no Update to set it.
+            if attached is not None and day is not None:
+                wanted = waits.reminder_for(m, task_id, day) if people else day.isoformat()
+                if Model(conn).task(task_id).reminder != wanted:
+                    tasks.update_task(conn, settings, task_id, at=at, via=capture or LABEL, reminder=wanted)
             if choice in dict(FOLLOW_UPS) and people:
                 set_state(conn, LAST_KEY, choice)
             # The owner has put it down (release 5.327, decision 1610): waiting, parked, back on a later day, done for today
@@ -362,7 +412,7 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     log.info("Log progress on %s: %s, capture %s, T-mail %s, wait %s, Today item closed %s", task_id, state, capture, t_mail, wait,
              closed_today)
     return Logged(task_id, capture, t_mail, wait, after.state, after.reminder, day.isoformat() if day and people else None, closed_today,
-                  day.isoformat() if leaves and day else None)
+                  day.isoformat() if leaves and day else None, already=held is not None)
 
 
 def back_day(choice: str, today: date, workdays: Collection[int]) -> date | None:

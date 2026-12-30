@@ -57,7 +57,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
         "work.open": "Open a work window", "work.on_it": "Work on it", "work.now": "Add to Now, or take it off",
         "work.back": "Back to the task you're working on", "work.pages": "A work window's pages", "work.note": "Quick entry on a task",
         "today.add": "Add to Today", "today.panel": "Today side panel", "today.done": "Finish or remove a Today item",
-        "today.later": "Later…", "today.move": "Reorder Today", "agenda.add": "Add to an agenda", "agenda.open": "Open an agenda",
+        "today.later": "Later…", "today.move": "Reorder Today", "today.new_dates": "New dates…", "agenda.add": "Add to an agenda", "agenda.open": "Open an agenda",
         "agenda.discussed": "Agenda item discussed",
     },
     "Log progress and waits": {
@@ -187,7 +187,7 @@ PALETTE_FIXED = frozenset({"", "Task", "Capture", "Attach", "File"})
 
 #: Rows that only save, close or move about.
 PALETTE_QUIET = frozenset({"save", "close the window (anything unsaved goes to drafts)", "close this work window", "add a summary", "pick its task",
-                           "save files in docrepo", "link files", "a link"})
+                           "save files in docrepo", "link files", "a link", "new dates"})
 
 #: Keys, by the window they're pressed in and the key as Qt writes it (``QKeySequence``); "" is any window. One not here is
 #: "other", unless ``KEYS_QUIET`` has it.
@@ -264,7 +264,8 @@ MENUS_QUIET = frozenset({"cancel", "quit", "pause hotkeys", "resume hotkeys", "h
                          "add to today", "back on today", "done for today", "remove from today", "discussed", "mark reviewed", "move",
                          "put under", "also put under", "remove from under", "discard", "bring back", "not started", "in progress", "parked",
                          "closed", "reply all", "reply all to the latest email", "open in outlook", "find in outlook", "save files",
-                         "link files", "a link", "open", "show in file explorer", "copy path", "copy link", "pin", "unpin"})
+                         "link files", "a link", "open", "show in file explorer", "copy path", "copy link", "pin", "unpin",
+                         "new dates", "key date done"})
 
 #: A button by its words, or its accessible name (``plain``), with "window/words" for words other windows use for something
 #: else. The rule of ``MENUS`` holds: common words, and a button that can do nothing, are counted where they succeed.
@@ -300,7 +301,7 @@ BUTTONS_QUIET = frozenset({
     "done with this meeting", "edit", "quick edit", "edit task", "discard", "bring back", "back", "work on it", "work on this", "working on this",
     "got it", "add to today", "discussed", "mark reviewed", "file to task", "open task", "open", "show in file explorer", "note", "update",
     "new task", "new t-mail", "reply all", "keys", "plan", "undo", "copy as markdown", "pin it at the bottom right", "add person", "add label",
-    "edit selected"})
+    "edit selected", "tomorrow", "monday", "in a week", "don't show this line again"})
 
 #: A page link's kind (``ui/lists/page_commands.on_link``: the word before its ":").
 LINKS: Mapping[str, str] = {
@@ -345,7 +346,7 @@ CLASSES: Mapping[str, tuple[str, str]] = {
     "TaggedImportDialog": ("imports", "tagged.edit"), "TreeImportDialog": ("imports", "task.tree"), "EditReviewDialog": ("imports", "task.tree"),
     "PersonDialog": ("people_forms", "people.edit"), "LabelDialog": ("people_forms", "labels.edit"),
     "TaggedLabelDialog": ("people_forms", "tagged.edit"), "SuggestedPeopleDialog": ("people_forms", "people.suggested"),
-    "FiledItselfDialog": ("form", "mail.filed_itself"),
+    "FiledItselfDialog": ("form", "mail.filed_itself"), "NewDatesDialog": ("form", "today.new_dates"),
     "LabelMatchDialog": ("people_forms", "labels.match"), "KeyMapDialog": ("keys", "tool.keys"), "UsageWindow": ("usage", "tool.usage"),
     "TidyDialog": ("form", "notes.tidy"), "TidyNotesDialog": ("form", "notes.tidy"), "RenameLinkDialog": ("form", "file.rename"),
     "RenameTopicDialog": ("form", "notes.topic"), "LinkBox": ("form", "notes.link"), "FileLinkBox": ("form", "notes.link"), "ProblemsDialog": ("form", "tool.problems"),
