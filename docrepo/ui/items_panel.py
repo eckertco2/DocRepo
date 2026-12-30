@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import items, page_tasks as pt, tile_fields
+from docrepo import items, kinds, page_tasks as pt, tile_fields
 from docrepo.dates import long_date, short
 from docrepo.markup import esc
 from docrepo.model import AgendaItem, Model
@@ -335,13 +335,13 @@ class ItemCards(QFrame):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(6)
         head = QHBoxLayout()
-        head.addWidget(QLabel("<b>Items</b>"))
+        head.addWidget(QLabel("<b>Save makes</b>"))
         self.info_slot = head  # the capture window adds the "i" button here
         head.addStretch()
         self.count = QLabel(objectName="hint")
         head.addWidget(self.count)
         lay.addLayout(head)
-        # The task box's chain (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1305): a card for
+        # The item box's chain (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1305): a card for
         # each task to make, the lowest first, before the text's tiles: its name, which renames it, and where it goes.
         self.chain_box = QVBoxLayout()
         self.chain_box.setSpacing(6)
@@ -394,27 +394,27 @@ class ItemCards(QFrame):
         lay.insertLayout(lay.indexOf(self.hint), self.before_box)
         self.before_notes: list[QLabel] = []
 
-    def show_chain(self, cards: list[tuple[int, str, str]]) -> None:
-        """The chain's tasks to make (release 5.268, decision 1305), as ``TaskBox.cards`` gives them: (its place, its name,
-        where it goes). Each card's name is a field, whose edit renames its task to make; "under …" is its second line. No
-        Due, Who or Today: those are set on the task after Save. Not rebuilt while one is being renamed."""
+    def show_chain(self, cards: list[tuple[int, str, str, str]]) -> None:
+        """The item box's items to make (release 5.268, decision 1305; release 5.337, decision 1689), as ``TaskBox.cards``
+        gives them: (its place, its name, where it goes, its kind). Each card's name is a field, whose edit renames its item
+        to make; its kind and where it goes are its second line. Not rebuilt while one is being renamed."""
         if cards == self._chain_shown or any(c.isAncestorOf(self.focusWidget() or self) for c in self.chain_cards):
             return
         for card in self.chain_cards:
             _take_out(self.chain_box, card)
         self.chain_cards = []
-        for index, name, where in cards:
+        for index, name, where, kind in cards:
             card = QFrame(objectName="chainCard")
             cl = QVBoxLayout(card)
             cl.setContentsMargins(10, 6, 10, 6)
             cl.setSpacing(1)
             edit = QLineEdit(name, objectName="chainName")
             edit.setFrame(False)
-            edit.setAccessibleName("A task to make")
-            edit.setToolTip("A task Save makes: type to rename it")
+            edit.setAccessibleName(f"{kinds.MAKE_NAMES[kind]} to make")
+            edit.setToolTip(f"{kinds.a_kind(kind).capitalize()} Save makes: type to rename it")
             edit.editingFinished.connect(lambda e=edit, i=index: self.chain_renamed.emit(i, e.text()))
             cl.addWidget(edit)
-            cl.addWidget(QLabel(where, objectName="chainUnder"))
+            cl.addWidget(QLabel(f"{kinds.MAKE_NAMES[kind]}, {where}", objectName="chainUnder"))
             self.chain_box.addWidget(card)
             self.chain_cards.append(card)
         self._chain_shown = list(cards)
@@ -483,12 +483,12 @@ class ItemCards(QFrame):
         self._show_extra(r)
         on = [it for it in its if it.on and it.key not in in_row]  # what has a row or a card
         counts = [f"{n} {name.lower()}{'s' if n > 1 else ''}" for k, name in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in on))]
-        self.count.setText("Save makes " + _and(counts) if counts else "Nothing to make" if its else "")
+        self.count.setText(_and(counts) if counts else "Nothing to make" if its else "")
         self.hint.setText(
             "Each line with an operator is a card, and each task a row of Tasks. Untick a card, or click a task's circle, to skip it; "
             "change a task's name or Due in its row (the Due in words: fri, 15 dec): your change stays even when you edit the line."
             if its or said is not None else
-            "In any capture, <b>@Tom</b> makes a task for Tom, <b>@L.Tom</b> makes him its lead, <b>@__</b> a task for no one yet, "
+            "A line with an operator is an entry: <b>@Tom</b> makes a task for Tom, <b>@L.Tom</b> makes him its lead, <b>@__</b> a task for no one yet, "
             "<b>#Rigging plan</b> files a note to that task, and <b>**closed,</b>, <b>**u,</b>, <b>**n,</b>, <b>**t,</b>, <b>**decision,</b> "
             "or <b>**event,</b> say what a line is. <b>**due, 5 Nov.</b> or <b>**key date, trial run 1 to 5 Dec, plant activity.</b> fills in "
             "a field: any field, by its name. Type @ or # for a list.")

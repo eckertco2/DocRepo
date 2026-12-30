@@ -154,7 +154,7 @@ def test_before_typing_recent_none_then_the_projects_and_the_other_top_level_tas
     tops = [m.task(x).title for x in others if is_open(m.task(x))]
     assert projects == ["Reactor impeller upgrade", "Verification walkthrough readiness", "Holiday coverage schedule"]
     assert tops == ["Monthly safety report", "Business team meeting"]
-    assert recent and labels(p) == ["Recent", *recent, "None", "Projects", *projects, "Other top-level tasks", *tops]
+    assert recent and labels(p) == ["Recent", *recent, "No item", "Projects", *projects, "Other top-level tasks", *tops]
     assert isinstance(p.rows()[0], Words) and current(p) == recent[0]  # the heading can't be picked
     assert "Q4 cost reduction" not in labels(p)  # parked: hidden from the tree
     none = p.rows()[len(recent) + 1]
@@ -203,7 +203,7 @@ def test_right_and_left_walk_the_tree_before_typing(env):
     assert p.list.item(0).data(Qt.ItemDataRole.UserRole + 1)  # the level's header row
     key(p, Qt.Key.Key_Left)
     assert p.list.depth == 0 and current(p) == "Reactor impeller upgrade" and p.list.currentRow() == tops
-    assert "Recent" in labels(p) and "None" in labels(p)  # back to the whole list
+    assert "Recent" in labels(p) and "No item" in labels(p)  # back to the whole list
     p.close()
 
 
@@ -224,7 +224,7 @@ def test_none_picks_none(env):
     ctx, capture, _ = env
     capture.set_task(INSTALLATION)
     p = opened(capture)
-    while current(p) != "None":
+    while current(p) != "No item":
         key(p, Qt.Key.Key_Down)
     key(p, Qt.Key.Key_Return)
     assert not p.isVisible() and capture.task is None

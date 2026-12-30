@@ -1395,7 +1395,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
 
     # ================= the capture window =================
     def open_capture(self, **options):
-        """Open the capture window: on a task with one capture type checked, with an agenda, or to make a task from a capture.
+        """Open the capture window: at a note, an update or a new item on a task, with an agenda, or to make a task from a capture.
         Since release 5.253 (decisions 1155 and 1156) a command opens another window beside one holding words, up to four
         (``CaptureHost.open``). Returns the window it opened in, for a drop or an Undo to reach, or None when the capture
         window isn't running."""

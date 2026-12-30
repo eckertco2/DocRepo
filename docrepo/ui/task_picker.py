@@ -70,7 +70,7 @@ NO_MATCH = "No open or parked task matches."
 def task_rows(model: Model, query: str, *, none_entry: tuple[str, str] | None = None, first: Callable[[], list[str]] | None = None,
               keep: Callable[[str], bool] | None = None, findable: Callable[[str], bool] | None = None) -> list[Row]:
     """A task list's rows for what's typed (the picker's, taken out of ``TaskPicker.list_rows`` by release 5.268, the design
-    workspace's notes-tasks-plan.md, decision 1304, so the capture window's task box lists the same, shared rather than
+    workspace's notes-tasks-plan.md, decision 1304, so the capture window's item box lists the same, shared rather than
     copied): the matches, up to 12, each with its path; or, with nothing typed, Now (``first``'s tasks, the owner's order),
     Recent, ``none_entry`` (its words and its grey part), the projects and the other top-level tasks. ``keep`` leaves out what
     a caller can't take, everywhere; ``findable`` says which tasks a search finds (by default the open and parked ones that
@@ -236,7 +236,7 @@ class TaskPicker(QFrame):
 
     def list_rows(self, query: str) -> list[Row]:
         """The rows for what's typed: the matches; or, with nothing typed, Now (with ``first``), Recent, None, the projects
-        and the other top-level tasks (``task_rows``, which the capture window's task box shares, release 5.268)."""
+        and the other top-level tasks (``task_rows``, which the capture window's item box shares, release 5.268)."""
         self._none = items.Option("", *self.none_entry) if self.none_entry and not query else None
         self._everything = None
         rows = task_rows(self.model, query, none_entry=self.none_entry, first=self.first, keep=self._kept, findable=self._findable)

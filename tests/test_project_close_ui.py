@@ -254,7 +254,6 @@ def test_an_update_that_closes_a_project_asks_first(browse, asked):
     try:
         window.show_capture()
         window.set_task(x.task)
-        window.set_type("update", True)
         window.u_state.setCurrentText("Closed")
         window.content.setPlainText("Run finished.")
         before = len(Model(conn).captures), Model(conn).task(x.task).current_status

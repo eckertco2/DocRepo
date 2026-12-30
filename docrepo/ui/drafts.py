@@ -23,6 +23,7 @@ from docrepo.duplicates import ANSWERS
 from docrepo.layer0 import LinkRules, Part
 from docrepo.save import Attachment, EmailItem, FileRow, email_rows
 from docrepo.tasks import KeyDateRow
+from docrepo.ui import capture_waiting
 from docrepo.ui.icons import icon
 from docrepo.ui.widgets import Chip
 
@@ -32,13 +33,24 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 #: The form's fields, by kind, beyond what ``CaptureWindow._draft_data`` keeps (release 5.41's draft set aside).
-TEXTS = ("n_deadline_desc", "u_deadline_desc", "n_lead_hours", "n_asg_hours", "u_lead_hours", "u_asg_hours", "n_duration", "u_duration")
+TEXTS = ("n_deadline_desc", "u_deadline_desc", "n_lead_hours", "n_asg_hours", "u_lead_hours", "u_asg_hours", "n_duration", "u_duration",
+         "update_line")
 UNITS = ("n_lead_row", "n_asg_row", "u_lead_row", "u_asg_row")
-PLAIN = ("summary", "u_status")
+PLAIN = ("summary",)
 DATES = ("n_due", "n_deadline", "n_reminder", "n_repeat", "n_start", "u_due", "u_deadline", "u_start", "u_reminder", "u_repeat")
 CHIPS = ("n_labels", "n_leads", "n_assignees", "u_leads", "u_assignees", "agenda")
 TICKS = ("n_urgent", "n_meeting", "n_plant", "u_urgent", "u_meeting", "u_plant", "n_inherit", "same_all", "n_calendar", "u_calendar")
 COMBOS = ("n_state", "n_recurrence", "u_state", "u_recurrence")
+#: The Update fields, by the change each makes (``CaptureWindow.update_changes``' keys): a draft puts back only those that
+#: differed from the item's when it was kept, so one opened later doesn't put the others' old values back (release 5.337:
+#: every home's fields are filled now, not only an update's).
+UPDATE_KEYS = {"u_deadline_desc": ("deadline_desc",), "u_lead_hours": ("lead_hours", "lead_per_day", "lead_per_week"),
+               "u_lead_row": ("lead_hours", "lead_per_day", "lead_per_week"),
+               "u_asg_hours": ("assignee_hours", "assignee_per_day", "assignee_per_week"),
+               "u_asg_row": ("assignee_hours", "assignee_per_day", "assignee_per_week"), "u_duration": ("duration",), "u_due": ("due",),
+               "u_deadline": ("deadline",), "u_start": ("start",), "u_reminder": ("reminder",), "u_repeat": ("repeat_until",),
+               "u_leads": ("leads",), "u_assignees": ("assignees",), "u_urgent": ("urgent",), "u_meeting": ("meeting",),
+               "u_plant": ("plant_event",), "u_calendar": ("calendar_days",), "u_state": ("state",), "u_recurrence": ("recurrence",)}
 #: The email's fields a draft keeps beside its .msg file, for an email that had none to keep.
 EMAIL_FIELDS = ("subject", "sender", "sent", "to", "body", "html", "entry_id", "store_id")
 #: Outlook's identifiers (stage K8, release 5.101), kept too, so a reopened draft's conversation fills its task picker again.
@@ -47,15 +59,33 @@ ID_FIELDS = ("conversation_index", "conversation_id", "conversation_topic", "con
 
 def holds_draft(c: CaptureWindow) -> bool:
     """Whether the window holds something worth keeping: words, a title, files, meeting notes or Make it a task; since
-    release 5.268 a chain with a task to make, or words typed in the task box (decision 1305). A task picked and nothing
-    else isn't (decision 333)."""
+    release 5.268 a chain with an item to make, or words typed in the item box (decision 1305); since release 5.337 an
+    update on its item, and a summary pasted. An item picked and nothing else isn't (decision 333)."""
     return bool(c.content.value()[0].strip() or c.title.text().strip() or c.files or c.meeting_on or c.from_capture
-                or c.tabs.transcript.toPlainText().strip() or c.task_box.makes or c.task_box.words())
+                or c.tabs.transcript.toPlainText().strip() or c.task_box.makes or c.task_box.words()
+                or c.update_row.words() or "update" in c.types or c._notes_used())
 
 
 # ---- the form ----
+def update_changed(c: CaptureWindow, was: Any = None) -> list[str]:
+    """What of the home's differs in the window, by ``update_changes``' keys, with "ref:<name>" for each reference field and
+    "key_dates"; empty but for a home that's there. ``was``: the item as the window filled its fields from it, when that isn't
+    how it is now."""
+    if not c._home_there():
+        return []
+    changes = c.update_changes(was or c.ctx.model().tasks.get(c.task))
+    out = {k for k in changes if k not in ("references", "current_status")} | {f"ref:{n}" for n in changes.get("references", {})}
+    if capture_waiting.is_waiting(c.u_state):
+        out.add("state")
+    if c.update_key_dates() is not None:
+        out.add("key_dates")
+    return sorted(out)
+
+
 def form_of(c: CaptureWindow) -> dict[str, Any]:
     return {
+        "changed": update_changed(c),
+        "picked": c.item_bubble.store.order,
         "texts": {n: getattr(c, n).text() for n in TEXTS},
         "units": {n: getattr(c, n).unit_name() for n in UNITS},
         "plain": {n: getattr(c, n).toPlainText() for n in PLAIN},
@@ -68,13 +98,39 @@ def form_of(c: CaptureWindow) -> dict[str, Any]:
     }
 
 
-def restore_form(c: CaptureWindow, form: dict[str, Any]) -> None:
+def refill_update(c: CaptureWindow, was: Any) -> None:
+    """The Update fields filled again from the home, changed elsewhere since they were filled from ``was``: a field the owner
+    changed here keeps the owner's value, and every other one is the item's as it is now (release 5.337, decision 1673)."""
+    changed = update_changed(c, was)
+    form = form_of(c)
+    mine = {n for n, keys in UPDATE_KEYS.items() if any(k in changed for k in keys)}
+    waiting, typed = list(c.u_waiting.people), c.u_waiting.box.text()
+    ours = [getattr(c, n) for n in mine]
+    touched = {key for key, w in c.__dict__.get("_fields", {}).items() if key in c.touched and any(w is x for x in ours)}
+    c.prefill()
+    if not changed:
+        return
+    was_setting, c._setting = c._setting, True
+    _put_back(c, {k: {n: x for n, x in form[k].items() if n in mine} for k in ("texts", "units", "dates", "chips", "ticks", "combos")})
+    for name, box in c.u_refs.items():
+        if f"ref:{name}" in changed:
+            box.setText(form["refs"]["u"].get(name, ""))
+    if "key_dates" in changed:
+        c.u_keydates.set_rows([KeyDateRow(**r) for r in form["keydates"]["u"]])
+    if capture_waiting.is_waiting(c.u_state):
+        c.u_waiting.people = waiting
+        c.u_waiting.render()
+        c.u_waiting.box.setText(typed)
+    c.touched |= touched
+    c._setting = was_setting
+
+
+def _put_back(c: CaptureWindow, form: dict[str, Any]) -> None:
+    """The form's texts, units, dates, people and labels, ticks and lists, as ``form_of`` has them."""
     for n, v in form.get("texts", {}).items():
         getattr(c, n).setText(str(v or ""))
     for n, v in form.get("units", {}).items():
         getattr(c, n).set_unit_name(v if v in ("all", "day", "week") else "day" if v else "all")  # a draft set aside before h a week said True or False
-    for n, v in form.get("plain", {}).items():
-        getattr(c, n).setPlainText(str(v or ""))
     for n, v in form.get("dates", {}).items():
         getattr(c, n).set_value(v)
     for n, v in form.get("chips", {}).items():
@@ -84,13 +140,38 @@ def restore_form(c: CaptureWindow, form: dict[str, Any]) -> None:
     for n, v in form.get("combos", {}).items():
         box = getattr(c, n)
         box.setCurrentIndex(max(0, box.findText(str(v))))
+
+
+def restore_form(c: CaptureWindow, form: dict[str, Any], updating: bool = False) -> None:
+    """The form back. The Update fields come back only where they differed from the item's; ``updating``: a draft from
+    before release 5.337, which didn't say, was an update, so all of them do."""
+    changed = form.get("changed")
+
+    def mine(name: str) -> bool:
+        keys = UPDATE_KEYS.get(name)
+        return keys is None or (updating if changed is None else any(k in changed for k in keys))
+
+    form = {k: {n: x for n, x in v.items() if mine(n)} if k in ("texts", "units", "dates", "chips", "ticks", "combos") else v
+            for k, v in form.items()}
+    _put_back(c, form)
+    for n, v in form.get("plain", {}).items():
+        if n in PLAIN:
+            getattr(c, n).setPlainText(str(v or ""))
+    if c.summary.toPlainText().strip():
+        c.summary_field.show()  # hidden, it isn't saved (release 5.337)
+    was = " ".join(str(form.get("plain", {}).get("u_status") or "").split())  # Latest update's box, before release 5.337
+    if was and updating and was != " ".join(c._own_status().split()):
+        c.update_line.setText(was)  # words of the owner's: the update line's now (decision 1689)
     refs = form.get("refs", {})
     for boxes, values in ((c.n_refs, refs.get("n", {})), (c.u_refs, refs.get("u", {}))):
         for k, b in boxes.items():
-            b.setText(str(values.get(k, "")))
+            if boxes is c.n_refs or (updating if changed is None else f"ref:{k}" in changed):
+                b.setText(str(values.get(k, "")))
+    c.item_bubble.store.order = [[str(x) for x in p] for p in form.get("picked", []) if isinstance(p, list)]
     keydates = form.get("keydates", {})
     c.n_keydates.set_rows([KeyDateRow(**r) for r in keydates.get("n", [])])
-    c.u_keydates.set_rows([KeyDateRow(**r) for r in keydates.get("u", [])])
+    if updating if changed is None else "key_dates" in changed:
+        c.u_keydates.set_rows([KeyDateRow(**r) for r in keydates.get("u", [])])
 
 
 # ---- what goes into a draft ----
@@ -99,7 +180,7 @@ def snapshot(c: CaptureWindow) -> tuple[dict[str, Any], list[tuple[str, Callable
     that writes it to a path). A file already in the folder isn't written again."""
     c._file_rows()  # the description boxes into the rows
     data = c._draft_data()
-    data.update(from_capture=c.from_capture, today=c.today_on, note_auto=c.note_auto, touched=sorted(c.touched), item_ov=c.item_ov,
+    data.update(from_capture=c.from_capture, today=c.today_on, touched=sorted(c.touched), item_ov=c.item_ov,
                 agenda_ticks={str(k): v for k, v in c.agenda_ticks.items()}, agenda_from=c.agenda_from, form=form_of(c))  # 5.223
     fs = c.ctx.fs
     writes: list[tuple[str, Callable[[Any], None]]] = []

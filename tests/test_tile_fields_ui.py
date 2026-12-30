@@ -354,12 +354,12 @@ def test_a_tile_s_due_and_today_are_in_its_row_only_and_its_other_fields_are_car
     row = next(x for x in cards.task_rows if x.name == "Book the crane")
     assert (row.who, row.due, row.today) == ("Tom Becker", "2026-12-11", True)
     assert cards.cards == [cards.tasks]  # no Due card, no "Agenda: Today" card
-    assert cards.count.text() == "Save makes 1 task"
+    assert cards.count.text() == "1 task"
     more = Fields(plain.who, plain.due, (Pick("today"), Pick("lead", "Mike Ortiz", "P004"), Pick("label", "Safety")))
     content.set_value("Crane day.\n" + notes_page.tile_line(line_words("Book the crane", more)), True)
     capture.read_items()
     assert [c.tick.text() for c in cards.cards if c is not cards.tasks] == ["Lead", "Labels"]
-    assert cards.count.text() == "Save makes 1 task and 2 fields"
+    assert cards.count.text() == "1 task and 2 fields"
     # A Due typed on a line that isn't a tile keeps its card, as before.
     content.set_value("Crane day.\n@Tom Ring the vendor **due, fri.", False)
     capture.read_items()
@@ -374,14 +374,14 @@ def test_a_tile_s_due_and_today_are_in_its_row_only_and_its_other_fields_are_car
 
 def test_the_words_under_the_capture_count_a_tile_s_due_and_today_with_its_task(capture):
     """What Save makes, in the words under the capture: a tile's Due and Today are its task's, so they're not counted
-    apart, as the Items list has no card for them."""
+    apart, as the Save makes panel has no card for them."""
     content = capture.content
     capture.set_task(INSTALL)
     plain = Fields((("P003", "Tom Becker"),), "2026-12-11", (Pick("today"),))
     content.set_value("Crane day.\n" + notes_page.tile_line(line_words("Book the crane", plain)), True)
     capture.read_items()
-    said = capture._does(Model(capture.ctx.conn), 0)
-    assert "From its items it makes 1 task." in said
+    said = capture._does(Model(capture.ctx.conn), [])
+    assert "From its entries it makes 1 task." in said
 
 
 # ---- in the browse window ----
@@ -474,3 +474,24 @@ def test_a_pill_click_opens_its_bubble(notes):
     assert notes.bubbles.block() == b
     QTest.keyClick(notes.bubbles.editor, Qt.Key.Key_Escape)
     assert notes.bubbles.part == NAME
+
+
+@pytest.mark.parametrize("how", ["enter", "click"])
+def test_a_kind_picked_from_the_list_waits_for_its_value(notes, how):
+    """Keys to the open list, as they arrive: the box's own completer slot put "label" back over "label, " (release 5.337)."""
+    need_focus(notes)
+    open_tile(notes)
+    notes.bubbles.go(MORE)
+    QTest.qWait(30)
+    popup = notes.bubbles.editor.completer().popup()
+    assert popup.isVisible()
+    rows = [popup.model().index(n, 0).data() for n in range(popup.model().rowCount())]
+    n = rows.index("label")
+    if how == "enter":
+        for _ in range(n + 1):
+            QTest.keyClick(popup.windowHandle(), Qt.Key.Key_Down)
+        QTest.keyClick(popup.windowHandle(), Qt.Key.Key_Return)
+    else:
+        QTest.mouseClick(popup.viewport(), Qt.MouseButton.LeftButton, pos=popup.visualRect(popup.model().index(n, 0)).center())
+    QTest.qWait(30)
+    assert notes.bubbles.part == MORE and notes.bubbles.editor.text() == "label, " and popup.isVisible()

@@ -119,7 +119,7 @@ def test_a_pasted_picture_stays_in_the_text_where_it_was_put(window):
     assert shown.width() / shown.devicePixelRatio() == text_pictures.PICTURE_WIDTH  # every pixel kept, drawn 560 wide
     assert window.content.textCursor().block().text() == "The sling angle, as Mike set it"
     assert [(r.name, r.placed, r.part.pasted) for r in window.draft().files] == [(PICTURE, PICTURE, True)]
-    assert "keeps this as a capture" in window.does.text()  # a file: not text alone on the task's page
+    assert "puts the notes and 1 file on" in window.does.text()  # a file: not text alone on the task's page
     # Ctrl+Z takes it out of the text, and out of what Save keeps; Ctrl+Y brings it back.
     window.content.document().undo()
     assert lines(window) == ["Rigging plan for P-204A", "The sling angle, as Mike set it"] and window.draft().files == []

@@ -18,6 +18,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from docrepo import (activity, agenda, bulk, captures, current, file_notes, markup, notes_page, page_lines, people, priorities, quick, repeats, search, tasks,
                      urgency, views, waits, whatif)
@@ -31,6 +32,9 @@ from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_project, is_work
 from docrepo.schedule import due_of, start_of
 from docrepo.stories import Stories
+
+if TYPE_CHECKING:
+    from docrepo.tile_fields import Fields
 
 log = logging.getLogger(__name__)
 
@@ -311,6 +315,47 @@ def _person_named(model: Model, name: str) -> str | None:
     return next((p.id for p in model.people.values() if low in (n.lower() for n in (p.name, *p.aliases))), None)
 
 
+def make_with_fields(conn: sqlite3.Connection, settings: Settings, model: Model, title: str, fields: Fields | None, at: datetime, via: str,
+                     parents: Sequence[str], problems: list[str] | None = None, **kind: bool) -> tuple[str, bool]:
+    """One task made with a tile's fields (``tile_fields.Fields``): its assignees and lead, Due, Start, Urgent and labels, a
+    label not on the list added, then Today and its agendas as agenda items, and its key dates. The one way a page's tile
+    (decision 1088) and an item the capture window makes above the home (release 5.337, decision 1685) are made. ``via``
+    is what made it, on its record and its items; ``kind``: ``kinds.making_values``' flags. Joins the caller's
+    transaction. An agenda that isn't there any more, or that only the capture window's own save makes (an Outlook event), is left
+    out and said in ``problems``. Returns the new task, and whether a label was added."""
+    from docrepo import tile_fields
+
+    sets = tile_fields.making(fields, at.date()) if fields else None
+    values = dict(sets.values) if sets else {}
+    if sets and sets.lead_name and "leads" not in values:  # a lead read off a line by name
+        lead = _person_named(model, sets.lead_name)
+        if lead:
+            values["leads"] = [lead]
+    labelled = False
+    for label in values.get("labels", ()):
+        if conn.execute("SELECT 1 FROM labels WHERE name = ?", (label,)).fetchone() is None:
+            people.add_label(conn, label)
+            labelled = True
+    task_id = tasks.create_task(conn, settings, title=title, at=at, created_by=via, parents=parents, **values, **kind)
+    if sets is None:
+        return task_id, labelled
+    targets = list(sets.agendas)
+    for name in sets.agenda_names:  # a person agenda read off a line by name
+        pid = _person_named(model, name)
+        if pid and pid not in targets:
+            targets.append(pid)
+    for target in targets:
+        if target == TODAY or target in model.people or target in model.tasks:
+            agenda.add_item(conn, subject=task_id, target=target, note="", added=stamp(at), added_by=via)
+        elif problems is not None:
+            words = next((p.words for p in fields.of("agenda") if p.ref == target and p.words), target)
+            problems.append(f"{title} wasn't put on the agenda of {words}: there's no person, meeting or task by it here.")
+    if sets.key_dates:
+        tasks.add_key_dates(conn, task_id, [tasks.KeyDateRow(kd.start, kd.end, kd.description, kd.plant, kd.deadline)
+                                            for kd in sets.key_dates], at=at, via=via)
+    return task_id, labelled
+
+
 def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, page_task: str,
                tiles: Sequence[tuple], at: datetime, model: Model | None = None) -> Outcome:
     """The tasks of a page's tiles to make (decision 1086), made at the page's save once the caret has left them: each a
@@ -330,7 +375,6 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
     new tasks (``model_after``, T8; with their agenda items and key dates when they had fields), or read again when a tile
     made a new label. The outcome's ``undo`` is the new tasks, in the order made, for ``unmake_tiles``, which takes a
     tile's Today and agenda items off first."""
-    from docrepo import tile_fields
     from docrepo.pages import pages_touched
     from docrepo.save import meeting_home
 
@@ -340,6 +384,7 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
         raise EditError(f"There's no task {page_task} to make tasks under.")
     home = meeting_home(conn, page_task)
     made: list[str] = []
+    problems: list[str] = []
     linked: dict[str, str] = {}  # the new tasks whose name links to a file, and their notes page
     fielded = labelled = False
     with transaction(conn):
@@ -354,35 +399,13 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
             else:
                 under = home
             fields = rest[0] if rest and rest[0] else None
-            sets = tile_fields.making(fields, at.date()) if fields else None
-            values = dict(sets.values) if sets else {}
-            if sets and sets.lead_name and "leads" not in values:  # a lead read off a line by name
-                lead = _person_named(before, sets.lead_name)
-                if lead:
-                    values["leads"] = [lead]
-            for label in values.get("labels", ()):
-                if conn.execute("SELECT 1 FROM labels WHERE name = ?", (label,)).fetchone() is None:
-                    people.add_label(conn, label)
-                    labelled = True
-            task_id = tasks.create_task(conn, settings, title=title, at=at, created_by=TILE_VIA, parents=[under], **values)
+            task_id, new_label = make_with_fields(conn, settings, before, title, fields, at, TILE_VIA, [under], problems)
+            labelled = labelled or new_label
+            fielded = fielded or fields is not None
             made.append(task_id)
             if len(rest) > 1 and markup.has_file_links(rest[1]):
                 linked[task_id], _ = notes_page.place_note(notes_page.get(conn, task_id), [notes_page.text_line(rest[1])], at.date())
                 notes_page.put(conn, task_id, linked[task_id], at)
-            if sets is None:
-                continue
-            fielded = True
-            targets = list(sets.agendas)
-            for name_ in sets.agenda_names:  # a person agenda read off a line by name
-                pid = _person_named(before, name_)
-                if pid and pid not in targets:
-                    targets.append(pid)
-            for target in targets:
-                if target == TODAY or is_person(target) or target in before.tasks:
-                    agenda.add_item(conn, subject=task_id, target=target, note="", added=stamp(at), added_by=TILE_VIA)
-            if sets.key_dates:
-                tasks.add_key_dates(conn, task_id, [tasks.KeyDateRow(kd.start, kd.end, kd.description, kd.plant, kd.deadline)
-                                                    for kd in sets.key_dates], at=at, via=TILE_VIA)
     # A new label is read again with the whole Model; otherwise the new tasks are brought in, with their agenda items and
     # key dates when their tiles had fields (release 5.248), and docs.db isn't read again.
     after = Model(conn) if labelled else model_after(before, conn, pages=linked, new_tasks=made, fielded=fielded)
@@ -391,6 +414,7 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
         after = model_after(after, conn)  # the index's writes since
     first = after.tasks[made[0]].title if made else ""
     out = Outcome(f"{first} is now a task" if len(made) == 1 else f"{len(made)} tasks made", undo=made)
+    out.problems += problems
     try:
         write_pages(after, data_root, fs, at.date(), at, pages_touched(after, made))
     except OSError as e:

@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import type_update  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -119,7 +120,7 @@ def test_a_note_naming_several_tasks_is_split(env, tmp_path):
     assert [m.captures[x].task for x in ids] == [INSTALLATION, RIGGING, None]
     assert r.capture_id == ids[0] and r.picked_task == INSTALLATION
     assert r.message == (f"Saved 3 captures, one per #task: {ids[0]}, a note on Installation with 1 email and 2 files; {ids[1]}, a note on "
-                         f"Rigging plan with 2 files; {ids[2]}, an unfiled note. Each is on Today. Made 1 task from their items.")
+                         f"Rigging plan with 2 files; {ids[2]}, an unfiled note. Each is on Today. Made 1 task from their entries.")
     # notes.txt, added outside any section, goes to both tasks (release 5.165, decision 767), as one document.
     assert [m.documents[d].name for d in m.captures[ids[0]].document_ids] == ["crane.txt", "notes.txt"]
     assert [m.documents[d].name for d in m.captures[ids[1]].document_ids] == ["sling.txt", "notes.txt"]
@@ -268,12 +269,12 @@ def test_one_hash_task_fills_the_task_picker(window):
     type_text(window, "#Installation\nCrane booked for Tuesday.")
     assert window.task == INSTALLATION and window.task_auto
     assert window.task_box.text().endswith("Installation  (from #)")
-    assert "adds this to the notes of <b>Installation</b>, under <b>Thu 8 Oct 2026</b>" in window.does.text()  # release 5.69
+    assert window.does.text() == "Save puts the notes on <b>Installation</b>."
     assert window.item_cards.cards == []  # the heading's lines are the capture's own note, not an item
     type_text(window, "#Rigging plan\nSling approved.")  # the # changed: the picker follows
     assert window.task == RIGGING
     type_text(window, "#Installation\nCrane booked.\n#Rigging plan\nSling approved.")  # a second # task: no task, a split
-    assert window.task is None and window.task_box.text() == "None: split by #task"
+    assert window.task is None and window.task_box.text() == "No item: split by #task"
     assert window.does.text() == "Save splits this by #task: a part on the notes of <b>Installation</b> and a part on the notes of <b>Rigging plan</b>."
     type_text(window, "Crane booked.")  # the # gone: no task
     assert window.task is None and not window.task_auto
@@ -295,12 +296,12 @@ def test_a_hand_pick_isnt_changed_by_the_text(window):
 
 def test_update_follows_the_hash_task(window):
     type_text(window, "#Installation\n**u, crane booked.")
-    window.set_type("update", True)
-    assert window.types == {"update"} and window.task == INSTALLATION
-    type_text(window, "**u, crane booked.")  # the # gone: no task, and Update stays checked until it comes back
-    assert window.task is None and "update" in window.types
+    type_update(window, "Crane booked")
+    assert window.types == {"note", "update"} and window.task == INSTALLATION
+    type_text(window, "**u, crane booked.")  # the # gone: no item, and the line keeps its words until it comes back
+    assert window.task is None and window.types == {"note"} and window.update_line.text() == "Crane booked"
     type_text(window, "#Installation\n**u, crane booked.")
-    assert window.task == INSTALLATION and "updates <b>Installation</b>" in window.does.text()
+    assert window.task == INSTALLATION and "the update and the notes on <b>Installation</b>" in window.does.text()
 
 
 def test_files_go_with_the_section_the_cursor_is_in(window, tmp_path):

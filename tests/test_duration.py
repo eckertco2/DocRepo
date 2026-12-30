@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import capacity, edits, planning, schedule, tasks, templates  # noqa: E402
@@ -749,7 +750,7 @@ def capture(ctx):
 
 
 def test_a_new_task_can_have_a_duration_and_hours_a_day(capture, ctx):
-    capture.title.setText("Trial window")
+    make_home(capture, "Trial window")
     capture.n_duration.setText("5")
     capture.n_due.set_value("2026-11-06")
     capture.n_asg_hours.setText("6")
@@ -784,8 +785,7 @@ def test_an_update_typing_a_total_ends_the_rate(capture, ctx):
 
 
 def test_a_bad_duration_stops_a_capture(capture):
-    capture.title.setText("Trial")
-    capture.types.add("new_task")
+    make_home(capture, "Trial")
     capture.n_duration.setText("two")
     assert capture._check_fields() is False
     assert "whole number" in capture.error.text()

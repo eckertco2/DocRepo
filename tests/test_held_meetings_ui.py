@@ -94,7 +94,6 @@ def test_typing_in_the_agenda_box_finds_a_held_meeting_last(env):
 def test_a_held_meeting_picked_by_name_takes_the_item(env):
     window, ids, conn = env
     window.set_task(RIGGING)
-    window.set_type("update", True)
     held = next(o for o in window._agenda_options("seal", []) if o.sub.startswith("Held"))
     window.agenda.add(Chip(held.value, held.label))
     window.content.setPlainText("Bring the seal drawings.")
@@ -118,12 +117,11 @@ def test_the_content_texts_agenda_list_leaves_held_meetings_out(env):
 def test_the_agenda_box_tooltip_says_typing_finds_them(env):
     window, _, _ = env
     window.set_task(RIGGING)
-    window.set_type("update", True)
     assert window.agenda.isEnabled() and window.agenda.toolTip().endswith(HELD_SAYS)
-    assert window.agenda.toolTip().startswith("Put the picked task on a meeting's, a task's or a person's agenda (Alt+A).")
-    window.set_type("update", False)  # a note on a picked task: greyed, with its own words, as before
+    assert window.agenda.toolTip().startswith("Put Rigging plan on a meeting's, a task's or a person's agenda (Alt+A).")
+    window.toggle_meeting()  # meeting notes: greyed, with its own words
     assert not window.agenda.isEnabled()
-    assert window.agenda.toolTip() == "With a task picked, check New task or Update to put something on an agenda"
+    assert window.agenda.toolTip() == "Meeting notes go on no agenda"
 
 
 @pytest.fixture

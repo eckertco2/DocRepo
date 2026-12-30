@@ -176,7 +176,7 @@ def test_link_lists_meetings_and_people_and_a_pick_links(browse, monkeypatch):
 def test_make_a_meeting_task_and_meeting_notes(browse):
     menu_lines(row_of(browse, "Updated: Rigging plan review"))["Make a meeting task"]()  # on its menu since release 5.216
     cap = browse.capture
-    assert cap.types == {"new_task"} and cap.title.text() == "Updated: Rigging plan review" and cap.n_meeting.isChecked()
+    assert cap.types == {"new_task"} and cap.task_box.makes[0] == "Updated: Rigging plan review" and cap.n_meeting.isChecked()
     cap.hide()
     meetings.set_link(browse.conn, "Business team meeting", BUSINESS, NOW)
     meetings.set_link(browse.conn, "Tom / Me: weekly 1:1", TOM, NOW)

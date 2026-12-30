@@ -12,6 +12,7 @@ import types  # noqa: E402
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home, type_update  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import capacity, db, outlook, progress, prompts, tasks, waits  # noqa: E402
@@ -228,13 +229,12 @@ def test_both_state_lists_offer_waiting_on_a_reply(capture):
 def test_an_update_waiting_on_a_reply_starts_the_wait_with_the_reminder_as_its_follow_up(capture):
     conn = capture.ctx.conn
     capture.set_task(RIGGING)
-    capture.set_type("update", True)
     capture.u_state.setCurrentText(capture_waiting.WAITING)
     assert capture.u_waiting.isVisibleTo(capture)
     capture.u_waiting.box.setText("Mike")
     capture.u_waiting.add()
     capture.u_reminder.set_value("2026-10-13")
-    capture.content.setPlainText("Asked Mike for the crane quote.")
+    type_update(capture, "Asked Mike for the crane quote.")
     capture.save()
     m = Model(conn)
     w = waits.current(m, RIGGING)
@@ -245,17 +245,15 @@ def test_an_update_waiting_on_a_reply_starts_the_wait_with_the_reminder_as_its_f
 def test_waiting_with_nobody_is_said_and_keeps_nothing(capture):
     conn = capture.ctx.conn
     capture.set_task(RIGGING)
-    capture.set_type("update", True)
     capture.u_state.setCurrentText(capture_waiting.WAITING)
-    capture.content.setPlainText("Asked about the crane.")
+    type_update(capture, "Asked about the crane.")
     capture.save()
     assert "Who are you waiting on?" in capture.error.text() and waits.current(Model(conn), RIGGING) is None
 
 
 def test_a_new_task_waiting_on_a_reply(capture):
     conn = capture.ctx.conn
-    capture.set_type("new_task", True)
-    capture.title.setText("Crane quote from the vendor")
+    make_home(capture, "Crane quote from the vendor")
     capture.n_state.setCurrentText(capture_waiting.WAITING)
     assert capture.n_waiting.isVisibleTo(capture) or capture.n_more.isHidden()
     capture.n_waiting.box.setText("Mike")

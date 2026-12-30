@@ -748,7 +748,7 @@ class ChipPicker(QWidget):
 
     def fit_widths(self, narrow: int, wide: int, scoped: int | None = None) -> None:
         """Narrow while nothing's picked and the box hasn't the keyboard, wide once it has either (release 5.268, the
-        capture window's top line: its Agenda as small as board A draws it, so the task box has the room); ``scoped``
+        capture window's top line: its Agenda as small as board A draws it, so the item box has the room); ``scoped``
         while a scope is on (release 5.231), so its tag and its placeholder show whole beside the typing."""
         self._widths = (narrow, wide)
         self._scoped_width = scoped

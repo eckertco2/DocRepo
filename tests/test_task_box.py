@@ -1,4 +1,4 @@
-"""The capture window's task box (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, release E, decisions
+"""The capture window's item box, the task box until release 5.337 (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, release E, decisions
 1302 to 1305): a task typed or picked in a box on the top line, its list the # list's rows, and a chain of tasks to make.
 Offscreen, over the sample data."""
 from __future__ import annotations
@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, prompts  # noqa: E402
+from docrepo import capacity, db, kinds, prompts  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
 from docrepo.sample import load_sample  # noqa: E402
 from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
@@ -65,7 +65,7 @@ def test_leaving_the_box_without_a_pick_forgets_the_update_hotkey(window):
     window.content.setFocus(Qt.FocusReason.MouseFocusReason)  # and the cursor leaves with nothing picked
     QApplication.processEvents()
     window._picked(INSTALLATION)  # a pick by hand, later
-    assert window.types == {"note"} and window._after_pick is None
+    assert window.types == {"note"} and window.asked == "" and window._after_pick is None
 
 
 def box_type(window, words: str) -> None:
@@ -80,21 +80,20 @@ def enter(window) -> None:
 
 
 def labels(window) -> list[str]:
-    return [o.label for o in window.task_box.popup.rows()]
+    """The list's rows, without the line saying what the lit kind is (release 5.337)."""
+    return [o.label for o in window.task_box.popup.rows() if o.label not in kinds.MAKE_SAYS.values()]
 
 
 # ---- the box and its list (decision 1304) ----
-def test_each_types_first_row_with_nothing_typed(window):
+def test_the_first_row_with_nothing_typed(window):
     window.task_box.edit.setFocus()
     QApplication.processEvents()
-    assert window.task_box.popup.isVisible() and labels(window)[:2] == ["None", "Recent"]
-    window.choose_type("new_task")
-    window.task_box.open_list()
-    assert window.task_box.popup.rows()[0].sub == "A new top-level task"
+    assert window.task_box.popup.isVisible() and labels(window)[:2] == ["No item", "Recent"]
+    assert window.task_box.popup.rows()[0].sub == "Keep it unfiled"
     window.open_with_hotkey("update")
     QApplication.processEvents()
     window.task_box.open_list()
-    assert labels(window)[0] == "Recent"  # Update has no None: an update is to a task that's there
+    assert labels(window)[0] == "Recent"  # Update's has no No item: an update needs one
 
 
 def test_enter_picks_the_first_match_and_moves_on(window):
@@ -107,10 +106,9 @@ def test_enter_picks_the_first_match_and_moves_on(window):
 
 
 def test_tab_picks_after_words_and_with_nothing_typed_just_moves_on(window):
-    window.choose_type("new_task")
     box_type(window, "install")
     QTest.keyClick(window.task_box.edit, Qt.Key.Key_Tab)
-    assert window.task == INSTALLATION and QApplication.focusWidget() is window.title
+    assert window.task == INSTALLATION and QApplication.focusWidget() is window.content  # past the update line (decision 1681)
     window.reset_draft()
     window.task_box.edit.setFocus()
     QTest.keyClick(window.task_box.edit, Qt.Key.Key_Tab)  # nothing typed, no row moved to: nothing picked
@@ -130,9 +128,9 @@ def test_words_left_unpicked_stop_save(window, ctx):
     box_type(window, "pump")
     window.content.setFocus(Qt.FocusReason.MouseFocusReason)
     QApplication.processEvents()
-    assert window.does.text() == "“pump” isn't picked: Enter in the task box picks it."
+    assert window.does.text() == "“pump” isn't picked: Enter in the item box picks it."
     window.save()
-    assert window.error.text() == "“pump” isn't picked: Enter in the task box picks it."
+    assert window.error.text() == "“pump” isn't picked: Enter in the item box picks it."
     assert QApplication.focusWidget() is window.task_box.edit and window.isVisible() and not ctx.messages
 
 
@@ -157,9 +155,8 @@ def chain_of_two(window) -> None:
     box_type(window, "order seals")
     assert labels(window) == ["+ Make “order seals”"]
     enter(window)
-    assert window.task_box.asking() and labels(window)[:2] == ["Under which task?", "No parent"]
+    assert window.task_box.asking() and labels(window)[:2] == ["Under which item?", "No parent"]
     QTest.keyClicks(window.task_box.edit, "pump trials")
-    assert window.task_box.popup.rows()[-1].sub == "A new task over “order seals”, made when you save"
     enter(window)
     QTest.keyClicks(window.task_box.edit, "reactor")
     enter(window)
@@ -171,26 +168,25 @@ def test_a_chain_of_two_under_a_task_thats_there(window, ctx):
     window.content.setPlainText("Seals for the pump trials are on order.")
     chain_of_two(window)
     box = window.task_box
-    assert box.chain() == [{"make": "order seals"}, {"make": "pump trials"}, {"task": REACTOR}]
+    assert box.chain() == [{"make": "order seals", "kind": "task"}, {"make": "pump trials", "kind": "task"}, {"task": REACTOR}]
     assert window.task == REACTOR and box.finished() and QApplication.focusWidget() is window.content
     assert box.text() == "Reactor impeller upgrade › + pump trials › + order seals"
-    assert window.does.text().startswith("Save puts the note on <b>order seals</b>. It makes 2 more tasks above it.")
-    assert [c[1:] for c in box.cards("Reactor impeller upgrade")] == [("order seals", "under pump trials"),
-                                                                               ("pump trials", "under Reactor impeller upgrade")]
+    assert window.does.text().startswith("Save puts the notes on <b>order seals</b>. It makes 2 items from the item box.")
+    assert [c[1:] for c in box.cards("Reactor impeller upgrade")] == [("order seals", "under pump trials", "task"),
+                                                                       ("pump trials", "under Reactor impeller upgrade", "task")]
     window.save()
     m = Model(ctx.conn)
     trials = next(t for t in m.tasks.values() if t.title == "pump trials")
     seals = next(t for t in m.tasks.values() if t.title == "order seals")
     assert m.parents_of(trials.id) == [REACTOR] and m.parents_of(seals.id) == [trials.id]
-    assert ctx.messages[-1][1].startswith(f"Made pump trials ({trials.id}), under Reactor impeller upgrade, and order seals ({seals.id}), "
-                                          "under pump trials.")
+    assert seals.description == "Seals for the pump trials are on order." and window.types == {"note"}  # and the window's empty
+    assert f"{seals.id}, order seals, under pump trials" in ctx.messages[-1][1]
 
 
 def test_enter_with_nothing_typed_puts_the_chain_at_the_top_level(window, ctx):
     from docrepo.model import Model
 
-    window.choose_type("new_task")
-    window.title.setText("Count the spare seals")
+    window.content.setPlainText("Count the spare seals")
     box_type(window, "Seal inventory")
     enter(window)
     assert window.does.text() == "Still to say what “Seal inventory” goes under. Enter with nothing typed: top level."
@@ -198,13 +194,12 @@ def test_enter_with_nothing_typed_puts_the_chain_at_the_top_level(window, ctx):
     assert window.error.text() == "Say what “Seal inventory” goes under first." and window.isVisible()
     window.task_box.edit.setFocus()
     enter(window)
-    assert window.task_box.chain() == [{"make": "Seal inventory"}, {"task": None}] and window.task is None
-    assert window.task_box.text() == "+ Seal inventory"  # with New task's own grey crumb under it
+    assert window.task_box.chain() == [{"make": "Seal inventory", "kind": "task"}, {"task": None}] and window.task is None
+    assert window.task_box.text() == "+ Seal inventory"
     window.save()
     m = Model(ctx.conn)
     top = next(t for t in m.tasks.values() if t.title == "Seal inventory")
-    new = next(t for t in m.tasks.values() if t.title == "Count the spare seals")
-    assert m.parents_of(top.id) == [] and m.parents_of(new.id) == [top.id]
+    assert m.parents_of(top.id) == [] and top.description == "Count the spare seals"
 
 
 def test_backspace_takes_each_link_off_in_turn(window):
@@ -231,7 +226,7 @@ def test_a_path_typed_with_arrows(window):
     (row,) = box.popup.rows()
     assert row.label == "Reactor impeller upgrade  ›  + pump trials  ›  + order seals"  # as board D's path row
     enter(window)
-    assert box.chain() == [{"make": "order seals"}, {"make": "pump trials"}, {"task": REACTOR}]
+    assert box.chain() == [{"make": "order seals", "kind": "task"}, {"make": "pump trials", "kind": "task"}, {"task": REACTOR}]
     window.reset_draft()
     box_type(window, "installation > rigging")  # every part there: an ordinary pick
     enter(window)
@@ -242,28 +237,25 @@ def test_a_path_typed_with_arrows(window):
     assert box.makes == ["counts", "Seal inventory"] and box.asking()
 
 
-def test_an_update_takes_only_a_task_thats_there(window):
+def test_updates_hotkey_takes_an_item_to_make_too(window):
+    """Until release 5.337 an update was only to a task that's there; now a home to make takes its first (decision 1676)."""
     window.open_with_hotkey("update")
     QApplication.processEvents()
     box = window.task_box
     box_type(window, "pump trials")
-    assert labels(window) == ["No task matches"]  # no Make
-    box.edit.clear()
-    QTest.keyClicks(box.edit, "reactor > pump trials")
-    assert "+ Make" not in " ".join(labels(window)) and "›" not in " ".join(labels(window))
+    assert labels(window) == ["+ Make “pump trials”"]
     box.edit.clear()
     QTest.keyClicks(box.edit, "reactor > installation")
     assert labels(window) == ["Reactor impeller upgrade  ›  Installation"]
     enter(window)
-    assert window.task == INSTALLATION and window.types == {"update"}
-
-
-def test_choosing_update_takes_the_chain_off(window):
-    box_type(window, "order seals")
+    assert window.task == INSTALLATION and QApplication.focusWidget() is window.update_line
+    window.reset_draft()
+    window.open_with_hotkey("update")
+    box_type(window, "pump trials")
     enter(window)
-    window.set_task(INSTALLATION)
-    window.choose_type("update")
-    assert window.task_box.makes == []
+    assert box.asking() and QApplication.focusWidget() is box.edit
+    enter(window)  # top level
+    assert QApplication.focusWidget() is window.update_line and window.types == {"new_task"}
 
 
 # ---- a chain with meeting notes (release 5.328, decision 1616) ----
@@ -276,11 +268,11 @@ def test_meeting_notes_keep_the_chain_say_what_save_makes_and_make_it(window, ct
     assert window.task_box.makes == ["order seals", "pump trials"] and window.task == REACTOR
     assert window.meet_name.text() == "2026-10-08 Discussion" and window.meeting_task() is None
     assert window.meet_what.text().startswith("A new meeting under order seals, which Save makes first")
-    assert window.does.text().startswith("Save makes 2 tasks, then <b>2026-10-08 Discussion</b>, a meeting under <b>order seals</b>, "
+    assert window.does.text().startswith("Save makes 2 items, then <b>2026-10-08 Discussion</b>, a meeting under <b>order seals</b>, "
                                          "In progress until you close it, and keeps these notes on it.")
     window.toggle_meeting()  # off again: the chain stays
     assert window.task_box.makes == ["order seals", "pump trials"]
-    assert window.does.text().startswith("Save puts the note on <b>order seals</b>.")
+    assert window.does.text().startswith("Save puts the notes on <b>order seals</b>.")
     window.toggle_meeting()
     window.save()
     m = Model(ctx.conn)
@@ -295,12 +287,12 @@ def test_a_chain_typed_after_meeting_and_taken_off_again(window):
     assert window.meet_name.text() == "2026-10-08 Business team meeting" and window.agenda_panel.boxes
     assert window.content.value()[0].strip()  # its notes started from its topics
     box_type(window, "order seals")  # over it: afresh, + Make offered
-    assert window.task_box.popup.rows()[-1].label == "+ Make “order seals”"
+    assert window.task_box.popup.rows()[-2].label == "+ Make “order seals”"
     enter(window)
     assert window.task_box.asking() and window.does.text().startswith("Still to say what “order seals” goes under.")
     assert window.meet_name.text() == "2026-10-08 Discussion"
     enter(window)  # top level
-    assert window.does.text().startswith("Save makes 1 task, then <b>2026-10-08 Discussion</b>, a meeting under <b>order seals</b>")
+    assert window.does.text().startswith("Save makes 1 item, then <b>2026-10-08 Discussion</b>, a meeting under <b>order seals</b>")
     assert window.notes_agenda(window.ctx.model()) is None and not window.content.value()[0].strip()  # its start went with it
     window.task_box.edit.setFocus()
     for _ in range(2):  # No parent, then the task to make
@@ -402,7 +394,7 @@ def test_a_draft_keeps_the_chain_and_the_words(window, ctx):
     QTest.keyClicks(window.task_box.edit, "pump")
     window.hide()
     (kept,) = drafts.listed(ctx.data_root)
-    assert kept.data["chain"] == [{"make": "order seals"}] and kept.data["task_words"] == "pump"
+    assert kept.data["chain"] == [{"make": "order seals", "kind": "task"}] and kept.data["task_words"] == "pump"
     window.show_capture()
     window.open_draft(kept.id)
     assert window.task_box.makes == ["order seals"] and window.task_box.words() == "pump" and window.task_box.asking()
@@ -468,7 +460,7 @@ def test_a_chain_or_words_in_the_box_alone_are_kept_in_drafts(window, ctx):
     window.content.setFocus()
     window.hide()
     (kept,) = drafts.listed(ctx.data_root)
-    assert kept.data["chain"] == [{"make": "order seals"}]
+    assert kept.data["chain"] == [{"make": "order seals", "kind": "task"}]
 
 
 def test_the_agenda_stays_narrow_until_its_used_so_the_box_has_the_room(window):
@@ -522,10 +514,11 @@ def test_the_meeting_workspaces_hooks_give_rows_of_its_own_and_its_words(window)
 
     box = window.task_box
     box.edit.setText("Outage work")
-    assert next(o for o in box.rows() if getattr(o, "add", False)).sub == "A new task, made when you save"
+    assert next(o for o in box.rows() if getattr(o, "add", False)).label == "+ Make “Outage work”"
     box = task_box.TaskBox(window, window.ctx.model)
     asked: list[str] = []
     mine = items.Option("+1", "+ January outage", "New, in another task here", "+1")
+    box.kinds_offered = False
     box.extra_rows = lambda q: asked.append(q) or ([mine] if "january" in q.casefold() or not q else [])
     box.made_words = "made by Make tasks"
     assert box.rows()[1] is mine and asked == [""]

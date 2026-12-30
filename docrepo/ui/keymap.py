@@ -11,9 +11,9 @@ from docrepo.ui.style import page_css, style_sheet
 
 #: Each letter: its topic, then what it does as a global hotkey, in the browse tool and in the capture window.
 KEY_MAP = (
-    ("T", "New task", "Ctrl+Shift+T opens the capture window on New task", "A new subtask of the selected task", "Alt+T ticks New task"),
-    ("N", "Note", "Ctrl+Shift+N, on Note", "A note on the selected task", "Alt+N ticks Note"),
-    ("U", "Update", "Ctrl+Shift+U, on Update (the task picker first)", "Update the selected task", "Alt+U ticks Update"),
+    ("T", "New task", "Ctrl+Shift+T opens the capture window at the item box, to make one", "A new item under the selected task", "Alt+T goes to the item box"),
+    ("N", "Note", "Ctrl+Shift+N opens the capture window", "A note on the selected task", "Alt+N goes to the notes"),
+    ("U", "Update", "Ctrl+Shift+U, at the update line (the item box first)", "Update the selected task", "Alt+U goes to the update line"),
     ("A", "Agenda", "Ctrl+Shift+A, in the agenda picker", "Put the selected task on an agenda", "Alt+A goes to the agenda picker; "
      "cal and a space there searches Outlook's events"),
     ("D", "Today (do)", "Ctrl+Shift+D, a quick task on Today", "Add to Today: the selected task", "Alt+D puts it on Today, or takes it off"),
@@ -38,7 +38,7 @@ OTHER_KEYS = (
     ("Ctrl+Shift+Enter", "With Outlook in front, over the email you're writing: Log progress on it (release 5.332), unless you "
                          "chose other keys in Settings"),
     ("Esc", "Closes the capture window, anything unsaved to Drafts; closes a form (asking first if you changed something), or clears Find"),
-    ("F11", "Expands the capture window's content text"),
+    ("F11", "Expands the capture window's notes"),
     ("F12", "Pins the capture window at the bottom right, to drop files, emails and links on; the main hotkey brings it back"),
     ("Ctrl+B", "Hides the views on the left of the browse tool"),
     ("F5", "Reads docs.db again"),
@@ -61,21 +61,22 @@ OTHER_KEYS = (
                             "goes back to the All notes it left; in a work window, back to this task's notes"),
     ("F1", "This list, and the Syntax tab: every ** name, with examples"),
 )
-#: The capture window's top line (release 5.268, the design workspace's notes-tasks-plan.md, release E, decisions 1300 to
-#: 1305): the type switch, where the window opens, and the task box beside it.
+#: The capture window's item box and update line (releases 5.268 and 5.337, the design workspace's notes-tasks-plan.md,
+#: decisions 1300 to 1305, and capture-two-parts-plan.md, decisions 1666 to 1682).
 CAPTURE_TOP_KEYS = (
-    ("Left, Right (on the type)", "Chooses Note, New task or Update, that one alone; the cursor stays on the type. Alt and a "
-                                  "type's letter, or Ctrl and a click, ticks a second one beside it"),
-    ("Enter or Tab (on the type)", "Goes on to the task box"),
-    ("A letter (on the type)", "Starts the capture: it goes into the text, or into a new task's empty title, so # and - "
-                               "do what they do there. Space does nothing on the type"),
-    ("Typing (in the task box)", "Finds a task, as the # list does, with + Make at the foot for a task to make"),
-    ("Up, Down (in the task box)", "Moves through its list; Right and Left go into a task's subtasks and back"),
-    ("Enter or Tab (in the task box)", "Picks the row and goes on to the next field; with nothing typed, Tab just goes on. "
-                                       "Under which task?, Enter with nothing typed: the top level"),
-    ("Backspace (in the empty task box)", "Takes the chain's last link off: the task it ended on, then each task to make"),
-    ("> (in the task box)", "Types a whole chain at once, top down: Reactor impeller upgrade > pump trials > order seals"),
-    ("Esc (in the task box)", "Shuts its list; again, closes the window"),
+    ("Typing (in the item box)", "Finds an item, as the # list does, with + Make at the foot for one to make"),
+    ("Up, Down (in the item box)", "Moves through its list; Right and Left go into an item's subtasks and back"),
+    ("Left, Right (on the + Make row)", "Chooses what it makes: a task, a project or a collection"),
+    ("Enter or Tab (in the item box)", "Picks the row and goes on to the notes. Under which item?, Enter with nothing typed: the top level"),
+    ("A click on a + chip", "Changes what's made: a task, a project or a collection"),
+    ("Ctrl+Tab, Ctrl+Shift+Tab (in the item box)", "Opens the bubble of an item to make, the lowest first, then the next above, then back to the box; "
+                                                   "a double-click on its chip opens it too"),
+    ("Tab, Shift+Tab (in an item's bubble)", "Kind, Who, Due, More, and round again; Left and Right change the kind; Backspace in an empty More takes its last pick off"),
+    ("Enter, Esc (in an item's bubble)", "Enter keeps what's typed and goes back to the item box; Esc goes back without it"),
+    ("Backspace (in the empty item box)", "Takes the chain's last link off: the item it ended on, then each item to make"),
+    ("> (in the item box)", "Types a whole chain at once, top down: Reactor impeller upgrade > pump trials > order seals"),
+    ("Esc (in the item box)", "Shuts its list; again, closes the window"),
+    ("Tab, Enter (in the update line)", "Tab goes to State, then the notes; Enter straight to the notes"),
     ("Alt+Down (in a meeting's name)", "Lists Outlook's meetings of today and the next 6 days, by day (release 5.272): typing "
                                        "narrows it, a day's name too (thu); Up and Down, Ctrl+Up and Ctrl+Down by day; Enter "
                                        "names the meeting; Esc or Alt+Up closes it"),
@@ -84,7 +85,7 @@ CAPTURE_TOP_KEYS = (
                                            "Typing narrows it, a day's name or next week too; Up and Down, Ctrl+Up and Ctrl+Down by "
                                            "day; Enter puts the event's agenda on. Esc shuts the list, then searches as usual "
                                            "again, as Backspace in the empty box does"),
-    ("Shift+Tab (in the text)", "Back to the field before it; on a list item, or a selection with one in it, takes it out a level"),
+    ("Shift+Tab (in the text)", "Back to the update line, then the item box; on a list item, or a selection with one in it, takes it out a level"),
 )
 #: Find files' keys (releases 5.34 and 5.35, as the Task view). Since release 5.98 the task's letters aren't there: its
 #: commands are on its task page (the consolidation plan's decision 390), and typing in the list goes to the box. Since
@@ -317,7 +318,7 @@ def key_map_html(main_hotkey: str = "Ctrl+Shift+Space") -> str:
             "<table cellspacing='0' cellpadding='4' width='100%'><tr><th align='left'>Key</th><th align='left'>Topic</th>"
             "<th align='left'>Global hotkey</th><th align='left'>Browse tool</th><th align='left'>Capture window</th></tr>"
             f"{rows}</table><p></p><table cellspacing='0' cellpadding='4'>{other}</table>"
-            f"<p><b>On the capture window's top line</b>: the type and the task box</p><table cellspacing='0' cellpadding='4'>{top}</table>"
+            f"<p><b>On the capture window's top line</b>: the item box</p><table cellspacing='0' cellpadding='4'>{top}</table>"
             f"<p><b>In the content text</b>, as in OneNote</p><table cellspacing='0' cellpadding='4'>{editor}</table>"
             f"<p><b>In the markup window</b> (a picture's double-click)</p><table cellspacing='0' cellpadding='4'>{markup}</table>"
             f"<p><b>In a work window</b> (W)</p><table cellspacing='0' cellpadding='4'>{work}</table>"

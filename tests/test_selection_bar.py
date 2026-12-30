@@ -456,7 +456,7 @@ def test_the_capture_windows_text_has_no_frame_and_its_title_no_box(window):
     sheet = tokens.qss()
     assert 'QFrame#editor[bare="true"] { background: transparent; border: none;' in sheet
     assert "QLineEdit#newTitle, QLineEdit#newTitle:focus { border: none; background: transparent;" in sheet
-    assert window.content.placeholderText() == CONTENT_PLACEHOLDER == "Write here"
+    assert window.content.placeholderText() == CONTENT_PLACEHOLDER == "Notes: type or paste. @, # and ** make entries."
     title = window.title
     assert title.objectName() == "newTitle" and title.placeholderText() == "Name the new task"
     assert title.font().family() == "Georgia" and title.font().pointSizeF() == tokens.NOTES + 3.5

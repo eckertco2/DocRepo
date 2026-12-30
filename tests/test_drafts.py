@@ -123,7 +123,7 @@ def test_the_main_hotkey_and_a_types_hotkey_keep_it(window, ctx):
     window.show_capture()  # the main hotkey, with the window open
     assert window.content.toPlainText() == "Half-written note"
     window.open_with_hotkey("new_task")
-    assert window.content.toPlainText() == "Half-written note" and window.types == {"new_task"} and listed(ctx) == []
+    assert window.content.toPlainText() == "Half-written note" and window.asked == "new_task" and listed(ctx) == []
 
 
 def test_a_command_for_a_task_starts_afresh(window, ctx):

@@ -148,7 +148,7 @@ class TaskRowDelegate(QStyledItemDelegate):
         return self.bold if head or (mark and mark[0]) else self.font
 
     def ink(self, o: Row) -> str:
-        """A row's name's colour: the text's (the capture window's task box marks its Make rows, release 5.268)."""
+        """A row's name's colour: the text's (the capture window's item box marks its Make rows, release 5.268)."""
         return tokens.colour("text")
 
     def natural_width(self, o: Row, head: bool) -> int:

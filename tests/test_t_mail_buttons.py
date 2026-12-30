@@ -106,7 +106,7 @@ def test_two_emails_in_one_drop_from_two_tasks_empty_the_picker(window, ctx):
     captured(ctx, reply, INSTALLATION, datetime(2026, 10, 8, 9, 0))
     window._read_emails(lambda: [first, reply], "a test drop")
     assert window.task is None and not window.task_conv
-    assert window.task_box.text().startswith("None: these emails belong to ") and "pick the task" in window.task_box.text()
+    assert window.task_box.text().startswith("No item: these emails belong to ") and "pick the item" in window.task_box.text()
 
 
 def test_two_emails_in_one_drop_of_one_task_fill_it(window, ctx):

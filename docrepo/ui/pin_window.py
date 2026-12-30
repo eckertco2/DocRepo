@@ -4,9 +4,8 @@ Pin (F12, the pin button beside Expand, or the Pin hotkey once it's set in Setti
 small window at the bottom right of its screen, above the taskbar and on top of other windows, for dropping files,
 Outlook emails and web links on while finding them in Outlook and File Explorer. It's the same capture, in 320 × 236 px:
 
-- the top line: the task picker (the capture window's own, opened under it) and buttons back to the full window and to
+- the top line: the item picker (the capture window's own, opened under it) and buttons back to the full window and to
   hide it; the pin mark beside it moves the window;
-- the capture types, Note, New task and Update, as small toggles;
 - a box with the capture window's own content text (the same document);
 - a landing row, which lights up while something is dragged over the window: a box for typing or pasting a file's path
   or a web link (Enter adds it), and a button that adds the email selected in Outlook. Files from File Explorer split
@@ -29,7 +28,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QCursor, QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from docrepo.links import is_folder, is_link
 from docrepo.save import held_text
@@ -47,6 +46,8 @@ from docrepo.ui.window_kinds import dress
 if TYPE_CHECKING:
     from docrepo.ui.capture_window import CaptureWindow
 
+#: The item picker's words with nothing picked (release 5.337).
+NO_ITEM = "No item picked"
 #: The pinned window's size (it stays this size, whatever it holds: M0064), and its distance from the screen's edges.
 WIDTH, HEIGHT, MARGIN = 320, 236, 16
 #: The top line's height: dragging it (outside its buttons) moves the window, and double-clicking it brings the full
@@ -112,7 +113,7 @@ class DropZone(QFrame):
 
 
 class PinWindow(QWidget):
-    """The small window the capture window is pinned as. ``sync`` shows the capture's task, types, files and descriptions."""
+    """The small window the capture window is pinned as. ``sync`` shows the capture's home, files and descriptions."""
 
     def __init__(self, capture: CaptureWindow) -> None:
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
@@ -139,26 +140,13 @@ class PinWindow(QWidget):
         self.task_button.setIcon(icon("chevron-down"))
         self.task_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the arrow at the right end
         self.task_button.setFixedHeight(ROW)
-        tip(self.task_button, "The task this capture belongs to")
+        tip(self.task_button, "The item this capture goes on")
         self.task_button.clicked.connect(lambda _=False: capture._open_picker(self.task_button))
         head.addWidget(self.task_button, 1)
         self.open_button = self._button("expand", "Back to the full capture window", "F12", capture.unpin)
         head.addWidget(self.open_button)
         head.addWidget(self._button("close", "Close it; anything unsaved goes to Drafts", "Esc", capture.hide_pinned))
         lay.addLayout(head)
-        # ---- the capture types, small ----
-        types = QHBoxLayout()
-        types.setSpacing(2)
-        self.type_boxes: dict[str, QCheckBox] = {}
-        for key, label in (("note", "Note"), ("new_task", "New task"), ("update", "Update")):
-            box = QCheckBox(label, objectName="typeToggle")
-            box.setProperty("compact", True)
-            box.setFixedHeight(ROW - 4)
-            box.clicked.connect(lambda checked, k=key: capture.set_type(k, checked))
-            self.type_boxes[key] = box
-            types.addWidget(box)
-        types.addStretch()
-        lay.addLayout(types)
         # ---- the content text ----
         self.text = ContentEdit()
         self.text.take_links = True
@@ -254,22 +242,24 @@ class PinWindow(QWidget):
         return popup
 
     def sync(self) -> None:
-        """The capture's task and types, the current file's description, and what's been added."""
+        """The capture's home, the current file's description, and what's been added."""
         capture = self.capture
         t = capture.ctx.model().tasks.get(capture.task) if capture.task else None
         # A task from the text's one # task shows as "#Installation"; several # tasks split the note (release 5.32).
-        name = (f"#{t.title}" if capture.task_auto else t.title) if t else "Split by #task" if capture.split() else "No task picked"
+        name = (f"#{t.title}" if capture.task_auto else t.title) if t else "Split by #task" if capture.split() else NO_ITEM
+        makes = [] if capture.meeting_on else capture.task_box.makes
+        if makes:  # the home is an item to make (release 5.337)
+            name = f"+ {makes[0]}"
         # A task from the emails' conversation (stage K8, release 5.101) says where it came from in the tooltip.
-        if not t and capture.conv_mixed and name == "No task picked":
+        if not t and capture.conv_mixed and name == NO_ITEM:
             name = "Emails of " + " and ".join(capture.conv_mixed)
-        self.task_button.setToolTip(f"{t.title}, from the # in the text. The task this capture belongs to" if t and capture.task_auto else
+        self.task_button.setToolTip(f"{makes[0]}, an item Save makes. The full window's item box changes it" if makes else
+                                    f"{t.title}, from the # in the text. The item this capture goes on" if t and capture.task_auto else
                                     f"{t.title}. {capture.conv_note}" if t and capture.task_conv else
-                                    "These emails' conversations belong to different tasks: pick the task" if not t and capture.conv_mixed else
-                                    "Several #tasks in the text: Save makes a capture per task" if not t and name != "No task picked" else
-                                    f"{name}. The task this capture belongs to")
+                                    "These emails' conversations belong to different tasks: pick the item" if not t and capture.conv_mixed else
+                                    "Several #tasks in the text: Save makes a capture for each" if not t and name != NO_ITEM and not makes else
+                                    f"{name}. The item this capture goes on")
         self.task_button.setText(self.task_button.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, WIDTH - 120))
-        for key, box in self.type_boxes.items():
-            box.setChecked(key in capture.types)
         rows = describable(capture)
         if len(rows) > self._count:
             self._index = len(rows) - 1  # the one just added

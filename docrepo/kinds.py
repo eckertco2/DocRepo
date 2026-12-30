@@ -68,6 +68,34 @@ def is_project(t: Task | None) -> bool:
     return bool(t is not None and getattr(t, "project", False) and not t.discarded and can_be_project(t))
 
 
+#: What an item to make can be (release 5.337, the design workspace's docs/mods/capture-two-parts-plan.md, decision 1669), in
+#: the order the Make row's pills and a chip's click go through them.
+TASK, PROJECT = "task", "project"
+MAKES = (TASK, PROJECT, COLLECTION)
+#: Each one's name on a pill, and what it is, in the owner's plain words (decision 1669).
+MAKE_NAMES = {TASK: "Task", PROJECT: "Project", COLLECTION: "Collection"}
+MAKE_SAYS = {TASK: "Something you finish. It has a circle to tick.",
+             PROJECT: "Where the work for one effort lives. No circle to tick.",
+             COLLECTION: "The same kind of place, with no end."}
+
+
+def making_values(kind: str) -> dict[str, bool]:
+    """``tasks.create_task``'s ``project`` and ``collection`` for an item made as ``kind`` (one of ``MAKES``; anything else is a
+    task). The one place that says how a project or a collection is made, so a change to how they're kept changes only this
+    (release 5.337, the capture window's plan, "Shared with the rethink")."""
+    return {"project": kind == PROJECT, "collection": kind == COLLECTION}
+
+
+def make_kind(kind: object) -> str:
+    """``kind`` if it's one of ``MAKES``, else a task: a chain link from a draft with none, or one that can't be read."""
+    return kind if isinstance(kind, str) and kind in MAKES else TASK
+
+
+def a_kind(kind: str) -> str:
+    """An item's kind with its article, in lower case: "a task", "a project", "a collection"."""
+    return f"a {MAKE_NAMES[make_kind(kind)].lower()}"
+
+
 def is_work(t: Task) -> bool:
     """Open work: Not started or In progress, not discarded, and not a collection (decision 780)."""
     return is_open(t) and not is_collection(t)

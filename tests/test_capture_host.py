@@ -159,7 +159,7 @@ def test_the_wheels_blank_capture_below_four_is_another_window(ctx, host):
 def test_an_open_that_isnt_a_command_is_the_last_used_windows_as_it_is(host):
     first = typed(host.open(task=INSTALLATION, mode="note"), "Walkdown notes about the guards")
     assert host.open() is first and host.open(mode="new_task", keep=True) is first and len(host.windows) == 1
-    assert words(first) == "Walkdown notes about the guards" and first.types == {"new_task"}
+    assert words(first) == "Walkdown notes about the guards" and first.asked == "new_task"
 
 
 # ---- the same task's Update or meeting, brought forward (decision 1159) ----
@@ -168,7 +168,7 @@ def test_an_update_for_a_task_whose_update_is_open_brings_that_window_forward(ho
     other = typed(host.open(task=INSTALLATION, mode="update"), "Guards fitted")
     assert other is not update and host.last is other
     assert host.open(task=RIGGING, mode="update") is update and host.last is update and len(host.windows) == 2
-    assert words(update) == "Crane booked for Tuesday" and update.types == {"update"} and update.isVisible()
+    assert words(update) == "Crane booked for Tuesday" and update.asked == "update" and update.isVisible()
     assert host.open(task=RIGGING, mode="note") not in (update, other)  # a Note isn't an Update: a window of its own
 
 
@@ -203,7 +203,7 @@ def test_the_hotkeys_act_on_the_last_used_window(host):
     activate(first)
     assert host.last is first
     host.with_hotkey("new_task")
-    assert "new_task" in first.types and second.types == {"note"} and words(first) == "Walkdown notes about the guards"
+    assert first.asked == "new_task" and second.asked == "" and words(first) == "Walkdown notes about the guards"
     activate(second)
     host.quick_task()
     assert second.quick_mode and second.today_on and not first.quick_mode
