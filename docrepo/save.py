@@ -125,6 +125,10 @@ class EmailItem:
     #: separate review): who it goes to isn't known whole then, and Log progress says so (release 5.325).
     recipients_unread: int = 0
     from_me: bool | None = None
+    #: What kind of item it is (its message class, "IPM.Note" for an email) and whether it's a draft, read from its .msg
+    #: without Outlook (release 5.334, decision 1637); "" and None when not known, as for one read field by field.
+    message_class: str = ""
+    draft: bool | None = None
 
     def text(self) -> str:
         """The email as it goes into the content text: its header lines, then its body."""

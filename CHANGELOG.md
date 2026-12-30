@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.334 | 2026-12-29 | An email dropped on a Today task opens Log progress (the design workspace's `docs/mods/log-progress-outlook-plan.md`, decisions 1636 to 1639). **One email that has been sent**, yours or one you received, dropped on a task in the Today side panel or the Today view, opens Log progress on it: write a line, press Enter, and the line and the email are kept together on the task. **It only logs:** nothing is ever sent from there, whatever is open in Outlook. **Your own email** fills Waiting on from its To, and any reply in its conversation ends the wait; **one you received** opens on In progress. **An email the task has already** isn't kept twice, and a window you've typed or picked something in isn't written over. Files, links, attachments, several emails, drafts and meetings open an Update as before. No schema change (38), no new setting or package |
+
 ## Fourth train of 2026-12-29
 
 Releases 5.333 and 5.340, pushed to GitHub on Tuesday 2026-12-29, together, at the owner's word ("Ship them both out"), after the third train of that day: the Drafts list, and the look of projects, collections and Today. No schema change (38), no new setting or package.

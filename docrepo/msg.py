@@ -20,6 +20,9 @@ Since release 5.207 (the knowledge base's decision 77), addresses: the sender's 
 routes that gives one, else an Exchange address), each recipient in the recipient table (a storage a recipient,
 ``__recip_version1.0_#00000000``, with its name, To, Cc or Bcc, and address), and whether Outlook flagged the email as
 the owner's own. Nothing uses them yet but ``email-ids --dry-run``'s counts, which never print one.
+
+Since release 5.334 (the design workspace's ``docs/mods/log-progress-outlook-plan.md``, decision 1637) its message class
+and whether it's a draft (``is_draft``), so an email that has been sent, dropped on a Today task, is told from the rest.
 """
 from __future__ import annotations
 
@@ -59,6 +62,8 @@ MESSAGE_ID, IN_REPLY_TO, REFERENCES, TRANSPORT_HEADERS = 0x1035, 0x1042, 0x1039,
 #: PR_ADDRTYPE, with its name in PR_DISPLAY_NAME (``DISPLAY_NAME``).
 SENDER_SMTP, SENT_REPRESENTING_SMTP, SENDER_EMAIL, SENDER_ADDRTYPE = 0x5D01, 0x5D02, 0x0C1F, 0x0C1E
 MESSAGE_FLAGS, FLAG_FROM_ME = 0x0E07, 0x20
+#: PR_MESSAGE_FLAGS' MSGFLAG_UNSENT bit: an email still being written (release 5.334).
+FLAG_UNSENT = 0x08
 RECIPIENT_TYPE, SMTP_ADDRESS, EMAIL_ADDRESS, ADDRTYPE = 0x0C15, 0x39FE, 0x3003, 0x3002
 PT_LONG, PT_BOOLEAN, PT_I8, PT_STRING8, PT_UNICODE, PT_SYSTIME, PT_BINARY = 0x0003, 0x000B, 0x0014, 0x001E, 0x001F, 0x0040, 0x0102
 ATTACH_BY_VALUE = 1
@@ -276,6 +281,16 @@ def from_me(props: _Props) -> bool | None:
     return None if flags is None else bool(flags & FLAG_FROM_ME)
 
 
+def is_draft(props: _Props) -> bool | None:
+    """Whether it's an email not sent yet (release 5.334, decision 1637), by either of two signs: Outlook's unsent flag, or
+    neither a time sent nor one received. When the two disagree it's a draft. None, not known, when it has a time and no
+    flags to say. Never by ``EmailItem.sent``, which falls back to when the file was made."""
+    if not (props.fixed.get(CLIENT_SUBMIT_TIME) or props.fixed.get(MESSAGE_DELIVERY_TIME)):
+        return True
+    flags = props.fixed.get(MESSAGE_FLAGS)
+    return None if flags is None else bool(flags & FLAG_UNSENT)
+
+
 def _recipient(props: _Props) -> Recipient:
     smtp = _string(props, SMTP_ADDRESS)
     other = _string(props, EMAIL_ADDRESS)
@@ -336,6 +351,8 @@ def read(data: bytes) -> EmailItem:
         recipients=recipients,
         recipients_unread=unread,
         from_me=from_me(props),
+        message_class=_string(props, MESSAGE_CLASS),
+        draft=is_draft(props),
         **identifiers(props),
     )
 

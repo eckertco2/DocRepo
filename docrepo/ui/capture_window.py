@@ -70,8 +70,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import captures, conversations, current, diagnose, drafts, edits, items, key_dates, meeting_topics, meetings, msg, notes_page, outlook, timeline, topics, usage_count
-from docrepo.dates import long_date, short, workday_numbers
+from docrepo import captures, conversations, current, diagnose, drafts, edits, email_drop, items, key_dates, meeting_topics, meetings, msg, notes_page, outlook, timeline, topics, usage_count
+from docrepo.dates import long_date, workday_numbers
 from docrepo.duplicates import REPLACE, USE
 from docrepo.db import RECURRENCES, STATES
 from docrepo.extract import extract_text, to_unc
@@ -2835,11 +2835,20 @@ class CaptureWindow(QWidget):
         if kind in ("files", "links"):
             self._come_forward()
 
-    def _add_dropped_outlook(self) -> None:
+    def take_selected(self, read: Callable[[], list[EmailItem]]) -> None:
+        """An email dropped from Outlook that the Today view has read already (release 5.334, ``ui/today_drop.py``): added as
+        ``dropped`` adds one, without asking Outlook again. ``read`` gives the emails, or raises what reading them did."""
+        if self.pin_window is not None:
+            self.pin_window.show_message("")
+        self._add_dropped_outlook(read)
+        if self.pinned:
+            self.pin_window.sync()
+
+    def _add_dropped_outlook(self, read: Callable[[], list[EmailItem]] | None = None) -> None:
         """An email dropped from Outlook, read through Outlook, then the window forward. The Outlook email hotkey leaves the
         keyboard in Outlook instead (release 5.33.1)."""
         held = len(self.files)
-        self.add_outlook()
+        self.add_outlook(read)
         if len(self.files) > held:
             usage_count.step("capture.attach")  # release 5.322
         self._come_forward()
@@ -3678,10 +3687,14 @@ class CaptureWindow(QWidget):
         box.insertPlainText(a.value)
         return True
 
-    def add_outlook(self) -> None:
-        """The email selected in Outlook, copied whole through an attachment where Outlook allows it (release 5.33.1)."""
-        scratch = outlook.copy_path(self.ctx.fs, self.ctx.data_root)
-        self._read_emails(lambda: outlook.selected_emails(scratch), "adding the selected Outlook email")
+    def add_outlook(self, read: Callable[[], list[EmailItem]] | None = None) -> None:
+        """The email selected in Outlook, copied whole through an attachment where Outlook allows it (release 5.33.1).
+        ``read``: gives the emails instead, already read (``take_selected``)."""
+        if read is None:
+            scratch = outlook.copy_path(self.ctx.fs, self.ctx.data_root)
+            self._read_emails(lambda: outlook.selected_emails(scratch), "adding the selected Outlook email")
+        else:
+            self._read_emails(read, "adding the selected Outlook email")
 
     def add_selected_email(self) -> None:
         """The Outlook email hotkey (release 5.33.1): the email selected in Outlook joins the capture. The pinned window shows
@@ -3731,15 +3744,10 @@ class CaptureWindow(QWidget):
     def _note_captured_before(self, email: EmailItem) -> None:
         """Release 5.93 (the review's F14): an email a capture already holds (the same sender, subject and sent minute) is
         said in the Items panel, with a link to that capture. Nothing stops it: the owner may want it twice."""
-        found = captures.captured_before(self.ctx.conn, email.sender, email.subject, email.sent, email.message_id)
-        if not found:
+        found = email_drop.captured_note(self.ctx.conn, self.ctx.model(), email, self.ctx.now().date())
+        if found is None:
             return
-        cid, saved = found[-1]
-        m = self.ctx.model()
-        c = m.captures.get(cid)
-        on = m.tasks[t].title if c and (t := next(iter(m.capture_tasks(c)), None)) in m.tasks else "an unfiled capture"
-        day = short(date.fromisoformat(saved[:10]), self.ctx.now().date())
-        self.captured_before[id(email)] = (f"“{email.subject[:60]}” is already captured on {on}, {day}.", cid)
+        self.captured_before[id(email)] = found
         self._show_captured_before()
 
     def _show_captured_before(self) -> None:

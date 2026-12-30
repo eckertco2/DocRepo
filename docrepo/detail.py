@@ -439,7 +439,8 @@ def progress_mails(m: Model, c: Capture) -> list[TMail]:
 
 def progress_index(m: Model) -> dict[str, list[TMail]]:
     """``progress_mails`` for every Update capture that has one, by capture ID: one pass over the waits and the T-mails, so a
-    History with many updates doesn't go through them for each."""
+    History with many updates doesn't go through them for each. Not an email the Update holds itself (release 5.334, an email
+    dropped on a Today task): it's listed with the capture's own."""
     named: dict[int, str] = {w.t_mail: w.capture for w in m.waits if w.capture and w.t_mail is not None}
     timed = {t.id: (t.task, t.opened) for t in m.t_mails if t.kind == PROGRESS_MAIL and t.id not in named}
     if timed:
@@ -447,7 +448,7 @@ def progress_index(m: Model) -> dict[str, list[TMail]]:
         named.update({i: at[k] for i, k in timed.items() if k in at})
     out: dict[str, list[TMail]] = {}
     for t in m.t_mails:
-        if t.id in named:
+        if t.id in named and t.capture != named[t.id]:
             out.setdefault(named[t.id], []).append(t)
     return out
 
@@ -474,7 +475,8 @@ def brought(m: Model, capture_id: str, mails: Mapping[str, list[TMail]] | None =
     for t in (progress_index(m) if mails is None else mails).get(c.id, []):
         copy = m.captures.get(t.capture) if t.capture else None
         e = copy.emails[0] if copy is not None and copy.emails else None
-        emails.append(email_text(e.subject, e.sender, True) if e is not None else "Email: Log progress's own, its sent copy not on the task yet")
+        sent = copy is not None and copy.saved >= t.opened  # captured before it was logged, DocRepo didn't send it (5.334)
+        emails.append(email_text(e.subject, e.sender, sent) if e is not None else "Email: Log progress's own, its sent copy not on the task yet")
     if not (emails or files):
         return "", ""
     return ("ft:mail" if emails else "lk:attach"), "\n".join([*emails, *files])

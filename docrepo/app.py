@@ -205,8 +205,9 @@ class CaptureApp(QObject):
         self.wheels = Wheels(self)  # the navigation wheels (release 5.41)
         ctx.wheel_palette = self.wheels.palette_commands
         ctx.open_summary = self.wheels.quick_summary  # the quick summary, from a page or Ctrl+K (release 5.131)
-        # the status card's (release 5.139); a Today tick's and the state menu's, with the state it opens on (release 5.166)
-        ctx.log_progress = lambda task=None, state=None: self.wheels.log_progress(task, with_email=False, state=state)
+        # the status card's (release 5.139); a Today tick's and the state menu's, with the state it opens on (release 5.166);
+        # a sent email dropped on a Today task (release 5.334)
+        ctx.log_progress = lambda task=None, state=None, dropped=None: self.wheels.log_progress(task, with_email=False, state=state, dropped=dropped)
         ctx.open_recent = self.wheels.recent_captures_from_palette  # Recent captures, from Ctrl+K (release 5.158)
         ctx.open_lookup = self.wheels.glossary_lookup_from_palette  # the glossary lookup, from Ctrl+K (release 5.172)
         self.panel: TodayPanel | None = None  # the Today side panel, made the first time it opens (release 5.43)

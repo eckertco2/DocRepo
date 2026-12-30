@@ -32,7 +32,7 @@ from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty s
 from docrepo import current, db, edits, key_dates, later, meeting_rows, priorities, urgency, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
-from docrepo.ui import current_ui, today_bins, today_meetings
+from docrepo.ui import current_ui, today_bins, today_drop, today_meetings
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.tree_view import HEAD_ROLE, MOVE_ROLE, NOTE_ROLE, RULE_ROLE, ZONE_ROLE, Line, group_ground, state_icon, with_actions
 from docrepo.views import (
@@ -604,7 +604,11 @@ class TodayList:
         an Update on the task, with what was dropped in it, as if it had been dropped there. ``found``: what DocRepo's own
         drop target took, for an email or a file only a program holds. Since release 5.253 (decision 1156) a capture window
         holding words stays as it is and another opens for the drop, up to four; at four the last-used one's capture goes
-        to Drafts first. The drop lands in the window it opened; an Update on the task open already takes it."""
+        to Drafts first. The drop lands in the window it opened; an Update on the task open already takes it.
+        Since release 5.334 (decisions 1636 and 1637) one email that has been sent opens Log progress on the task instead
+        (``ui/today_drop.py``); everything else is as it was."""
+        if today_drop.taken(self, task_id, kind, found):
+            return
         w = self.open_capture(task=task_id, mode="update")
         if w is None:
             return
