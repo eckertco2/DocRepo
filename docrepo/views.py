@@ -20,7 +20,7 @@ from docrepo import capacity, priorities, urgency
 from docrepo.dates import day_diff, days_text, long_date, monday_of, short, to_date
 from docrepo.lists import LISTS, TaskList, key_dates_due, list_tasks
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, Task, place_key
-from docrepo.kinds import NOT_IN_A_PROJECT, is_work
+from docrepo.kinds import NOT_IN_A_PROJECT, is_line, is_work
 from docrepo.meetings import PickRow
 from docrepo.schedule import DueDate, due_of
 
@@ -107,12 +107,18 @@ ASKS = frozenset({"today", "unfiled", *LIST_IDS})
 TASK_VIEWS = ("today", "review", "tasks", *LIST_IDS, "agenda", "activity", "meetings", "search")
 
 
+def open_tasks(m: Model) -> int:
+    """How many open tasks there are: the Task tree's count, beside it in the sidebar and in its header. A collection isn't
+    counted (release 5.167, decision 780), nor a one-off meeting or an occurrence (release 5.336, decision 1649)."""
+    return sum(1 for t in m.tasks.values() if is_work(t) and is_line(m, t))
+
+
 def view_counts(m: Model, today: date, me: str | None) -> dict[str, int]:
     """The numbers shown next to the views."""
     counts = {
         "today": len(m.today_items()),
         "unfiled": len(m.unfiled_captures()),
-        "tasks": sum(1 for t in m.tasks.values() if is_work(t)),  # a collection isn't counted (release 5.167, decision 780)
+        "tasks": open_tasks(m),
         "people": len(m.active_people()),
         "labels": len(m.active_labels()),
         "docs": sum(1 for d in m.documents if not m.only_in_discarded(d)),

@@ -101,7 +101,8 @@ def count(nodes: Iterable[Node]) -> int:
 # ---- Choose projects (decision 988) ----
 def can_choose(m: Model, t: Task) -> bool:
     """Whether Choose projects gives a task a tick box: a project, or a task with a task under it that can be one (not a
-    routine task, a meeting or a collection, nor discarded)."""
+    routine task, a meeting or a collection, nor discarded). Since release 5.336 a task with only a one-off meeting under
+    it has none, unless the meeting has a task under it."""
     if t.discarded or not kinds.can_be_project(t):
         return False
     return m.is_project(t.id) or kinds.has_subtasks(m, t)

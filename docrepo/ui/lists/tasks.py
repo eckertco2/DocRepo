@@ -40,6 +40,7 @@ from docrepo.views import (
     full_path,
     list_date,
     list_tree,
+    open_tasks,
     sort_tree,
     task_tree,
     tree_sections,
@@ -131,7 +132,7 @@ class TaskLists:
         filtered = bool(f["labels"] or f["people"] or f["priorities"] or f.get("urgent"))
         m = self.model()
         self._set_head("Task tree", "Dimmed rows don't match the filter. They're parents of tasks that do, shown for context." if filtered else "",
-                       f"{sum(1 for t in m.tasks.values() if is_work(t))} open")
+                       f"{open_tasks(m)} open")
         # Urgent only (release 5.97, the consolidation plan's decision 386): what the Urgent view listed, in the tree, first
         # among the filters (the mock's place, the owner's choice of 2026-11-07).
         # In the Filter panel since release 5.184 (decision 855), each with a chip while it's off its default.

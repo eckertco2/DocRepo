@@ -55,9 +55,9 @@ PROJECT, COLLECTION = "project", "collection"
 
 
 def _subtasks_words(m: Model, t: Task) -> str:
-    """"3 subtasks, 2 open": a task's subtasks that are tasks (a discarded one and a collection don't count), and how many
-    are open work."""
-    subs = [m.tasks[c] for c in m.children_of(t.id) if c in m.tasks and not m.tasks[c].discarded and not m.tasks[c].collection]
+    """"3 subtasks, 2 open": a task's subtasks that are tasks (a discarded one and a collection don't count, nor, since
+    release 5.336, a one-off meeting or an occurrence, whose own subtasks count in its place), and how many are open work."""
+    subs = [x for x in kinds.subtasks(m, t.id) if not x.discarded and not x.collection]
     n, still = len(subs), sum(kinds.is_work(x) for x in subs)
     return f"{n} subtask{'s' if n != 1 else ''}, {still} open"
 
