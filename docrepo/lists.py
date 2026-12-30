@@ -110,21 +110,29 @@ def day_began(today: date, settings: Settings) -> str:
     return f"{today.isoformat()} {reminder_time(settings):%H:%M:%S}"
 
 
-#: The status log's via when Later set a Reminder, and Log progress with no Update kept (its Back on Today).
-PICKED_BY = ("Later", "Log progress")
+#: The status log's via of Bulk today edit's changes (release 5.339).
+BULK_BY = "Bulk today edit"
+#: The status log's via when Later or Bulk today edit set a Reminder, and Log progress with no Update kept (its Back on Today).
+PICKED_BY = ("Later", "Log progress", BULK_BY)
 
 
-def day_picked(model: Model, t: Task) -> bool:
+def day_picked(model: Model, t: Task, before_last: bool = False, besides: int | None = None) -> bool:
     """Whether a repeating task's Reminder is a day the owner picked for it, rather than the repeat's next time (release
     5.335, decision 1643). What's stored says so: it's its open wait's follow-up; or the status log's last Reminder line is
-    Later's or Log progress's, or a capture's (an Update, Log progress's too), unless that capture ended a wait and so put
+    Later's, Bulk today edit's or Log progress's, or a capture's (an Update, Log progress's too), unless that capture ended a wait and so put
     back the reminder kept with it; or Later took its Today item off since that line, to the very day the repeat was on, which
-    logs none. ``edits._PICKED`` asks docs.db the same."""
+    logs none. ``edits._PICKED`` asks docs.db the same.
+
+    ``before_last``: as it was before the last Reminder line, the Today item ``besides`` left out (``edits.undo_later``)."""
     w = waits.current(model, t.id)
-    if w is not None and w.follow_up and w.follow_up == t.reminder:
+    if w is not None and w.follow_up and w.follow_up == t.reminder and not before_last:
         return True
-    last = next((e for e in reversed(model.status_log_of(t.id)) if e.field == "Reminder"), None)
-    if any(a.target == TODAY and a.closed_by == "Later" and a.closed and (last is None or a.closed >= last.at) for a in model.agenda_of(t.id)):
+    said = [e for e in model.status_log_of(t.id) if e.field == "Reminder"]
+    if before_last:
+        said = said[:-1]
+    last = said[-1] if said else None
+    if any(a.target == TODAY and a.closed_by == "Later" and a.closed and (last is None or a.closed >= last.at)
+           and a.id != besides for a in model.agenda_of(t.id)):
         return True
     if last is None:
         return False

@@ -11,7 +11,7 @@ to bottom on the right-click menu, while a file dropped on a task's row still op
 (``docs/mods/today-priority-plan.md``, decisions 688 to 692) the list is in priority bands, each under a quiet heading, the
 moves keep to a band, and a task's drag opens the bins (``ui/today_bins.py``), where a drop sets its priority.
 Since release 5.335 (``docs/mods/work-and-places-plan.md``, decisions 1645, 1647 and 1652) the Today heading's right-click menu
-has New dates… (``ui/new_dates.py``), the first day's overdue tasks have one line above the list, and a row names its key date
+and a button at the top have Bulk today edit… (``ui/today_bulk.py``), the first day's overdue tasks have one line above the list, and a row names its key date
 whose day has come, with Key date done on its menu."""
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty s
 from docrepo import current, db, edits, key_dates, later, lists, meeting_rows, priorities, urgency, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
-from docrepo.ui import current_ui, new_dates, today_bins, today_drop, today_meetings
+from docrepo.ui import current_ui, icons, today_bins, today_bulk, today_drop, today_meetings
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.tree_view import HEAD_ROLE, MOVE_ROLE, NOTE_ROLE, RULE_ROLE, ZONE_ROLE, Line, group_ground, state_icon, with_actions
 from docrepo.views import (
@@ -203,10 +203,12 @@ class TodayList:
         self.today_note.returnPressed.connect(self.add_today_item)
         self._filter_widget(self.today_note)
         self._button("Add", self.add_today_item, where="tool")
+        if any(a.subject for a in m.today_items()) or current.listed(self.conn, m):  # release 5.339, decision 1696
+            self._button(today_bulk.NAME, lambda: today_bulk.run(self), tip=today_bulk.TIP).setIcon(icons.icon("checklist"))
         self.tree.set_columns(*_cols(*with_actions(["Item", "State", "Due"], [0, 96, DAYS_COL], 220)))
         grey = group_ground()
         # The first day's overdue tasks, one line about them until its × (release 5.335, decision 1647).
-        new_dates.add_first_line(self)
+        today_bulk.add_first_line(self)
         # Now first: the current task (release 5.177, the current task plan's decision 828), and since release 5.219 every task
         # on Now in the owner's order (decision 951), each shown once, so its band leaves it out.
         now = current_ui.add_now_view(self, m, today)
@@ -222,7 +224,7 @@ class TodayList:
         self._today_groups: dict[str, tuple] = {}
         head = self.tree.add_row(None, None, ["<b>Today</b>"], grey, selectable=False, span=True) if bands else None
         if head is not None:  # its right-click menu (release 5.335, decision 1645)
-            self.tree.set_menu_lines(head, [(new_dates.NAME, lambda: new_dates.run(self), new_dates.TIP)])
+            self.tree.set_menu_lines(head, [(today_bulk.NAME, lambda: today_bulk.run(self), today_bulk.TIP)])
         come = lists.key_dates_come(m, today)  # the key dates whose day has come, named on their task's row (1652)
         by_band = {band: (name, group) for band, name, group in bands}
         for band in TODAY_BANDS if bands else ():
@@ -323,7 +325,7 @@ class TodayList:
     # ---- due dates onto Today (release 5.335, decisions 1640 to 1652) ----
     def hide_first_due(self) -> None:
         """The × on the line about the first day's overdue tasks: gone for good, here and in the side panel."""
-        new_dates.hide_first(self)
+        today_bulk.hide_first(self)
         self.render_list()
         self.ctx.today_changed()
 

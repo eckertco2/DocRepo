@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Third train of 2026-12-30
+
+Release 5.339, pushed to GitHub on Wednesday 2026-12-30, alone, at the owner's word ("Ship once tests pass"), after the second train of that day: Bulk today edit. No schema change (38), no new setting or package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.339 | 2026-12-30 | Bulk today edit, in place of New dates… (the design workspace's `docs/mods/today-bulk-edit-plan.md`, decisions 1696 to 1716). **Bulk today edit…**, a small button at the top of the Today view and of the Today side panel (and where New dates… was), opens one window with every task on Today, in Today's own groups. **Each row says why it's there**: Reminder, Due, Deadline, Key date or Added by you. **Its Reminder, Due and Deadline, and each open key date, can be changed or taken off**: click a date, or Tab to it, then pick from its list or type straight away. **The circle changes its state, and Discard** (at the row's end) puts it in Discarded. **Tick several**, or a whole group, and one bar sets a date, a state or Discard for them all. **Hover a title** for Today's preview card. The foot counts the changes and how many tasks leave Today; nothing changes until **OK**, and one **Undo** puts it all back. A date there now changes only itself: a new Due no longer stands in for a Deadline. No schema change, no new setting or package. **Two faults older than it are fixed too:** "mon", "wed", "sat" and "sun" typed small are read in a tile's Due and wherever else a due date is typed the same way, and undoing Later on a task with a repeating reminder keeps a day you had picked, so the task doesn't come back to Today early |
+
 ## Second train of 2026-12-30
 
 Release 5.337, pushed to GitHub on Wednesday 2026-12-30, alone, at the owner's word ("commit, merge and push it once the tests pass"), after the train of that day: the capture window in two parts. No schema change (38), no new setting or package.

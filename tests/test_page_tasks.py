@@ -32,7 +32,8 @@ def edited(text: str, edits) -> str:
 @pytest.mark.parametrize("words, day", [
     ("fri", date(2026, 12, 11)), ("Friday", date(2026, 12, 11)), ("15 dec", date(2026, 12, 15)), ("next week", date(2026, 12, 11)),
     ("tomorrow", date(2026, 12, 5)), ("today", date(2026, 12, 4)), ("end of month", date(2026, 12, 31)), ("2026-12-11", date(2026, 12, 11)),
-    ("by Friday", date(2026, 12, 11)),
+    ("by Friday", date(2026, 12, 11)), ("mon", date(2026, 12, 7)), ("wed", date(2026, 12, 9)), ("sat", date(2026, 12, 5)), ("sun", date(2026, 12, 6)),
+    ("by mon", date(2026, 12, 7)),
 ])
 def test_a_due_is_read_from_words_as_quick_edit_reads_them(words, day):
     r = read_due(words, TODAY)
@@ -48,6 +49,7 @@ def test_a_due_shows_as_the_task_page_writes_a_day():
 def test_words_with_no_date_say_so_and_blank_words_are_no_due():
     r = read_due("when the crane comes", TODAY)
     assert r.day is None and r.problem == CANT_READ and not r.ok
+    assert not read_due("when it sat there", TODAY).ok
     blank = read_due("   ", TODAY)
     assert blank.day is None and blank.ok and blank.iso == ""
 

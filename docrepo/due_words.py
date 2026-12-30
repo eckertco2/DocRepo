@@ -10,6 +10,7 @@ It's the one reader of a tile's Due: the Tasks list's Due cell (release 5.246) a
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -18,6 +19,8 @@ from docrepo.parse import find_dates, parse_capture
 
 #: What the cell says when the words hold no date.
 CANT_READ = "Can't read that as a date: try fri, 15 dec or next week"
+#: "mon", "wed", "sat" and "sun" typed small and alone: a note's words leave them be ("the pump sat"), a date's box doesn't.
+_SMALL_DAY = re.compile(r"((?:on|by|this|next) )?(mon|wed|sat|sun)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,9 @@ def read_due(words: str, today: date) -> DueWords:
     said = " ".join(words.split())
     if not said:
         return DueWords(None, "", "")
+    small = _SMALL_DAY.fullmatch(said)
+    if small:  # release 5.339
+        said = (small[1] or "") + small[2].title()
     r = parse_capture(said, "new_task", today, [], [])
     day = r.due
     if day is None:  # "today", or a day it read as another date ("from Mon", "deadline Fri"): the day typed is the Due
