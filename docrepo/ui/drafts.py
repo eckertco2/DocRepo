@@ -16,7 +16,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any, Callable
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QStyle, QToolButton, QVBoxLayout, QWidget
 
 from docrepo import drafts, markup, msg
 from docrepo.duplicates import ANSWERS
@@ -334,64 +334,171 @@ def _fill(c: CaptureWindow, row: FileRow) -> None:
 
 
 # ---- the footer's list ----
+#: The room kept between the list and its button, and its screen's edges.
+LIST_GAP = 4
+
+
 class DraftsList(QFrame):
     """The Drafts button's list (decision 335): each draft's first words, its task, its files and when it changed. A click
-    opens it; × discards it, with Undo in the footer."""
+    opens it; × discards it. Since release 5.333 (the design workspace's
+    ``docs/mods/email-notes-2026-12-29-second-plan.md``) the rows scroll under the heading, as the list is never taller than
+    the room on its screen (decision 1634), and × leaves the list open: the row goes, the list keeps its size, so the next
+    row comes under the pointer, and the heading has Undo for the last one (decision 1635). It closes when none are left.
 
-    def __init__(self, parent: QWidget, items: list[drafts.Draft], task_name: Callable[[str | None], str], today: date,
-                 opened: Callable[[str], None], discarded: Callable[[str], None]) -> None:
+    ``read`` gives the drafts to list, when it's made and after an Undo; ``discarded`` discards one and says whether it did;
+    ``undone`` brings the last one back; ``said`` is what the footer says of the last of them."""
+
+    def __init__(self, parent: QWidget, read: Callable[[], list[drafts.Draft]], task_name: Callable[[str | None], str], today: date,
+                 opened: Callable[[str], None], discarded: Callable[[str], bool], undone: Callable[[], None],
+                 said: Callable[[], str]) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
         self.setObjectName("draftsList")
         self.setFrameShape(QFrame.Shape.StyledPanel)
+        self._read, self._task_name, self._today = read, task_name, today
+        self._opened, self._discarded, self._undone, self._said = opened, discarded, undone, said
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(2)
-        head = QLabel("<b>Drafts</b>")
-        lay.addWidget(head)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        head.addWidget(QLabel("<b>Drafts</b>"))
+        head.addStretch()
+        self.note = QLabel(objectName="hint")  # beside the heading, so nothing moves when it comes and goes
+        head.addWidget(self.note)
+        self.undo = QPushButton("Undo", objectName="link")
+        self.undo.setToolTip("Bring back the draft just discarded")
+        self.undo.clicked.connect(self._undo_clicked)
+        kept = self.undo.sizePolicy()
+        kept.setRetainSizeWhenHidden(True)
+        self.undo.setSizePolicy(kept)
+        self.undo.hide()
+        head.addWidget(self.undo)
+        lay.addLayout(head)
         sub = QLabel("Captures closed before they were saved, kept until you save or discard them.", objectName="hint")
         sub.setWordWrap(True)
         lay.addWidget(sub)
+        self.scroll = QScrollArea(objectName="draftsScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        lay.addWidget(self.scroll, 1)
         self.rows: list[tuple[QPushButton, QToolButton]] = []
         self.texts: list[str] = []  # what each row says, its two lines
-        for d in items:
-            line = QHBoxLayout()
-            line.setSpacing(4)
-            n = d.file_count()
-            files = f"{n} file{'s' if n != 1 else ''}" if n else "no files"
-            task = task_name(d.data.get("task")) or ("Discussion or meeting notes" if d.data.get("meeting") else "No task")
-            when = d.when(today)
-            # A two-line row (the playbook's 48 px, Body over Caption): its words, then its task, files and when it changed.
-            open_ = QPushButton(objectName="subtle")
-            open_.setToolTip("Open this draft")
-            open_.setAccessibleName(f"Open the draft {d.words()}")
-            inner = QVBoxLayout(open_)
-            inner.setContentsMargins(8, 4, 8, 4)
-            inner.setSpacing(0)
-            lines = (d.words(), f"{task} · {files}" + (f" · changed {when}" if when else ""))
-            for text, name in zip(lines, ("draftWords", "hint")):
-                label = QLabel(text, objectName=name)
-                label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-                inner.addWidget(label)
-            self.texts.append("\n".join(lines))
-            # At least 48 px, as tall as its two lines: in its own style sheet, as the look's sets every button's height.
-            open_.setStyleSheet(f"QPushButton {{ min-height: {max(48, inner.sizeHint().height() + 8)}px; padding: 0px; }}")
-            open_.clicked.connect(lambda _=False, i=d.id: (self.close(), opened(i)))
-            x = QToolButton()
-            x.setIcon(icon("close"))
-            x.setToolTip("Discard this draft")
-            x.setAccessibleName(f"Discard the draft {d.words()}")
-            x.clicked.connect(lambda _=False, i=d.id: (self.close(), discarded(i)))
-            line.addWidget(open_, 1)
-            line.addWidget(x)
-            lay.addLayout(line)
-            self.rows.append((open_, x))
         self.setMinimumWidth(360)
+        self.fill()
+
+    def fill(self) -> None:
+        """The rows, from the drafts as they are now."""
+        self.rows, self.texts = [], []
+        page = QWidget(objectName="draftsPage")
+        lines = QVBoxLayout(page)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(2)
+        for d in self._read():
+            lines.addWidget(self._row(d))
+        lines.addStretch()
+        self.scroll.setWidget(page)  # the one before goes with it
+
+    def _row(self, d: drafts.Draft) -> QWidget:
+        """A two-line row (the playbook's 48 px, Body over Caption): its words, then its task, files and when it changed."""
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(4)
+        n = d.file_count()
+        files = f"{n} file{'s' if n != 1 else ''}" if n else "no files"
+        task = self._task_name(d.data.get("task")) or ("Discussion or meeting notes" if d.data.get("meeting") else "No task")
+        when = d.when(self._today)
+        open_ = QPushButton(objectName="subtle")
+        open_.setToolTip("Open this draft")
+        open_.setAccessibleName(f"Open the draft {d.words()}")
+        inner = QVBoxLayout(open_)
+        inner.setContentsMargins(8, 4, 8, 4)
+        inner.setSpacing(0)
+        lines = (d.words(), f"{task} · {files}" + (f" · changed {when}" if when else ""))
+        for text, name in zip(lines, ("draftWords", "hint")):
+            label = QLabel(text, objectName=name)
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            inner.addWidget(label)
+        # At least 48 px, as tall as its two lines: in its own style sheet, as the look's sets every button's height.
+        open_.setStyleSheet(f"QPushButton {{ min-height: {max(48, inner.sizeHint().height() + 8)}px; padding: 0px; }}")
+        open_.clicked.connect(lambda _=False, i=d.id: (self.close(), self._opened(i)))
+        x = QToolButton()
+        x.setIcon(icon("close"))
+        x.setToolTip("Discard this draft")
+        x.setAccessibleName(f"Discard the draft {d.words()}")
+        x.clicked.connect(lambda _=False, i=d.id: self._discard(i, x))
+        line.addWidget(open_, 1)
+        line.addWidget(x)
+        self.rows.append((open_, x))
+        self.texts.append("\n".join(lines))
+        return holder
+
+    def _discard(self, draft_id: str, x: QToolButton) -> None:
+        """×: the draft goes and the list stays, on the next row; when it couldn't, the row stays and the heading says so."""
+        at = next((k for k, row in enumerate(self.rows) if row[1] is x), None)
+        if at is None:  # a second click on a row already going
+            return
+        if not self._discarded(draft_id):
+            self.note.setText(self._said())
+            return
+        self.rows.pop(at)
+        self.texts.pop(at)
+        if not self.rows:
+            self.close()  # the footer has its Undo
+            return
+        holder = x.parentWidget()
+        holder.hide()
+        holder.deleteLater()
+        self.note.setText(self._said())
+        self.undo.show()
+        after = self.rows[min(at, len(self.rows) - 1)][1]
+        after.setFocus()
+        self.scroll.ensureWidgetVisible(after, 0, 0)
+
+    def _undo_clicked(self) -> None:
+        """Undo: the last draft discarded is back in its place, the list where it was."""
+        at = self.scroll.verticalScrollBar().value()
+        self.undo.hide()
+        self._undone()
+        self.fill()
+        self.note.setText(self._said())
+        self.scroll.widget().adjustSize()
+        self.scroll.verticalScrollBar().setValue(at)
+        if self.rows:
+            self.rows[0][0].setFocus()
+
+    def undo_gone(self) -> None:
+        """The footer's Undo has run out, and so has this one."""
+        self.undo.hide()
+        self.note.clear()
 
     def show_at(self, button: QWidget) -> None:
-        """Above the button, as the footer is the window's last row."""
-        self.adjustSize()
+        """Above the button, as the footer is the window's last row, whole on its screen; under it when there's more room
+        there (decision 1634)."""
+        area = button.screen().availableGeometry()
         at = button.mapToGlobal(QPoint(0, 0))
-        self.move(at.x(), at.y() - self.height() - 4)
+        above = at.y() - LIST_GAP - (area.top() + LIST_GAP)
+        under = area.bottom() - LIST_GAP - (at.y() + button.height() + LIST_GAP)
+        page = self.scroll.widget()
+        for w in (self, *self.findChildren(QWidget)):  # measured as the look draws them, before the list is shown
+            w.ensurePolished()
+        page.layout().invalidate()
+        rows = page.layout().totalSizeHint()
+        bar = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+        width = max(self.minimumWidth(), rows.width() + bar + 2 * 8 + 2 * self.frameWidth())
+        width = min(width, area.width() - 2 * LIST_GAP)
+        self.scroll.hide()  # what's above the rows, measured without them
+        self.layout().invalidate()
+        rest = self.layout().totalHeightForWidth(width) + self.layout().spacing()
+        self.scroll.show()
+        wanted = rest + rows.height()
+        go_under = wanted > above and under > above
+        height = min(wanted, max(above, under))
+        self.resize(width, height)
+        x = max(area.left() + LIST_GAP, min(at.x(), area.right() - LIST_GAP - width))
+        self.move(x, at.y() + button.height() + LIST_GAP if go_under else at.y() - height - LIST_GAP)
         self.show()
         if self.rows:
             self.rows[0][0].setFocus()
