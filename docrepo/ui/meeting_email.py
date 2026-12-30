@@ -15,7 +15,7 @@ state are kept while the window is open.
 
 **Open in Outlook** (Ctrl+Enter) reads the draft and the ask again first, and opens nothing when they changed, with **Read
 the draft again** (after a separate review of 5.299); then ``ui/meeting_open.py`` fills the new email and keeps it, and one
-from a task closes the window and opens Log progress on it (``ctx.log_request``), where Enter sends it (decision 1583).
+from a task closes the window. It's logged from Outlook, by Log progress's hotkey over it (release 5.332, decision 1632).
 **Set aside** puts its card back; **Close** (Esc).
 
 Since release 5.311 (``docs/mods/meeting-workspace-build-plan.md``, decisions 1498 to 1500) the words are shown as they'll
@@ -36,7 +36,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QTextBrowser, QVBoxLayout, QWidget)
 
-from docrepo import mail_words, meeting_runs, outlook, usage_count
+from docrepo import hotkey, mail_words, meeting_runs, outlook, usage_count
 from docrepo import meeting_email as me
 from docrepo import request_pass as rp
 from docrepo.meeting_pack import PackError
@@ -183,7 +183,7 @@ class MeetingEmail(QWidget):
         row.addWidget(close)
         self.open_button = QPushButton("Open in Outlook", objectName="primary")
         self.open_button.setToolTip("A new email in Outlook with To, Cc, the subject and the words filled in, for you to send "
-                                    "there or with Enter in Log progress; opening it sends nothing (Ctrl+Enter)")
+                                    f"there. {self._keys_words()} Opening it sends nothing (Ctrl+Enter)")
         self.open_button.clicked.connect(lambda _=False: self.open_in_outlook())
         row.addWidget(self.open_button)
         lay.addWidget(foot)
@@ -442,8 +442,12 @@ class MeetingEmail(QWidget):
                 grid.addLayout(item, i, 1)
         self.body_lay.addLayout(grid)
         self._sized()
-        self.body_lay.addWidget(_label("Nothing is sent from here: Open in Outlook fills a new email with the files ticked, "
-                                       "then Log progress opens on it.", "mgNote"))
+        self.body_lay.addWidget(_label("Nothing is sent from here: Open in Outlook fills a new email with the files ticked. "
+                                       + self._keys_words(), "mgNote"))
+
+    def _keys_words(self) -> str:
+        """Log progress's keys over Outlook, as set now (release 5.332, decision 1632)."""
+        return hotkey.progress_words(self.browse.ctx.settings.progress_hotkey)
 
     def _sized(self) -> None:
         if self.size_note is None:
@@ -523,8 +527,8 @@ class MeetingEmail(QWidget):
         changed(b)  # the guide and the card read again: done once every email is opened
 
     def _open_request(self, w: me.Written) -> None:
-        """Open in Outlook on an email from a task (RQ5, RQ6; ``meeting_open.request``): then the window closes and Log progress
-        opens on it, its line and state ready, where Enter sends it (decision 1583). Nothing here sends it."""
+        """Open in Outlook on an email from a task (RQ5, RQ6; ``meeting_open.request``): then the window closes. Nothing here
+        sends it, and Log progress opens on it only at its hotkey, over it in Outlook (release 5.332, decision 1632)."""
         b, req, po = self.browse, self.req, self.po
         assert req is not None and po is not None
         try:
@@ -540,8 +544,6 @@ class MeetingEmail(QWidget):
         win = getattr(b, "meeting_workspace", None)
         if win is not None and win.isVisible() and win.meeting == self.meeting:
             win.say(out.words, out.trouble)
-        if out.request is not None:
-            b.ctx.log_request(out.request)
 
     def _changed_since(self, po: me.PackOut) -> str | None:
         """Why the draft can't be opened as read: the ask gone (the settle undone), the proposals settled again, asked

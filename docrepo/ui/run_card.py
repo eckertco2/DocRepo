@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
-from docrepo import agent_files, meeting_runs
+from docrepo import agent_files, hotkey, meeting_runs
 from docrepo import meeting_email as me
 from docrepo import meeting_guide as mg
 from docrepo import request_pass as rp
@@ -368,7 +368,7 @@ class RunCard(QFrame):
             return (s.state, s.card.again, po.digest, po.problem, repr(po.done), self.more, self.view.edited(self.key))
         r = s.request
         return (s.state, s.card.again, s.card.kind, s.card.parent, s.parent, r.digest, r.problem, repr(r.done),
-                self._offered(), tuple(self.shown.values()), self._command(), self.view.things(s) if self._asks_parent() else None, self.view.edited(self.key))
+                self._offered(), tuple(self.shown.values()), self._command(), self._keys_words(), self.view.things(s) if self._asks_parent() else None, self.view.edited(self.key))
 
     def _asks_parent(self) -> bool:
         s = self.s
@@ -758,6 +758,10 @@ class RunCard(QFrame):
         self._links(v)
 
     # ---- its draft ----
+    def _keys_words(self) -> str:
+        """Log progress's keys over Outlook, as set now (release 5.332, decision 1632)."""
+        return hotkey.progress_words(self.view.browse.ctx.settings.progress_hotkey)
+
     def _draft(self, v: QVBoxLayout, s: Standing | SummaryStanding) -> None:
         """The draft in, or what became of it: opened, sent and filed, or saved, with its words while its file is there."""
         view, m, state = self.view, self.view.model(), s.state
@@ -765,7 +769,7 @@ class RunCard(QFrame):
         if state == meeting_runs.OPENED:
             when = done.opened if done is not None else s.out.done.last() if isinstance(s, SummaryStanding) and s.out.done else ""
             at = f" on {when[:10]} at {when[11:16]}" if when else ""
-            v.addWidget(label(f"Opened in Outlook{at}. " + ("Send it there, or from Log progress." if isinstance(s, Standing) else "Send it there."), "mgLine"))
+            v.addWidget(label(f"Opened in Outlook{at}. " + (f"Send it there. {self._keys_words()}" if isinstance(s, Standing) else "Send it there."), "mgLine"))
         elif state == meeting_runs.SENT and done is not None:
             names = me.listed([m.person_name(p) for p in done.to])
             v.addWidget(label(f"Sent{' to ' + names if names else ''}, and filed on {self.key}.", "mwGood"))
@@ -795,11 +799,11 @@ class RunCard(QFrame):
             self._used(v, email.sources)
             if state == meeting_runs.READY:
                 self._primary(v, "Open in Outlook", lambda: view.open_in_outlook(self.key),
-                              "A new email there, filled in, for you to change and send; then Log progress opens on it. Nothing is sent from here",
+                              f"A new email there, filled in, for you to change and send. {self._keys_words()} Nothing is sent from here",
                               ("Change who it goes to…", lambda: view.open_window(self.key), "To, Cc and the subject, in a window of its own"))
                 return
         if state == meeting_runs.OPENED:
-            self._primary(v, "Log progress…", lambda: view.log(self.key), "Log it, and send it from there when Settings let it",
+            self._primary(v, "Log progress…", lambda: view.log(self.key), "Log it on the task, with no email: the email stays in Outlook, for you to send",
                           ("Read the draft…", lambda: view.open_window(self.key), "The draft as it was, to open again if you need to") if email is not None else None)
         elif state in (meeting_runs.SAVED, meeting_runs.SENT):
             self._links(v, first=("Open the task", lambda: view.win.open_task(self.key), "Its page in DocRepo"))
@@ -885,7 +889,7 @@ class RunCard(QFrame):
         for x in (rp.ASKS, rp.TELLS):
             self.state.addItem(x, x)
         self.state.setCurrentIndex(max(0, self.state.findData(state)))
-        self.state.setToolTip("The state Log progress opens on")
+        self.state.setToolTip("The state Log progress opens on, over the email in Outlook")
         row.addWidget(self.line, 1)
         row.addWidget(self.state)
         holder = QWidget(objectName="mgPicks")

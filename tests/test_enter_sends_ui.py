@@ -443,8 +443,8 @@ def test_a_key_held_down_never_sends_however_late_it_repeats(window, out):
     assert did(out) == [] and window.isVisible()
     QApplication.sendEvent(window.cancel, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier, "\r", True))
     assert window.isVisible()
-    assert [s.autoRepeat() for s in window.findChildren(QShortcut) if s.key().toString().startswith("Ctrl+") and "nter" in s.key().toString()
-            or s.key() == QKeySequence("Ctrl+Return")] == [False, False]
+    assert [s.autoRepeat() for s in window.findChildren(QShortcut)
+            if s.key() in (QKeySequence("Ctrl+Return"), QKeySequence("Ctrl+Enter"))] == [False, False]
 
 
 def test_partly_read_then_not_at_all_stops_once(window, out):

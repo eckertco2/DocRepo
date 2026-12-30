@@ -26,6 +26,7 @@ from test_meeting_guide_ui import NOW, button, opened, settle, texts  # noqa: E4
 from docrepo import edits, mail_words, meeting_email, meeting_file, meeting_runs, outlook, request_pass  # noqa: E402
 from docrepo import meeting_guide as mg  # noqa: E402
 from docrepo.model import Model  # noqa: E402
+from docrepo.ui.log_progress import email_of  # noqa: E402
 from docrepo.ui import confirm, meeting_workspace, run_card, t_mails, workspace_execute  # noqa: E402
 from docrepo.ui import meeting_email as email_ui  # noqa: E402
 from docrepo.ui.meeting_workspace import EXECUTE, GROUP  # noqa: E402
@@ -421,8 +422,8 @@ def test_open_in_outlook_from_the_card_then_log_progress_and_sent(w, fake_outloo
     ev, [a1] = asked(w, "A1")
     tr.draft(w, a1)
     seen(ev)
-    got: list[request_pass.LogRequest] = []
-    w.ctx.log_request = got.append
+    logged: list = []
+    w.ctx.log_progress = lambda **kw: logged.append(kw)
     ev.cards[a1].line.setText("Asked Tom for the history")
     ev.open_in_outlook(a1)
     settle()
@@ -430,7 +431,10 @@ def test_open_in_outlook_from_the_card_then_log_progress_and_sent(w, fake_outloo
     m = Model(w.conn)
     assert call["to"] == [m.people["P003"].email] and call["cc"] == [] and call["attach"] == []
     assert call["html"] == mail_words.outlook_html("Hi,\n\nCould you do **this** by Thursday?")
-    [lr] = got
+    assert logged == []  # nothing opens by itself (release 5.332, decision 1632)
+    x = request_pass.request_mails(w.conn)[-1]  # the Log progress hotkey over it finds it, with its line
+    draft = outlook.FrontDraft(None, False, x["subject"], x["index"], x["entry_id"], x["store_id"], None)
+    lr = request_pass.found_request(w.conn, m, draft, email_of(draft))
     t = m.t_mails[-1]
     assert (t.task, t.kind) == (a1, "new") and (lr.task, lr.line, lr.t_mail) == (a1, "Asked Tom for the history", t.id)
     assert ev.standing(a1).state == meeting_runs.OPENED and ev.cards[a1].head.says == meeting_runs.STATE_WORDS[meeting_runs.OPENED]

@@ -266,7 +266,8 @@ class Wheels(QObject):
 
     def log_progress(self, task: str | None = None, with_email: bool = True, state: str | None = None) -> None:
         """Log progress (release 5.139, decision 583): its window, on the email being written in Outlook's active window
-        (decision 584), or on ``task`` with no email (the status card's Log progress…). Outlook is asked only when it's
+        (decision 584; since release 5.332 from its hotkey only), or on ``task`` with no email (the status card's Log
+        progress…, the Execution wheel's and the palette's). Outlook is asked only when it's
         open, and a failure leaves the window for a call or a talk, saying why. ``state`` is the state it opens on (release
         5.166)."""
         from docrepo import outlook
@@ -292,16 +293,6 @@ class Wheels(QObject):
                                     looked=looked, unseen=unseen)
         if problem:
             self._log_progress.message.setText(f"Outlook didn't give DocRepo the email ({problem}).")
-
-    def log_request(self, request) -> None:
-        """Log progress on a request DocRepo just opened (release 5.300, RQ6): the pass's, on its draft and task, its line
-        and state ready; Enter there sends it, to whom the window shows (release 5.325, decision 1583)."""
-        from docrepo.ui.log_progress import LogProgress
-
-        if self._log_progress is None:
-            self._log_progress = LogProgress(self.app)
-        self._log_progress.open_for(request.draft, request.task, self._screen_for(self.snapshot.hwnd if self.snapshot else 0),
-                                    state=request.state, request=request)
 
     def recent_captures(self) -> None:
         """Recent captures (release 5.158, decision 723): the popup of the last captures saved, on the monitor you were on."""

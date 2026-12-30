@@ -42,6 +42,8 @@ TEXT_SUFFIXES = frozenset({".md", ".json", ".jsonc", ".txt", ".log", ".csv", ".c
 
 #: The one HTML file ``write_words_page`` writes: its folder and its name (release 5.311).
 WORDS_PAGE = ("System", "outlook-words.htm")
+#: The one file ``empty_invite_copy`` empties: the command ``invite-try``'s scratch copy (release 5.332).
+INVITE_COPY = ("System", "invite-try.msg")
 _RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
     | {f"COM{i}" for i in range(1, 10)}
@@ -284,6 +286,24 @@ class SafeFS:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)  # only the temporary file this call just created
             raise
+        return target
+
+    def empty_invite_copy(self, path: PathLike) -> Path:
+        """Leave ``invite-try``'s scratch copy of a made-up invite empty (release 5.332): only ``System\\invite-try.msg``,
+        which Outlook writes there as it writes ``System\\outlook-email.msg``. Emptied, not deleted: nothing here deletes.
+        Nothing is made when there's no such file."""
+        target = self.checked_path(path)
+        if (target.parent.name, target.name) != INVITE_COPY:
+            self._refuse(os.fspath(path), "DocRepo empties one file only, invite-try's own copy")
+        if target.exists():
+            fd, tmp = self._temporary(target)
+            os.close(fd)
+            try:
+                _replace(tmp, target)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)  # only the temporary file this call just created
+                raise
         return target
 
     def _write_new(self, target: Path, data: bytes) -> Path:

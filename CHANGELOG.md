@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Third train of 2026-12-29
+
+Release 5.332, pushed to GitHub on Tuesday 2026-12-29, alone, at the owner's word ("ship 5.332 once the tests pass"), after the second train of that day. No schema change (38), no new setting or package. Two of the hard rules change with it (a made-up test invite, and Log progress on a meeting's email).
+
+| Release | Date | What |
+|---|---|---|
+| 5.332 | 2026-12-29 | Log progress by a hotkey over Outlook (the design workspace's `docs/mods/log-progress-outlook-plan.md`, decisions 1629 to 1633). **Ctrl+Shift+Enter over the email you're writing** in Outlook opens Log progress on it. DocRepo has the keys only while Outlook is in front, so every other program keeps them. If you had set other keys they're replaced once, and a notice says so; change them, or empty the box to turn them off, in Settings. **In Log progress's window** only plain Enter sends: Ctrl+Shift+Enter and Enter with other keys do nothing, and Ctrl+Enter is still Log, then next…. **A request Copilot drafted** is only opened in Outlook: Log progress no longer opens over it by itself, and the hotkey finds its task, line and state. The Execution wheel's and the palette's Log progress are for a task with no email. **`invite-try`**, a command for the corporate computer, tries what Outlook does with a made-up meeting invite, in four kinds (plain, with a Teams link, repeating, and an update), each sent only to yourself at a typed yes. No schema change, no new setting or package |
+
 ## Second train of 2026-12-29
 
 | Release | Date | What |

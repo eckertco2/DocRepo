@@ -779,11 +779,9 @@ def task_line(model: Model, f: FollowUp, today: Any = None) -> str:
 # ---- Log progress on a request (RQ6, RQ8) ----
 @dataclass
 class LogRequest:
-    """Log progress opened on the request DocRepo just opened from its card (RQ6): the draft (``outlook.FrontDraft``, its
-    ``copy`` the email as Outlook held it once opened), its task, the line and state to start on, the T-mail it was opened
-    as, To as People IDs, and the subject. ``used`` once Log progress kept a log on it: the card's Log progress… never
-    offers it again. Since release 5.311 (decision 1501) one found by the Log progress hotkey is built from what was kept
-    of it."""
+    """A request the Log progress hotkey found over Outlook (``found_request``, release 5.311, decision 1501; since release
+    5.332, decision 1632, the only way Log progress opens on one): the draft (``outlook.FrontDraft``), its task, the line and
+    state to start on, the T-mail it was opened as, To as People IDs, and the subject."""
 
     draft: Any
     task: str
@@ -792,7 +790,6 @@ class LogRequest:
     t_mail: int | None
     to: list[str]
     subject: str
-    used: bool = False
 
 
 #: ``app_state``'s key for every email DocRepo opened filled in, kept for good (after a separate review of 5.300): an
@@ -856,7 +853,7 @@ def _kept_as(conn: sqlite3.Connection, email: progress.Email) -> tuple[list[dict
 
 
 def found_request(conn: sqlite3.Connection, model: Model, draft: Any, email: progress.Email) -> LogRequest | None:
-    """The request the Log progress hotkey found (decision 1501), as its card would open Log progress on it: known by its
+    """The request the Log progress hotkey found (decision 1501), for Log progress to open on it: known by its
     whole index or its place, its task, and its line and state the ones kept with it, unless it's been logged since. It
     says nothing of whether Enter sends it (release 5.325, decision 1583). None for one known only by its subject, one
     opened before release 5.311 (no To or Cc kept), an email that isn't a request's, and one that matches two requests
@@ -875,16 +872,6 @@ def found_request(conn: sqlite3.Connection, model: Model, draft: Any, email: pro
         done = None
     return LogRequest(draft, x["task"], done.line if done is not None else "",
                       STATES.get(done.state, "") if done is not None else "", t_mail, list(x["to"]), (email.subject or "").strip())
-
-
-def fresh(conn: sqlite3.Connection, last: LogRequest | None, r: Request) -> bool:
-    """Whether the request Log progress was opened on this session is still the one to log (its card's Log progress…):
-    the same task and T-mail as the request opened, not logged yet, and its T-mail not sent nor taken over."""
-    if last is None or last.used or last.task != r.task or r.done is None or r.done.t_mail != last.t_mail \
-            or last.t_mail is None:
-        return False
-    row = conn.execute("SELECT kind, capture FROM t_mails WHERE id = ?", (last.t_mail,)).fetchone()
-    return row is not None and row["kind"] == "new" and row["capture"] is None
 
 
 # ---- Draft the request… on one task (RQ11) ----

@@ -71,6 +71,7 @@ class FakeEmail:
     sender_email: str | None = None
     sender_addrtype: str | None = None
     flags: int | None = None
+    message_class: str | None = None  # PR_MESSAGE_CLASS (release 5.332)
     recipients: list[FakeRecipient] | None = None
 
 
@@ -110,7 +111,7 @@ def _message(root, email: FakeEmail, header: int) -> None:
         if data:
             _write(root, pid, msg.PT_BINARY, data)
     for pid, text in ((msg.CONVERSATION_TOPIC, email.conversation_topic), (msg.MESSAGE_ID, email.message_id),
-                      (msg.IN_REPLY_TO, email.in_reply_to), (msg.REFERENCES, email.refs), (msg.TRANSPORT_HEADERS, email.headers)):
+                      (msg.IN_REPLY_TO, email.in_reply_to), (msg.REFERENCES, email.refs), (msg.TRANSPORT_HEADERS, email.headers), (msg.MESSAGE_CLASS, email.message_class)):
         if text is not None:
             _write(root, pid, msg.PT_UNICODE, (text + "\0").encode("utf-16-le"))
     for pid, text in ((msg.SENDER_SMTP, email.sender_smtp), (msg.SENT_REPRESENTING_SMTP, email.representing_smtp),

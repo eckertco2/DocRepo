@@ -85,6 +85,9 @@ def check_values(ctx: AppContext, values: dict[str, Any]) -> dict[str, Any]:
             continue
         keys = (out[setting] or "").strip()
         out[setting] = keys
+        if setting == "progress_hotkey" and hotkey.is_off(keys):  # release 5.332: it has a default, so none is kept as off
+            out[setting] = hotkey.OFF
+            continue
         if not keys:
             continue
         try:
@@ -620,9 +623,9 @@ class SettingsView(QWidget):
         self._card(lay, "You and your hotkeys", [
             ("Me", "Who “I” and “me” are in captures.", self.me),
             ("Hotkey", "Opens the capture window. It needs Ctrl, Alt or Win.", self.hotkey),
-            ("More hotkeys", "Each is off until you set it; Use the suggested keys fills the empty ones with Ctrl+Shift and the topic's "
-                             "letter. While DocRepo runs, a hotkey is taken from other programs, such as Outlook's Ctrl+Shift+N. Pause "
-                             "hotkeys in the tray menu pauses them all.", more_fold),
+            ("More hotkeys", "Each is off until you set it, but for Log progress's, which DocRepo has only while Outlook is in "
+                             "front. Use the suggested keys fills the empty ones with Ctrl+Shift and the topic's letter. While "
+                             "DocRepo runs, a hotkey is taken from other programs, such as Outlook's Ctrl+Shift+N. Pause hotkeys in the tray menu pauses them all.", more_fold),
             (None, None, more),
         ])
 
@@ -1097,7 +1100,8 @@ class SettingsView(QWidget):
         self.me.setCurrentIndex(max(0, self.me.findData(s.me)))
         self.hotkey.setText(s.hotkey)
         for setting, box in self.more_hotkeys.items():
-            box.setText(getattr(s, setting))
+            keys = getattr(s, setting)
+            box.setText("" if hotkey.is_off(keys) else keys)
         self._load_wheel_hotkeys()
         self.backup.setText(s.backup_dir or "")
         self.copilot.setText(s.copilot_folder or "")

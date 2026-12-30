@@ -28,20 +28,8 @@ READ_TIP = "meeting-email's draft from this follow-up of {meeting}: read it on i
 
 
 def log_it(browse: BrowseWindow, r: rp.Request) -> None:
-    """Log progress… on a request opened and not logged (PO3): on the request DocRepo just opened, when it's the one this
-    session opened and still the one to log (``rp.fresh``: not logged, nor sent, nor taken over, and Outlook still has its
-    draft, read again so Log progress shows who it goes to now; so Enter may send it, RQ8 (a)); else on its task, with no
-    email, and the stale one is dropped (after a separate review of 5.300)."""
-    from docrepo import outlook
-
-    last = getattr(browse, "last_request", None)
-    if isinstance(last, rp.LogRequest) and rp.fresh(browse.conn, last, r):
-        copy = outlook.read_draft(last.draft.item, outlook.copy_path(browse.ctx.fs, browse.ctx.data_root))
-        if copy is not None:  # gone from Outlook (deleted, or sent and moved) when it can't be read
-            last.draft.copy = copy
-            browse.ctx.log_request(last)
-            return
-    browse.last_request = None
+    """Log progress… on a request opened and not logged (PO3): on its task, with no email, in the state it asked for. The
+    email itself is logged from Outlook, by Log progress's hotkey over it (release 5.332, decision 1632)."""
     email = r.email()
     browse.ctx.log_progress(task=r.task, state=rp.STATES.get(email.state, None) if email is not None else None)
 

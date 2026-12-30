@@ -440,7 +440,7 @@ DEFAULT_TEXT = """\
         //   for a free place on another wheel, such as the Browse wheel's "NW": { "label": "Back to it", "icon": "workspace", "command": "current.open" },
         // find_files.current: Find files for the task selected in the browse tool, or the last one opened.
         "W": { "label": "Find files", "icon": "open", "command": "find_files.current" },
-        // progress.log: Log progress, on the email you're writing in Outlook, or a call or a talk.
+        // progress.log: Log progress on a task: a call, a talk, or anything done. For an email, its hotkey over Outlook.
         "NE": { "label": "Log progress", "icon": "mail", "command": "progress.log" },
         // mail.new: a new email in Outlook for a task you pick, Now's first (Enter takes the current task): a T-mail. No task: a plain one.
         "SW": { "label": "New email", "icon": "type-mail", "command": "mail.new" },
@@ -495,7 +495,7 @@ def summary_slot(text: str) -> str:
 #: What releases 5.131 to 5.138 wrote last on the Execution wheel (release 5.139 adds NE after it).
 _OLD_W_SLOT = '"W": { "label": "Find files", "icon": "open", "command": "find_files.current" }\n      }'
 _NE_SLOTS = ('"W": { "label": "Find files", "icon": "open", "command": "find_files.current" },\n'
-             '        // progress.log: Log progress, on the email you\'re writing in Outlook, or a call or a talk.\n'
+             '        // progress.log: Log progress on a task: a call, a talk, or anything done. For an email, its hotkey over Outlook.\n'
              '        "NE": { "label": "Log progress", "icon": "mail", "command": "progress.log" }\n      }')
 
 

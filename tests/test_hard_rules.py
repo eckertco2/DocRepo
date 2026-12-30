@@ -232,7 +232,8 @@ def _functions_calling(tree: ast.AST, attr: str) -> set[str]:
 def test_only_log_progress_sends_and_only_two_outlook_functions_attach():
     """Release 5.300 (decisions 1468 and 1469, RQ8 (a) and RQ9 (a), rule changes in the owner's words): a request may be
     sent only by Log progress's Enter, through ``outlook.send_draft``, which only ``ui/log_progress.py`` calls (and
-    ``outlook``'s own try-out, run by hand); and a file is attached to a new email only by ``outlook.ask_t_mail``, the
+    ``outlook``'s own try-out, run by hand; and since release 5.332 ``invite_try.py``'s one send, run by hand too, of a
+    made-up invite to the owner alone); and a file is attached to a new email only by ``outlook.ask_t_mail``, the
     files the owner ticked, besides ``save_whole``'s attaching of the selected email to a scratch email that's never sent
     (release 5.33.1). The hard rules say so in the owner's words."""
     callers = {}
@@ -241,7 +242,7 @@ def test_only_log_progress_sends_and_only_two_outlook_functions_attach():
         fns = _functions_calling(tree, "send_draft")
         if fns:
             callers[f.relative_to(PACKAGE).as_posix()] = fns
-    assert callers == {"ui/log_progress.py": {"LogProgress"}, "outlook.py": {"try_out"}}, callers
+    assert callers == {"ui/log_progress.py": {"LogProgress"}, "outlook.py": {"try_out"}, "invite_try.py": {"_Try"}}, callers
     sends = {f.relative_to(PACKAGE).as_posix(): _functions_calling(ast.parse(f.read_text(encoding="utf-8")), "Send")
              for f in PACKAGE.rglob("*.py")}
     assert {k: v for k, v in sends.items() if v} == {"outlook.py": {"send_draft"}}
@@ -258,6 +259,38 @@ def test_only_log_progress_sends_and_only_two_outlook_functions_attach():
     assert "decision 1033, for requests only" in rules
     assert '"if I edit a request in Outlook, yes, enter in log progress still should send it"' in rules  # release 5.311
     assert "however old, never sends" not in rules
+
+
+def test_invite_try_is_reached_only_from_the_command_line_and_saves_nothing():
+    """Release 5.332 (decision 1633): the one exception to "never saves, sends or reads it back" is the command
+    ``invite-try``. Only ``cli.cmd_invite_try`` names its module, only it names its drop window, and it saves, deletes,
+    forwards and accepts nothing."""
+    for name, by in (("invite_try", {"cli.py", "invite_try.py", "ui/invite_drop.py"}), ("invite_drop", {"cli.py"})):
+        naming = {f.relative_to(PACKAGE).as_posix() for f in PACKAGE.rglob("*.py")
+                  if re.search(rf"\b{name}\b", f.read_text(encoding="utf-8"))}
+        assert naming <= by, (name, naming)
+    tree = ast.parse((PACKAGE / "cli.py").read_text(encoding="utf-8"))
+    inside = {fn.name for fn in tree.body if isinstance(fn, ast.FunctionDef) for n in ast.walk(fn)
+              if isinstance(n, ast.ImportFrom) and any(a.name in ("invite_try", "one_drop") for a in n.names)}
+    assert inside == {"cmd_invite_try"}
+    tree = ast.parse((PACKAGE / "invite_try.py").read_text(encoding="utf-8"))
+    for call in ("Save", "SaveAs", "Send", "Delete", "Move", "Forward", "Respond", "Cancel", "new_invite", "pop_out"):
+        assert not _functions_calling(tree, call), call
+    [sends] = [fn for cls in tree.body if isinstance(cls, ast.ClassDef) for fn in cls.body
+               if isinstance(fn, ast.FunctionDef) and _functions_calling(ast.Module([fn], []), "send_draft")]
+    assert sends.name == "send"
+    rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+    assert "The one exception is `invite-try` (release 5.332, decision 1633), a command the owner runs by hand" in rules
+    assert "Log progress opens on it only at the owner's hotkey" in rules and "Log progress then opens on it" not in rules
+
+
+def test_nothing_hooks_the_keyboard():
+    """Release 5.332 (decision 1629): the front window is watched by ``SetWinEventHook``, in one module, for one event and out
+    of context; no keyboard or mouse hook is ever set."""
+    for f in PACKAGE.rglob("*.py"):
+        text = f.read_text(encoding="utf-8")
+        assert "SetWindowsHookEx" not in text and "WH_KEYBOARD" not in text, f.name
+        assert "SetWinEventHook(" not in text or f.name == "front_watch.py", f.name
 
 
 def test_enter_reads_who_it_goes_to_before_anything_is_kept():

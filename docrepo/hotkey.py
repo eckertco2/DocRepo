@@ -18,8 +18,9 @@ KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "insert": 0x2D, "ins": 0x2D, 
         "/": 0xBF, "\\": 0xDC, "[": 0xDB, "]": 0xDD}
 
 
-#: Each hotkey: its setting in settings.json and what it does. Only the first has a default; the others (mods log round 1:
-#: M0002, M0010, M0020; round 2: M0039; round 3: M0053) are off until set. A hotkey's Windows ID is its place here, from 1.
+#: Each hotkey: its setting in settings.json and what it does. The first has a default, and so does Log progress's (release
+#: 5.332), which is held only while Outlook is in front (``ui/outlook_key.py``); the others (mods log round 1: M0002, M0010,
+#: M0020; round 2: M0039; round 3: M0053) are off until set. A hotkey's Windows ID is its place here, from 1.
 HOTKEYS: tuple[tuple[str, str], ...] = (
     ("hotkey", "Open the capture window"),
     ("browse_hotkey", "Open the browse tool"),
@@ -31,7 +32,8 @@ HOTKEYS: tuple[tuple[str, str], ...] = (
     ("pin_hotkey", "Pin the capture window, or bring it back"),
     ("outlook_hotkey", "Add the email selected in Outlook"),
     ("today_panel_hotkey", "Open or close the Today side panel"),  # release 5.43: decision 216, no keys until set
-    ("progress_hotkey", "Log progress, on the email you're writing in Outlook"),  # release 5.139, decision 583: none until set
+    # Release 5.139, decision 583; its default, and held only over Outlook, since release 5.332.
+    ("progress_hotkey", "Log progress, on the email you're writing in Outlook (only while Outlook is in front)"),
     # Release 5.172 (the glossaries plan's decision 808): none until set. A new row always goes last, as a hotkey's Windows ID is its place.
     ("lookup_hotkey", "Glossary lookup"),
     # Release 5.177 (the current task plan's decision 829): last, as a hotkey's Windows ID is its place here. None until set.
@@ -51,6 +53,32 @@ SUGGESTED = {"browse_hotkey": "Ctrl+Shift+B", "note_hotkey": "Ctrl+Shift+N", "ne
              "agenda_hotkey": "Ctrl+Shift+A", "today_hotkey": "Ctrl+Shift+D",
              # Release 5.33.1: E for email. While DocRepo runs it takes Outlook's own Ctrl+Shift+E (a new folder).
              "outlook_hotkey": "Ctrl+Shift+E"}
+#: Log progress's keys until the owner chooses others (release 5.332, the design workspace's
+#: docs/mods/log-progress-outlook-plan.md, decision 1630), and what settings.json holds for none: an empty setting would read
+#: as one never set.
+PROGRESS_KEYS = "Ctrl+Shift+Enter"
+OFF = "off"
+
+
+def is_off(keys: str) -> bool:
+    """Whether a hotkey's setting means no keys: empty, or ``off``."""
+    return keys.strip().lower() in ("", OFF)
+
+
+def same(one: str, other: str) -> bool:
+    """Whether two settings name the same keys, however they're written."""
+    try:
+        return parse_hotkey(one) == parse_hotkey(other)
+    except ValueError:
+        return one.strip().lower() == other.strip().lower()
+
+
+def progress_words(keys: str) -> str:
+    """What to press over an email in Outlook for Log progress, as set, in a sentence for a tooltip or a line of a window
+    (release 5.332, decision 1632)."""
+    if is_off(keys):
+        return "Log progress has no hotkey: set one in Settings to log an email from Outlook."
+    return f"Press {keys} over it in Outlook to log it."
 
 
 def parse_hotkey(text: str) -> tuple[int, int]:

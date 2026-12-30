@@ -44,6 +44,7 @@ _STREAM = re.compile(r"__substg1\.0_([0-9A-Fa-f]{4})([0-9A-Fa-f]{4})\Z")
 SUBJECT, SENDER_NAME, SENT_REPRESENTING_NAME, DISPLAY_TO = 0x0037, 0x0C1A, 0x0042, 0x0E04
 CLIENT_SUBMIT_TIME, MESSAGE_DELIVERY_TIME, CREATION_TIME = 0x0039, 0x0E06, 0x3007
 BODY, HTML, INTERNET_CPID, MESSAGE_CODEPAGE = 0x1000, 0x1013, 0x3FDE, 0x3FFD
+MESSAGE_CLASS = 0x001A
 ATTACH_DATA, ATTACH_LONG_FILENAME, ATTACH_FILENAME, DISPLAY_NAME = 0x3701, 0x3707, 0x3704, 0x3001
 ATTACH_METHOD, ATTACH_SIZE, ATTACH_CONTENT_ID, ATTACHMENT_HIDDEN = 0x3705, 0x0E20, 0x3712, 0x7FFE
 #: PR_ENTRYID and PR_STORE_ENTRYID: where Outlook keeps the email, when the .msg carries them (release 5.93).
@@ -337,6 +338,30 @@ def read(data: bytes) -> EmailItem:
         from_me=from_me(props),
         **identifiers(props),
     )
+
+
+@dataclass(frozen=True)
+class Marks:
+    """What kind of item a .msg holds, and nothing of its words (release 5.332, for ``invite-try``): its message class
+    (PR_MESSAGE_CLASS), its flags, whether they say it's the owner's own, and whether it has a time sent and one received."""
+
+    message_class: str
+    flags: int | None
+    from_me: bool | None
+    submitted: bool
+    delivered: bool
+
+
+def marks(data: bytes) -> Marks:
+    """A .msg's kind (``Marks``). Raises MsgError."""
+    if not is_msg(data):
+        raise MsgError("It isn't an Outlook .msg file.")
+    try:
+        props = _props(_open(data), TOP_HEADER)
+    except Exception as e:  # noqa: BLE001 - pywin32 raises its own errors for a damaged file
+        raise MsgError(f"The .msg file couldn't be read ({type(e).__name__}).") from e
+    return Marks(_string(props, MESSAGE_CLASS), props.fixed.get(MESSAGE_FLAGS), from_me(props),
+                 bool(props.fixed.get(CLIENT_SUBMIT_TIME)), bool(props.fixed.get(MESSAGE_DELIVERY_TIME)))
 
 
 def header_ids(headers: str) -> tuple[str, str, str]:
