@@ -9,6 +9,7 @@ import json  # noqa: E402
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, Qt, QVariantAnimation  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
@@ -406,7 +407,7 @@ def test_blank_capture_from_the_wheel(app):
 
 def test_new_today_item_from_the_wheel(app):
     pick(app, "capture", DOWN)
-    assert app.window.isVisible() and "new_task" in app.window.types and app.window.today_on
+    assert app.window.isVisible() and app.window.asked == "new_task" and app.window.today_on
 
 
 def test_a_meeting_from_the_wheel(app):
@@ -588,12 +589,12 @@ def test_the_blank_capture_puts_an_open_capture_in_drafts(capture, data_root):
 
     capture.show_capture()
     capture._set_plain(capture.content, "A draft about the pump")
-    capture.title.setText("Its title")
+    make_home(capture, "Its title")
     capture.open_blank()
     assert capture.content.value()[0] == "" and capture.title.text() == "" and capture.isVisible()
     assert capture.draft_label.text() == "Your other capture is in Drafts."
     (kept,) = drafts.listed(data_root)
-    assert kept.data["content"] == "A draft about the pump" and kept.data["title"] == "Its title"
+    assert kept.data["content"] == "A draft about the pump" and kept.data["chain"][0]["make"] == "Its title"
 
 
 def test_the_wheels_blank_capture_opens_another_window_while_one_holds_words(app, data_root):

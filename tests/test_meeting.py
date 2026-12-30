@@ -103,7 +103,7 @@ def test_notes_of_a_regular_meeting(env):
     assert "T000001" not in open_now and "T000015" not in open_now and "T000016" in open_now and None in open_now
     assert r.discussed == 2 and r.made == {"task": 2, "note": 1, "update": 2, "decision": 1}
     assert r.message.startswith("Saved C000026. Made the meeting 2026-10-08 Business team meeting, under Business team meeting.")
-    assert "Made 2 tasks, 1 note, 2 updates and 1 decision from its items. 2 agenda items closed as Discussed. Added Sam to people." in r.message
+    assert "Made 2 tasks, 1 note, 2 updates and 1 decision from its entries. 2 agenda items closed as Discussed. Added Sam to people." in r.message
     # capture.md: the notes keep each @ and # with its ID, a person added by this save too, and list the items.
     text = capture_md(env, r.capture_id)
     assert f'meeting: "{meeting.id}"' in text and '"items": ' not in text and "items: [" in text and 'item: "notes"' in text

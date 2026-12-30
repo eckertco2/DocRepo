@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import notes_page, tasks  # noqa: E402
@@ -34,7 +35,7 @@ def test_saving_adds_each_date_line_to_its_task(sample_root):
     r = save_capture(conn, root, fs, SETTINGS, CaptureDraft(content=content, task="T000008"), AT)
     assert key_dates_of(conn, "T000008") == [("2026-12-01", "2026-12-05", "Trial execution window", True, False)]
     assert key_dates_of(conn, "T000012") == [(None, "2026-11-25", "Prep done", False, True)]  # its # task's
-    assert r.made.get("date") == 2 and "Made 2 key dates from its items." in r.message  # the one with no date isn't made
+    assert r.made.get("date") == 2 and "Made 2 key dates from its entries." in r.message  # the one with no date isn't made
     log = conn.execute("SELECT field, via FROM status_log WHERE task = 'T000008' AND field = 'Key date'").fetchall()
     # Text alone on a task is no capture (release 5.69): the date is logged as the capture window's, and the page keeps the line.
     assert r.capture_id is None and [tuple(x) for x in log] == [("Key date", "Capture window")]
@@ -98,8 +99,7 @@ def window(qapp, sample_root):
 
 
 def test_new_task_s_rows_in_the_window(window):
-    window.set_type("new_task", True)
-    window.title.setText("New product trial 1")
+    make_home(window, "New product trial 1")
     ed = window.n_keydates
     # Since release 5.100 they sit straight inside More fields, with no fold of their own (decision 395).
     assert not ed.body.isHidden() and ed.rows() == [] and window.n_more.isAncestorOf(ed)
@@ -121,8 +121,7 @@ def test_update_s_rows_start_as_the_task_s_own(window, sample_root):
     conn = sample_root[0]
     tasks.set_key_dates(conn, "T000008", [KeyDateRow(None, "2026-11-25", "Prep")], at=AT, via="Browse tool")
     window.set_task("T000008")
-    window.set_type("update", True)
-    window.prefill()
+    window.refresh()
     ed = window.u_keydates
     assert [x.description for x in ed.rows()] == ["Prep"] and not ed.body.isHidden()
     assert window.update_key_dates() is None  # unchanged: nothing to log

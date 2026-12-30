@@ -158,7 +158,8 @@ class CaptureHost:
         return w
 
     def _same_task(self, options: dict[str, Any]) -> CaptureWindow | None:
-        """Step 1 (1159): an Update command for a task whose Update capture is open, or a discussion or meeting command for
+        """Step 1 (1159): an Update command for a task that's a window's home, an update used there or asked for (release
+        5.337, decision 1688), or a discussion or meeting command for
         a task whose meeting capture is open, finds that window. A meeting going under tasks to make isn't the meeting of the
         task their chain ends on (release 5.328, ``CaptureWindow.meeting_task``)."""
         task = options.get("task")
@@ -169,7 +170,7 @@ class CaptureHost:
             return None
         for w in self.windows:
             if on_screen(w) and (w.meeting_on and w.meeting_task() == task if meeting
-                                 else w.task == task and "update" in w.types and not w.meeting_on):
+                                 else w.task == task and w._home_there() and (w.asked == "update" or "update" in w.types)):
                 return w
         return None
 

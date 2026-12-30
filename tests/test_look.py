@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_it_a_task  # noqa: E402
 from PySide6.QtCore import QRect, qInstallMessageHandler  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
@@ -197,8 +198,8 @@ def test_the_capture_window_in_the_new_look(ctx):
     w.read_items()
     assert w.side.isVisibleTo(w) and len(w.item_cards.cards) == 1
     w.set_task("T000008")
-    w.set_type("update", True)
-    assert w.state_row.isVisibleTo(w) and w.u_state.currentText()
+    w.refresh()
+    assert w.u_state.isVisibleTo(w) and w.u_state.currentText()
     w.clear()
     assert w.content.toPlainText() == "" and w.undo_clear.isVisibleTo(w) and w.draft_label.text() == "Cleared."
     w.undo_clear.click()
@@ -237,7 +238,7 @@ def test_clear_takes_parse_and_populates_marks_with_it(ctx):
     from docrepo.ui.capture_window import CaptureWindow
 
     w = CaptureWindow(ctx)
-    w.show_capture(mode="new_task", content="Replace the Line 2 pump seal by Fri 16 Oct. @Mike leads, 6 h")
+    make_it_a_task(w, "Replace the Line 2 pump seal by Fri 16 Oct. Mike leads, 6 h")  # the one new item it fills (release 5.337)
     w.parse()
     assert w.title.text() and w.title.property("filled")
     w.clear()

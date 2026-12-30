@@ -69,8 +69,8 @@ def test_items_are_read_as_you_type(window):
     tasks, decision = window.item_cards.cards  # the tasks are rows of one card, the Tasks list (release 5.246)
     assert tasks is window.item_cards.tasks and [r.name for r in window.item_cards.task_rows] == ["Check the guards"]
     assert decision.tick.text() == "Decision"
-    assert window.item_cards.count.text() == "Save makes 1 task and 1 decision"
-    assert "From its items it makes 1 task and 1 decision." in window.does.text()
+    assert window.item_cards.count.text() == "1 task and 1 decision"
+    assert "From its entries it makes 1 task and 1 decision." in window.does.text()
     assert window.highlighter.kinds == {1: "task", 2: "decision"}
     # A row's and a card's changes go with the draft, and stay.
     tasks.table.edited.emit("0", "name", "Check the guards and rails")
@@ -106,7 +106,7 @@ def test_the_at_and_hash_lists(window):
 def test_meeting_notes(window, ctx):
     window.show_capture(task="T000010", meeting=True)
     assert window.meeting_on and window.expanded and window.meeting_button.isChecked()
-    assert window.meet_name.text() == "2026-10-08 Business team meeting" and not window.types_box.isVisibleTo(window)
+    assert window.meet_name.text() == "2026-10-08 Business team meeting" and not window.update_line.isVisibleTo(window)
     assert window.meet_what.text().startswith("This time's meeting: a new subtask of Business team meeting")
     assert window.agenda_panel.isVisibleTo(window) and len(window.agenda_panel.boxes) == 4
     window.start_from_agenda()
@@ -136,7 +136,7 @@ def test_meeting_notes_with_no_meeting_picked(window):
     window.save()
     assert "Name the meeting first" in window.error.text() and window.isVisible()
     window.toggle_meeting()
-    assert not window.meeting_on and window.types_box.isVisibleTo(window)
+    assert not window.meeting_on and window.update_line.isVisibleTo(window)
 
 
 # ---- a discussion on a task, named by its day (release 5.241, the design workspace's group-b-2026-12-03-plan.md, decision 1070) ----

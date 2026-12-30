@@ -115,10 +115,11 @@ class MoreEdit(WordsEdit):
     """⋯ (decision 1088): the ``**`` list's other fields, typed as a kind ("lead", "today", "agenda", "urgent", "label", "key
     date", "start"), then for most a comma and its value, read as typed (``tile_fields.read_more``)."""
 
-    def __init__(self, names: items.Names | None, today: Callable[[], date], parent: QWidget | None = None) -> None:
+    def __init__(self, names: items.Names | None, today: Callable[[], date], parent: QWidget | None = None, last: str = "") -> None:
         super().__init__(lambda _text: (True, ""), parent)
         self.names = names
         self.today = today
+        self.last = last  # a row of the caller's after the kinds (an item to make's More fields…, release 5.337)
         self.read = self._read
         self._reread(self.text())
         self.model = QStringListModel(self)
@@ -146,13 +147,17 @@ class MoreEdit(WordsEdit):
     def pick(self) -> Pick | None:
         return self.pick_of(self.text())[0]
 
+    def offer(self) -> None:
+        """Its list filled for the words it holds now."""
+        self._offer(self.text())
+
     def _offer(self, text: str) -> None:
         """The list for what's typed: the kinds, or a kind's values after its comma."""
         kind = tf.kind_of(text) if "," in text else ""
         rows: list[str] = []
         n = self.names
         if not kind:
-            rows = list(tf.KINDS)
+            rows = [*tf.KINDS, *([self.last] if self.last else [])]
         elif n is not None and kind in ("lead", "agenda", "label"):
             q = text.split(",", 1)[1].strip()
             if kind == "lead":
@@ -431,19 +436,23 @@ class Bubbles(QObject):
 
     def _completed(self, _text: str) -> None:
         """A row picked from ⋯'s list: a kind that takes nothing (Today, Urgent) is taken at once; a kind that takes a value
-        waits for it after its comma; a value is taken at once."""
-        ed = self.editor
-        if not isinstance(ed, MoreEdit):
+        waits for it after its comma; a value is taken at once. Once the box's own slot for a pick has put the row in it,
+        which runs after this one's signal and put "label" back over "label, " (release 5.337)."""
+        if isinstance(self.editor, MoreEdit):
+            QTimer.singleShot(0, self, lambda e=self.editor: self._row_picked(e))
+
+    def _row_picked(self, ed: MoreEdit) -> None:
+        if self.editor is not ed:
             return
         text = ed.text()
         kind = tf.kind_of(text)
         if kind and "," not in text and kind not in ("today", "urgent"):
             ed.setText(text.strip() + ", ")
-            ed._offer(ed.text())
-            QTimer.singleShot(0, lambda e=ed: self._offer_list(e))
+            ed.offer()
+            self._offer_list(ed)
             return
         if ed.pick() is not None:
-            QTimer.singleShot(0, lambda: self.go(NAME))
+            self.go(NAME)
 
     def _place(self) -> None:
         """The editor over its pill."""

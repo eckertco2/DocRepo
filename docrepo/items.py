@@ -1041,6 +1041,13 @@ class Reading:
     unread: list[tuple[int, str]] = field(default_factory=list)
     #: The names an @ makes a new person of, as typed, each with whether it's still ticked to be added (release 5.92).
     new_people: list[tuple[str, bool]] = field(default_factory=list)
+    #: The first line with words of its own (not a line of parameters only), or None (release 5.337).
+    first: int | None = None
+
+    def first_is_entry(self) -> bool:
+        """Whether the text's first line belongs to an entry (a task, note, update or decision its operators make), so it isn't
+        the description of an item the capture window's item box named (release 5.337, decision 1682)."""
+        return self.first is not None and any(self.first in x.lines for x in self.items if x.kind not in PARAM_KINDS)
 
 
 @dataclass
@@ -1290,7 +1297,8 @@ def read(content: str, names: Names, today: date, *, labels: Sequence[ParseLabel
         for it in items:
             it.assignees = [x for x in it.assignees if x.id or x.name.lower() not in off]
             it.leads = [x for x in it.leads if x.id or x.name.lower() not in off]
-    return Reading(lines, blocks, items, headings, self_block, unread_lines(lines), _new_people(lines, off))
+    return Reading(lines, blocks, items, headings, self_block, unread_lines(lines), _new_people(lines, off),
+                   first.n if first else None)
 
 
 def _settle(found: list[Item], names: Names, own: str | None) -> None:

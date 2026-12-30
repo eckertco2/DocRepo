@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import capacity, db, drafts, prompts  # noqa: E402
@@ -120,7 +121,7 @@ def test_undo_after_discussed_reopens_and_drops_the_untouched_update(windows, ct
     capture, browse = windows
     item = next(a for a in Model(ctx.conn).agenda if a.subject == "T000001" and a.target == "T000010" and not a.closed)
     browse.close_agenda_item(item.id, "Discussed")
-    assert capture.isVisible() and capture.task == "T000001" and capture.content.toPlainText().startswith("Discussed at Business team meeting")
+    assert capture.isVisible() and capture.task == "T000001" and capture.update_line.text().startswith("Discussed at Business team meeting")
     browse._status_link("undo")
     assert next(a for a in Model(ctx.conn).agenda if a.id == item.id).closed is None
     assert not capture.isVisible() and not drafts.listed(ctx.data_root)  # nothing was typed: no draft either
@@ -130,7 +131,7 @@ def test_undo_after_discussed_keeps_an_update_with_words_in_it(windows, ctx):
     capture, browse = windows
     item = next(a for a in Model(ctx.conn).agenda if a.subject == "T000001" and a.target == "T000010" and not a.closed)
     browse.close_agenda_item(item.id, "Discussed")
-    capture.content.setPlainText(capture.content.toPlainText() + "go ahead with the new impeller.")
+    capture.update_line.setText(capture.update_line.text() + "go ahead with the new impeller.")
     browse._status_link("undo")
     assert capture.isVisible() and "stays open in the capture window" in browse.status.text()
 
@@ -155,8 +156,7 @@ def test_undo_after_save_discards_the_capture_and_opens_it_again(windows, ctx):
 def test_a_save_that_made_a_task_has_no_undo(windows, ctx):
     capture, browse = windows
     capture.show_capture()
-    capture.set_type("new_task", True) if hasattr(capture, "set_type") else capture.type_boxes["new_task"].setChecked(True)
-    capture.title.setText("Book the crane")
+    make_home(capture, "Book the crane")
     capture.content.setPlainText("Book the crane for Tuesday.")
     capture.save()
     assert not browse.toast.offers_undo()

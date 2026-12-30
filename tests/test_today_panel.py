@@ -874,7 +874,7 @@ def test_a_file_dropped_on_a_task_opens_an_update_with_it(app, panel, tmp_path):
     _enter, move, dropped = _drag(panel, mime, _at(panel, row))
     assert move.isAccepted() and dropped.isAccepted()
     w = app.window
-    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert w.isVisible() and w.task == "T000008" and w.asked == "update"
     assert [e.row.path for e in w.files] == [str(path)] and w.files[0].src == "dropped"
     assert not panel._dragging and panel._drop_at is None
 
@@ -925,7 +925,7 @@ def test_a_web_link_dropped_on_a_task_is_added_as_a_link(app, panel):
     QApplication.processEvents()
     row = next(r for r in panel.rows if r.task_id == "T000008")
     _drag(panel, mime, _at(panel, row))
-    assert app.window.task == "T000008" and app.window.types == {"update"}
+    assert app.window.task == "T000008" and app.window.asked == "update"
     assert any("example.com/pump-curves" in (e.row.path or "") for e in app.window.files)
 
 
@@ -969,7 +969,7 @@ def test_an_email_dropped_on_the_cover_goes_to_the_task_under_it(app, panel, mon
     assert not panel._dragging
     panel.cover_dropped(DropRead(items=[Dropped("Lift plan.txt", b"Lift plan, made up")]))
     w = app.window
-    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert w.isVisible() and w.task == "T000008" and w.asked == "update"
     assert [e.row.name for e in w.files] == ["Lift plan.txt"]
 
 
@@ -1015,7 +1015,7 @@ def test_a_file_dropped_on_now_opens_an_update_on_its_task(app, panel, tmp_path)
     _enter, move, dropped = _drag(panel, mime, _at(panel, panel.now_row))
     assert move.isAccepted() and dropped.isAccepted()
     w = app.window
-    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert w.isVisible() and w.task == "T000008" and w.asked == "update"
     assert [e.row.path for e in w.files] == [str(path)] and w.files[0].src == "dropped"
     sheet = today_panel.panel_qss()
     assert sheet.index('QFrame#tpRow[now="true"][drop="true"]') > sheet.index('QFrame#tpRow[now="true"]:hover')  # shown over Now's own
@@ -1027,7 +1027,7 @@ def test_a_file_dropped_on_now_goes_to_its_task_off_today_too(app, panel, tmp_pa
     path = _dropped_file(tmp_path)
     _drag(panel, _files(path), _at(panel, panel.now_row))
     w = app.window
-    assert w.isVisible() and w.task == "T000008" and w.types == {"update"} and [e.row.path for e in w.files] == [str(path)]
+    assert w.isVisible() and w.task == "T000008" and w.asked == "update" and [e.row.path for e in w.files] == [str(path)]
 
 
 def test_an_email_dropped_on_the_cover_over_now_goes_to_its_task(app, panel, monkeypatch):
@@ -1038,7 +1038,7 @@ def test_an_email_dropped_on_the_cover_over_now_goes_to_its_task(app, panel, mon
     panel.drop_cover.uncover()
     panel.cover_dropped(DropRead(items=[Dropped("Lift plan.txt", b"Lift plan, made up")]))
     w = app.window
-    assert w.isVisible() and w.task == "T000008" and w.types == {"update"}
+    assert w.isVisible() and w.task == "T000008" and w.asked == "update"
     assert [e.row.name for e in w.files] == ["Lift plan.txt"]
 
 

@@ -634,7 +634,7 @@ class TodayList:
         (``ui/today_drop.py``); everything else is as it was."""
         if today_drop.taken(self, task_id, kind, found):
             return
-        w = self.open_capture(task=task_id, mode="update")
+        w = self.open_capture(task=task_id, mode="update", fields=False)
         if w is None:
             return
         if found is not None:

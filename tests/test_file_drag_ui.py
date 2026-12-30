@@ -525,7 +525,7 @@ def test_a_drag_dropped_on_today_opens_an_update(browse, ctx, tmp_path, dragged)
     enter, drop = send_drag(tree.viewport(), mime, tree.visualItemRect(item).center())
     assert enter.isAccepted() and drop.isAccepted()
     capture = browse.capture
-    assert capture.isVisible() and capture.task == INSTALLATION and capture.types == {"update"}
+    assert capture.isVisible() and capture.task == INSTALLATION and capture.asked == "update"
     assert [Path(e.row.path) for e in capture.files] == [saved_path(ctx, f)]
 
 

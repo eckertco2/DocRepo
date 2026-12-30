@@ -248,7 +248,7 @@ def test_show_capture_pinned_opens_the_small_window_alone(setup):
     browse, work = setup
     capture = browse.capture
     capture.show_capture(task=work.crane, mode="update", pinned=True)
-    assert pinned(browse) and capture.types == {"update"}
+    assert pinned(browse) and capture.asked == "update"
     capture.show_capture(task=work.crane, mode="note")  # without it, the full window as before
     assert capture.isVisible() and not capture.pinned
 

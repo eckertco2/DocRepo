@@ -10,6 +10,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+from capture_kit import make_it_a_task  # noqa: E402
 from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTreeWidgetItem, QWidget  # noqa: E402
 
@@ -374,12 +375,12 @@ def test_capacity_marks_the_clicked_cell_after_drawing_again(browse):
 
 def test_a_parse_that_fills_much_leaves_dots_and_one_that_fills_little_a_tint(ctx):
     w = CaptureWindow(ctx)
-    w.show_capture(mode="new_task", content="Replace the Line 2 pump seal by Fri 16 Oct. @Mike leads, 6 h. Deadline 30 Oct")
+    make_it_a_task(w, "Replace the Line 2 pump seal by Fri 16 Oct. Mike leads, 6 h. Deadline 30 Oct")  # Parse's one new item, 5.337
     w.parse()
     assert w.title.property("filled") == "dot" and w.n_due.line.property("filled") == "dot"
     w.clear()
     assert not w.title.property("filled")
-    w.show_capture(mode="new_task", content="Replace the seal")
+    make_it_a_task(w, "Replace the seal")
     w.parse()
     assert w.title.property("filled") is True
     w.clear()
@@ -388,7 +389,7 @@ def test_a_parse_that_fills_much_leaves_dots_and_one_that_fills_little_a_tint(ct
 
 def test_parse_leaves_more_fields_shut(ctx):
     w = CaptureWindow(ctx)
-    w.show_capture(mode="new_task", content="Replace the Line 2 pump seal by Fri 16 Oct. @Mike leads, 6 h.")
+    make_it_a_task(w, "Replace the Line 2 pump seal by Fri 16 Oct. Mike leads, 6 h.")
     w.parse()
     assert w.n_more.isHidden()
     assert w.n_lead_hours.value() is not None  # filled all the same, and named on the Understood line

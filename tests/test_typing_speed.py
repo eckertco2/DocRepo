@@ -11,6 +11,7 @@ import random  # noqa: E402
 from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home  # noqa: E402
 from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -162,21 +163,21 @@ def old_lands(window, name: str) -> str:
     typed = items.store(content.strip(), window.names(), formatted)
     lines = notes_page.note_markup(typed, formatted, own=window.task)
     page = window.ctx.model().pages.get(window.task, "")
-    _, under, landed = old_place_note_where(page, lines, window.ctx.now().date())
+    _, _, landed = old_place_note_where(page, lines, window.ctx.now().date())
     if not landed:
-        return f"to the notes of {name}, under " + (and_list([f"<b>{esc(h)}</b>" for h in under]) or "today's heading")
+        return f"on {name}."  # under today's heading: not said (release 5.337)
     last = [x for x in landed if x.how == "under"]
     if last and len(last) == len(landed):
-        return f"to the notes of {name}, under {and_list([f'<b>{esc(x.words)}</b>' for x in last])}, the last heading there"
+        return f"on {name}, under {and_list([f'<b>{esc(x.words)}</b>' for x in last])}, the last heading there"
     higher = [x for x in landed if x.how == "end" and x.higher_up]
     aside = (f" ({and_list([f'a <b>{esc(x.words)}</b> heading' for x in higher])} {'is' if len(higher) == 1 else 'are'} higher up)"
              if higher else "")
-    return f"at the end of {name}'s notes{aside}"
+    return f"on {name}, at the end of its notes{aside}"
 
 
 def check_sentence(window) -> str:
     t = window.ctx.model().tasks[window.task]
-    want = "adds this " + old_lands(window, f"<b>{esc(t.title)}</b>")
+    want = "Save puts the notes " + old_lands(window, f"<b>{esc(t.title)}</b>")
     got = window.does.text()
     assert want in got, (want, got)
     return got
@@ -220,10 +221,10 @@ def test_the_sentence_follows_a_change_of_task_type_place_and_page(window, ctx):
     window.set_task("T000008")
     window.content.set_value("# Vendor\nx", True)  # the place changes
     type_keys(window, "yz", lambda: check_sentence(window))
-    window.set_type("update", True)  # the type changes: it's no longer the notes alone
+    window.update_line.setText("Started")  # the type changes: it's no longer the notes alone
     type_keys(window, "q", lambda: QApplication.processEvents())
-    assert "adds this" not in window.does.text()
-    window.set_type("update", False)
+    assert "last heading" not in window.does.text() and "the update and the notes" in window.does.text()
+    window.update_line.clear()
     notes_page.put(ctx.conn, "T000008", a_page(400, 7, "Vendor"), NOW)  # the page itself changes under the window
     type_keys(window, "w", lambda: check_sentence(window))
     window.content.set_value("# Vendor\nx", True)
@@ -295,13 +296,12 @@ def test_a_hidden_group_s_date_fields_are_left_alone(window, ctx):
         watch(row)
     window.set_task("T000008")
     window.refresh()
-    assert calls == []  # a note: neither New task nor Update is showing
-    window.set_type("update", True)
+    assert calls == []  # neither a new item's fields nor an update's are showing
+    window._more_pressed(True)
     assert {id(window.u_lead_row), id(window.u_asg_row)} <= set(calls) and id(window.n_lead_row) not in calls
     calls.clear()
     window.u_recurrence.setCurrentIndex(1)  # a routine update: the fields follow at the next refresh, as they did
     window.refresh()
     assert window.u_asg_row.routine is True
-    window.set_type("update", False)
-    window.set_type("new_task", True)
+    make_home(window, "Pump seal")
     assert id(window.n_lead_row) in calls

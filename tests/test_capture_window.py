@@ -8,8 +8,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home, make_it_a_task, type_update  # noqa: E402
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import capacity, db, hotkey, mods, prompts  # noqa: E402
@@ -56,32 +58,15 @@ def test_a_quick_note(window, ctx):
     window.set_task("T000008")
     window.content.setPlainText("Crane inspection passed.")
     # Text alone on a task is no capture (release 5.69): it goes on the task's page, as the window says before Save.
-    assert "adds this to the notes of <b>Installation</b>, under <b>Thu 8 Oct 2026</b>" in window.does.text()
+    assert window.does.text() == "Save puts the notes on <b>Installation</b>."
     window.save()
     assert ctx.messages[-1] == ("Saved", "Added to the notes of Installation, under Thu 8 Oct 2026.")
     assert window.content.toPlainText() == "" and window.task is None and not window.isVisible()
 
 
-def test_capture_types(window):
-    assert window.types == {"note"}
-    window.set_type("new_task", True)
-    assert window.types == {"new_task"}  # Note was only the default
-    window.set_type("note", True)
-    window.set_type("update", True)  # no task picked
-    assert "update" not in window.types and window.error.text() == "Pick a task to update first."
-    window.set_task("T000008")
-    window.set_type("update", True)
-    assert window.types == {"note", "new_task", "update"}  # Note was checked by hand, so it stays
-    window.set_type("new_task", False)
-    window.set_type("update", False)
-    window.set_type("note", False)
-    assert window.types == {"note"}  # with nothing checked, Note comes back
-
-
 def test_a_new_task_filled_by_parse_and_populate(window, ctx):
-    window.set_task("T000008")
-    window.set_type("new_task", True)
-    window.content.setPlainText("Remind Tyler tomorrow that he needs to book the alignment contractor. Urgent: hard deadline is the turnaround on Oct 19.")
+    make_it_a_task(window, "Remind Tyler tomorrow that he needs to book the alignment contractor. Urgent: hard deadline is the turnaround on Oct 19.",
+                   under="T000008")
     window.n_deadline_desc.setText("Turnaround start")
     window._touch("new.deadline_desc", window.n_deadline_desc)  # as if typed
     window.parse()
@@ -99,35 +84,34 @@ def test_a_new_task_filled_by_parse_and_populate(window, ctx):
     assert [(a.subject, a.target) for a in Model(ctx.conn).agenda][-1] == ("T000020", "T000010")
 
 
-def test_a_quick_update_checks_update_itself(window, ctx):
+def test_a_quick_update_is_an_update_by_itself(window, ctx):
     window.set_task("T000012")
     window.content.setPlainText("Closed. Sling drawing approved by Tom.")
     window.parse()
-    assert window.types == {"update"} and window.u_state.currentText() == "Closed"
-    assert window.u_status.toPlainText() == "Sling drawing approved by Tom."
-    assert "2 changed fields go into its history" in window.does.text()
+    assert window.types == {"note", "update"} and window.u_state.currentText() == "Closed"
+    assert window.update_line.text() == "Sling drawing approved by Tom."
+    assert window.does.text() == "Save puts the update and the notes on <b>Rigging plan</b>. Its State goes into its history."
     window.save()
     assert Model(ctx.conn).task("T000012").state == "Closed"
 
 
 def test_an_updates_first_sentence_is_its_current_status(window, ctx):
-    """Mods log round 1: Update takes the first sentence as Current status, but not when New task is checked too, since
-    then the first sentence is the new task's description."""
+    """Mods log round 1: Update takes the first sentence as Current status; words typed in the update line stay."""
     window.set_task("T000009")
-    window.set_type("update", True)
     window.content.setPlainText("Vendor confirmed the parts ship Friday. Install is the week after.")
     window.parse()
-    assert window.u_status.toPlainText() == "Vendor confirmed the parts ship Friday."
-    window.set_type("new_task", True)
-    window.u_status.setPlainText(Model(ctx.conn).task("T000009").current_status or "")
+    assert window.update_line.text() == "Vendor confirmed the parts ship Friday."
+    window.reset_draft()
+    window.set_task("T000009")
+    QTest.keyClicks(window.update_line, "Parts ship Friday")
+    window.content.setPlainText("Vendor confirmed the parts ship Friday. Install is the week after.")
     window.parse()
-    assert window.u_status.toPlainText() == (Model(ctx.conn).task("T000009").current_status or "")
-    assert "Update: Latest update" not in [c.fact.label for c in window.fact_chips.chips]  # its field is on screen (release 5.188)
+    assert window.update_line.text() == "Parts ship Friday"
+    assert "Latest update" not in [c.fact.label for c in window.fact_chips.chips]  # its field is on screen (release 5.188)
 
 
 def test_an_update_changes_only_what_differs(window, ctx):
     window.set_task("T000009")
-    window.set_type("update", True)
     assert window.update_changes(Model(ctx.conn).task("T000009")) == {}
     window.u_due.set_value("2026-10-30")
     changes = window.update_changes(Model(ctx.conn).task("T000009"))
@@ -145,10 +129,9 @@ def test_a_file_description_is_optional(window, ctx, tmp_path):
     assert window.files[0].desc.placeholderText() == "What's in this file? Left empty: Pump curve.txt"
     window.set_task("T000008")  # the placeholder follows the task, and a new task's title
     assert window.files[0].desc.placeholderText().endswith("Left empty: Installation – Attached document – Pump curve.txt")
-    window.set_type("new_task", True)
-    window.title.setText("Check the pump curve")
+    make_home(window, "Check the pump curve")
     assert window.files[0].desc.placeholderText().endswith("Left empty: Check the pump curve – Attached document – Pump curve.txt")
-    window.set_type("new_task", False)
+    window.task_box.clear_chain()
     assert not window.files[0].switch.saved()  # added by a path: linked (release 5.145, decision 630)
     window.files[0].switch.buttons[True].click()  # Saved
     window.save()
@@ -250,8 +233,7 @@ def test_a_pasted_path_on_a_mapped_drive_stays_put(window, tmp_path, monkeypatch
 
 
 def test_a_bad_date_is_caught_before_saving(window):
-    window.set_type("new_task", True)
-    window.title.setText("Check the guards")
+    make_home(window, "Check the guards")
     window.n_due.set_value("next week")
     window.save()
     assert window.error.text() == "Due isn't a date. Use YYYY-MM-DD." and window.isVisible()
@@ -351,18 +333,20 @@ def test_the_other_hotkeys_are_registered_when_set_and_do_their_own_thing(ctx, m
         capture_app.quit()
 
 
-def test_a_capture_types_hotkey_opens_the_window_for_it(window, ctx):
+def test_a_commands_hotkey_opens_the_window_for_it(window, ctx):
     window.open_with_hotkey("new_task")
-    assert window.types == {"new_task"}
-    window.hide()  # Esc keeps the draft, New task and all
-    window.open_with_hotkey("update")  # no task picked: the task picker opens first
-    assert window.types == {"new_task"} and window._after_pick == "update"
+    assert window.asked == "new_task" and window.types == {"note"}  # until an item to make is named (release 5.337)
+    window.hide()
+    window.open_with_hotkey("update")  # no item picked: the item box's list opens first
+    assert window._after_pick == "update"
     window._picked("T000008")
-    assert window.types == {"update"} and window._after_pick is None  # only Update, as with a task already picked
+    assert window.asked == "update" and window._after_pick is None
+    type_update(window, "Crane booked")
+    assert window.types == {"update"}
     window.reset_draft()
     window.set_task("T000008")
-    window.open_with_hotkey("agenda")  # a task already picked: Update at once, ready for Add to agenda
-    assert window.types == {"update"} and window.agenda.isEnabled()
+    window.open_with_hotkey("agenda")  # an item already picked: ready for Add to agenda at once
+    assert window.asked == "update" and window.agenda.isEnabled()
 
 
 def test_set_hotkey_command(tmp_path, capsys):
@@ -546,14 +530,13 @@ def test_what_parse_and_populate_understood_sits_under_the_content_text(window):
     assert window.main_layout.direction() == QBoxLayout.Direction.LeftToRight
     assert not window.found_box.isVisibleTo(window) and window.found_label.text() == ""  # nothing until it runs (decision 7)
     window.set_task("T000008")
-    window.set_type("update", True)
-    window.content.setPlainText("Closed. The coupling is in.")
+    window.content.setPlainText("Closed. The coupling is in. Next on Friday 16 Oct.")
     window.parse()
     # Since release 5.188 (decision 861): the facts as chips, Clear beside them, and the understood words tinted in the text.
     assert window.found_box.isVisibleTo(window) and window.clear_found.isVisibleTo(window)
-    assert window.fact_chips.more_chip.isVisibleTo(window) and window.highlighter.understood
+    assert not window.fact_chips.more_chip.isVisibleTo(window) and window.highlighter.understood  # More is the update line's
     window.clear_found.click()
-    assert window.found_box.isVisibleTo(window) and not window.clear_found.isVisibleTo(window)  # More fields stays
+    assert not window.clear_found.isVisibleTo(window)
     assert window.highlighter.understood == []
     window._arrange(600)
     assert window.main_layout.direction() == QBoxLayout.Direction.TopToBottom
@@ -562,16 +545,15 @@ def test_what_parse_and_populate_understood_sits_under_the_content_text(window):
 
 
 def test_alt_and_the_topics_letter(window):
-    """Mods log round 2 (M0036): Alt+N, Alt+T and Alt+U tick the capture types; Alt+A goes to the agenda picker."""
-    window._alt_type("new_task")
-    assert window.types == {"new_task"}
-    window._alt_type("note")
-    assert window.types == {"new_task", "note"}
-    window._alt_type("new_task")
-    assert window.types == {"note"}
-    window.set_task("T000008")  # a note on a picked task can't go on an agenda
+    """Mods log round 2 (M0036): Alt+A goes to the agenda picker, Alt+D to Today; since release 5.337 for a note on a picked
+    item too (decision 1677), but not for meeting notes."""
+    window.set_task("T000008")
+    window._alt_today()
+    assert window.today_on and window.today_button.isEnabled()
+    window._alt_today()
+    window.toggle_meeting()
     window._alt_agenda()
-    assert window.error.text().startswith("With a task picked, check New task or Update") and not window.today_button.isEnabled()
+    assert window.error.text() == "Meeting notes go on no agenda." and not window.today_button.isEnabled()
     window._alt_today()
     assert not window.today_on
 
@@ -594,10 +576,10 @@ def test_a_quick_task_from_the_capture_window(window, ctx):
     from docrepo import quick
 
     window.open_with_hotkey("today")  # Ctrl+Shift+D
-    assert window.types == {"new_task"} and window.today_on and window._quick()
-    assert window.task_box.text() == "None: a quick task, under Quick tasks"
+    assert window.today_on and not window._quick()  # nothing named yet
+    make_home(window, "Order seal kits")
+    assert window.types == {"new_task"} and window._quick()
     assert "a quick task, under <b>Quick tasks</b>" in window.does.text()
-    window.title.setText("Order seal kits")
     window.save()
     m = Model(ctx.conn)
     t = next(x for x in m.tasks.values() if x.title == "Order seal kits")
@@ -610,9 +592,9 @@ def test_new_task_with_today_ticked_by_hand_is_an_ordinary_task_on_today(window,
     with Today ticked by hand makes an ordinary new task on Today, a top-level one with no task picked."""
     window.show_capture(mode="new_task")
     window._alt_today()
+    make_home(window, "Order gasket kits")
     assert window.types == {"new_task"} and window.today_on and not window._quick()
-    assert window.task_box.text() == "None: a new top-level task" and "a top-level task" in window.does.text()
-    window.title.setText("Order gasket kits")
+    assert "Save makes <b>Order gasket kits</b>, a task at the top level." in window.does.text()
     window.save()
     m = Model(ctx.conn)
     t = next(x for x in m.tasks.values() if x.title == "Order gasket kits")
@@ -624,7 +606,7 @@ def test_ctrl_shift_ds_quick_mode_is_kept_with_its_draft(window, ctx):
     """The quick-task mode that tells Ctrl+Shift+D's window from a New task ticked by hand goes into its draft, and a draft
     from before release 5.99, which kept none, comes back as it would have saved."""
     window.open_quick_task()
-    window.title.setText("Ring the crane company")
+    make_home(window, "Ring the crane company")
     data = window._draft_data()
     assert data["quick"] is True
     window.reset_draft()
@@ -677,9 +659,8 @@ def test_reference_fields_and_plant_events_in_the_capture_window(window, ctx):
     ctx.settings.reference_fields = ["Work order #"]
     window.show_capture()
     assert list(window.n_refs) == ["Work order #"] and list(window.u_refs) == ["Work order #"]
-    assert window.n_more_button.text() == "More fields: urgent, meeting, key dates, start, reminder, hours and Work order #"
-    window.set_type("new_task", True)
-    window.content.setPlainText("Spring outage prep under work order 48213, due Oct 30.")
+    assert window.n_more_button.text() == "More fields: reminder, recurrence, meeting, hours and Work order #"  # the rest is in its bubble (release 5.337)
+    make_it_a_task(window, "Spring outage prep under work order 48213, due Oct 30.")
     window.parse()
     assert window.n_refs["Work order #"].text() == "48213" and window.n_more.isHidden()
     assert "Work order # 48213" in [c.text() for c in window.fact_chips.chips]  # a chip since release 5.188
@@ -689,7 +670,6 @@ def test_reference_fields_and_plant_events_in_the_capture_window(window, ctx):
     assert new.plant_event and new.references == {"Work order #": "48213"} and new.due == "2026-10-30"
     # An update: the task's values are prefilled, and only a changed reference is logged.
     window.set_task("T000008")
-    window.set_type("update", True)
     assert window.update_changes(Model(ctx.conn).task("T000008")) == {}
     window.u_refs["Work order #"].setText("50001")
     window.u_due.set_value("2026-10-27")
@@ -702,26 +682,18 @@ def test_reference_fields_and_plant_events_in_the_capture_window(window, ctx):
     assert Model(ctx.conn).task("T000008").references == {"Work order #": "50001"}
     ctx.settings.reference_fields = []
     window.show_capture()
-    assert window.n_refs == {} and window.n_more_button.text() == "More fields: urgent, meeting, key dates, start, reminder and hours"
+    assert window.n_refs == {} and window.n_more_button.text() == "More fields: reminder, recurrence, meeting and hours"
 
 
 def test_parse_ticks_plant_event(window, ctx):
     """Mods log round 3 (M0059, decision 58): Parse and populate ticks Plant event from "plant event" or "major event",
-    or from **event, on the new task's own line, as a field it filled; the event's end date is its Due."""
-    window.set_task("T000010")
-    window.set_type("new_task", True)
-    window.content.setPlainText("Plant event: Spring outage, 2 to 6 Nov.")
+    as a field it filled; the event's end date is its Due. (A **event, line is an entry of its own since release 5.337.)"""
+    make_it_a_task(window, "Plant event: Spring outage, 2 to 6 Nov.", under="T000010")
     window.parse()
     assert window.n_plant.isChecked() and window.n_plant.property("filled") and window.n_more.isHidden()
     assert window.title.text() == "Spring outage" and (window.n_start.value(), window.n_due.value()) == ("2026-11-02", "2026-11-06")
-    window.clear()
-    window.set_task("T000010")
-    window.set_type("new_task", True)
-    window.content.setPlainText("**event, Fall turnaround, 2 to 6 Nov")
-    window.parse()
-    assert window.n_plant.isChecked() and "Plant event Yes" in [c.text() for c in window.fact_chips.chips]
     window.save()
-    t = next(t for t in Model(ctx.conn).tasks.values() if t.title == "Fall turnaround")
+    t = next(t for t in Model(ctx.conn).tasks.values() if t.title == "Spring outage")
     assert t.plant_event and t.due == "2026-11-06"
 
 
@@ -742,8 +714,7 @@ def test_an_event_line_makes_a_plant_event(window, ctx):
 def test_a_plant_event_s_start_counts_only_when_given(window):
     """Release 5.30: the Start field starts at today, which a plant event doesn't take as its Start unless it was typed or
     read; with none, the event is one day."""
-    window.set_type("new_task", True)
-    window.title.setText("Boiler inspection")
+    make_home(window, "Boiler inspection")
     window.n_plant.setChecked(True)
     window.n_due.set_value("2026-10-30")
     assert window.n_start.value() == NOW.date().isoformat() and window.draft().new_task.start is None

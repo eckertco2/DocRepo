@@ -71,18 +71,18 @@ def test_the_footer_says_at_the_end_when_the_match_is_higher_up(window):
     window.set_task("T000008")
     window.content.set_value("# Seals\nArrived today.", True)  # a heading is formatted text
     window.read_items()
-    assert "Save adds this at the end of <b>Installation</b>'s notes (a <b>Seals</b> heading is higher up)." in window.does.text()
+    assert "Save puts the notes on <b>Installation</b>, at the end of its notes (a <b>Seals</b> heading is higher up)." in window.does.text()
 
 
 def test_the_footer_says_under_the_last_heading(window):
     window.set_task("T000008")
     window.content.set_value("# Crane\nLift plan signed.", True)
     window.read_items()
-    assert "Save adds this to the notes of <b>Installation</b>, under <b>Crane</b>, the last heading there." in window.does.text()
+    assert "Save puts the notes on <b>Installation</b>, under <b>Crane</b>, the last heading there." in window.does.text()
 
 
-def test_the_footer_for_text_under_no_heading_is_as_it_was(window):
+def test_the_footer_for_text_under_no_heading_names_the_item_alone(window):
     window.set_task("T000008")
     window.content.setPlainText("Called the vendor.")
     window.read_items()
-    assert "adds this to the notes of <b>Installation</b>, under <b>Fri 6 Nov 2026</b>" in window.does.text()
+    assert window.does.text() == "Save puts the notes on <b>Installation</b>."  # today's heading isn't said since release 5.337

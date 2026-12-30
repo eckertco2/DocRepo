@@ -9,9 +9,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from docrepo import capacity, db, notes_page, prompts  # noqa: E402
 from docrepo.config import Settings  # noqa: E402
@@ -195,16 +196,16 @@ def test_cards_come_and_go_at_the_end(window):
     window.set_task(TASK)
     fill(window, "@Tom check the guards")
     tasks = window.item_cards.tasks
-    assert window.item_cards.cards == [tasks] and window.item_cards.count.text() == "Save makes 1 task"
+    assert window.item_cards.cards == [tasks] and window.item_cards.count.text() == "1 task"
     to_line_end(window, 0)
     window.content.insertPlainText("\n**decision, rails go red.")
     window.read_items()
     assert window.item_cards.cards[0] is tasks and window.item_cards.cards[1].tick.text() == "Decision"
-    assert window.item_cards.count.text() == "Save makes 1 task and 1 decision"
+    assert window.item_cards.count.text() == "1 task and 1 decision"
     assert boxed(window) == window.item_cards.cards
     fill(window, "@Tom check the guards")
     assert window.item_cards.cards == [tasks] and boxed(window) == [tasks]
-    assert window.item_cards.count.text() == "Save makes 1 task"
+    assert window.item_cards.count.text() == "1 task"
     fill(window, "No items now")
     assert window.item_cards.cards == [] and boxed(window) == [] and tasks.isHidden()
     assert window.item_cards.count.text() == "" and window.item_cards.property("empty") is True
@@ -330,7 +331,7 @@ def test_a_card_s_changes_stay_and_its_tick_makes_it_again(window):
     window.item_cards.cards[0].tick.setChecked(False)
     QApplication.processEvents()
     assert not window.item_cards.cards[0].tick.isChecked() and window.item_cards.cards[1] is second
-    assert window.item_cards.count.text() == "Save makes 1 note"
+    assert window.item_cards.count.text() == "1 note"
 
 
 def test_a_row_s_changes_stay_and_its_circle_skips_it(window):
@@ -350,7 +351,7 @@ def test_a_row_s_changes_stay_and_its_circle_skips_it(window):
     QApplication.processEvents()
     assert menus == [["Save makes it", "Show its line (line 1)"]]
     assert [r.off for r in cards.task_rows] == [True, False] and cards.task_rows[0].name == "Check the guards and rails"
-    assert cards.count.text() == "Save makes 1 task"
+    assert cards.count.text() == "1 task"
 
 
 def test_a_card_being_edited_isn_t_made_again_under_you(window):
@@ -367,24 +368,13 @@ def test_a_card_being_edited_isn_t_made_again_under_you(window):
     assert window.item_cards.cards[0].title.text() == "Check the guards and rails"
 
 
-def test_the_new_task_s_own_card(window):
-    window.set_type("new_task", True)
+def test_the_first_line_of_an_item_to_makes_notes_is_a_line_like_any_other(window):
+    """The item box names the item since release 5.337 (decision 1682), so its notes' first line has no card of its own: with
+    an operator it's an entry, a task under the item."""
+    make_home(window, "Guard repairs")
     fill(window, "Paint the rails @Tom\n@Mike check them")
-    box = window.item_cards.cards_box.itemAt(0).widget()
-    assert box.property("kind") == "self" and "Assignees: Tom" in box.findChildren(QLabel)[1].text()
-    assert window.item_cards.cards_box.count() == 2
-    card = window.item_cards.cards[0]
-    assert card is window.item_cards.tasks  # the item's task: a row of the Tasks list (release 5.246)
-    to_line_end(window, 0)  # words that don't change what it says leave it as it is
-    window.content.insertPlainText(" and the steps")
-    window.read_items()
-    assert window.item_cards.cards_box.itemAt(0).widget() is box and window.item_cards.cards[0] is card
-    fill(window, "Paint the rails @Mike\n@Mike check them")  # it says something else: only it changes, still first
-    now = window.item_cards.cards_box.itemAt(0).widget()
-    assert now is not box and "Assignees: Mike" in now.findChildren(QLabel)[1].text() and window.item_cards.cards[0] is card
-    fill(window, "Paint the rails\n@Mike check them")  # the first line says nothing now: the card goes, the item's stays
     assert all(w.property("kind") != "self" for w in boxed(window)) and boxed(window) == window.item_cards.cards
-    assert [r.name for r in window.item_cards.task_rows] == ["Check them"]
+    assert [r.name for r in window.item_cards.task_rows] == ["Paint the rails", "Check them"]
 
 
 # ---- the colours ----

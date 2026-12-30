@@ -1,13 +1,13 @@
 """The capture window: the hotkey window where everything enters DocRepo.
 
-Top to bottom: the top line (release 5.268: the type switch, the task box, Today and Agenda), a line saying what Save
-will do, then the title
-(New task only) and the content text, with what Parse and populate found beside
-them, then the files, Copy prompt and the summary, and the New task and Update
-fields. A "?" button opens the mods log. Esc closes the window, and anything
-unsaved goes to Drafts; Ctrl+Enter saves; Alt+P parses; Alt+N, Alt+T and Alt+U tick the capture
-types, Alt+A goes to the agenda picker and Alt+D to Today; F11 expands the
-content text; F1 lists the keys (mods log round 2, M0036, M0037, M0042, M0046).
+Top to bottom, in two parts since release 5.337 (the design workspace's docs/mods/capture-two-parts-plan.md, decisions 1666
+to 1689). The item part: the item box, which says the home, the item the capture goes on, Today and Agenda. The info part: the
+update line with State at its end (``docrepo.ui.update_row``), then the notes, with the entries they make beside them. Under
+them the files, Copy prompt and the summary, and the fields of a home to make or of an update. The capture types aren't
+chosen: ``types`` works them out from the home and what's filled in. A "?" button opens the mods log. Esc closes the window,
+and anything unsaved goes to Drafts; Ctrl+Enter saves; Alt+P parses; Alt+T goes to the item box, Alt+U to the update line and
+Alt+N to the notes, Alt+A to the agenda picker and Alt+D to Today; F11 expands the notes; F1 lists the keys (mods log round 2,
+M0036, M0037, M0042, M0046).
 
 Release 5.8 (M0048 phase 2, M0049, M0052): the content text's operators make items, with a card for each beside it
 (``docrepo.items``, ``items_panel``), and Meeting notes (Alt+M) takes a meeting's notes, with its agenda beside them.
@@ -35,14 +35,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QCursor,
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
-    QKeyEvent,
     QKeySequence,
     QShortcut,
     QTextCharFormat,
@@ -70,10 +69,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import captures, conversations, current, diagnose, drafts, edits, email_drop, items, key_dates, meeting_topics, meetings, msg, notes_page, outlook, timeline, topics, usage_count
+from docrepo import captures, conversations, current, diagnose, drafts, edits, email_drop, items, key_dates, kinds, markup, meeting_topics, meetings, msg, notes_page, outlook, tasks, timeline, topics, usage_count
 from docrepo.dates import long_date, workday_numbers
 from docrepo.duplicates import REPLACE, USE
-from docrepo.db import RECURRENCES, STATES
+from docrepo.db import RECURRENCES
 from docrepo.extract import extract_text, to_unc
 from docrepo.layer0 import Part, size_text
 from docrepo.markup import esc
@@ -83,7 +82,7 @@ from docrepo.links import (folder_name, folder_original, is_folder, is_link, kee
 from docrepo.overview import file_type
 from docrepo.text import typed_path
 from docrepo.model import TODAY, Model, Task
-from docrepo.parse import Found, Known, Who, as_plant_event, parse_capture, quick_update
+from docrepo.parse import Found, Known, Who, as_plant_event, parse_capture
 from docrepo.prompts import capture_blocks, load_summary_types, prompt_text
 from docrepo.save import (
     UNDONE,
@@ -109,10 +108,12 @@ from docrepo.save import (
     goes_with,
     save_capture,
     split_parts,
+    title_from,
 )
 from docrepo.schedule import is_open, length_of, start_of, week_of
+from docrepo.sort_apply import _inert
 from docrepo.tasks import KeyDateRow, hours_values, stated
-from docrepo.ui import block_indent, capture_facts, capture_file_links, confirm, notes_look, selection_bar, text_links, text_pictures, tile_edit, tokens
+from docrepo.ui import block_indent, capture_facts, capture_file_links, confirm, item_bubble, notes_look, selection_bar, text_links, text_pictures, tile_edit, tokens
 from docrepo.ui.tokens import C
 from docrepo.ui.context import AppContext
 from docrepo.ui import drafts as draft_ui
@@ -143,7 +144,7 @@ from docrepo.ui.task_forms import BAD_DURATION, HoursRow, days_valid, typed_days
 from docrepo.ui.task_box import TaskBox
 from docrepo.ui.task_list import projects_first, subtask_options, task_mark
 from docrepo.ui.task_picker import TaskPicker, path_text
-from docrepo.ui.type_switch import TYPES, TypeSwitch
+from docrepo.ui.update_row import NONE, THERE, TO_MAKE, UpdateRow
 from docrepo.ui.widgets import (
     Chip,
     ChipPicker,
@@ -209,17 +210,28 @@ ITEMS_WAIT_MS = 500
 #: The content text's placeholder: what to type, while the box is empty (decision 7).
 #: The text's placeholder, in a note and in meeting notes alike (release 5.282, decision 1315, board A): the operators' help is
 #: the content text's ⓘ, F1 and the ** list.
-CONTENT_PLACEHOLDER = "Write here"
+CONTENT_PLACEHOLDER = "Notes: type or paste. @, # and ** make entries."  # release 5.337, decision 1679
 MEETING_PLACEHOLDER = CONTENT_PLACEHOLDER
+#: Parse's tooltip, and what Alt+P says, while the home is an item to make (release 5.337, decision 1682).
+PARSE_OFF = "Parse and populate is off for an item to make: set its fields on the item (Ctrl+Tab in the item box)."
+#: Words in the update line whose item was taken off: what Save says, and the Save line before it (release 5.337).
+LINE_ASTRAY = "The update needs an item: pick or make one above, or clear the update line."
+#: Meeting notes turned on with words in the update line: a meeting's save is a note's.
+LINE_TO_NOTES = "The update line's words are now the notes' first line."
 #: The new task's title (release 5.282, decision 1315): a line of the notes' type with no box, the notes' size plus 3.5.
 TITLE_PLACEHOLDER = "Name the new task"
 TITLE_POINTS = 3.5
 #: The items' and the agenda's column, beside the content text.
 SIDE_WIDTH = 300
 #: The top line's Agenda: narrow while it's empty and hasn't the keyboard, as wide as before (220) once it has either
-#: (release 5.268, ``ChipPicker.fit_widths``): its "Agenda" hint shows whole, and the task box has the room.
+#: (release 5.268, ``ChipPicker.fit_widths``): its "Agenda" hint shows whole, and the item box has the room.
 AGENDA_NARROW = 132
 AGENDA_WIDE = 220
+#: Under this window width the top line is tight (release 5.337): Today is its icon alone and the agenda box narrower, so the
+#: item box, never under ``BOX_LEAST``, still shows words.
+TIGHT = 640
+AGENDA_TIGHT = (92, 132)
+BOX_LEAST = 150
 #: The content text's least height, in lines of its font (release 5.268, decision 1306): the window opens small, with
 #: room for this many, and grows as the text does, up to most of the screen.
 TEXT_LINES = 6
@@ -361,6 +373,9 @@ class ContentEdit(RichEdit):
     #: Shift+Tab on a plain line goes back to the field before (release 5.268, decision 1303), as the capture window's Tab
     #: order has it; the pinned window's box keeps Qt's own.
     backtab_leaves = False
+    #: Where Shift+Tab goes from here (release 5.337, decision 1681), when it isn't the field before in the Tab order: a
+    #: function giving the field, or None.
+    back_to: Callable[[], QWidget | None] | None = None
 
     #: The most room the window has for it (release 5.282), set by the capture window's ``_fit`` once its words are more
     #: than the window can show, so the text scrolls itself and keeps its caret in view; None while they fit.
@@ -529,6 +544,10 @@ class ContentEdit(RichEdit):
         block = self.textCursor().block()
         if block_indent.takes(self) or block.textList() is not None or (self.takes_tiles and tile_edit.is_tile(block)):
             return False
+        to = self.back_to() if self.back_to else None
+        if to is not None:
+            to.setFocus(Qt.FocusReason.BacktabFocusReason)
+            return True
         return QWidget.focusNextPrevChild(self, False)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802
@@ -695,7 +714,14 @@ class CaptureWindow(QWidget):
         self.setStyleSheet(style_sheet())
         self.setAcceptDrops(True)
         self._setting = False  # True while the window fills fields itself, so it doesn't count as typing
-        self._after_pick: str | None = None  # "update" or "agenda" when that hotkey opened the task picker
+        self._after_pick: str | None = None  # "update" or "agenda" when that hotkey opened the item box's list
+        #: What the window was opened for (release 5.337, decision 1688): "new_task", "update" or "" for neither.
+        self.asked = ""
+        self._tight = False  # a narrow window's top line (``_arrange``)
+        self._covered_shown = True  # as the fields are built, before ``_sync_covered``
+        self._draft_said = ""  # what an old draft's words became, for the footer once it's open
+        self._types_held: set[str] | None = None  # ``types`` while ``refresh`` draws, worked out once
+        self._home_was: Task | None = None  # the home the Update fields were last filled from (``_sync_home``)
         self._summary_types: list = []
         self.expanded = False  # Expand (F11): the content text fills the window (mods log round 2, M0046, M0048 phase 1)
         self.pinned = False  # Pin (F12): the small window at the bottom right (mods log round 3, M0053, M0054)
@@ -706,7 +732,7 @@ class CaptureWindow(QWidget):
         # Files from File Explorer: Save in DocRepo on the left, Link on the right, while they're dragged over (release 5.145).
         self.zones = SaveLinkZones(self, self.zone_dropped)
         self._saving = False
-        self.today_on = False  # Today, beside the capture types (M0037)
+        self.today_on = False  # Today, beside the item box (M0037)
         # Path lines looked for and not found, waiting for the cursor to leave them before they're kept (release 5.214)
         self._unfound_waiting: set[str] = set()
         self._link_names: dict[str, str] = {}  # a link pasted with its name: the name its row is listed by (release 5.66)
@@ -755,16 +781,15 @@ class CaptureWindow(QWidget):
         self._draft_timer.start()
         for keys, handler in (("Ctrl+Return", self.save), ("Ctrl+Enter", self.save), ("Alt+P", self.parse),
                               # One letter per topic (mods log round 2, M0036)
-                              ("Alt+N", lambda: self._alt_type("note")), ("Alt+T", lambda: self._alt_type("new_task")),
-                              ("Alt+U", lambda: self._alt_type("update")), ("Alt+A", self._alt_agenda), ("Alt+D", self._alt_today),
+                              ("Alt+N", self.go_notes), ("Alt+T", self.go_item), ("Alt+U", self.go_update), ("Alt+A", self._alt_agenda), ("Alt+D", self._alt_today),
                               ("Alt+M", self.toggle_meeting), ("F11", self.toggle_expand), ("F12", self.toggle_pin),
                               ("F1", self.show_keys), ("Ctrl+K", self.open_palette)):
             QShortcut(QKeySequence(keys), self, handler)
 
     # ================= building the window =================
     def _build(self) -> None:
-        """The new look (the visual overhaul's stage O3, release 5.12): what the capture is, Today and Agenda, and the icon
-        tools on one row; the task picker (with State for an update, or the meeting's name) under it; the content text in
+        """The new look (the visual overhaul's stage O3, release 5.12): the item box, Today and Agenda, and the icon tools on one
+        row; the update line with State (or the meeting's name) under it (release 5.337); the content text in
         one outlined editor, with Parse, Attach and what Parse and populate understood under it; the items and the agenda
         beside it only when there are any; and a footer that says what Save will do, with More and Save."""
         outer = QVBoxLayout(self)
@@ -797,48 +822,36 @@ class CaptureWindow(QWidget):
         self.mods.back.connect(lambda: self.show_mods(False))
         self.pages.addWidget(self.mods)
 
-        # ---- the top line: the type switch, the task box, Today and Agenda, then Meeting notes, Expand and the mods log ----
+        # ---- the top line: the item box, Today and Agenda, then Meeting notes, Expand and the mods log ----
         self._build_type_row()
-        # ---- row 2: State for an update, or the meeting's name ----
+        # ---- row 2: the update line and State, or the meeting's name ----
         self._build_task_row()
         # ---- the title and the content text on the left; the agenda and the items beside them (M0042, release 5.8) ----
         self._build_editor()
         self._set_tab_order()
 
     def _build_type_row(self) -> None:
-        """The top line (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1300): the type switch,
-        its join word, the task box taking the spare width, Today and Agenda, then the divider and the Meeting notes, Expand,
-        Pin and mods log buttons (part of ``_build``). It took the place of release 5.95's two rows' type boxes and task
-        button; meeting notes put their heading where the switch is."""
+        """The top line (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1300): the item box
+        taking the spare width, Today and Agenda, then the divider and the Meeting notes, Expand, Pin and mods log buttons
+        (part of ``_build``). The type switch and its join word went with release 5.337 (decision 1666); meeting notes put
+        their heading before the box."""
         b = self.body
         row1 = QHBoxLayout()
         row1.setSpacing(8)
-        # The type switch (decision 1301): the three tick boxes are its segments, kept as type_boxes.
-        self.type_switch = TypeSwitch()
-        self.types_box = self.type_switch  # what meeting notes hide, as they hid the type boxes
-        self.type_boxes: dict[str, QCheckBox] = self.type_switch.type_boxes
-        for key, _words, letter in TYPES:
-            self.keytips.add(self.type_boxes[key], letter)  # holding Alt still shows each one's letter
-        self.type_switch.chosen.connect(self.choose_type)
-        self.type_switch.ticked.connect(self.set_type)
-        self.type_switch.entered.connect(lambda: self.task_box.edit.setFocus(Qt.FocusReason.TabFocusReason))
-        self.type_switch.typed.connect(self._type_on)
-        row1.addWidget(self.type_switch)
-        types_note = QLabel()
-        row1.addWidget(InfoButton("types", types_note))
-        self.meeting_title = QLabel("Discussion or meeting notes", objectName="heading")  # release 5.170 (decision 794)  # meeting notes take the switch's place
+        self.meeting_title = QLabel("Discussion or meeting notes", objectName="heading")  # release 5.170 (decision 794)
         self.meeting_title.hide()
         row1.addWidget(self.meeting_title)
-        self.join_word = QLabel("on", objectName="joinWord")  # "under" for New task: the task is its parent
-        row1.addWidget(self.join_word)
-        # The task box (decisions 1304 and 1305): typed in, its list the # list's rows, and a chain of tasks to make.
+        # The item box (decisions 1304, 1305 and 1667): typed in, its list the # list's rows, and a chain of items to make.
         self.task_box = TaskBox(self, self.ctx.model, lambda: current.listed(self.ctx.conn, self.ctx.model()))
         self.task_box.picked.connect(self._picked)
-        self.task_box.unpicked.connect(lambda: self.set_task(None, keep_update=True))
+        self.task_box.unpicked.connect(lambda: self.set_task(None))
+        self.task_box.refusal = self._make_refusal  # what can't be made there, said before Save (decision 1671)
+        self.keytips.add(self.task_box, "T")
         self.task_box.links_changed.connect(self._links_changed)
         self.task_box.go_on.connect(self._after_box)
         self.task_box.left.connect(self._box_left)
         self.task_box.edit.textEdited.connect(self._box_typed)
+        self.task_box.setMinimumWidth(BOX_LEAST)
         row1.addWidget(self.task_box, 1)
         task_note = QLabel()
         row1.addWidget(InfoButton("task", task_note))
@@ -852,7 +865,7 @@ class CaptureWindow(QWidget):
         row1.addWidget(self.today_button)
         self.agenda = ChipPicker(self._agenda_options, "Agenda")
         # Narrow until an agenda's picked or it has the keyboard (release 5.268, the top line as board A draws it: the
-        # task box takes the room; at 940 px it was about 190 px wide beside a 220 px Agenda).
+        # item box takes the room; at 940 px it was about 190 px wide beside a 220 px Agenda).
         self.agenda.fit_widths(AGENDA_NARROW, AGENDA_WIDE, calendar_scope.SCOPED_WIDTH)
         self.agenda.changed.connect(self.refresh)
         self.agenda_scope = calendar_scope.CalendarScope(self, self.agenda)  # Outlook's events, its calendar button (release 5.231)
@@ -877,29 +890,25 @@ class CaptureWindow(QWidget):
         self.mods_button.clicked.connect(lambda: self.show_mods(True))
         row1.addWidget(self.mods_button)
         b.addLayout(row1)
-        b.addWidget(types_note)
         b.addWidget(task_note)
         b.addWidget(agenda_note)
 
     def _build_task_row(self) -> None:
-        """Row 2, under the top line: Update's State, or the meeting's name, then the waiting row and the help lines (part of
-        ``_build``; since release 5.268 the task box is on the top line)."""
+        """Row 2, under the top line: the update line with State at its end (release 5.337, ``UpdateRow``), or the meeting's
+        name, then the help lines (part of ``_build``)."""
         b = self.body
         row2 = QHBoxLayout()
         row2.setSpacing(8)
-        self.u_state = QComboBox()
-        self.u_state.addItems(list(STATES))
-        capture_waiting.add_waiting(self.u_state)  # release 5.166, decision 762
-        self.u_state.currentTextChanged.connect(lambda _t: self._sync_waiting())
-        self.state_row = QWidget()
-        sr = QHBoxLayout(self.state_row)
-        sr.setContentsMargins(0, 0, 0, 0)
-        sr.setSpacing(8)
-        sr.addWidget(QLabel("State", objectName="fieldLabel"))
-        self.u_state.setFixedWidth(170)  # room for Waiting on a reply (release 5.166)
-        sr.addWidget(self.u_state)
-        self.state_row.hide()
-        row2.addWidget(self.state_row, 0, Qt.AlignmentFlag.AlignLeft)
+        self.update_row = UpdateRow(self.ctx.model, lambda: self.ctx.settings.me)
+        self.update_line = self.update_row.line
+        self.u_state, self.n_state = self.update_row.there_state, self.update_row.make_state
+        self.u_waiting, self.n_waiting = self.update_row.there_waiting, self.update_row.make_waiting  # decision 762
+        self.update_row.edited.connect(self._line_edited)
+        self.update_row.state_changed.connect(self._state_changed)
+        self.update_row.more.connect(lambda: self._more_pressed(not self.fields_open))
+        self.update_line.returnPressed.connect(lambda: self.content.setFocus(Qt.FocusReason.TabFocusReason))
+        self.keytips.add(self.update_line, "U")
+        row2.addWidget(self.update_row, 1)
         self.meeting_row = QWidget()
         mr = QHBoxLayout(self.meeting_row)
         mr.setContentsMargins(0, 0, 0, 0)
@@ -915,9 +924,6 @@ class CaptureWindow(QWidget):
         self.meeting_row.hide()
         row2.addWidget(self.meeting_row, 1)
         b.addLayout(row2)
-        self.u_waiting = capture_waiting.WaitingRow(self.ctx.model, lambda: self.ctx.settings.me)  # decision 762
-        self.u_waiting.hide()
-        b.addWidget(self.u_waiting)
         self.meet_what = Help()
         b.addWidget(self.meet_what)
         b.addWidget(meet_note)
@@ -925,16 +931,20 @@ class CaptureWindow(QWidget):
         self._meet_name_typed = False
 
     def _set_tab_order(self) -> None:
-        """Tab moves through the fields, and nothing else (release 5.268, decision 1303): the switch, the task box, Update's
-        State and its waiting row, the meeting's name, the new task's title, then the text; Shift+Tab goes back. Today,
-        the agenda's box, the "i" buttons and the icon buttons take the mouse only, each keeping its key."""
-        order = [self.type_switch, self.task_box.edit, self.u_state, self.u_waiting.box, self.meet_name, self.title, self.content]
+        """Tab moves through the fields, and nothing else (release 5.268, decision 1303; release 5.337, decision 1681): the
+        item box, the update line, State and who it waits on, the meeting's name, Make it a task's title, then the notes.
+        From the item box Tab and Enter go straight on to the notes (``_after_box``), and Shift+Tab there to the update line
+        (``ContentEdit.back_to``). Today, the agenda's box, the "i" buttons and the icon buttons take the mouse only, each
+        keeping its key."""
+        order = [self.task_box.edit, self.update_line, self.u_state, self.u_waiting.box, self.n_state, self.n_waiting.box,
+                 self.meet_name, self.title, self.content]
         for a, b in zip(order, order[1:], strict=False):
             QWidget.setTabOrder(a, b)
         for w in (self.today_button, self.agenda.edit, self.meeting_button, self.expand_button, self.pin_button, self.mods_button,
                   *self.findChildren(InfoButton)):
             w.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.content.backtab_leaves = True
+        self.content.back_to = self._before_notes
 
     def _build_editor(self) -> None:
         """The title and the content text on the left; the agenda and the items beside them (M0042, release 5.8) (part of ``_build``, release 5.95)."""
@@ -955,7 +965,7 @@ class CaptureWindow(QWidget):
         self.title.setFont(tokens.notes_font(tokens.NOTES + TITLE_POINTS, semibold=True))
         self.title.setPlaceholderText(TITLE_PLACEHOLDER)
         self.title.setAccessibleName("Title")
-        self.title.setToolTip("The new task's title. Left empty, Save takes it from the content text's first sentence.")
+        self.title.setToolTip("The new task's title. Left empty, Save takes it from the content text's first sentence.")  # Make it a task only (5.337)
         self.title.textEdited.connect(lambda: self._touch("new.title", self.title))
         self.title.textChanged.connect(lambda _: self._apply_same_all())  # empty descriptions name the new task
         self.title_field = QWidget(objectName="newTitleField")
@@ -976,6 +986,7 @@ class CaptureWindow(QWidget):
         self.content.marks_picture = self.mark_up_picture  # a picture's double-click (release 5.256, decision 1110)
         self.content.original_of = lambda name: self.marked.get(name)
         self.content.message.connect(self._say_paste)  # pictures a paste of words left out (release 5.249)
+        self.keytips.add(self.content, "N")
         self.content.setMinimumHeight(120)
         self.content.setPlaceholderText(CONTENT_PLACEHOLDER)
         self.content.textChanged.connect(self._content_changed)
@@ -1053,7 +1064,7 @@ class CaptureWindow(QWidget):
         fv.setSpacing(4)
         self.fact_chips = capture_facts.FactChips()
         self.fact_chips.opened.connect(self._open_fact)
-        self.fact_chips.more.connect(self._set_fields_open)
+        self.fact_chips.more.connect(self._more_pressed)
         self.fact_chips.rebuilt.connect(self._chain_chips)
         fv.addWidget(self.fact_chips)
         fbl = QHBoxLayout()
@@ -1148,6 +1159,7 @@ class CaptureWindow(QWidget):
         self._build_update_fields()
         self.body.addStretch()
         self.fact_popover = capture_facts.FactPopover(self)
+        self.item_bubble = item_bubble.ItemBubble(self)  # an item to make's fields, under its chip (release 5.337, decision 1683)
 
     def _icon_button(self, name: str, text: str, key: str = "", tip_key: str = "") -> QToolButton:
         """A 28 px icon button with its tooltip, and its key tip while Alt is held."""
@@ -1246,12 +1258,11 @@ class CaptureWindow(QWidget):
     def palette_commands(self) -> list[Command]:
         """Every command the capture window's palette offers (the visual overhaul's O7)."""
         self._load_summary_types()
-        out = [Command("Capture", "Note", lambda: self._alt_type("note"), "Alt+N"),
-               Command("Capture", "New task", lambda: self._alt_type("new_task"), "Alt+T"),
-               Command("Capture", "Update", lambda: self._alt_type("update"), "Alt+U"),
+        out = [Command("Capture", "Notes", self.go_notes, "Alt+N"),
+               Command("Capture", "Update line", self.go_update, "Alt+U"),
                Command("Capture", "Today", self._alt_today, "Alt+D"),
                Command("Capture", "Put it on an agenda", self._alt_agenda, "Alt+A"),
-               Command("Capture", "Pick its task", self.ask_task),
+               Command("Capture", "Item box: pick or make its item", self.go_item, "Alt+T"),
                Command("Capture", "Parse and populate", self.parse, "Alt+P"),
                Command("Capture", "Discussion or meeting", self.toggle_meeting, "Alt+M"),
                Command("Capture", "Expand", self.toggle_expand, "F11"),
@@ -1321,7 +1332,9 @@ class CaptureWindow(QWidget):
         g.setSpacing(12)
         self.n_main.hide()
         outer.addWidget(self.n_main)
-        g.addWidget(field("Labels", self.n_labels, "labels"))
+        #: The fields a home to make's bubble covers (release 5.337, decision 1686): out of sight for one, their widgets its store.
+        self.n_covered: list[QWidget] = [field("Labels", self.n_labels, "labels")]
+        g.addWidget(self.n_covered[0])
         inh = QHBoxLayout()
         inh.addWidget(self.n_inherit)
         inh.addWidget(self.n_inherited, 1)
@@ -1331,9 +1344,9 @@ class CaptureWindow(QWidget):
         self.n_leads = ChipPicker(self._people_options, "Search names and aliases", "Add “{}” to people")
         self.n_assignees = ChipPicker(self._people_options, "Search names and aliases", "Add “{}” to people")
         self.n_due, self.n_deadline = DateField(), DateField()
-        grid.addWidget(field("Lead", self.n_leads, "leads"), 0, 0)
-        grid.addWidget(field("Assignees", self.n_assignees, "assignees"), 0, 1)
-        grid.addWidget(field("Due", self.n_due, "due"), 1, 0)
+        for n, (label, w, key) in enumerate((("Lead", self.n_leads, "leads"), ("Assignees", self.n_assignees, "assignees"), ("Due", self.n_due, "due"))):
+            self.n_covered.append(field(label, w, key))
+            grid.addWidget(self.n_covered[-1], n // 2, n % 2)
         grid.addWidget(field("Deadline", self.n_deadline, "deadline"), 1, 1)
         g.addLayout(grid)
         self.n_deadline_desc = QLineEdit()
@@ -1344,10 +1357,15 @@ class CaptureWindow(QWidget):
         for box, key in ((self.n_urgent, "urgent"), (self.n_meeting, "meeting"), (self.n_plant, "plantEvent")):
             flags.addWidget(box)
             note = QLabel()
-            flags.addWidget(InfoButton(key, note))
+            info = InfoButton(key, note)
+            flags.addWidget(info)
             flag_notes.append(note)
+            if box is self.n_urgent:
+                self.n_covered.append(box)
+                self.n_urgent_info = info
         flags.addStretch()
         self.n_keydates = KeyDatesEditor()  # release 5.31: the new task's key dates
+        self.n_covered.append(self.n_keydates)
         self.n_keydates.changed.connect(self.refresh)
         self.n_more_button = QPushButton("More fields", objectName="moreLink")
         self.n_more_button.setIcon(icon("chevron-right"))
@@ -1356,10 +1374,6 @@ class CaptureWindow(QWidget):
         self.n_more = QWidget()
         more = QGridLayout(self.n_more)
         more.setContentsMargins(0, 0, 0, 0)
-        self.n_state = QComboBox()
-        self.n_state.addItems(list(STATES))
-        capture_waiting.add_waiting(self.n_state)  # release 5.166, decision 762
-        self.n_state.currentTextChanged.connect(lambda _t: self._sync_waiting())
         self.n_start, self.n_reminder, self.n_repeat = DateField(), DateField(), DateField()
         self.n_recurrence = QComboBox()
         self.n_recurrence.addItems(["No recurrence", *RECURRENCES])
@@ -1367,10 +1381,12 @@ class CaptureWindow(QWidget):
         self.n_lead_hours, self.n_asg_hours = HoursField(), HoursField()
         self.n_repeat_field = field("Repeat until", self.n_repeat, "repeatUntil")
         n_fields = {}
-        for i, (w, label, key) in enumerate(((self.n_state, "State", "state"), (self.n_start, "Start", "start"),
+        for i, (w, label, key) in enumerate(((self.n_start, "Start", "start"),  # State is at the update line's end (5.337)
                                              (self.n_reminder, "Reminder", "reminder"), (self.n_recurrence, "Recurrence", "recurrence"))):
             n_fields[key] = field(label, w, key)
             more.addWidget(n_fields[key], i // 2, i % 2)
+        self.n_covered.append(n_fields["start"])
+        self._n_moving = (more, n_fields["reminder"], n_fields["recurrence"])  # side by side while Start is out of sight
         self.n_reminder_late = reminder_note.watch(n_fields["reminder"], self.n_reminder, self.n_due, self.n_deadline)  # 5.335, 1643
         more.addWidget(self.n_repeat_field, 2, 0)
         # Release 5.46: hours with their unit, and a Duration. What they come to is worked out when it's saved.
@@ -1390,9 +1406,6 @@ class CaptureWindow(QWidget):
             more.addWidget(note, 8 + i, 0, 1, 2)
         more.addWidget(self.n_inherit_row, 11, 0, 1, 2)
         more.addWidget(self.n_keydates, 12, 0, 1, 2)
-        self.n_waiting = capture_waiting.WaitingRow(self.ctx.model, lambda: self.ctx.settings.me)  # decision 762
-        self.n_waiting.hide()
-        more.addWidget(self.n_waiting, 13, 0, 1, 2)
         self.n_more.hide()
         g.addWidget(self.n_more)
         g = outer
@@ -1407,13 +1420,10 @@ class CaptureWindow(QWidget):
                             "lead_hours": self.n_lead_hours, "assignee_hours": self.n_asg_hours})
 
     def _build_update_fields(self) -> None:
-        self.upd_group = QGroupBox()  # State is beside the task picker (u_state, built with row 2)
+        self.upd_group = QGroupBox()  # State and Latest update are the update row's (release 5.337)
         g = QVBoxLayout(self.upd_group)
         g.setSpacing(12)
         self.u_due, self.u_deadline = DateField(), DateField()
-        self.u_status = QPlainTextEdit()
-        self.u_status.setFixedHeight(56)
-        g.addWidget(field("Latest update", self.u_status, "status"))
         outer = g
         self.u_main = QWidget()  # Due, Deadline and the rest, behind the More fields chip (release 5.188, decision 861)
         g = QVBoxLayout(self.u_main)
@@ -1476,7 +1486,7 @@ class CaptureWindow(QWidget):
         g.setContentsMargins(0, 12, 0, 0)
         self.upd_heading.setVisible(True)
         self.lower_layout.addWidget(self.upd_group)
-        self._watch("upd", {"state": self.u_state, "current_status": self.u_status, "due": self.u_due, "deadline": self.u_deadline,
+        self._watch("upd", {"state": self.u_state, "current_status": self.update_line, "due": self.u_due, "deadline": self.u_deadline,
                             "deadline_desc": self.u_deadline_desc, "lead_hours": self.u_lead_hours, "assignee_hours": self.u_asg_hours,
                             "start": self.u_start, "reminder": self.u_reminder, "recurrence": self.u_recurrence, "repeat_until": self.u_repeat,
                             "urgent": self.u_urgent, "meeting": self.u_meeting, "plant_event": self.u_plant})
@@ -1561,14 +1571,24 @@ class CaptureWindow(QWidget):
         for button, words in ((self.n_more_button, ["urgent", "meeting", "key dates", "start", "reminder", "hours"]),
                               (self.u_more_button, ["people", "hours", "key dates", "start", "reminder", "recurrence", "urgent", "meeting"])):
             words += names
-            button.setText(f"More fields: {', '.join(words[:-1])} and {words[-1]}")
+            button.setProperty("names", words)
+        self._name_more()
+
+    def _name_more(self) -> None:
+        """The More fields links name what's behind them; for an item to make, not what its bubble has (release 5.337)."""
+        for button in (self.n_more_button, self.u_more_button):
+            words = list(button.property("names") or [])
+            if button is self.n_more_button and not self.from_capture:
+                words = ["reminder", "recurrence", *(w for w in words if w not in ("urgent", "key dates", "start", "reminder"))]
+            if words:
+                button.setText(f"More fields: {', '.join(words[:-1])} and {words[-1]}")
 
     def _show_during(self, m: Model) -> None:
         """Under New task's and Update's dates: each that falls in a plant event (release 5.9, M0028)."""
         today = self.ctx.now().date()
         for label, start, due, deadline, task_id, on in (
-                (self.n_during, self.n_start, self.n_due, self.n_deadline, None, "new_task" in self.types),
-                (self.u_during, self.u_start, self.u_due, self.u_deadline, self.task, "update" in self.types and bool(self.task))):
+                (self.n_during, self.n_start, self.n_due, self.n_deadline, None, self._making()),
+                (self.u_during, self.u_start, self.u_due, self.u_deadline, self.task, self._home_there())):
             text = timeline.during_text(m, [("Start", start.value()), ("Due", due.value()), ("Deadline", deadline.value())],
                                         today, task_id) if on else ""
             label.setText(text)
@@ -1601,15 +1621,18 @@ class CaptureWindow(QWidget):
     def show_capture(self, task: str | None = None, mode: str | None = None, content: str | None = None, mods: bool = False,
                      agenda: list[str] | None = None, agenda_focus: bool = False, from_capture: str | None = None, meeting: bool = False,
                      keep: bool = False, meeting_name: str | None = None, title: str | None = None, as_meeting: bool = False,
-                     pinned: bool = False, agenda_from: str | None = None, start_agenda: bool = False) -> None:
-        """Open the window. ``mode`` checks only that capture type ("note", "new_task" or "update"). ``agenda`` picks
+                     pinned: bool = False, agenda_from: str | None = None, start_agenda: bool = False, fields: bool = True) -> None:
+        """Open the window. ``mode`` says what for, since release 5.337 (decision 1688; it ticked a capture type before):
+        "note" an ordinary open; "new_task" the cursor in the item box, asking for the name of an item under ``task``;
+        "update" ``task`` the home and the cursor in the update line, its other fields open too unless it came with
+        ``content``, for an agenda, or with ``fields`` off (a drop, a hotkey). ``agenda`` picks
         agenda targets under Add to agenda. ``from_capture`` starts Make it a task from an unfiled capture. ``meeting``
         turns on meeting notes (release 5.8), for the picked task's meeting. A pinned capture comes back in full, unless
         ``pinned`` asks for the small window (release 5.205, decision 911: the workspace's drop box), which opens without
         the full window showing first.
 
         From Today's meetings (release 5.127, the cold-eyes plan's decisions 491 and 492): ``meeting_name`` names the meeting
-        notes' meeting, as if typed; ``title`` is New task's title, and ``as_meeting`` ticks its Meeting, as if clicked.
+        notes' meeting, as if typed; ``title`` names the item to make, and ``as_meeting`` ticks its Meeting, as if clicked.
         ``agenda_from`` (release 5.223, decision 984) is the agenda a new meeting's notes work through: the person of a
         one-to-one, or the task a meeting under it is about. A command without one starts with none. ``start_agenda``
         (release 5.232, decision 983: Discussion or meeting from a meeting's row on Today, from Coming up, or from the
@@ -1617,7 +1640,7 @@ class CaptureWindow(QWidget):
 
         Every open starts empty, as closing files what the window held in Drafts (release 5.77, decision 333). While it's
         open, with something in it, a command for a task, a meeting, some text or Make it a task (``is_command``) puts that
-        in Drafts first and starts afresh; the main hotkey, a type's hotkey and ``keep`` leave it as it is (decision 334).
+        in Drafts first and starts afresh; the main hotkey, New task's, Update's and ``keep`` leave it as it is (decision 334).
         Since release 5.253 (decision 1155) the browse tool's and the wheels' commands come through the host, which gives
         a command to a window holding words only at four windows (``CaptureHost.open``), so this filing is the fourth's."""
         note = ""
@@ -1629,6 +1652,7 @@ class CaptureWindow(QWidget):
         if command and showing and self.holds_draft() and self.file_draft():
             note = "Your other capture is in Drafts."
         self._close_pin()
+        self._start_today()
         self._load_summary_types()
         self._names = None  # people and tasks may have changed in the browse tool
         self._sync_refs()  # and the reference fields, in Settings
@@ -1644,26 +1668,40 @@ class CaptureWindow(QWidget):
             if meeting_name and self.meeting_on:
                 self.meet_name.setText(meeting_name)
                 self._meet_name_typed, self.meet_day = True, ""
-            if mode and not self.meeting_on:  # meeting notes have no types: the switch is hidden (release 5.328)
-                self.types, self.note_auto = {mode}, mode == "note"
-                if mode == "update":
-                    self.prefill()
-            if title is not None:
-                self.title.setText(title)
-                self._touch("new.title", self.title)
+            if mode and not self.meeting_on:  # meeting notes are only notes (release 5.328)
+                self.asked = mode if mode in ("new_task", "update") else ""
+                self._sync_home()
+            if mode != "new_task" and (mode or task or not keep):  # a name it was asking for: this open isn't for one
+                self.task_box.stop_naming()
+                self._sync_home()
+            if title is not None:  # made already, under the task or asking what it goes under (release 5.337, decision 1688)
+                links: list[dict] = [{"make": " ".join(title.split()), "kind": kinds.TASK}] if title.strip() else []
+                self.task_box.set_chain([*links, *([{"task": self.task}] if self.task else [])], task_there=bool(self.task))
+                self.by_hand = True
             if as_meeting:
                 self.n_meeting.setChecked(True)
                 self._touch("new.meeting", self.n_meeting)
-            if content is not None:
+            in_line = content is not None and mode == "update" and "\n" not in content.strip("\n") and self._home_there()
+            if content is not None and in_line:  # "Done today: ", to go on from: the update's words (release 5.337)
+                self.update_line.setText(content.strip("\n"))
+                self.update_line.end(False)
+                self.draft_dirty = True
+            elif content is not None:
                 self._set_plain(self.content, content)
                 cursor = self.content.textCursor()
                 cursor.movePosition(cursor.MoveOperation.End)
                 self.content.setTextCursor(cursor)
             if agenda is not None:
-                self.today_on = TODAY in agenda  # Today is its own button, beside the capture types
+                self.today_on = TODAY in agenda  # Today is its own button, beside the item box
                 self.agenda.set_chips([calendar_scope.chip(self, x) for x in agenda if x != TODAY])
         self.error.hide()
         self.refresh()
+        if mode == "new_task" and task and self.task and title is None and not self.meeting_on:
+            self.task_box.start_under(self.task)  # its name asked for (decision 1688)
+            self.refresh()
+        elif mode == "update" and self._home_there():
+            if fields and content is None and not agenda_focus and not agenda:
+                self._set_fields_open(True)  # "Update…" names them: State, dates and the rest (decision 1678)
         self.show_mods(mods)
         if pinned:  # the small window alone (release 5.205): its text has the cursor, and the drafts' word is its line's
             self.pin()
@@ -1672,9 +1710,12 @@ class CaptureWindow(QWidget):
         else:
             self._place()
             bring_to_front(self)  # restored if it was minimized (release 5.106, decision 405)
+            words_in_notes = content is not None and not (mode == "update" and self.update_line.text())
             target = (self.mods.text if mods else self.agenda.edit if agenda_focus else self.meet_name if self._meet_name_first()
-                      else self._opening_target())
+                      else self._opening_target(words_in_notes))
             target.setFocus()
+            if target is self.task_box.edit:  # its list open too (decision 1680), once the window is placed
+                QTimer.singleShot(0, self._open_box)
             if target is self.meet_name:  # a discussion's name as it started, selected so typing replaces it (release 5.241)
                 self.meet_name.selectAll()
             if start_agenda:
@@ -1686,15 +1727,19 @@ class CaptureWindow(QWidget):
         if self.host is not None:
             self.host.shown(self)  # the last-used window, and the one the next cascades from (decisions 1157 and 1160)
 
-    def _opening_target(self) -> QWidget:
-        """Where the cursor starts when nothing else says (release 5.268, decision 1302): the type switch, so a typed letter
-        goes on to the text; the text for an update on a task, and in meeting notes; the title for Make it a task (its
-        title read from the capture, to check)."""
+    def _opening_target(self, with_words: bool = False) -> QWidget:
+        """Where the cursor starts when nothing else says (release 5.337, decision 1680): the item box, its list open; the
+        notes once the home is said, in meeting notes, or with words put in them (``with_words``); the update line for an
+        update; the title for Make it a task (its title read from the capture, to check)."""
         if self.from_capture:
             return self.title
-        if self.meeting_on or ("update" in self.types and self.task):
+        if self.meeting_on:
             return self.content
-        return self.type_switch
+        if self.asked == "new_task" and not self.task_box.makes:  # it needs its name
+            return self.task_box.edit
+        if self.asked == "update" and self._home_there() and not with_words:
+            return self.update_line
+        return self.content if with_words or self.task_box.finished() else self.task_box.edit
 
     def _used(self) -> None:
         """This window, or its pinned window, was activated or pinned: the last-used window now (release 5.253, decision
@@ -1708,42 +1753,47 @@ class CaptureWindow(QWidget):
             self._used()
 
     def open_with_hotkey(self, kind: str) -> None:
-        """A capture type's own hotkey (mods log round 1, M0010 and M0020): "note", "new_task", "update" or "agenda", or
-        "today" for a quick task on Today (round 2, M0039).
-        Note and New task open with that type checked. Update and Add to agenda need a task: with the open capture's task,
-        Update is checked at once (and for Add to agenda, the cursor goes there); with none, the task picker opens,
-        and picking a task does the same. While the window is open they change its type, keeping what it holds
-        (decision 334); with meeting notes in it, which have no types, they only bring it forward (release 5.328)."""
+        """A command's own hotkey (mods log round 1, M0010 and M0020): "note", "new_task", "update" or "agenda", or
+        "today" for a quick task on Today (round 2, M0039). Since release 5.337 (decision 1688) Note is an ordinary open, and
+        New task opens on the item box. Update and Add to agenda need an item: with one in the window the cursor goes to the
+        update line or the agenda box; with none the item box's list opens, and picking or making one goes there. While the
+        window is open it keeps what it holds (decision 334); with meeting notes in it they only bring it forward (release
+        5.328)."""
         if self.meeting_on:
             self.show_capture(keep=True)
             return
         if kind in ("note", "new_task"):
             self.show_capture(mode=kind, keep=True)
+            if kind == "new_task":
+                self.task_box.edit.setFocus()
             return
-        if kind == "today":  # a quick task on Today (mods log round 2, M0039): New task, Today on, the cursor in Title
+        if kind == "today":  # a quick task on Today (mods log round 2, M0039): Today on, the cursor in the item box
             self.open_quick_task()
             return
         agenda = kind == "agenda"
-        if self.task:
-            self.show_capture(mode="update", agenda_focus=agenda, keep=True)
+        if self._home_said():
+            self.show_capture(mode="update", agenda_focus=agenda, keep=True, fields=False)
+            if not agenda:
+                self.update_line.setFocus()
             return
         self.show_capture(keep=True)
         self._after_pick = kind
-        QTimer.singleShot(0, self.ask_task)  # once the window is placed, so the list opens under the task box (decision 1302)
+        QTimer.singleShot(0, self.ask_task)  # once the window is placed, so the list opens under the item box (decision 1302)
 
     def open_quick_task(self) -> None:
         """Ctrl+Shift+D's command, the keyboard way to a quick task (release 5.99, the consolidation plan's decision 393),
-        which the wheels' quick-task slots run too: New task with Today on and the cursor in Title, in quick-task mode, so
-        with no task picked Save makes a quick task, under Quick tasks. The window says so where the task picker is. Ticking
-        New task and Today by hand makes an ordinary new task on Today instead. With meeting notes in the window it only comes
-        forward (release 5.328)."""
+        which the wheels' quick-task slots run too: the item box in quick mode with Today on (release 5.337, decision 1688),
+        so an item made there with No parent is a quick task, under Quick tasks, and the box says so. Making one and picking
+        Today by hand makes an ordinary new task on Today instead. With meeting notes in the window it only comes forward
+        (release 5.328)."""
         if self.meeting_on:
             self.show_capture(keep=True)
             return
         self.show_capture(mode="new_task", agenda=[TODAY, *self.agenda.values()], keep=True)
         self.quick_mode = True
         self.refresh()
-        self.title.setFocus()  # the title, as before (release 5.268, decision 1302)
+        self.task_box.edit.setFocus()
+        QTimer.singleShot(0, self._open_box)
 
     def open_blank(self, mode: str | None = None) -> None:
         """The Capture wheel's blank capture window (release 5.41, decision 215), an ordinary open since release 5.77
@@ -1821,14 +1871,16 @@ class CaptureWindow(QWidget):
             w = w.parentWidget()
 
     def least_height(self) -> int:
-        """The window's least height (release 5.268, decision 1306, in place of 380 px): the top line, ``TEXT_LINES`` lines
-        of text and the foot, measured."""
+        """The window's least height (release 5.268, decision 1306, in place of 380 px): the top line, the update line,
+        ``TEXT_LINES`` lines of text and the foot, measured."""
         m = self.body.contentsMargins()
-        top = max(self.type_switch.sizeHint().height(), self.task_box.sizeHint().height())
+        top = self.task_box.sizeHint().height()
+        if not self.meeting_on:
+            top += self.body.spacing() + self.update_row.sizeHint().height()
         return m.top() + top + self.body.spacing() + self.content.least_height() + m.bottom() + self._footer.sizeHint().height() + 4
 
     def _fit(self) -> None:
-        """Grow or shrink to the content as capture types and fields come and go, keeping the window's top where it is."""
+        """Grow or shrink to the content as its fields come and go, keeping the window's top where it is."""
         if self.expanded or not self.isVisible() or self.pages.currentIndex() != 0:
             return
         screen = self.screen() or QGuiApplication.primaryScreen()
@@ -1852,6 +1904,12 @@ class CaptureWindow(QWidget):
             self.side.setMaximumWidth(16_777_215)
         else:
             self.side.setFixedWidth(SIDE_WIDTH)
+        tight = width < TIGHT
+        if tight != self._tight:
+            self._tight = tight
+            self.today_button.setText("" if tight else "Today")
+            self.today_button.setAccessibleName("Today")
+            self.agenda.fit_widths(*(AGENDA_TIGHT if tight else (AGENDA_NARROW, AGENDA_WIDE)), calendar_scope.SCOPED_WIDTH)
 
     def toggle_expand(self) -> None:
         """Expand (F11, mods log round 2, M0046, M0048 phase 1): the content text fills the window, and the files, Copy
@@ -1886,21 +1944,27 @@ class CaptureWindow(QWidget):
         if self.from_capture:
             self._fail("Make it a task can't take meeting notes.", self.content)
             return
+        given = self.task_box.fields_of(0)
         self.meeting_on = not self.meeting_on
+        said = self.meeting_on and self._line_to_notes(self.update_row.words())
         self.agenda.set_scope(None)  # the agenda box's Outlook events off, its question put away (release 5.231)
         self.agenda_scope.cancel_ask()
         if self.meeting_on:
-            self.types, self.note_auto, self.today_on = {"note"}, True, False
-            self.agenda.set_chips([])
+            self.today_on = False
+            # An Outlook event picked for an item to make stays in the box, out of sight, for when they're turned off again.
+            self.agenda.set_chips([c for c in self.agenda.chips() if self.task_box.makes and meetings.new_meeting_of(c.value)])
             self.agenda_ticks: dict[int, bool] = {}
             self._meet_name_typed, self.meet_day = False, ""
             self._fill_meet_name()
+        self.item_bubble.store.carry(given)  # the lowest item to make's fields, where they're kept now (decision 1686)
         if self.expanded != self.meeting_on:
             self._set_expanded(self.meeting_on)
         meeting_start.follow(self)  # a regular meeting's notes start from its topics (release 5.260, decision 1099)
         self.error.hide()
         self._clear_found()
         self.read_items()
+        if said:
+            self.draft_label.setText(LINE_TO_NOTES)
         if focus:
             if self._meet_name_first():
                 self.meet_name.setFocus()
@@ -1908,8 +1972,20 @@ class CaptureWindow(QWidget):
             else:
                 self.content.setFocus()
 
+    def _line_to_notes(self, words: str) -> bool:
+        """An update's words made the notes' first line, where there's no update for them any more: meeting notes, whose save
+        is a note's, or an old draft's update beside its new task. The update line is empty after. False with no words. An
+        ``@``, ``#`` or ``**`` in them is made inert, as a sorter's is: an update's words make nothing, so moved they don't."""
+        if not words:
+            return False
+        self.update_line.clear()
+        c = QTextCursor(self.content.document())
+        c.insertText(_inert(words) + ("\n" if self.content.toPlainText().strip() else ""))
+        self.draft_dirty = True
+        return True
+
     def meeting_task(self) -> str | None:
-        """The task that decides which meeting the notes go on (``save.meeting_case``): the picked one; none while the task box
+        """The task that decides which meeting the notes go on (``save.meeting_case``): the picked one; none while the item box
         has tasks to make (release 5.328, decision 1616), as the new meeting goes under the lowest of those."""
         return None if self.task_box.makes else self.task
 
@@ -1964,23 +2040,24 @@ class CaptureWindow(QWidget):
             return
         self.agenda_panel.show_agenda(m, meeting, m.open_items_for(meeting) if meeting else [], self._discussed)
 
-    def _lands_where(self, m: Model, name: str) -> str:
-        """Where Save puts a note that's no capture on its task's page (release 5.69; release 5.94's rule): the words after
-        "Save adds this". A heading of the note's that matches the page's last heading goes under it, and the sentence
-        says so; one that matches a heading higher up goes at the end, and the sentence says that too."""
+    def _lands_where(self, m: Model) -> str:
+        """Where on its item's page Save puts a note that's no capture (release 5.69; release 5.94's rule), as the end of
+        "Save puts the notes on …": "" for its end, under today's heading. A heading of the note's that matches the page's
+        last heading goes under it, and the sentence says so; one that matches a heading higher up goes at the end, and the
+        sentence says that too."""
         content, formatted = self.content.value()
         typed = items.store(content.strip(), self.names(), formatted)
         lines = notes_page.note_markup(typed, formatted, own=self.task)
-        _, under, landed = notes_page.place_note_where(m.pages.get(self.task, ""), lines, self.ctx.now().date())
+        _, _, landed = notes_page.place_note_where(m.pages.get(self.task, ""), lines, self.ctx.now().date())
         if not landed:
-            return f"to the notes of {name}, under " + (and_list([f"<b>{esc(h)}</b>" for h in under]) or "today's heading")
+            return ""
         last = [x for x in landed if x.how == "under"]
         if last and len(last) == len(landed):
-            return f"to the notes of {name}, under {and_list([f'<b>{esc(x.words)}</b>' for x in last])}, the last heading there"
+            return f", under {and_list([f'<b>{esc(x.words)}</b>' for x in last])}, the last heading there"
         higher = [x for x in landed if x.how == "end" and x.higher_up]
         aside = (f" ({and_list([f'a <b>{esc(x.words)}</b> heading' for x in higher])} {'is' if len(higher) == 1 else 'are'} higher up)"
                  if higher else "")
-        return f"at the end of {name}'s notes{aside}"
+        return f", at the end of its notes{aside}"
 
     def _discussed(self, a: Any) -> bool:
         if a.id in self.agenda_ticks:
@@ -2038,7 +2115,6 @@ class CaptureWindow(QWidget):
         if not hasattr(self, "item_cards"):
             return
         self._items_timer.stop()
-        new = "new_task" in self.types and not self.meeting_on and not self.from_capture
         if self.from_capture:
             self.reading = None
         else:
@@ -2053,14 +2129,13 @@ class CaptureWindow(QWidget):
         finally:
             self._highlighting = False
         if not self.item_cards.editing():
-            own = items.self_fields(self.reading, self.names()) if self.reading and new else None
             home = self._home_name()
             follow = self._follow_up_home_name()
-            self.item_cards.show_items(self.reading, own, lambda it: where_text(it, home, self.names(), self.reading, follow), self.names(),
+            self.item_cards.show_items(self.reading, None, lambda it: where_text(it, home, self.names(), self.reading, follow), self.names(),
                                        self._stripe)
             m = self.ctx.model()
             top = m.tasks[self.task].title if self.task in m.tasks else None
-            self.item_cards.show_chain(self.task_box.cards(top))  # the chain's tasks to make (release 5.268, decision 1305)
+            self.item_cards.show_chain(self.task_box.cards(top))  # the item box's items to make (release 5.268, decision 1305)
         cards = self.item_cards
         self.item_cards.setVisible(not self.from_capture and (bool(cards.cards or cards.unread_cards or cards.people_ticks or cards.before_notes
                                                                    or cards.chain_cards) or LOOK.show_help))
@@ -2069,14 +2144,14 @@ class CaptureWindow(QWidget):
         self.refresh()
 
     def _read(self) -> items.Reading:
-        """The content text's items, as Save will read them."""
+        """The content text's items, as Save will read them. The item box names an item to make (release 5.337, decision
+        1682), so the text's first line is a line like any other."""
         m = self.ctx.model()
-        new = "new_task" in self.types and not self.meeting_on and not self.from_capture
-        makes = self.task_box.makes  # a chain's lowest task is the capture's, once Save makes it (release 5.268)
-        own = self.task if self.task and not makes and not self.meeting_on and (not new or "update" in self.types) else None
+        makes = self.task_box.makes  # a chain's lowest item is the capture's, once Save makes it (release 5.268)
+        own = self.task if self._home_there() else None
         return items.read(self.content.plain(), self.names(), self.ctx.now().date(), labels=self.ctx.parse_labels(m),
-                          events=self.ctx.settings.event_words, home=bool(self.task) or bool(makes) or new or self.meeting_on,
-                          new_task=new, overrides=self.item_ov, own=own)
+                          events=self.ctx.settings.event_words, home=bool(self.task) or bool(makes) or self.meeting_on,
+                          new_task=False, overrides=self.item_ov, own=own)
 
     def _follow_hash(self) -> bool:
         """One # task in the content text fills the task picker, until a task is picked by hand; the # going, or a second
@@ -2094,8 +2169,7 @@ class CaptureWindow(QWidget):
                 return True
             return False
         self.task, self.task_auto, self.task_conv = want, bool(want), False
-        if want and "update" in self.types:
-            self.prefill()
+        self._sync_home()
         return True
 
     def _follow_conversation(self) -> bool:
@@ -2115,14 +2189,13 @@ class CaptureWindow(QWidget):
         if p.task == self.task:
             return False
         self.task, self.task_conv = p.task, bool(p.task)
-        if p.task and "update" in self.types:
-            self.prefill()
+        self._sync_home()
         return True
 
     def split(self) -> list[CaptureDraft] | None:
         """The captures Save makes when several # tasks split this note (the knowledge base's decision 29, release 5.32),
         as save_capture's split_parts makes them, or None when it isn't split."""
-        if self.task or self.task_box.makes or self.meeting_on or self.from_capture or self.types != {"note"} or not self.reading:
+        if self.task or self.task_box.makes or self.meeting_on or self.from_capture or not self.reading:
             return None
         if len(items.named_tasks(self.reading)) < 2:
             return None
@@ -2224,9 +2297,9 @@ class CaptureWindow(QWidget):
         """What the items go under, in words: the meeting, the new task or the picked task."""
         if self.meeting_on:
             return self.meet_name.text().strip() or "the meeting"
-        if "new_task" in self.types:
+        if self.from_capture:
             return f"“{self.title.text().strip()}”" if self.title.text().strip() else "the new task"
-        if self.task_box.makes:  # the chain's lowest task to make (release 5.268)
+        if self.task_box.makes:  # the lowest item to make (release 5.268)
             return self.task_box.makes[0]
         t = self.ctx.model().tasks.get(self.task) if self.task else None
         return t.title if t else ""
@@ -2339,13 +2412,14 @@ class CaptureWindow(QWidget):
         files, ``draft_ui.snapshot``)."""
         content, formatted = self.content.value()
         return {"saved": self.ctx.now().isoformat(timespec="seconds"), "task": self.task, "task_auto": self.task_auto, "task_conv": self.task_conv, "by_hand": self.by_hand,
-                "types": sorted(self.types), "title": self.title.text(),
+                "types": sorted(self.types), "asked": self.asked, "title": self.title.text(),
                 "content": content, "formatted": formatted, "meeting": self.meeting_on,
                 "meeting_name": self.meet_name.text() if self._meet_name_typed else "", "refs": self.ref_ids,
                 "meeting_day": self.meet_day,
-                "quick": self.quick_mode,
-                # The task box's chain, the lowest first, and the words typed there and not picked (release 5.268, decision 1305).
-                "chain": self.task_box.chain(), "task_words": self.task_box.words()}
+                "quick": self.quick_mode, "start_day": self._start_day,
+                # The item box's chain, the lowest first, and the words typed there and not picked (release 5.268, decision 1305).
+                "chain": self.task_box.chain(), "task_words": self.task_box.words(),
+                "naming": self.task_box.naming}  # a new item under the task, not named yet (release 5.337)
 
     def holds_draft(self) -> bool:
         """Whether the window holds something worth keeping as a draft (decision 333): a picked task alone isn't."""
@@ -2397,6 +2471,8 @@ class CaptureWindow(QWidget):
         if self.holds_draft() and self.file_draft():
             usage_count.step("capture.unsaved")  # release 5.322
             self.ctx.notify("Kept in Drafts", "The capture window's Drafts button opens it.")
+        elif not self.holds_draft():  # nothing worth keeping: the next open starts empty all the same (release 5.337)
+            self.reset_draft()
 
     # ---- the Drafts list (decision 335) ----
     def _open_drafts(self) -> set[str]:
@@ -2474,6 +2550,8 @@ class CaptureWindow(QWidget):
         self.show_capture(keep=True)
         if lost:
             self.draft_label.setText(f"Not everything came back: add {', '.join(lost)} again.")
+        elif self._draft_said:
+            self.draft_label.setText(self._draft_said)
         else:
             self.draft_label.setText("The capture you had is in Drafts." if swapped else "The draft is open. Saving it takes it out of Drafts.")
 
@@ -2495,10 +2573,11 @@ class CaptureWindow(QWidget):
         """Everything but the files: the words, the task, the types and the rest of the form."""
         self._apply_draft({**data, "content": str(data.get("content") or "")})
         self._setting = True
-        draft_ui.restore_form(self, data.get("form") or {})
+        draft_ui.restore_form(self, data.get("form") or {}, updating="update" in (data.get("types") or []) and not (
+            "new_task" in (data.get("types") or []) and "asked" not in data))
         self.today_on = bool(data.get("today"))
-        self.note_auto = bool(data.get("note_auto", self.types == {"note"}))
         self.touched = set(data.get("touched") or [])
+        self._start_day = str(data.get("start_day") or self._start_day)
         self.item_ov = dict(data.get("item_ov") or {})
         self.agenda_ticks = {int(k): bool(v) for k, v in (data.get("agenda_ticks") or {}).items()}
         self.agenda_from = str(data["agenda_from"]) if data.get("agenda_from") else None  # release 5.223
@@ -2551,15 +2630,45 @@ class CaptureWindow(QWidget):
         self.task_auto = bool(data.get("task_auto")) and self.task is not None
         self.task_conv = bool(data.get("task_conv")) and self.task is not None and not self.task_auto
         self.by_hand = bool(data.get("by_hand"))
-        self.types = {k for k in data.get("types") or [] if k in self.type_boxes} or {"note"}
-        self.note_auto = self.types == {"note"}
-        # The chain (release 5.268): a task that's gone is dropped from it, and the box asks Under which task? again.
+        # The chain (release 5.268): a task that's gone is dropped from it, and the box asks Under which item? again.
         chain = data.get("chain")
-        self.task_box.set_chain(chain if isinstance(chain, list) else [], task_there=self.task is not None)
+        links = list(chain) if isinstance(chain, list) else []
+        types, title = data.get("types") or [], str(data.get("title") or "").strip()
+        naming = bool(data.get("naming"))
+        old = "asked" not in data and not data.get("from_capture") and not data.get("meeting")  # from before release 5.337
+        status = " ".join(str(((data.get("form") or {}).get("plain") or {}).get("u_status") or "").split())  # Latest update's box
+        if status and self.task and status == " ".join(m.task(self.task).current_status.split()):
+            status = ""  # the item's own words, not the owner's
+        self._draft_said = ""
+        if "new_task" in types and not data.get("from_capture") and "asked" not in data:
+            # From before release 5.337 (decision 1689): a title makes a home to make, over the chain it was under. With no
+            # title and nothing it was under picked, its words name it, as Save did.
+            words = str(data["content"])
+            words = markup.to_plain(words) if data.get("formatted") else words
+            if not title and words.strip() and not self.task:
+                title = title_from(self.ctx.conn, words.strip(), self.ctx.now(), self.ctx.settings)
+            if title:
+                links = [{"make": title}, *(links or [{"task": self.task}])]
+                title = ""
+            naming = not links and self.task is not None
+        self.asked = str(data.get("asked") or "")
+        self.task_box.set_chain(links, task_there=self.task is not None)
+        if naming and self.task:
+            self.task_box.task_id = self.task
+            self.task_box.start_under(self.task)
         self.task_box.edit.setText(str(data.get("task_words") or ""))
-        self.title.setText(str(data.get("title") or ""))
+        self.title.setText(title)
+        self._sync_home()  # before the form, which says what of the home's was changed
         self.content.set_value(str(data["content"]), bool(data.get("formatted")))
         self.ref_ids = {str(k): str(v) for k, v in (data.get("refs") or {}).items()}
+        if old and "update" in types and "new_task" in types and self.task and status:
+            self._line_to_notes(status)  # the update's, not the new item's: a save makes one or the other now
+            self._draft_said = f"This draft held an update to {m.task(self.task).title} too: its words are the notes' first line."
+        elif old and "update" in types and "new_task" not in types and "note" not in types and not status:
+            line = self.content.toPlainText().strip()
+            if line and "\n" not in line and not self._text_rows():  # one line: the update itself; more stay the notes
+                self.content.clear()
+                self.update_line.setText(line)
         self._setting = False
         if data.get("meeting"):
             self.toggle_meeting(focus=False)
@@ -2572,7 +2681,8 @@ class CaptureWindow(QWidget):
         with nothing typed or added. Returns "", or a sentence saying it stays because something was typed in it."""
         if not self.isVisible() or self.task != task_id:
             return ""
-        if self.content.toPlainText().strip() != opened_with.strip() or self.files or self.title.text().strip():
+        held = [x for x in (self.update_line.text().strip(), self.content.toPlainText().strip()) if x]
+        if held != [x for x in [opened_with.strip()] if x] or self.files or self.title.text().strip() or self.task_box.makes:
             return " The update you started stays open in the capture window."
         self.reset_draft()
         self.forget_draft()
@@ -2599,7 +2709,7 @@ class CaptureWindow(QWidget):
         """Clear: a fresh capture, and no draft (decision 338). In the new look, Undo in the footer brings it back for ten
         seconds, files and all."""
         self._file_rows()  # the description boxes into the rows
-        state = {**self._draft_data(), "today": self.today_on, "note_auto": self.note_auto, "touched": sorted(self.touched),
+        state = {**self._draft_data(), "today": self.today_on, "touched": sorted(self.touched),
                  "item_ov": self.item_ov, "agenda_ticks": {str(k): v for k, v in self.agenda_ticks.items()}, "agenda_from": self.agenda_from,
                  "from_capture": self.from_capture, "form": draft_ui.form_of(self)}
         rows = [(e.row, e.src, e.line) for e in self.files]
@@ -2607,7 +2717,7 @@ class CaptureWindow(QWidget):
         marked = dict(self.marked)  # and those marked up, with their originals' rows (release 5.256)
         self.reset_draft()
         self.forget_draft()
-        if state["content"].strip() or state["title"].strip() or rows:
+        if state["content"].strip() or state["title"].strip() or rows or state["chain"] or state["form"]["texts"]["update_line"].strip():
 
             def undo() -> None:
                 self.reset_draft()
@@ -2640,9 +2750,24 @@ class CaptureWindow(QWidget):
         KeyMapDialog(self, self.ctx.settings.hotkey, items.syntax_rows(self.names())).exec()  # with Settings' reference fields
 
     # ---- Alt and the topic's letter (mods log round 2, M0036) ----
-    def _alt_type(self, key: str) -> None:
-        if self.pages.currentIndex() == 0 and not self.from_capture and not self.meeting_on:  # meeting notes are a note
-            self.set_type(key, key not in self.types)
+    def go_notes(self) -> None:
+        """Alt+N: the notes (release 5.337, decision 1681)."""
+        if self.pages.currentIndex() == 0:
+            self.content.setFocus()
+
+    def go_item(self) -> None:
+        """Alt+T: the item box, its list open while the home isn't said (decision 1681)."""
+        if self.pages.currentIndex() == 0:
+            self.ask_task()
+
+    def go_update(self) -> None:
+        """Alt+U: the update line; with no item to update, the item box, which says so (decisions 1675 and 1681)."""
+        if self.pages.currentIndex() != 0 or self.meeting_on:  # meeting notes are only notes
+            return
+        if self.update_row.home or self.update_row.words():
+            self.update_line.setFocus()
+        else:
+            self._fail("An update needs an item: pick or make one first.", self.task_box)
 
     def _alt_agenda(self) -> None:
         if self.pages.currentIndex() != 0:
@@ -2650,17 +2775,18 @@ class CaptureWindow(QWidget):
         if self._agenda_shown():
             self.agenda.edit.setFocus()
         else:
-            self._fail("With a task picked, check New task or Update to put something on an agenda.", self.content)
+            self._fail("Meeting notes go on no agenda.", self.content)
 
     def _alt_today(self) -> None:
         if self.pages.currentIndex() == 0:
             self.set_today(not self.today_on)
 
     def set_today(self, on: bool) -> None:
-        """Today, beside the capture types (mods log round 2, M0037): on or off in one click."""
+        """Today, beside the item box (mods log round 2, M0037): on or off in one click. It acts on the home (release
+        5.337, decision 1677): an item to make goes on it as it's made, one that's there at once, a note with none."""
         if on and not self._agenda_shown():
             self.today_button.setChecked(False)
-            self._fail("With a task picked, check New task or Update to put something on Today.", self.content)
+            self._fail("Meeting notes don't go on Today.", self.content)
             return
         self.today_on = on
         self.error.hide()
@@ -2674,9 +2800,9 @@ class CaptureWindow(QWidget):
 
     def _quick(self) -> bool:
         """A quick task, under Quick tasks (mods log round 2, M0039): since release 5.99 (decision 393) only from Ctrl+Shift+D's
-        command (``quick_mode``), still a new task with no task picked that goes on Today. New task with Today ticked by
-        hand is an ordinary new task on Today."""
-        return (self.quick_mode and "new_task" in self.types and not self.task and not self.task_box.makes and not self.from_capture
+        command (``quick_mode``): one item to make, with no parent, that goes on Today. One made with Today ticked by hand is
+        an ordinary new task on Today."""
+        return (self.quick_mode and not self.task and len(self.task_box.makes) == 1 and not self.from_capture
                 and TODAY in self._targets())
 
     # ---- pinned (mods log round 3, M0053, M0054) ----
@@ -2744,6 +2870,7 @@ class CaptureWindow(QWidget):
         empty (decision 333). Not when it's pinned, which hides it for the pinned window, nor when it's minimized."""
         super().hideEvent(event)
         self.fact_popover.close_it(back=False)
+        self.item_bubble.close_it(back=False)  # what was typed in it is the item's, before a draft is kept
         self.agenda_scope.cancel_ask()  # a question about an Outlook event never comes back over the next (release 5.231)
         if not event.spontaneous() and not self.pinned and not self._saving:
             self._closed()
@@ -2912,6 +3039,8 @@ class CaptureWindow(QWidget):
         """Clear the window for a new capture."""
         self._setting = True
         self.task: str | None = None
+        if hasattr(self, "item_bubble"):
+            self.item_bubble.close_it(back=False, take=False)
         self.task_box.reset()  # no chain, nothing typed (release 5.268)
         self._after_pick = None  # nor a hotkey's wait for a pick (decision 1304)
         # The task came from the content text's one # task, and follows it; by_hand: a task (or none) was picked by hand,
@@ -2928,28 +3057,29 @@ class CaptureWindow(QWidget):
         self.today_on = False
         # Opened by Ctrl+Shift+D's command (release 5.99, decision 393): a new task on Today with no task picked is a quick task.
         self.quick_mode = False
-        self.types: set[str] = {"note"}
-        self.note_auto = True
+        self.asked = ""  # nothing asked for (release 5.337)
+        self._home_was = None
         self.touched: set[str] = set()
         self.files: list[FileEntry] = []
         for i in reversed(range(self.files_box.count())):
             w = self.files_box.itemAt(i).widget()
             if w:
                 w.deleteLater()
-        for w in (self.title, self.n_deadline_desc, self.u_deadline_desc, self.n_lead_hours, self.n_asg_hours, self.u_lead_hours, self.u_asg_hours,
+        for w in (self.title, self.update_line, self.n_deadline_desc, self.u_deadline_desc, self.n_lead_hours, self.n_asg_hours, self.u_lead_hours, self.u_asg_hours,
                   self.n_duration, self.u_duration):
             w.clear()
         for row in (self.n_lead_row, self.n_asg_row, self.u_lead_row, self.u_asg_row):
             row.set_per_day(False)
         for box in (self.n_calendar, self.u_calendar):
             box.setChecked(False)
-        for w in (self.content, self.summary, self.u_status, self.tabs.transcript):
+        for w in (self.content, self.summary, self.tabs.transcript):
             w.clear()
         if self.pin_window is not None:  # the same text, in a box of its own: its link being named is gone too (5.324)
             self.pin_window.text.file_links.reset()
         for d in (self.n_due, self.n_deadline, self.n_reminder, self.n_repeat, self.u_due, self.u_deadline, self.u_start, self.u_reminder, self.u_repeat):
             d.set_value(None)
-        self.n_start.set_value(self.ctx.now().date().isoformat())
+        self._start_day = self.ctx.now().date().isoformat()  # an untouched Start's, today again at each open (``_start_today``)
+        self.n_start.set_value(self._start_day)
         self.agenda.set_scope(None)  # the agenda box's Outlook events off, its question put away (release 5.231)
         self.agenda_scope.cancel_ask()
         for c in (self.n_labels, self.n_leads, self.n_assignees, self.u_leads, self.u_assignees, self.agenda):
@@ -3022,7 +3152,6 @@ class CaptureWindow(QWidget):
         content = read_content(self.ctx.data_root, c) or ""
         self.reset_draft()
         self.from_capture = capture_id
-        self.types, self.note_auto = {"new_task"}, False
         self._setting = True
         self.content.set_value(content, c.formatted)
         self._setting = False
@@ -3031,10 +3160,18 @@ class CaptureWindow(QWidget):
         self.title.setText(title or c.title)
         self.refresh()
 
-    def set_task(self, task_id: str | None, auto: bool = False, keep_update: bool = False) -> None:
+    def _start_today(self) -> None:
+        """A new item's Start left as the window put it is today again, when the window, or a draft, is opened on a later day."""
+        today = self.ctx.now().date().isoformat()
+        if self.n_start.value() == self._start_day != today and "new.start" not in self.touched and not self.n_start.line.property("filled"):
+            setting, self._setting = self._setting, True
+            self.n_start.set_value(today)
+            self._setting = setting
+            self._start_day = today
+
+    def set_task(self, task_id: str | None, auto: bool = False) -> None:
         """Pick the capture's task: by hand, or (``auto``) from the content text's one # task, which it then follows until
-        a task, or none, is picked by hand (the knowledge base's decision 28, release 5.32). ``keep_update``: a task taken off
-        in the task box keeps Update chosen, as the switch may choose it with no task (release 5.268, decision 1301)."""
+        a task, or none, is picked by hand (the knowledge base's decision 28, release 5.32)."""
         was = self.task_auto
         self.task_auto = auto and bool(task_id)
         self.by_hand = self.by_hand or not auto
@@ -3044,10 +3181,7 @@ class CaptureWindow(QWidget):
                 self.refresh()
             return
         before, self.task = self.task, task_id
-        if not task_id and "update" in self.types and not auto and not keep_update:  # the # going doesn't uncheck Update: it may come back
-            self._drop_type("update")
-        if "update" in self.types:
-            self.prefill()
+        self._sync_home()
         if self.meeting_on:  # another task picked: another meeting, and another agenda's ticks start afresh
             m = self.ctx.model()  # the same agenda keeps them: a one-to-one put under a task is still the person's (release 5.223)
             if not self.task_box.makes and meeting_agenda(m, before, self.agenda_from) != meeting_agenda(m, task_id, self.agenda_from):
@@ -3058,72 +3192,104 @@ class CaptureWindow(QWidget):
         self.error.hide()
         self.read_items()
 
-    def set_type(self, key: str, checked: bool) -> None:
-        """Check or uncheck a capture type. Checking New task or Update unchecks Note, unless Note was checked by hand."""
-        if key == "update" and checked and not self.task:
-            self.type_boxes["update"].setChecked(False)
-            self._fail("Pick a task to update first.", self.task_box)
+    # ---- the home, and what the capture is (release 5.337, decisions 1668 to 1678) ----
+    def _making(self) -> bool:
+        """Whether the capture's home is a new item: one the item box makes, or one it's asking the name of, or Make it a
+        task's. Never in meeting notes, whose home is the meeting."""
+        return bool(self.from_capture) or (not self.meeting_on and (bool(self.task_box.makes) or self.task_box.naming))
+
+    def _home_there(self) -> bool:
+        """Whether the home is an item that's there."""
+        return bool(self.task) and not self.meeting_on and not self._making()
+
+    def _home_said(self) -> bool:
+        """Whether there's a home of either kind."""
+        return self._home_there() or self._making()
+
+    @property
+    def types(self) -> set[str]:
+        """The capture's types, worked out from its home and what's filled in (decision 1668); never set."""
+        return set(self._types_held if self._types_held is not None else self._worked_out_types())
+
+    def _worked_out_types(self) -> set[str]:
+        if self._making():
+            return {"new_task"}
+        if not self._home_there():
+            return {"note"}
+        out = set()
+        if self._update_used():
+            out.add("update")
+        if self._notes_used():
+            out.add("note")
+        return out or {"note"}
+
+    def _notes_used(self) -> bool:
+        """The notes hold something: words, a file or a summary (decision 1668)."""
+        return (bool(self.files) or bool(self.content.toPlainText().strip()) or bool(self._text_rows())
+                or (not self.summary_field.isHidden() and bool(self.summary.toPlainText().strip())))
+
+    def _update_used(self) -> bool:
+        """For a home that's there: an update is in the window (decision 1673): words in the update line, a field or a key
+        date that differs from the item's, someone waited on, or Today or an agenda picked."""
+        return (bool(self.update_row.words()) or bool(self._targets()) or capture_waiting.is_waiting(self.u_state)
+                or self.update_key_dates() is not None or bool(self.update_changes(self.ctx.model().tasks.get(self.task))))
+
+    def _sync_home(self) -> None:
+        """The Update fields filled from the home, when it's an item that's there: another one than last time, or the same
+        one changed since elsewhere, where only what was changed here stays as it is (``refill_update``), so a note kept open
+        never undoes what was done elsewhere (decision 1673: every home's fields are filled now, not only an update's)."""
+        if not self._home_there():
+            self._home_was = None
             return
-        if key == "update" and checked:
-            self.task_box.clear_chain()  # an update has no chain (decision 1305)
-        if checked:
-            self.types.add(key)
-            if key != "note" and self.note_auto:
-                self.types.discard("note")
-            if key == "note":
-                self.note_auto = False
+        m = self.ctx.model()
+        t, was = m.tasks.get(self.task), self._home_was
+        if t is None or t is was:
+            return
+        if was is None or was.id != t.id:
+            self.prefill()
+        elif was != t or self._key_dates_of(m, t) != self._u_keydates_were:
+            draft_ui.refill_update(self, was)
         else:
-            self._drop_type(key)
-        if key == "update" and checked:
-            self.prefill()
-        self.error.hide()
-        self._clear_found()
-        self.read_items()  # with New task, the first line is the new task itself
-        if key == "new_task" and checked:
-            self.title.setFocus()
+            self._home_was = t
 
-    def choose_type(self, key: str) -> None:
-        """One type chosen alone, by the switch's arrows or a click (release 5.268, decision 1301), as ``show_capture(mode=…)``
-        sets it: Update may be chosen with no task, the Save line then asking for one. The cursor stays where it is."""
-        if self.from_capture or self.meeting_on or self.pages.currentIndex() != 0 or self.types == {key}:
-            return
-        self.types, self.note_auto = {key}, key == "note"
-        if key == "update":
-            self.task_box.clear_chain()  # an update has no chain (decision 1305)
-            self.prefill()
-        self.error.hide()
-        self._clear_found()
-        self.read_items()
+    def _line_astray(self) -> bool:
+        """Words in the update line with no item for them: the item was taken off (release 5.337)."""
+        return bool(self.update_row.words()) and not self.meeting_on and not self._home_said()
 
-    def _type_on(self, event: QKeyEvent) -> None:
-        """A key that types a character, pressed on the switch (decision 1301): typed into the new task's title while it's
-        empty, else into the text at its end, as that field takes it, so ``#``, ``@``, ``- `` and ``[] `` do what they do
-        there. The cursor stays in that field."""
-        target = self.title if "new_task" in self.types and not self.title.text() and not self.title_field.isHidden() else self.content
-        if target is self.content:
-            cursor = self.content.textCursor()
-            cursor.movePosition(QTextCursor.MoveOperation.End)
-            self.content.setTextCursor(cursor)
-        target.setFocus(Qt.FocusReason.OtherFocusReason)
-        copy = QKeyEvent(event.type(), event.key(), event.modifiers(), event.text(), event.isAutoRepeat(), event.count())
-        QCoreApplication.sendEvent(target, copy)
+    def _line_edited(self) -> None:
+        """A key in the update line."""
+        self.draft_dirty = True
 
-    def _drop_type(self, key: str) -> None:
-        self.types.discard(key)
-        if key == "note":
-            self.note_auto = False
-        if not self.types:
-            self.types, self.note_auto = {"note"}, True
+    def _state_changed(self) -> None:
+        """A State picked, or set by the window."""
+        if not self._setting:
+            self.draft_dirty = True
+            self.refresh()
+        else:
+            self._sync_waiting()
+
+    def _make_refusal(self, index: int, kind: str) -> str:
+        """Why the item box can't make an item as ``kind`` (decision 1671), as ``tasks.create_task`` would refuse it: only the
+        home has fields of its own, and one that recurs, or is a meeting, is never a project."""
+        if index == 0 and kind == kinds.PROJECT and not self.meeting_on and (self.n_recurrence.currentIndex() > 0 or self.n_meeting.isChecked()):
+            return tasks.NOT_A_PROJECT
+        return ""
+
+    @staticmethod
+    def _key_dates_of(m: Model, t: Task) -> list[KeyDateRow]:
+        return [KeyDateRow(kd.start, kd.end, kd.description, kd.plant, kd.deadline, bool(kd.done), kd.id) for kd in m.key_dates_of(t.id)]
 
     def prefill(self) -> None:
-        """Fill the Update fields with the picked task's current values."""
+        """Fill State and the Update fields with the home's current values. The update line keeps its words: they're the
+        owner's, and the item's own Latest update is its tooltip (release 5.337, decision 1674)."""
         if not self.task:
             return
         t = self.ctx.model().task(self.task)
         m = self.ctx.model()
+        self._home_was = t
         self._setting = True
         self.u_state.setCurrentText(t.state)
-        self.u_status.setPlainText(t.current_status)
+        self.u_waiting.reset()
         self.u_due.set_value(t.due)
         self.u_deadline.set_value(t.deadline)
         self.u_deadline_desc.setText(t.deadline_desc or "")
@@ -3142,11 +3308,10 @@ class CaptureWindow(QWidget):
         self.u_plant.setChecked(t.plant_event)
         for name, box in self.u_refs.items():
             box.setText(t.references.get(name, ""))
-        self._u_keydates_were = [KeyDateRow(kd.start, kd.end, kd.description, kd.plant, kd.deadline, bool(kd.done), kd.id)
-                                 for kd in m.key_dates_of(t.id)]
+        self._u_keydates_were = self._key_dates_of(m, t)
         self.u_keydates.set_rows(self._u_keydates_were)
         for key, w in self.__dict__.get("_fields", {}).items():
-            if key.startswith("upd."):
+            if key.startswith("upd.") and w is not self.update_line:
                 self.touched.discard(key)
                 set_filled(w.line if isinstance(w, DateField) else w, False)
         self._setting = False
@@ -3154,53 +3319,74 @@ class CaptureWindow(QWidget):
 
     # ================= what Save will do =================
     def refresh(self) -> None:
-        """Show the parts that apply to the checked capture types, and say what Save will do."""
+        """Show the parts the home and what's filled in call for, and say what Save will do."""
         if not hasattr(self, "upd_group"):
             return
+        self._sync_home()
+        self._sync_routine()
+        self._types_held = self._worked_out_types()  # once, however many ask for them while this draws
+        try:
+            self._refresh()
+        finally:
+            self._types_held = None
+
+    def _sync_routine(self) -> None:
+        """The Update hours rows told whether the home is routine before what differs from it is worked out: a routine task's
+        rows hold no rate, so another home's rates read as changed until they were told (release 5.337)."""
+        routine = self.u_recurrence.currentIndex() > 0
+        for row in (self.u_lead_row, self.u_asg_row):
+            if row.routine != routine:
+                row.set_routine(routine)
+
+    def _refresh(self) -> None:
         m = self.ctx.model()
         t = m.tasks.get(self.task) if self.task else None
-        new, upd = "new_task" in self.types, "update" in self.types
-        self._setting = True
-        self.type_switch.sync(self.types, not self.from_capture)  # every type ticked is lit (release 5.268)
-        self._setting = False
+        new, there = self._making(), self._home_there() and t is not None
         self._show_during(m)
         parts = self.split()
         self._show_task_box(m, t, new, parts)
         self._show_goes(parts)
-        self.title_field.setVisible(new)
-        self.content_field.property("label").setText("Content text" + (f"  <span style='color:{C.text2}'>becomes the new task's description</span>" if new else ""))
-        self.parse_button.setEnabled(new or upd or bool(t))
+        self.title_field.setVisible(bool(self.from_capture))
+        self.content_field.property("label").setText("Notes" + (f"  <span style='color:{C.text2}'>becomes the new task's description</span>"
+                                                                if self.from_capture else ""))
+        off = new and not self.from_capture  # an item to make is filled in on the item (decision 1682)
+        if self.parse_button.isEnabled() == off:
+            self.parse_button.setEnabled(not off)
+            tip(self.parse_button, PARSE_OFF if off else "Parse and populate: fill the fields from the content text", "" if off else "Alt+P")
         self.new_group.setVisible(new)
         makes = self.task_box.makes
-        self.new_heading.setText(f"New task under {makes[0]}" if makes else f"New task under {t.title}" if t else "New top-level task")
+        above = makes[1] if len(makes) > 1 else t.title if t else ""
+        self.new_heading.setText(f"New item under {above}" if above else "New top-level item")
         inherited = [name for name, _ in m.labels_of(t.id)] if t else []
         self.n_inherit_row.setVisible(bool(t))
         self.n_inherited.setText(("Inherited: " + ", ".join(inherited) if inherited else "The parent has none.") if self.n_inherit.isChecked() else "")
         self.n_repeat_field.setVisible(self.n_recurrence.currentIndex() > 0)
+        changes = self.update_changes(t) if there else {}
+        opened = there and (self.fields_open or self._more_changed(changes))
+        self.upd_group.setVisible(opened)
         for routine, rows, length, showing in ((self.n_recurrence.currentIndex() > 0, (self.n_lead_row, self.n_asg_row), self.n_length, new),
-                                               (self.u_recurrence.currentIndex() > 0, (self.u_lead_row, self.u_asg_row), self.u_length, upd and bool(t))):
+                                               (self.u_recurrence.currentIndex() > 0, (self.u_lead_row, self.u_asg_row), self.u_length, opened)):
             for row in rows:  # a routine task has no Duration or rate (release 5.46)
                 if showing or row.routine != routine:  # a hidden group's rows are told only of a change: their lines are
                     row.set_routine(routine)  # brought up to date when the group shows, which is a refresh (release 5.307)
             length.setVisible(not routine)
-        self.upd_group.setVisible(upd and bool(t))
         if t:
             self.upd_heading.setText(f"Update {t.title}")
         self.u_repeat_field.setVisible(self.u_recurrence.currentIndex() > 0)
         shown = self._agenda_shown()
-        what = "the new task" if new else "the picked task" if upd and t else "this note"
+        what = "the new item" if new else t.title if there else "this note"
         self.today_button.setEnabled(shown)
         self.today_button.setChecked(self.today_on and shown)
-        self.today_button.setToolTip(f"Put {what} on Today (Alt+D)" if shown else "With a task picked, check New task or Update to put something on Today")
+        self.today_button.setToolTip(f"Put {what} on Today (Alt+D)" if shown else "Meeting notes don't go on Today")
         self.agenda.setEnabled(shown)
         self.agenda.setToolTip(f"Put {what} on a meeting's, a task's or a person's agenda (Alt+A). "
                                "A meeting already held shows when you type its name." if shown else  # release 5.238, decision 1049
-                               "With a task picked, check New task or Update to put something on an agenda")
+                               "Meeting notes go on no agenda")
         # Meeting notes keep their files in view while expanded (release 5.135, decision 547): they're the notes' own.
         files_folded = self.expanded and not self.meeting_on
         if self.expanded:
             folded = [f"{len(self.files)} file{'s' if len(self.files) != 1 else ''}"] * (bool(self.files) and files_folded) + ["Copy prompt and the summary"]
-            folded += ["the New task fields"] * new + ["the Update fields"] * (upd and bool(t))
+            folded += ["the new item's fields"] * new + ["the update's fields"] * opened
             self.folded.setText(f"While expanded, {and_list(folded)} {'are' if len(folded) > 1 else 'is'} folded away. "
                                 + ("Files you add are listed under the notes. " if self.meeting_on else "Drop files on the window as usual. ")
                                 + "F11 brings them back.")
@@ -3212,32 +3398,32 @@ class CaptureWindow(QWidget):
         case = meeting_case(m, self.meeting_task()) if self.meeting_on else ""
         # Where saved files go (release 5.145, decision 630): "Saved files go in Pump trial's Files folder."
         where = ("go in the meeting's Files folder, once Save makes the meeting" if case in ("regular", "new") else
-                 "go in the new task's Files folder" if new else f"go in {t.title}'s Files folder" if t else
+                 "go in the new item's Files folder" if new else f"go in {t.title}'s Files folder" if t else
                  "stay in the capture's own folder until it's filed, then go in its task's Files folder")
         # Rows that are or can be saved: a link or a folder alone has nothing to go in a Files folder.
         has_files = any(e.switch is not None and e.row.keep and (e.switch.saved() or not e.switch.fixed) for e in self.files)
         self.files_line.setText(f"Saved files {where}." if has_files else "")
         self.files_line.setVisible(has_files)
         self.files_help.setVisible(has_files)
-        changes = self.update_changes(t) if upd and t else {}
         parts = [(k.replace('_', ' '), v) for k, v in changes.items() if k != "references"] + list(changes.get("references", {}).items())
-        if upd and t and self.update_key_dates() is not None:  # release 5.31
+        changed = list(changes)
+        if there and self.update_key_dates() is not None:  # release 5.31
+            changed.append("key_dates")
             parts.append(("key dates", f"{len(self.u_keydates.rows())} in all"))
         self.changes_label.setText(
             "History: " + "; ".join(f"{k} → {self._short(v)}" for k, v in parts)
             if parts else "Prefilled with the task's current values. Each change goes into its history.")
-        self.does.setText(self._does(m, len(parts)))
+        self.does.setText(self._does(m, changed))
         if self.from_capture:
             self.does.setText(f"Save creates {'a subtask under <b>' + esc(t.title) + '</b>' if t else 'a top-level task'} from "
                               f"{self.from_capture}, with this content text as its description, and files {self.from_capture} to it. "
                               "The capture's own text stays as it was.")
-        # Meeting notes (release 5.8): the meeting's name takes the capture types' place.
-        self.types_box.setVisible(not self.meeting_on)
+        # Meeting notes (release 5.8): the meeting's name takes the update line's place.
         self.meeting_title.setVisible(self.meeting_on)
         self.meeting_row.setVisible(self.meeting_on)
         self.meet_pick.sync()  # its calendar button (release 5.272)
-        self.state_row.setVisible(upd and bool(t) and not self.meeting_on)
-        self._sync_waiting()
+        self.update_row.setVisible(not self.meeting_on)
+        self.update_row.sync(TO_MAKE if new else THERE if there else NONE, t.current_status if there else "", self.fields_open)
         for w in (self.today_button, self.agenda, self.agenda_divider):
             w.setVisible(not self.meeting_on)
         self.content.setPlaceholderText(MEETING_PLACEHOLDER if self.meeting_on else CONTENT_PLACEHOLDER)
@@ -3248,18 +3434,20 @@ class CaptureWindow(QWidget):
         self.content_field.property("label").setText("Discussion or meeting notes" if self.meeting_on else self.content_field.property("label").text())
         self.content_hint.setText(
             f"The content text of {self.from_capture}. It stays in that capture." if self.from_capture else
-            "Each line with an operator becomes an item when you save: @Tom a task for Tom, #Rigging plan a note on it, **closed, an update, "
+            "Each line with an operator becomes an entry when you save: @Tom a task for Tom, #Rigging plan a note on it, **closed, an update, "
             "**decision, a decision. Type @ or # for a list. Drop files or Outlook emails anywhere on this window: they go with the notes."
             if self.meeting_on else
             "Type or paste. Drop files or Outlook emails anywhere on this window. Start with “Closed.” or another state for a quick update. "
-            "@, # and ** make items (Items, on the right).")
+            "@, # and ** make entries (Save makes, on the right).")
         # The facts as chips (release 5.188): the popover closes first if its field's block is no longer showing.
         if not hasattr(self, "fact_popover"):
             return
         if self.fact_popover.is_open():
             key = self.fact_popover.key
-            if (key.startswith("new.") and not new) or (key.startswith("upd.") and not (upd and t)):
+            if (key.startswith("new.") and not new) or (key.startswith("upd.") and not there):
                 self.fact_popover.close_it(back=False)
+        self._sync_covered()
+        self.task_box.follow_fields()
         self.fact_chips.show_facts(capture_facts.facts(self))
         self._show_found_box()
         self._fit_timer.start()
@@ -3267,21 +3455,23 @@ class CaptureWindow(QWidget):
             self.pin_window.sync()
 
     def _show_task_box(self, m: Model, t: Task | None, new: bool, parts: list[CaptureDraft] | None) -> None:
-        """The task box's words, where the task button's were (release 5.268, decision 1304): the task's path as crumbs, then
-        "from #" or "from conversation"; with none, the None words as its placeholder. Its join word, "under" for New task."""
-        path = [m.task(x).title for x in m.chains_of(t.id)[0]] if t else []
+        """The item box's words, where the task button's were (release 5.268, decision 1304): the home's path as crumbs, then
+        "from #" or "from conversation"; with none, the words for no item as its placeholder (release 5.337, decision 1667)."""
+        ids = m.chains_of(t.id)[0] if t else []
+        path = [m.task(x).title for x in ids]
+        tints = [kinds.PROJECT if kinds.is_project(m.task(x)) else kinds.COLLECTION if kinds.is_collection(m.task(x)) else kinds.TASK for x in ids]
         note = ("from #" if self.task_auto else "from conversation, closed" if self.task_conv and self.conv_closed else
                 "from conversation" if self.task_conv else "") if t else ""
-        none = ("None: a quick task, under Quick tasks" if self._quick() else "None: a new top-level task" if new
-                else "None: split by #task" if parts else
-                f"None: these emails belong to {' and '.join(self.conv_mixed)}, so pick the task" if self.conv_mixed
-                else "None: keep it unfiled")
-        kind = "update" if self._after_pick or "update" in self.types else "new_task" if new else "note"
-        ghost = (self.title.text().strip() or "the new task") if new and not self.meeting_on else None
+        none = ("Name the quick task: it goes under Quick tasks" if self.quick_mode and not self.from_capture
+                else "No parent: a new top-level task" if self.from_capture
+                else "No item: split by #task" if parts else
+                f"No item: these emails belong to {' and '.join(self.conv_mixed)}, so pick the item" if self.conv_mixed
+                else "No item: keep it unfiled")
+        kind = "update" if self._after_pick or (self.asked == "update" and not t) else "new_task" if self.from_capture else "note"
+        ghost = (self.title.text().strip() or "the new task") if self.from_capture else None
         self.task_box.show_task(t.id if t else None, path, note, none, kind, quick=self.quick_mode, ghost=ghost,
                                 make=not self.from_capture,
-                                tip=self.conv_note if t and self.task_conv else "")
-        self.join_word.setText("under" if new and not self.meeting_on else "on")
+                                tip=self.conv_note if t and self.task_conv else "", path_kinds=tints)
 
     @staticmethod
     def _short(value: Any) -> str:
@@ -3289,9 +3479,13 @@ class CaptureWindow(QWidget):
         return text if len(text) <= 40 else text[:40] + "…"
 
     def _agenda_shown(self) -> bool:
-        return "new_task" in self.types or ("update" in self.types and bool(self.task)) or (not self.task and not self.task_box.makes)
+        """Today and the agendas act on the home, whichever it is, or on a note with none (release 5.337, decision 1677);
+        meeting notes go on neither."""
+        return not self.meeting_on
 
-    def _does(self, m: Model, n_changes: int) -> str:
+    def _does(self, m: Model, changed: list[str]) -> str:
+        """The Save line: the home, then what's made (release 5.337, decision 1689). ``changed``: the update's fields that
+        differ from the item's, by ``update_changes``' names."""
         t = m.tasks.get(self.task) if self.task else None
         name = f"<b>{esc(t.title)}</b>" if t else ""
         # The items each line with an operator makes (release 5.8).
@@ -3299,7 +3493,7 @@ class CaptureWindow(QWidget):
         in_row = self.item_cards.in_row(its)  # a tile's Due and Today are its row's, not counted apart (release 5.248)
         its = [it for it in its if it.key not in in_row]
         counts = [f"{n} {label.lower()}{'s' if n > 1 else ''}" for k, label in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in its))]
-        items_text = f" From its items it makes {and_list(counts)}." if counts else ""
+        items_text = f" From its entries it makes {and_list(counts)}." if counts else ""
         if self.meeting_on:
             asks = self._box_asks()  # words not picked, or a chain's top still to say (release 5.328)
             if asks:
@@ -3314,13 +3508,17 @@ class CaptureWindow(QWidget):
             day = held_day(self.meet_day, self.ctx.now().date())  # picked from a past day (release 5.328)
             stays = (f"starting {long_date(day, self.ctx.now().date())}, " if day else "") + "In progress until you close it"
             return (f"Save keeps these notes on {name}{with_files}." if case == "oneoff" else
-                    f"Save makes {len(makes)} task{'s' if len(makes) > 1 else ''}, then {meeting}, a meeting under <b>{esc(makes[0])}</b>, "
+                    f"Save makes {len(makes)} item{'s' if len(makes) > 1 else ''}, then {meeting}, a meeting under <b>{esc(makes[0])}</b>, "
                     f"{stays}, and keeps these notes on it{with_files}." if makes else  # decision 1616
                     f"Save makes {meeting}, a meeting {'under ' + name if t else 'at the top level'}, {stays}, and keeps "
                     f"these notes on it{with_files}.") + items_text + (f" {done} agenda item{'s close' if done > 1 else ' closes'} as Discussed." if done else "")
-        chain = self._chain_does(m, items_text)
-        if chain:
-            return chain
+        asks = self._box_asks()
+        if asks:
+            return asks
+        if self._line_astray():
+            return LINE_ASTRAY
+        if self.task_box.makes:
+            return self._chain_does(m, items_text)
         split = self.split()
         if split:
             said = []
@@ -3340,71 +3538,77 @@ class CaptureWindow(QWidget):
             its = [it for p in split for it in items.read(p.lines(), names, today, home=bool(p.task), own=p.own_task()).items if it.on]
             counts = [f"{n} {label.lower()}{'s' if n > 1 else ''}" for k, label in items.KIND_NAMES.items() if (n := sum(it.kind == k for it in its))]
             return (f"Save splits this by #task: {and_list(said)}.{agenda_text}"
-                    + (f" From their items it makes {and_list(counts)}." if counts else ""))
-        text = bool(self.content.toPlainText().strip())
-        new, upd, note = ("new_task" in self.types, "update" in self.types, "note" in self.types)
-        parts = []
-        if new:
-            what = ("a subtask under " + name if t else "a quick task, under <b>Quick tasks</b> until you put it under its real task" if self._quick()
-                    else "a top-level task")
-            parts.append(f"creates {what}" + (", with this content text as its description" if text else ""))
-        if upd and t:
-            parts.append(f"updates {name}: " + (f"{n_changes} changed field{'s go' if n_changes > 1 else ' goes'} into its history" if n_changes
-                                                   else "this goes into its history" if text else "nothing has changed yet"))
+                    + (f" From their entries it makes {and_list(counts)}." if counts else ""))
+        on = self._targets_text(m)
+        if not t or self.from_capture:
+            return (f"Save puts this note on {on}." if on else "Save keeps this as an unfiled capture, to file later.") + items_text
+        line, others = bool(self.update_row.words()), [k for k in changed if k != "current_status"]
+        state = "state" in others or capture_waiting.is_waiting(self.u_state)
+        more = len([k for k in others if k != "state"])
+        fields = ["its State"] * state + [f"{more} {'more ' if state else ''}field{'s' if more > 1 else ''}"] * bool(more)
+        go = "go" if len(fields) > 1 or more > 1 else "goes"
+        if self._notes_used():
+            held = held_text(self._all_rows())
+            words = bool(self.content.toPlainText().strip()) or not held
+            alone = words and not held and "update" not in self.types and not self.summary.toPlainText().strip()
+            what = and_list(["the update"] * line + ["the notes"] * words + [held] * bool(held))
+            # Text alone is no capture (release 5.69, the notes workspace plan's decision 345): where on the page it lands.
+            said = f"Save puts {what} on {name}{self._lands_where(m) if alone else ''}."
+            if fields:
+                said += f" {and_list(fields)[0].upper()}{and_list(fields)[1:]} {go} into its history."
+        elif line and not fields:
+            said = f"Save puts the update on {name}."
+        elif fields:
+            fields = ["the update"] * line + fields
+            said = f"Save updates {name}: {and_list(fields)} {'go' if len(fields) > 1 else go} into its history."
+        elif on:
+            return f"Save puts {name} on {on}." + items_text
+        else:
+            said = f"Nothing to save on {name} yet: an update, or notes."
+        return said + (f" It also puts it on {on}." if on else "") + items_text
+
+    def _targets_text(self, m: Model) -> str:
+        """Today and the agendas picked, in words; "" with none."""
         targets = self._targets()
-        if note and not new and t and not upd and not self._all_rows() and not self.summary.toPlainText().strip():
-            # Text alone is no capture (release 5.69, the notes workspace plan's decision 345): it goes on the task's page.
-            parts.append("adds this " + self._lands_where(m, name))
-        elif note and not new:
-            parts.append(f"keeps this as a capture on {name}, with its block on the notes page" if t else "" if targets
-                         else "keeps this as an unfiled capture, to file later")
-        if note and new:
-            parts.append("keeps this as reference information on the new task")
-        if targets:
-            subject = "the new task" if new else name if upd and t else "this note"
-            others = [f"<b>{esc(meetings.target_label(m, x))}</b>" for x in targets if x != TODAY]
-            where = ["<b>Today</b>"] * (TODAY in targets) + [f"the agenda of {and_list(others)}"] * bool(others)
-            parts.append(f"puts {subject} on {' and '.join(where)}")
-        parts = [p for p in parts if p]
-        if not parts:
-            return "Pick a task, or uncheck Update."
-        return "Save " + parts[0] + "." + (" It also " + and_list(parts[1:]) + "." if len(parts) > 1 else "") + items_text
+        others = [f"<b>{esc(meetings.target_label(m, x))}</b>" for x in targets if x != TODAY]
+        return " and ".join(["<b>Today</b>"] * (TODAY in targets) + [f"the agenda of {and_list(others)}"] * bool(others))
 
     def _box_asks(self) -> str:
-        """The Save line while the task box waits for something: words typed and not picked, or a chain still asking what it
-        goes under; else ""."""
+        """The Save line while the item box waits for something: words typed and not picked, a new item with no name yet, or
+        one still to say what it goes under; else ""."""
         box = self.task_box
         if box.words() and not box.edit.hasFocus():
-            return f"“{esc(box.words())}” isn't picked: Enter in the task box picks it."
+            return f"“{esc(box.words())}” isn't picked: Enter in the item box picks it."
+        if box.naming and not self.meeting_on:
+            m = self.ctx.model()
+            return f"Name the new item under <b>{esc(m.task(self.task).title)}</b>. Backspace: no new item." if self.task in m.tasks else ""
         if box.asking():
             return f"Still to say what “{esc(box.makes[-1])}” goes under. Enter with nothing typed: top level."
         return ""
 
     def _chain_does(self, m: Model, items_text: str) -> str:
-        """The Save line for the task box (release 5.268, decisions 1304 and 1305): words typed and not picked, a chain still
-        asking what it goes under, an update with no task, or what a chain makes; "" when none of those."""
-        box, new = self.task_box, "new_task" in self.types
-        asks = self._box_asks()
-        if asks:
-            return asks
-        if "update" in self.types and not self.task:
-            return "Pick the task to update."
-        if not box.makes:
-            return ""
-        n = len(box.makes)
-        lowest, more = f"<b>{esc(box.makes[0])}</b>", f"{n} more task{'s' if n > 1 else ''} above it"
-        words = f"Save makes the new task under {lowest}, and {more}." if new else f"Save puts the note on {lowest}. It makes {more}."
-        targets = self._targets()
-        if targets:
-            others = [f"<b>{esc(meetings.target_label(m, x))}</b>" for x in targets if x != TODAY]
-            where = ["<b>Today</b>"] * (TODAY in targets) + [f"the agenda of {and_list(others)}"] * bool(others)
-            words += f" It puts the new task on {' and '.join(where)}."
-        return words + items_text
+        """The Save line for a home to make (decisions 1672 and 1689): the notes and the update on it and how many items the
+        box makes, or, with neither yet, what it is and where it goes."""
+        box, t = self.task_box, m.tasks.get(self.task) if self.task else None
+        n, name = len(box.makes), f"<b>{esc(box.makes[0])}</b>"
+        what = ["the update"] * bool(self.update_row.words()) + ["the notes"] * self._notes_used()
+        if what:
+            said = f"Save puts {and_list(what)} on {name}. It makes {n} item{'s' if n > 1 else ''} from the item box."
+            if self._quick():
+                said += " It's a quick task, under <b>Quick tasks</b> until you put it under its real task."
+        elif self._quick():
+            said = f"Save makes {name}, a quick task, under <b>Quick tasks</b> until you put it under its real task."
+        else:
+            above = box.makes[1] if n > 1 else t.title if t else ""
+            said = f"Save makes {name}, {kinds.a_kind(box.kind_of(0))} {f'under <b>{esc(above)}</b>' if above else 'at the top level'}"
+            said += f", and {n - 1} more item{'s' if n > 2 else ''} above it." if n > 1 else "."
+        on = self._targets_text(m)
+        return said + (f" It also puts it on {on}." if on else "") + items_text
 
-    # ================= the task box, the task picker and other pickers =================
+    # ================= the item box, the task picker and other pickers =================
     def ask_task(self) -> None:
-        """The cursor in the task box with its list open (release 5.268, decision 1304): Ctrl+K's Pick its task, and Update's
-        or Add to agenda's hotkey with no task."""
+        """The cursor in the item box with its list open (release 5.268, decision 1304): Alt+T, and Update's or Add to
+        agenda's hotkey with no item."""
         if self.pinned and self.pin_window is not None:  # the pinned window keeps its picker (mods log round 3, M0062)
             self._open_picker(self.pin_window.task_button)
             return
@@ -3412,18 +3616,29 @@ class CaptureWindow(QWidget):
         self.task_box.edit.setFocus(Qt.FocusReason.OtherFocusReason)
         self.task_box.open_list()
 
+    def _open_box(self) -> None:
+        """The item box's list, when the window has just opened there."""
+        if self.isVisible() and self.focusWidget() is self.task_box.edit and not self.task_box.popup.isVisible():
+            self.task_box.open_list()
+
     def _after_box(self) -> None:
-        """On from the task box to the next field in the Tab order (decision 1303): Update's State, the meeting's name, the
-        title or the text, whichever shows first."""
-        for w in (self.u_state, self.meet_name, self.title, self.content):
+        """On from the item box, by Tab or Enter with the home said, or a pick (release 5.337, decision 1681): straight to the
+        notes; to the meeting's name, or Make it a task's title, first."""
+        for w in (self.meet_name, self.title, self.content):
             if w.isVisibleTo(self) and w.isEnabled():
                 w.setFocus(Qt.FocusReason.TabFocusReason)
                 return
 
+    def _before_notes(self) -> QWidget:
+        """Where Shift+Tab goes from the notes (decision 1681): the update line, or what stands in its place."""
+        for w in (self.title, self.meet_name, self.update_line):
+            if w.isVisibleTo(self) and w.isEnabled():
+                return w
+        return self.task_box.edit
+
     def _box_left(self) -> None:
-        """The cursor left the task box for another place in the window: a hotkey's wait for a pick is over (decision 1304,
-        mending the fault where a later pick by hand switched the window to Update), and the Save line says whether words
-        were left there."""
+        """The cursor left the item box for another place in the window: a hotkey's wait for a pick is over (decision 1304),
+        and the Save line says whether words were left there."""
         self._after_pick = None
         self.refresh()
 
@@ -3436,6 +3651,9 @@ class CaptureWindow(QWidget):
         meeting notes the meeting is another one with it (release 5.328, decision 1616): its name and its start follow."""
         if self.task_box.makes:
             self.by_hand = True
+        elif self.item_bubble.store.active():
+            self.item_bubble.store.clear()  # the item to make came off, and what its bubble was given with it
+        self._sync_home()  # with the last one taken off, the item it was under is the home (release 5.337)
         if self.meeting_on:
             self._fill_meet_name()
             meeting_start.follow(self)
@@ -3444,22 +3662,29 @@ class CaptureWindow(QWidget):
         self.read_items()
 
     def _open_picker(self, anchor: QWidget | None = None) -> None:
-        """The task picker, under the task box, or under ``anchor`` (the pinned window's, mods log round 3, M0062). Since
-        release 5.268 the capture window's own task is typed in its task box; the pinned window keeps this."""
-        # Under the task box, as wide as the text, as it was under the task button's full row.
+        """The task picker, under the item box, or under ``anchor`` (the pinned window's, mods log round 3, M0062). Since
+        release 5.268 the capture window's own task is typed in its item box; the pinned window keeps this."""
+        # Under the item box, as wide as the text, as it was under the task button's full row.
         wide = self.content.width() if anchor is None else 0
         anchor = anchor or self.task_box
-        none = ("None", "A new top-level task" if "new_task" in self.types else "Keep it unfiled")
+        none = ("No parent", "A new top-level task") if self.from_capture else ("No item", "Keep it unfiled")
         self.picker = TaskPicker(self, self.ctx.model, none)
         self.picker.picked.connect(self._picked)
         self.picker.setMinimumWidth(max(300, anchor.width(), wide))
         self.picker.popup(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     def _picked(self, task_id: str | None) -> None:
+        same = task_id == self.task
         self.set_task(task_id)  # by hand: the text's # no longer picks it
+        if same:  # nothing changed there, but the box's chain has ended on it, or at the top level (release 5.337)
+            self.read_items()
         after, self._after_pick = self._after_pick, None
-        if after and task_id:  # the Update or Add to agenda hotkey opened the picker: only Update is checked, as with a task already picked
-            self.show_capture(mode="update", agenda_focus=after == "agenda", keep=True)
+        if not self._home_said():
+            self.asked = ""  # No item: nothing to update
+        elif after:  # Update's or Add to agenda's hotkey opened the list: on to what it was for (decision 1688)
+            self.asked = "update"
+            self.refresh()
+            (self.agenda.edit if after == "agenda" else self.update_line).setFocus()
             return
         if self.pinned:  # picked on the pinned window: the cursor goes back to its box
             self.pin_window.text.setFocus()
@@ -3474,14 +3699,14 @@ class CaptureWindow(QWidget):
 
     def _agenda_options(self, text: str, picked: list[str]) -> list[Option]:
         """The open meetings still to come and people; typing also finds any open task. The task going on the agenda is left
-        out. Today has its own button beside the capture types (mods log round 2, M0037). Since release 5.103 a meeting or a
+        out. Today has its own button beside the item box (mods log round 2, M0037). Since release 5.103 a meeting or a
         task is found as the `#` list finds it (``items.task_matches``), and a person still by any part of a name or alias.
         Since release 5.238 (decision 1049) a meeting already held (``Model.meeting_held``) shows only once something is
         typed, after everything else found, with when it was held as its grey part; the nine-row cut comes after that order,
         so it never pushes out a live one."""
         m = self.ctx.model()
         q = text.strip()
-        subject = None if "new_task" in self.types else self.task
+        subject = None if self._making() else self.task
         today = self.ctx.now().date()
 
         def found(tasks: list[Task]) -> list[Task]:
@@ -4187,7 +4412,9 @@ class CaptureWindow(QWidget):
         task's title, or the picked task's."""
         if self.meeting_on:
             title = self.meet_name.text().strip() or "(the meeting's name)"
-        elif "new_task" in self.types:
+        elif self.task_box.makes:
+            title = self.task_box.makes[0]
+        elif self.from_capture:
             title = self.title.text().strip() or "(the new task's title)"
         else:
             t = self.ctx.model().tasks.get(self.task) if self.task else None
@@ -4220,30 +4447,28 @@ class CaptureWindow(QWidget):
 
     # ================= Parse and populate =================
     def parse(self) -> None:
-        """Fill the fields for the checked capture types from the content text. Fields you typed in stay as they are."""
+        """Fill the update's fields from the content text, or Make it a task's. Fields you typed in stay as they are. Off for
+        an item to make, whose fields are set on the item (release 5.337, decision 1682)."""
         if self.pages.currentIndex() == 1:
+            return
+        if self._making() and not self.from_capture:
+            self._fail(PARSE_OFF, self.content)
             return
         m = self.ctx.model()
         content = self.content.plain()  # its words: list items keep "- ", marks are dropped
         self.read_items()
         if self.reading:  # the items' lines are theirs: Parse and populate reads the rest (release 5.8)
             content = items.parse_text(self.reading, self.names())
-        if "new_task" not in self.types and "update" not in self.types:
-            if self.task and quick_update(content):
-                self.types.add("update")
-                if self.note_auto:
-                    self.types.discard("note")
-                self.prefill()
-            else:
-                self._fail("Check New task or Update first. For a quick update, start the content text with a state and a full stop, such as “Closed.”"
-                           if self.task else "Check New task, or pick a task, first.", self.content)
-                return
+        if not self._home_said():  # nor meeting notes
+            self._fail("Meeting notes aren't parsed: their lines with an operator make entries." if self.meeting_on
+                       else "Pick an item first: Parse and populate fills in its update.", self.content if self.meeting_on else self.task_box)
+            return
         text = "\n".join([content, *self._email_texts()])
         understood: list = []
         today = self.ctx.now().date()
         people, labels, events = self.ctx.parse_people(m), self.ctx.parse_labels(m), self.ctx.settings.event_words
         found: list[tuple[str, Found]] = []
-        if "new_task" in self.types:
+        if self.from_capture:
             typed = lambda key, w: w.value() if f"new.{key}" in self.touched else None  # noqa: E731
             known = Known(start=date.fromisoformat(self.n_start.value()) if self.n_start.is_valid() and self.n_start.value() else today,
                           due=_as_date(typed("due", self.n_due)), deadline=_as_date(typed("deadline", self.n_deadline)),
@@ -4265,17 +4490,11 @@ class CaptureWindow(QWidget):
             # What it fills under More fields is on the Understood line, so More stays shut and the window doesn't scroll.
             found += [("", f) for f in r.found]
             understood += [("new", f) for f in r.found]
-        if "update" in self.types and self.task:
+        else:
             r = parse_capture(text, "update", today, people, labels, events, refs=self.ctx.settings.reference_fields)
-            if "new_task" in self.types:  # the dates and first sentence belong to the new task; Update takes only a quick update's
-                r.found = [f for f in r.found if f.key == "state" or (f.key == "status" and r.state)]
-                if not r.state:
-                    r.status = ""
-                r.due = r.deadline = None
-                r.deadline_desc = ""
             self._fill("upd", r)
             self._hours_read(r, self.u_lead_row, self.u_asg_row)
-            found += [("Update: " if "new_task" in self.types else "", f) for f in r.found]
+            found += [("", f) for f in r.found]
             understood += [("upd", f) for f in r.found]
         self._settle_filled()
         self._understood = understood
@@ -4368,10 +4587,11 @@ class CaptureWindow(QWidget):
         self._show_found_box()
 
     def _show_found_box(self) -> None:
-        """The box shows when it has a chip, More fields (in New task and Update), a line, or, with hints on, its placeholder."""
-        new, upd = "new_task" in self.types, "update" in self.types and bool(self.task)
-        self.fact_chips.more_chip.setVisible(new or upd)
-        self.found_box.setVisible(new or upd or bool(self.fact_chips.chips) or not self.found_label.isHidden())
+        """The box shows when it has a chip, More fields (for an item to make; an update's are behind More, at its row's end,
+        release 5.337), a line, or, with hints on, its placeholder."""
+        new = self._making()
+        self.fact_chips.more_chip.setVisible(new)
+        self.found_box.setVisible(new or bool(self.fact_chips.chips) or not self.found_label.isHidden())
 
     # ---- the facts' chips and the fields behind More fields (release 5.188, decision 861) ----
     def _tint(self, phrases: list[tuple[str, str]]) -> None:
@@ -4389,7 +4609,54 @@ class CaptureWindow(QWidget):
         self.n_main.setVisible(on)
         self.u_main.setVisible(on)
         self.fact_chips.set_more(on)
+        opened = self._home_there() and (on or self._more_changed())
+        self.upd_group.setVisible(opened)
+        for row in (self.u_lead_row, self.u_asg_row) if opened else ():  # told only of a change while hidden (release 5.307)
+            row.set_routine(self.u_recurrence.currentIndex() > 0)
+        self.update_row.sync(self.update_row.home, self._own_status(), on)
         self._fit_timer.start()
+
+    def _sync_covered(self) -> None:
+        """The New task fields an item to make's bubble covers, out of sight for one (decision 1686); Make it a task, with no
+        chip in the box, keeps them."""
+        shown = bool(self.from_capture)
+        for w in self.n_covered:
+            if w.isHidden() == shown:
+                w.setVisible(shown)
+        self.n_urgent_info.setMaximumWidth(16777215 if shown else 0)  # its own look hides it with the hints off
+        if shown != self._covered_shown:
+            self._covered_shown = shown
+            grid, reminder, recurrence = self._n_moving
+            for w, at in ((reminder, (0, 1) if shown else (0, 0)), (recurrence, (1, 0) if shown else (0, 1))):
+                grid.removeWidget(w)
+                grid.addWidget(w, *at)
+            self._name_more()
+
+    def open_new_fields(self) -> None:
+        """More fields…, in an item to make's bubble: the fields the bubble hasn't, all of them, the first ready."""
+        self._set_more(self.n_more, self.n_more_button, True)
+        self._set_fields_open(True)
+        self.refresh()
+        self.n_deadline.line.setFocus()
+        QTimer.singleShot(0, self, lambda: self.scroll.ensureWidgetVisible(self.n_more))
+
+    def _more_pressed(self, on: bool) -> None:
+        """More at the update line's end, or the More fields chip. An update's fields stay open while one of them differs from
+        the item's (release 5.337, decision 1678)."""
+        self._set_fields_open(on or self._more_changed())
+
+    def _more_changed(self, changes: dict[str, Any] | None = None) -> bool:
+        """Whether an update's field behind More differs from the item's (``changes``: ``update_changes``' answer, when known)."""
+        if not self._home_there():
+            return False
+        if changes is None:
+            changes = self.update_changes(self.ctx.model().tasks.get(self.task))
+        return bool(set(changes) - {"state", "current_status"}) or self.update_key_dates() is not None
+
+    def _own_status(self) -> str:
+        """The home's own Latest update."""
+        t = self.ctx.model().tasks.get(self.task) if self.task else None
+        return t.current_status if t else ""
 
     def _chain_chips(self) -> None:
         """The chips in the Tab order where the line was: after Attach, before Clear."""
@@ -4510,7 +4777,7 @@ class CaptureWindow(QWidget):
         """The Update fields' values, in the form tasks.update_task takes them."""
         recurrence = self.u_recurrence.currentText() if self.u_recurrence.currentIndex() else None
         return {
-            "state": capture_waiting.state_of(self.u_state), "current_status": self.u_status.toPlainText().strip(), "due": self.u_due.value(),
+            "state": capture_waiting.state_of(self.u_state), "current_status": self.update_row.words() or self._own_status(), "due": self.u_due.value(),
             "deadline": self.u_deadline.value(), "deadline_desc": self.u_deadline_desc.text().strip() or None,
             "leads": self._chips_people(self.u_leads), "assignees": self._chips_people(self.u_assignees),
             **self._hours_values(self.u_lead_row, self.u_asg_row), "duration": typed_days(self.u_duration), "calendar_days": self.u_calendar.isChecked(),
@@ -4540,10 +4807,11 @@ class CaptureWindow(QWidget):
 
     def _check_fields(self) -> bool:
         groups = []
-        if "new_task" in self.types:
+        new, there = self._making(), self._home_there()
+        if new:
             groups += [(self.n_due, "Due"), (self.n_deadline, "Deadline"), (self.n_start, "Start"), (self.n_reminder, "Reminder"),
                        (self.n_repeat, "Repeat until"), (self.n_lead_hours, "Lead hours"), (self.n_asg_hours, "Assignee hours")]
-        if "update" in self.types:
+        if there:
             groups += [(self.u_due, "Due"), (self.u_deadline, "Deadline"), (self.u_start, "Start"), (self.u_reminder, "Reminder"),
                        (self.u_repeat, "Repeat until"), (self.u_lead_hours, "Lead hours"), (self.u_asg_hours, "Assignee hours")]
         for w, name in groups:
@@ -4551,11 +4819,11 @@ class CaptureWindow(QWidget):
                 hours = isinstance(w, HoursField)
                 self._fail(f"{name} isn't {'a number of hours' if hours else 'a date. Use YYYY-MM-DD'}.", w if hours else w.line)
                 return False
-        for on, box in (("new_task" in self.types, self.n_duration), ("update" in self.types, self.u_duration)):
+        for on, box in ((new, self.n_duration), (there, self.u_duration)):
             if on and not days_valid(box):
                 self._fail(BAD_DURATION, box)
                 return False
-        for on, editor in (("new_task" in self.types, self.n_keydates), ("update" in self.types and bool(self.task), self.u_keydates)):
+        for on, editor in ((new, self.n_keydates), (there, self.u_keydates)):
             p = editor.problem() if on else None
             if p:
                 self._fail(p[0], p[1])
@@ -4563,14 +4831,25 @@ class CaptureWindow(QWidget):
         return True
 
     def _check_task_box(self) -> bool:
-        """Words left in the task box, or a chain still asking what it goes under, stop Save with the cursor in the box
-        (release 5.268, decisions 1304 and 1305)."""
+        """Words left in the item box, a new item with no name, one still asking what it goes under, or a home that can't be
+        made as what it's set to, stop Save with the cursor in the box (release 5.268, decisions 1304 and 1305; release
+        5.337, decision 1671)."""
         box = self.task_box
+        if self._line_astray():
+            self._fail(LINE_ASTRAY, box)
+            return False
         if box.words():
-            self._fail(f"“{box.words()}” isn't picked: Enter in the task box picks it.", box)
+            self._fail(f"“{box.words()}” isn't picked: Enter in the item box picks it.", box)
+            return False
+        if box.naming and not self.meeting_on:
+            self._fail(f"Name the new item first, or press Backspace in the item box to use {box.path[-1] if box.path else 'the one shown'} itself.", box)
             return False
         if box.asking():
             self._fail(f"Say what “{box.makes[-1]}” goes under first.", box)
+            return False
+        refused = self._make_refusal(0, box.kind_of(0)) if box.makes else ""
+        if refused:
+            self._fail(refused, box)
             return False
         return True
 
@@ -4580,7 +4859,12 @@ class CaptureWindow(QWidget):
         return rows if rows != self._u_keydates_were else None
 
     def draft(self) -> CaptureDraft:
-        """Everything in the window, ready for save_capture."""
+        """Everything in the window, ready for save_capture. A home to make is its new task, named by the item box, and the
+        items above it its chain, top down (release 5.337, decision 1672); in meeting notes the whole chain is made and the
+        meeting goes under its lowest (release 5.328)."""
+        makes, made_as = self.task_box.makes, self.task_box.make_kinds()
+        named = self._making() and not self.from_capture
+        above = 1 if named else 0
         recurrence = self.n_recurrence.currentText() if self.n_recurrence.currentIndex() else None
         # A plant event's Start counts only when it was typed or Parse and populate read it: the field starts at today,
         # and an event with no Start is one day (release 5.30).
@@ -4588,7 +4872,8 @@ class CaptureWindow(QWidget):
         if self.n_plant.isChecked() and "new.start" not in self.touched and not self.n_start.line.property("filled"):
             start = None
         new = NewTaskFields(
-            title=self.title.text(), labels=self.n_labels.values(), inherit_labels=self.n_inherit.isChecked(),
+            title=self.title.text() if not named else makes[0] if makes else "", named=named, kind=made_as[0] if named and makes else kinds.TASK,
+            current_status=self.update_row.words() if self._making() else "", labels=self.n_labels.values(), inherit_labels=self.n_inherit.isChecked(),
             leads=self._chips_people(self.n_leads), assignees=self._chips_people(self.n_assignees), due=self.n_due.value(),
             deadline=self.n_deadline.value(), deadline_desc=self.n_deadline_desc.text().strip() or None, urgent=self.n_urgent.isChecked(),
             meeting=self.n_meeting.isChecked(), state=capture_waiting.state_of(self.n_state), start=start, reminder=self.n_reminder.value(),
@@ -4597,14 +4882,17 @@ class CaptureWindow(QWidget):
             key_dates=self.n_keydates.rows(), duration=typed_days(self.n_duration), calendar_days=self.n_calendar.isChecked(),
             **self._hours_values(self.n_lead_row, self.n_asg_row),
         )
+        if new.named and new.kind == kinds.COLLECTION:  # its bubble has its kind only (decision 1683): what it held as a task stays here
+            new = replace(new, labels=[], leads=[], assignees=[], due=None, urgent=False, start=None, key_dates=[])
         t = self.ctx.model().tasks.get(self.task) if self.task else None
         summary_type = self._summary_types[self.prompt_type.currentIndex()].name if not self.summary_field.isHidden() and self._summary_types else None
         content, formatted = self.content.value()
+        types = self.types
         return CaptureDraft(
-            content=content, formatted=formatted, task=self.task, types=set(self.types), files=self._file_rows() + self._text_rows(),
+            content=content, formatted=formatted, task=self.task, types=types, files=self._file_rows() + self._text_rows(),
             agenda=self._targets(), summary=self.summary.toPlainText() if not self.summary_field.isHidden() else "",
-            summary_type=summary_type, new_task=new, update=self.update_changes(t) if "update" in self.types else {},
-            update_key_dates=self.update_key_dates() if "update" in self.types and t else None,
+            summary_type=summary_type, new_task=new, update=self.update_changes(t) if "update" in types else {},
+            update_key_dates=self.update_key_dates() if "update" in types and t else None,
             from_capture=self.from_capture, quick=self._quick(),
             # The meeting's name only when typed (or given, as a Today meeting's row gives one), as a draft keeps it: else
             # Save names it then (``save.meeting_name``), against what's saved by then, so two windows' discussions on one
@@ -4613,32 +4901,29 @@ class CaptureWindow(QWidget):
             agenda_ticks=dict(self.agenda_ticks),
             meeting_day=self.meet_day if self.meeting_on else "", agenda_from=self.agenda_from, transcript=self.tabs.transcript_text(),
             item_overrides={k: dict(v) for k, v in self.item_ov.items()}, refs=dict(self.ref_ids), waiting_on=self.waiting_on(),
-            chain=list(reversed(self.task_box.makes)),  # top down (release 5.268, decision 1305)
+            chain=list(reversed(makes[above:])), chain_kinds=list(reversed(made_as[above:])),  # top down (release 5.268, decision 1305)
+            chain_fields=[self.task_box.fields_of(i).dumps() for i in reversed(range(above, len(makes)))],  # their bubbles' (1685)
         )
 
     # ---- Waiting on a reply (release 5.166, decision 762; docrepo.ui.capture_waiting) ----
     def _sync_waiting(self) -> None:
-        """Each Waiting on row shows while its State list has Waiting on a reply and its fields are shown."""
-        if "n_waiting" not in self.__dict__ or "u_waiting" not in self.__dict__:
-            return  # still being built
-        upd = "update" in self.types and not self.state_row.isHidden()
-        self.u_waiting.setVisible(upd and capture_waiting.is_waiting(self.u_state))
-        self.n_waiting.setVisible("new_task" in self.types and capture_waiting.is_waiting(self.n_state))
+        """Each Waiting on row shows while its State list has Waiting on a reply and shows itself (``UpdateRow``)."""
+        if hasattr(self, "update_row"):
+            self.update_row.sync_waiting()
 
     def waiting_on(self) -> list[str] | None:
-        """Who the saved task waits on: a new task's, else the update's; None when neither list has Waiting on a reply."""
-        if "new_task" in self.types and capture_waiting.is_waiting(self.n_state):
-            return list(self.n_waiting.people)
-        if "update" in self.types and self.task and capture_waiting.is_waiting(self.u_state):
-            return list(self.u_waiting.people)
-        return None
+        """Who the saved item waits on: the home's, new or there; None when its State isn't Waiting on a reply."""
+        return self.update_row.waiting_on() if self._home_said() else None
 
     def save(self) -> None:
         if self.pages.currentIndex() == 1:
             self.mods.save()
             return
         self.fact_popover.close_it(back=False)  # its field goes home before anything reads it (release 5.188)
+        if not self.item_bubble.ready():
+            return
         self._saving = True
+        self._sync_home()  # what's compared with is the item as it is now (release 5.337)
         try:
             if self._items_timer.isActive():  # keys just before Save: a # among them still fills the task picker
                 self.read_items()
@@ -4663,10 +4948,10 @@ class CaptureWindow(QWidget):
             QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
                 result = save_capture(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, draft, self.ctx.now())
-            except SaveError as e:
+            except (SaveError, tasks.TaskError) as e:  # a TaskError: an item can't be made with what its bubble was given
                 QGuiApplication.restoreOverrideCursor()
-                self._fail(str(e), {"task": self.task_box, "title": self.title, "content": self.content, "meeting": self.meet_name,
-                                     "agenda": self.agenda.edit}.get(e.focus))
+                self._fail(str(e), {"task": self.task_box, "title": self.title if self.from_capture else self.task_box, "content": self.content, "meeting": self.meet_name,
+                                     "agenda": self.agenda.edit}.get(getattr(e, "focus", "task")))
                 return
             QGuiApplication.restoreOverrideCursor()
         finally:

@@ -72,7 +72,7 @@ def _selected(browse: Any, task_id: str) -> None:
             ctx.log_progress(task_id, dropped=got.emails[0])
             return
         read = _giving(got.emails)
-    w = browse.open_capture(task=task_id, mode="update")
+    w = browse.open_capture(task=task_id, mode="update", fields=False)  # the update line, not its other fields (5.337)
     if w is not None:
         w.take_selected(read)
 

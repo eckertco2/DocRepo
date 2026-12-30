@@ -4,7 +4,7 @@ to be made.
 
 ``GroupView`` shows a **block** for each task: its number, its name, its follow-ups as cards, Owner, Due, Under and its notes,
 each as it stands until the owner changes it. A follow-up is dragged onto a block or onto "Drop here for a new task"; the keys
-1 to 9, N and Backspace and each card's menu do the same. Under is the capture window's task box (``TaskBox``), so new parent
+1 to 9, N and Backspace and each card's menu do the same. Under is the capture window's item box (``TaskBox``), so new parent
 tasks are typed in it, as deep as wanted, and offered to the other blocks. **Make tasks** makes everything in one step; after
 it the column lists what was made, with Undo.
 
@@ -317,7 +317,7 @@ class BlockFrame(QFrame):
 
     # -- Under (1519) --
     def open_under(self) -> TaskBox:
-        """The task box in the field's place, on the chain the block has now."""
+        """The item box in the field's place, on the chain the block has now."""
         if self.box is not None:
             return self.box
         g = self.win.groups
@@ -325,6 +325,7 @@ class BlockFrame(QFrame):
         self.view.close_unders()
         box = TaskBox(self.win, self.win.model)
         box.made_words = MADE_BY
+        box.kinds_offered = False  # Make tasks makes tasks only (release 5.337 gave the capture window's box kinds)
         box.extra_rows = self._offered
         box.list_above = True
         under = g.view(self.block()).under

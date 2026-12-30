@@ -9,6 +9,7 @@ import json  # noqa: E402
 from datetime import datetime  # noqa: E402
 
 import pytest  # noqa: E402
+from capture_kit import make_home  # noqa: E402
 from PySide6.QtCore import Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QComboBox, QInputDialog, QLabel, QPushButton  # noqa: E402
@@ -162,10 +163,10 @@ def test_links_change_the_tab_scope_and_chapters(browse):
 
 def test_a_n_and_u_open_the_capture_window_on_the_selected_task(browse):
     browse.go_task("T000008")
-    for mode in ("note", "new_task", "update"):
+    for mode, asked in (("note", ""), ("new_task", "new_task"), ("update", "update")):
         browse.task_pane.top.setFocus()
         browse._key(mode)
-        assert browse.capture.isVisible() and browse.capture.task == "T000008" and browse.capture.types == {mode}
+        assert browse.capture.isVisible() and browse.capture.task == "T000008" and browse.capture.asked == asked
         browse.capture.hide()
     browse.set_view("people")
     browse.capture_for_selected("update")
@@ -175,7 +176,7 @@ def test_a_n_and_u_open_the_capture_window_on_the_selected_task(browse):
 def test_a_saved_capture_shows_in_the_browse_tool(browse):
     browse.go_task("T000008")
     browse.capture_for_selected("new_task")
-    browse.capture.title.setText("Order shims for the alignment")
+    make_home(browse.capture, "Order shims for the alignment")
     browse.capture.save()
     new = Model(browse.conn).tasks["T000020"]
     assert new.title == "Order shims for the alignment"
@@ -327,8 +328,8 @@ def test_discussed_closes_the_item_and_opens_an_update(browse):
     item = next(a for a in Model(browse.conn).open_items_for("T000010") if a.subject == "T000001")
     browse.close_agenda_item(item.id, "Discussed")
     cw = browse.capture
-    assert cw.isVisible() and cw.task == "T000001" and cw.types == {"update"}
-    assert cw.content.toPlainText() == "Discussed at Business team meeting: "
+    assert cw.isVisible() and cw.task == "T000001" and cw.asked == "update"
+    assert cw.update_line.text() == "Discussed at Business team meeting: " and cw.content.toPlainText() == ""  # the update line, since release 5.337
     assert ("task", "T000001") not in [k for k in rows(browse)[:4]]
     assert Model(browse.conn).status_log_of("T000001")[-1].to_value == "Discussed"
 

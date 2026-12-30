@@ -90,12 +90,11 @@ def test_pinning_keeps_the_capture(window, tmp_path):
 def test_saving_from_the_pinned_window(window):
     """Ctrl+Enter saves from it. When Save can't, the full window opens with the problem; Esc closes it, and the capture
     goes to Drafts (release 5.77, decision 334), where it's opened and saved from the pinned window."""
-    window.set_type("new_task", True)
-    window.content.setPlainText("")
+    window.task_box.edit.setText("pump")  # words in the item box, not picked
     window.pin()
-    window.save()  # a new task needs a title
+    window.save()
     assert not window.pinned and window.isVisible() and window.error.isVisibleTo(window)
-    window.set_type("note", True)
+    window.reset_draft()
     window.set_task("T000008")
     window.content.setPlainText("Crane inspection passed.")
     window.pin()
@@ -116,8 +115,8 @@ def test_the_pin_hotkey_is_off_until_set():
     assert Settings().pin_hotkey == "" and "pin_hotkey" not in hotkey.SUGGESTED  # Use the suggested keys leaves it alone
 
 
-def test_the_pinned_window_picks_types_paths_and_descriptions(window, tmp_path, monkeypatch):
-    """Mods log round 3 (M0062, M0064): the capture types, a typed or pasted path or link, and each file's description,
+def test_the_pinned_window_picks_paths_and_descriptions(window, tmp_path, monkeypatch):
+    """Mods log round 3 (M0062, M0064): a typed or pasted path or link, and each file's description,
     one at a time, all in the same 320 x 236 px; the task picker opens under its own button."""
     from docrepo.ui import pin_window
 
@@ -125,12 +124,8 @@ def test_the_pinned_window_picks_types_paths_and_descriptions(window, tmp_path, 
     window.pin()
     pin = window.pin_window
     assert pin.size().width() == pin_window.WIDTH and pin.size().height() == pin_window.HEIGHT
-    pin.type_boxes["new_task"].click()
-    assert window.types == {"new_task"} and pin.type_boxes["new_task"].isChecked() and not pin.type_boxes["note"].isChecked()
-    pin.type_boxes["new_task"].click()
+    assert not hasattr(pin, "type_boxes")  # no type to choose since release 5.337 (decision 1689)
     window.set_task(None)
-    pin.type_boxes["update"].click()  # Update needs a task: the pinned window says so
-    assert "update" not in window.types and pin.message.text() == "Pick a task to update first."
     (tmp_path / "Pump datasheet.pdf").write_text("x")
     pin.path.setText(f'"{tmp_path / "Pump datasheet.pdf"}"')  # File Explorer's Copy as path, with its quotes
     pin.add_typed()

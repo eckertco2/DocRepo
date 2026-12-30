@@ -22,8 +22,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import (agenda, captures, conversations, duplicates, edits, items, layer0, markup, meetings, page_lines, people, priorities, quick, search,
-                     tasks, transcripts, waits)
+from docrepo import (agenda, captures, conversations, duplicates, edits, items, kinds, layer0, markup, meetings, page_lines, people, priorities, quick,
+                     search, tasks, tile_fields, transcripts, waits)
 from docrepo.captures import copy_name
 from docrepo.config import Settings
 from docrepo.dates import long_date, stamp, workday_numbers
@@ -248,6 +248,14 @@ class NewTaskFields:
     assignee_per_day: float | None = None
     lead_per_week: float | None = None  # release 5.49
     assignee_per_week: float | None = None
+    #: What it's made as (release 5.337, the design workspace's docs/mods/capture-two-parts-plan.md, decision 1672): one of
+    #: ``kinds.MAKES``.
+    kind: str = kinds.TASK
+    #: Its first Latest update, the capture window's update line (decision 1676).
+    current_status: str = ""
+    #: Named in the capture window's item box (decision 1682): the notes' first line isn't the new task itself then, so a line
+    #: with an operator there is an entry like any other's.
+    named: bool = False
 
 
 @dataclass
@@ -307,10 +315,14 @@ class CaptureDraft:
     #: updated one) waits on, by person ID; None when it wasn't picked. The wait's follow-up is the task's Reminder.
     waiting_on: list[str] | None = None
     #: A chain of tasks to make (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1305): their
-    #: titles, top down, typed in the capture window's task box. Save makes them first, in its one transaction, the top
+    #: titles, top down, typed in the capture window's item box. Save makes them first, in its one transaction, the top
     #: one under ``task`` (top level when it's None), each next one under the one before; the capture then acts on the
     #: lowest as its picked task: a note goes on it, a new task goes under it. An update has no chain.
     chain: list[str] = field(default_factory=list)
+    #: What each of ``chain`` is made as, one of ``kinds.MAKES`` (release 5.337, decision 1672); one it's too short for is a task.
+    chain_kinds: list[str] = field(default_factory=list)
+    #: What each of ``chain`` was given in its bubble (release 5.337, decision 1685): a ``tile_fields.Fields.dumps()``; "" is none.
+    chain_fields: list[str] = field(default_factory=list)
     #: Outlook events picked in the agenda box that weren't linked yet (release 5.231, decision 1001): each chip's value
     #: (``meetings.NewMeeting.value``), and the meeting task Save made for it, so a note split by # task makes it once.
     #: The parts share this.
@@ -705,7 +717,7 @@ def _save_split(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
         text += " Each is on " + " and ".join(["Today"] * (TODAY in out.agenda_targets) + [f"the agenda of {_and_list(others)}"] * bool(others)) + "."
     counts = [f"{n} {items.KIND_NAMES[k].lower()}{'s' if n > 1 else ''}" for k, n in made.items() if n]
     if counts:
-        text += f" Made {_and_list(counts)} from their items."
+        text += f" Made {_and_list(counts)} from their entries."
     if out.unused:
         text += f" {_unused_text(out.unused)}"
     if out.added_people:
@@ -764,12 +776,14 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     labels = _parse_labels(model0)
     reading = None if draft.from_capture else items.read(
         draft.lines(), names, at.date(), labels=labels, events=settings.event_words,
-        home=bool(t) or is_new or draft.meeting, new_task=is_new, overrides=draft.item_overrides, own=draft.own_task())
+        home=bool(t) or is_new or draft.meeting, new_task=is_new and not draft.new_task.named, overrides=draft.item_overrides, own=draft.own_task())
     # Several # tasks, with no task picked, split a note into a capture per task (release 5.32).
     parts = split_parts(draft, reading, lambda p: items.read(p.lines(), names, at.date(), labels=labels, events=settings.event_words,
                                                             home=bool(p.task), overrides=p.item_overrides, own=p.own_task())) if reading else None
     if parts:
         return _save_split(conn, data_root, fs, settings, parts, at)
+    if is_new and draft.new_task.kind == kinds.PROJECT and (draft.new_task.recurrence or draft.new_task.meeting or _makes_routine(reading)):
+        raise SaveError(tasks.NOT_A_PROJECT, "content")  # as ``create_task`` says, before anything is made (release 5.337)
     own = items.self_fields(reading, names) if reading and is_new else None
     # capture.md keeps the markup, with each email's text escaped so it reads as itself; the rest reads the words.
     full_content = "\n\n".join([items.store(content, names, formatted)] * bool(content)
@@ -835,8 +849,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             source = full_words
             # With operators on its first line (release 5.8), that line without them gives the title, and its @ and #
             # fill the new task's people and parents.
-            title = (nt.title.strip() or _parsed_title(conn, own.text if own and own.any else task_words, at, settings)
-                     or first_sentence(plain_text(task_words)) or "Untitled task")
+            title = nt.title.strip() or title_from(conn, task_words, at, settings, own.text if own and own.any else "")
             holder_title = title
             parents = [t] if t else [quick.ensure_parent(conn, settings, at)] if quick_task else []
             parents += [p for p in (own.tasks if own else []) if p not in parents]
@@ -844,9 +857,11 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             assignees = list(dict.fromkeys([person(w) for w in nt.assignees] + [person(x.who()) for x in (own.assignees if own else [])]))
             # Its description is its text's first line, as the text goes on its notes page (decision 115). Make it a task
             # keeps the window's whole text: the page gets the capture's own, so the window's would be kept nowhere else.
+            described = first_line(plain_text(own_words)) if words and not draft.from_capture else plain_text(source)
+            if nt.named and reading and reading.first_is_entry():  # an entry's line, not the item's own words (release 5.337)
+                described = ""
             created = tasks.create_task(
-                conn, settings, title=title, at=at, created_by=via, parents=parents,
-                description=first_line(plain_text(own_words)) if words and not draft.from_capture else plain_text(source),
+                conn, settings, title=title, at=at, created_by=via, parents=parents, description=described,
                 # Start left at today is no Start, except for a plant event, whose given Start makes it a range (release 5.30).
                 state=nt.state, start=nt.start if nt.start and (nt.start != day or nt.plant_event) else None, due=nt.due, deadline=nt.deadline,
                 deadline_desc=nt.deadline_desc, reminder=nt.reminder, recurrence=nt.recurrence, repeat_until=nt.repeat_until,
@@ -855,6 +870,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                 plant_event=nt.plant_event or bool(own and own.plant_event), references=nt.references, duration=nt.duration,
                 calendar_days=nt.calendar_days, lead_per_day=nt.lead_per_day, assignee_per_day=nt.assignee_per_day,
                 lead_per_week=nt.lead_per_week, assignee_per_week=nt.assignee_per_week,
+                current_status=nt.current_status.strip(), **kinds.making_values(nt.kind),
             )
             if nt.key_dates:  # its key dates (release 5.31), logged as the capture's
                 tasks.add_key_dates(conn, created, nt.key_dates, at=at, via=via)
@@ -1193,30 +1209,55 @@ def _save_chain(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
     draft's task (top level with none), each next one under the one before; then the capture is saved as if the lowest
     were picked. All in one transaction: Save's own joins it, so a failure anywhere, before or after the tasks are made,
     makes none of them. Meeting notes too (release 5.328, decision 1616): the chain is made, then the meeting under its
-    lowest, as a new meeting under a task that was there, with its follow-ups under that task."""
+    lowest, as a new meeting under a task that was there, with its follow-ups under that task.
+
+    Since release 5.337 (decision 1672) each is made as its kind, a task, a project or a collection (``chain_kinds``), with
+    what its bubble was given (``chain_fields``, decision 1685): ``edits.make_with_fields``, as a page's tile is."""
     names = [" ".join(n.split()) for n in draft.chain]
     if any(not n for n in names):
-        raise SaveError("A task to make needs a name.", "task")
+        raise SaveError("An item to make needs a name.", "task")
+    made_as = [kinds.make_kind(k) for k in draft.chain_kinds[:len(names)]]
+    made_as += [kinds.TASK] * (len(names) - len(made_as))
+    # What each one's bubble was given (decision 1685); a collection has none.
+    fields = [tile_fields.Fields.loads(x) for x in draft.chain_fields[:len(names)]]
+    fields += [tile_fields.Fields()] * (len(names) - len(fields))
+    fields = [tile_fields.Fields() if k == kinds.COLLECTION else f for f, k in zip(fields, made_as, strict=True)]
     if "update" in draft.types and not draft.meeting:  # a meeting's save is a note's, whatever types it's given
-        raise SaveError("An update is to a task that's there: pick it in the task box.", "task")
+        raise SaveError("An update is to an item that's there: pick it in the item box.", "task")
     if draft.from_capture:
-        raise SaveError("Make it a task makes one task: pick its parent in the task box.", "task")
+        raise SaveError("Make it a task makes one task: pick its parent in the item box.", "task")
     top = draft.task
     if top and conn.execute("SELECT 1 FROM tasks WHERE id = ?", (top,)).fetchone() is None:
         raise SaveError(f"There's no task {top}.", "task")
     made: list[str] = []
+    problems: list[str] = []
     with transaction(conn):
         parent = top
-        for name in names:
-            parent = tasks.create_task(conn, settings, title=name, at=at, created_by="Capture window", parents=[parent] if parent else [])
+        known = Model(conn) if any(fields) else None  # who and what its fields name
+        for name, kind, f in zip(names, made_as, fields, strict=True):
+            above_it = [parent] if parent else []
+            if f and known is not None:
+                parent, _ = edits.make_with_fields(conn, settings, known, name, f, at, "Capture window", above_it, problems,
+                                                     **kinds.making_values(kind))
+            else:
+                parent = tasks.create_task(conn, settings, title=name, at=at, created_by="Capture window", parents=above_it,
+                                           **kinds.making_values(kind))
             made.append(parent)
-        result = save_capture(conn, data_root, fs, settings, replace(draft, task=made[-1], chain=[]), at)
+        result = save_capture(conn, data_root, fs, settings, replace(draft, task=made[-1], chain=[], chain_kinds=[], chain_fields=[]), at)
     result.chain_made = made
+    result.problems += problems
+    if known is not None:  # the save's own pages start at the lowest; an agenda one above was put on is written here
+        try:
+            after = result.model or Model(conn)
+            write_pages(after, data_root, fs, at.date(), at, pages_touched(after, made))
+        except OSError as e:
+            result.problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
     titles = {top: tasks.get_task(conn, top).title} if top else {}
     said = []
     for i, (task_id, name) in enumerate(zip(made, names, strict=True)):
         above = names[i - 1] if i else titles.get(top)
-        said.append(f"{name} ({task_id}), " + (f"under {above}" if above else "at the top level"))
+        what = f"{kinds.a_kind(made_as[i])} " if made_as[i] != kinds.TASK else ""  # a project or a collection is said as one
+        said.append(f"{name} ({task_id}), {what}" + (f"under {above}" if above else "at the top level"))
     # Each part has a comma of its own, so the last is joined with ", and".
     result.message = f"Made {said[0] if len(said) == 1 else ', '.join(said[:-1]) + ', and ' + said[-1]}. " + result.message
     log.info("chain made: %s", ", ".join(made))
@@ -1225,14 +1266,16 @@ def _save_chain(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings:
 
 def _start_wait(conn: sqlite3.Connection, draft: CaptureDraft, task_id: str, words: str, at: datetime, capture_id: str | None) -> None:
     """Waiting on a reply picked in a State list (release 5.166, decision 762): the task's wait on the people named, its
-    follow-up the task's Reminder as the save leaves it, its line the content text's first line, else the task's title."""
+    follow-up the task's Reminder as the save leaves it, its line the update line (release 5.337), else the content text's first
+    line, else the task's title."""
     m = Model(conn)
     people = [p for p in dict.fromkeys(draft.waiting_on or []) if p in m.people]
     if not people:
         return
     t = m.task(task_id)
     follow = date.fromisoformat(t.reminder) if t.reminder else None
-    line = first_line(plain_text(words)) or t.title
+    said = draft.update.get("current_status") if "new_task" not in draft.types else draft.new_task and draft.new_task.current_status
+    line = " ".join((said or "").split()) or first_line(plain_text(words)) or t.title
     waits.start(conn, m, task_id, at=waits.stamp_of(at), line=line, on=people, follow_up=follow, via=capture_id or "Capture window",
                 capture=capture_id)
 
@@ -1382,6 +1425,12 @@ def _put_on_agendas(conn: sqlite3.Connection, it: items.Item, where: list[str], 
     return added, already, ours
 
 
+def _makes_routine(reading: items.Reading | None) -> bool:
+    """Whether an entry of the text makes its home a routine task or a meeting, which a project can't be."""
+    return any(it.on and it.kind == "param" and it.value is not None and any(w.kind == "home" for w in it.where)
+               and bool(it.value.changes.get("recurrence") or it.value.changes.get("meeting")) for it in (reading.items if reading else []))
+
+
 def _fill_param(conn: sqlite3.Connection, settings: Settings, it: items.Item, task_id: str, made_here: bool, at: datetime, via: str,
                 person: Callable[[Who], str]) -> bool:
     """A parameter's value on a task (decisions 200 and 207). A filled field stays, unless the task is being made in this
@@ -1478,6 +1527,12 @@ def email_layer0_line(email: EmailItem, rows: list[FileRow], rules: layer0.LinkR
     and the unticked rows left out."""
     parts = [r for r in rows if r.of is email and r.part]
     return layer0.line(layer0.find(email, rules), [r.part.kind for r in parts if r.keep], sum(not r.keep for r in parts))
+
+
+def title_from(conn: sqlite3.Connection, words: str, at: datetime, settings: Settings, own: str = "") -> str:
+    """A new task's title when none was given: what Parse and populate would give (from ``own``, its first line without its
+    operators, when there is one), else the first sentence of ``words``."""
+    return _parsed_title(conn, own or words, at, settings) or first_sentence(plain_text(words)) or "Untitled task"
 
 
 def _parsed_title(conn: sqlite3.Connection, source: str, at: datetime, settings: Settings) -> str:
@@ -1792,7 +1847,9 @@ def _message(conn: sqlite3.Connection, draft: CaptureDraft, r: SaveResult, targe
     elif r.created_task:
         new = model.task(r.created_task)
         under = t.title if t else model.task(model.parents_of(new.id)[0]).title if model.parents_of(new.id) else ""  # a quick task's
-        bits.append(f"Created {new.id}, {new.title}{f', under {under}' if under else ''}." + ("" if typed_title else " The title came from the content text."))
+        what = kinds.a_kind(draft.new_task.kind) if draft.new_task.kind != kinds.TASK else ""  # release 5.337 (decision 1672)
+        where = " ".join(x for x in (what, f"under {under}" if under else "") if x)
+        bits.append(f"Created {new.id}, {new.title}{f', {where}' if where else ''}." + ("" if typed_title else " The title came from the content text."))
     if r.updated_task and t:
         n = len(r.changes)
         bits.append(f"{n} change{'s' if n != 1 else ''} in the history of {t.title}." if n else f"Added to the history of {t.title}." if r.capture_id else "")
@@ -1812,7 +1869,7 @@ def _message(conn: sqlite3.Connection, draft: CaptureDraft, r: SaveResult, targe
         bits.append(f"Added to the raw text log of {m.title}.")
     counts = [f"{n} {items.KIND_NAMES[k].lower()}{'s' if n > 1 else ''}" for k, n in r.made.items() if n]
     if counts:
-        bits.append(f"Made {_and_list(counts)} from its items.")
+        bits.append(f"Made {_and_list(counts)} from its entries.")
     if r.unused:
         bits.append(_unused_text(r.unused))
     if r.discussed:
