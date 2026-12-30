@@ -1,7 +1,8 @@
 """The Log progress window (release 5.139; the design workspace's ``docs/mods/email-progress-plan.md``, decisions 580 to 598,
 and its mock; release 5.155, ``docs/mods/log-progress-choices-plan.md``, decisions 695 to 697, and its mock).
 
-A window of its own, on top while it's open, from the Log progress hotkey, the Execution wheel's NE (``progress.log``),
+A window of its own, on top while it's open, from the Log progress hotkey over Outlook, the Execution wheel's NE
+(``progress.log``; with no email since release 5.332),
 the status card's **Log progress…**, a tick on a Today task (release 5.166) or the state menu's **Waiting on a reply…**
 (5.166). At the top, the email it's for: the draft in front in Outlook when the hotkey was pressed (decision 584), or
 "No email in front" (decision 592), where an email selected in Outlook can be attached (5.166). Then, in the order they're
@@ -55,10 +56,9 @@ Since release 5.175 (the same plan, decision 763) the rows (the line, State, Wai
 change to both. The window keeps the email line, the Task row, its foot and what Enter does after the log, and names the
 form's rows and state as it always has (``window.line``, ``window.people``, ``window.state_key`` and so on).
 
-Since release 5.300 (the design workspace's ``docs/mods/meeting-emails-plan.md``, RQ6) a request's card opens it on the
-request DocRepo just opened (``open_for(..., request=)``): its task, the line meeting-email wrote, selected, the state it
-asked for (PO6), Waiting on its To. One found from the hotkey opens the same way since release 5.311
-(``request_pass.found_request``). The log
+A request DocRepo opened (release 5.300, the design workspace's ``docs/mods/meeting-emails-plan.md``, RQ6), found by the
+hotkey over it in Outlook (release 5.311, ``request_pass.found_request``; since release 5.332, decision 1632, the only way),
+opens with its task, the line meeting-email wrote, selected, the state it asked for (PO6) and Waiting on its To. The log
 takes the T-mail it was opened as over (``t_mail``, release 5.296), which is how the pass reads it back as logged.
 
 Since release 5.325 (the design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``, decisions 1583 and 1591 to 1593)
@@ -130,6 +130,11 @@ PROBLEM_ROWS = ("to", "task", "content", "who", "back", "")
 #: How long Enter waits after the window opened on a draft, or asked for Enter again (release 5.325, decision 1592): a press
 #: meant for the window before, or a double press, mustn't agree to what it has only just drawn. A press meanwhile starts the wait again.
 HOLD_SECONDS = 0.7
+#: Enter with any keys but Ctrl alone: nothing here (release 5.332, decision 1630). Ctrl+Shift+Enter is the hotkey that opens
+#: this window over Outlook, so pressed again, or held, it can't send.
+OTHER_ENTERS = tuple(f"{mods}+{enter}" for enter in ("Return", "Enter") for mods in (
+    "Shift", "Alt", "Meta", "Ctrl+Shift", "Ctrl+Alt", "Alt+Shift", "Ctrl+Alt+Shift", "Meta+Ctrl", "Meta+Shift", "Meta+Alt",
+    "Meta+Ctrl+Shift", "Meta+Ctrl+Alt", "Meta+Alt+Shift", "Meta+Ctrl+Alt+Shift"))
 #: The T-mail kinds DocRepo fills in, for one opened before release 5.325 kept them all (``opened_by_docrepo``).
 FILLED_KINDS = ("ask", "report")
 #: The most of the window who it goes to may take, in pixels, before it scrolls; less on a low screen (``_fit_to``).
@@ -178,7 +183,7 @@ class LogProgress(QWidget):
         self.then_next = False
         self.own_problems: dict[str, QLabel] = {}  # the Task row's and the foot's; the form has its rows' (decision 753)
         self.kept: str | None = None  # the Update an Enter kept when the rest wasn't (decision 754)
-        #: The request its card opened it on (release 5.300, RQ6), or since release 5.311 one the hotkey found: its line,
+        #: The request DocRepo opened that the hotkey found the draft to be (releases 5.311 and 5.332): its line,
         #: state and T-mail. Whether DocRepo opened the email, filled in; and who the window shows it goes to (release 5.325).
         self.request: request_pass.LogRequest | None = None
         self.docrepos = False
@@ -216,6 +221,8 @@ class LogProgress(QWidget):
         QShortcut(QKeySequence("Alt+E"), self, self.attach)
         for keys in ("Ctrl+Return", "Ctrl+Enter"):
             QShortcut(QKeySequence(keys), self, self.log_then_next).setAutoRepeat(False)  # never by a key held down (5.325)
+        for keys in OTHER_ENTERS:  # taken here before a box or a button can: the hotkey pressed twice sends nothing (5.332)
+            QShortcut(QKeySequence(keys), self, lambda: None)
 
     # ---- the form's rows and state, as the window has always named them ----
     line = property(lambda self: self.form.line)
@@ -367,21 +374,21 @@ class LogProgress(QWidget):
 
     # ---- opening ----
     def open_for(self, draft: outlook.FrontDraft | None, task: str | None = None, screen=None, state: str | None = None,
-                 request: request_pass.LogRequest | None = None, looked: str = "", unseen: str = "") -> None:
+                 looked: str = "", unseen: str = "") -> None:
         """Open for the draft (or none, a call or a talk) on ``task``, or the task its email's conversation names, or since
         release 5.296 (RQ7) the task of the waiting T-mail that is this draft (``progress.draft_t_mail``), before the
         current task: a new T-mail Outlook wouldn't let DocRepo tag has only its draft to go by. ``state``
         (release 5.166) is where State starts: Closed from a Today tick (decision 755), Waiting on a reply from the state
-        menu (decision 762). ``request`` (release 5.300, RQ6) is the pass's: its draft, its To as written and as People, its
-        line, selected. ``looked`` (release 5.325, decision 1593) is what looking for a draft found when it found none, in a
+        menu (decision 762). A draft that's a request DocRepo opened brings its line, selected (RQ6). ``looked`` (release 5.325, decision 1593) is what looking for a draft found when it found none, in a
         code for the troubleshooting report, and ``unseen`` the same in words, said after Enter."""
         m = self.model()
-        self.request, self.docrepos = request, request is not None
+        request: request_pass.LogRequest | None = None
+        self.request, self.docrepos = None, False
         self.draft, self.email, self.attached = draft, email_of(draft), None
         self.goes_to = recipients.of(getattr(draft, "copy", None))
         self.shown_before: recipients.Held | None = None
         self.unseen, self.over, self.hold_until = unseen, False, 0.0
-        if request is None and self.email is not None:
+        if self.email is not None:
             try:  # a request found from the hotkey: its line, state and T-mail (decision 1501)
                 request = self.request = request_pass.found_request(self.ctx.conn, m, draft, self.email)
                 self.docrepos = self._opened_here(m)
@@ -617,16 +624,18 @@ class LogProgress(QWidget):
         from PySide6.QtCore import QEvent
 
         if watched is self.cancel and event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if not event.isAutoRepeat():
+            if not event.isAutoRepeat() and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
                 self.hide()  # decision 753: Enter on Cancel cancels
             return True
         return super().eventFilter(watched, event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
         """Enter anywhere else logs: Waiting on's is the form's, Cancel's the event filter's (decision 753). A key held down
-        logs once: its repeats do nothing (release 5.325, decision 1592)."""
+        logs once: its repeats do nothing (release 5.325, decision 1592). Only a plain Enter: one with any modifier is the
+        shortcuts' (release 5.332, decision 1630)."""
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.focusWidget() not in (self.who, self.cancel):
-            if not event.isAutoRepeat():
+            plain = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier == Qt.KeyboardModifier.NoModifier
+            if plain and not event.isAutoRepeat():
                 self.submit()
             return
         super().keyPressEvent(event)
@@ -840,10 +849,8 @@ class LogProgress(QWidget):
         sends = self.sends()
         draft, subject = self.draft, self.email.subject if self.email else ""
         attached = self.attached is not None
-        request, tried, unseen, shown = self.request, self.tried, self.unseen, self.goes_to
+        tried, unseen, shown = self.tried, self.unseen, self.goes_to
         on = self.ctx.settings.progress_sends
-        if request is not None:
-            request.used = True  # logged: the pass's Log progress… never offers it again
         self.draft = self.email = self.attached = None  # the window holds nothing of Outlook's (decision 751)
         self.request, self.docrepos, self.goes_to, self.tried = None, False, recipients.UNREAD, None
         if draft is not None:  # while DocRepo is still in front, Outlook is let come forward (release 5.198, decision 875)

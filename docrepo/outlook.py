@@ -688,7 +688,7 @@ class AskOpened:
     """An ask Outlook opened: the T-mail (its conversation index and how it was had), whether To was filled, and how the
     words went in before the signature: "editor" (through Word, the email's editor), "html", "text", or "" when they
     couldn't be, for the owner to paste; since release 5.299 whether Cc was filled; since release 5.300 (RQ5) the names of
-    the files attached and of those Outlook refused, and the new email itself (``item``), for Log progress to name; since
+    the files attached and of those Outlook refused; since
     release 5.311 whether the words went in with their formatting (``formatted``: False too for words given none)."""
 
     opened: Opened
@@ -697,7 +697,6 @@ class AskOpened:
     cc_filled: bool = False
     attached: tuple[str, ...] = ()
     not_attached: tuple[str, ...] = ()
-    item: object = field(default=None, compare=False, repr=False)
     formatted: bool = False
 
 
@@ -878,7 +877,7 @@ def ask_t_mail(now: datetime, to: Sequence[str], subject: str, words: str, what:
              how, f", {len(attached)} files attached, {len(refused)} refused" if attach else "")
     entry_id, store_id = where_kept(item) if how != "made" else ("", "")  # its place in Drafts (release 5.141)
     return AskOpened(Opened(index if conversations.key(index) else "", how, entry_id, store_id), to_filled, placed, cc_filled,
-                     tuple(attached), tuple(refused), item, formatted)
+                     tuple(attached), tuple(refused), formatted)
 
 
 def reply_all(entry_id: str, store_id: str, saved: Path | None) -> Opened:

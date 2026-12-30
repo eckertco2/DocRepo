@@ -10,6 +10,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING
 
 from docrepo import (__version__, backup, capacity, db, diagnose, hotkey, intake_try, outlook, prompts, search, sort_file,
@@ -68,6 +69,13 @@ def a_count(value: str) -> int:
     if not value.strip().isdigit() or not 1 <= int(value) <= 10:
         raise argparse.ArgumentTypeError(f"{value!r} isn't a whole number from 1 to 10")
     return int(value)
+
+
+def some_check(text: str) -> int:
+    """One of invite-try's checks, by its number; ``invite_try.refusal`` says which there are."""
+    if text.isdecimal():
+        return int(text)
+    raise argparse.ArgumentTypeError("a check is a number")
 
 
 def some_days(value: str) -> int:
@@ -159,6 +167,13 @@ def build_parser() -> argparse.ArgumentParser:
                                           "the same made-up words put in two ways above your signature, left open for you to look "
                                           "at and close. It never sends or saves one, and keeps in System\\diagnostics whether each "
                                           "way worked, how long it took and whether your signature is still there, never its words")
+    # Release 5.332 (the Log progress over Outlook plan, decision 1633): for the corporate computer, with Outlook open.
+    try_invite = commands.add_parser("invite-try", help="try what Outlook does with a meeting invite (release 5.332): the checks named, "
+                                                        "run by number; with none, it lists them. It makes invites of its own, "
+                                                        "made up, and sends one only to you alone, each at your typed yes. It "
+                                                        "never saves one, and keeps in System\\diagnostics codes, counts and yes "
+                                                        "or no only, no name, subject or address")
+    try_invite.add_argument("checks", nargs="*", type=some_check, metavar="CHECK", help="the checks to run")
     # Release 5.250 (the agent window plan's release A, decisions 1121 and 1122): for the corporate computer, Copilot CLI signed in.
     commands.add_parser("agent-try", help="try Copilot CLI the way the agent window will drive it (release 5.250): nine steps in "
                                           "the data root, where the agents are, with fixed made-up prompts, each in a minute at most. "
@@ -1317,6 +1332,82 @@ def cmd_email_try(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_invite_try(args: argparse.Namespace) -> int:
+    """Try what Outlook does with a meeting invite (release 5.332, decision 1633; ``invite_try.run``): the checks named, or
+    their list. It needs the data root set up (the scratch file is in it, and Me's address in People). Prints its report and
+    keeps it in System\\diagnostics. Windows' own desktop only: it opens invites in Outlook, and for check 10 a small window
+    of its own. It never starts Outlook; with Outlook not running, or no pywin32, it says so and exits 1."""
+    from docrepo import front_watch, invite_try, timings
+
+    _utf8_stdout()
+    if not args.checks:
+        print(invite_try.listed())
+        return 0
+    if why := invite_try.refusal(args.checks):
+        print(f"invite-try: {why}", file=sys.stderr)
+        return 1
+    root = _data_root(args)
+    if root is None:
+        return 1
+    if os.name != "nt":
+        print("invite-try needs Windows and classic Outlook.", file=sys.stderr)
+        return 1
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication
+
+    qt = QApplication.instance() or QApplication([])
+    if QGuiApplication.platformName() != "windows":
+        print("invite-try needs Windows' own desktop: it opens invites in Outlook.", file=sys.stderr)
+        return 1
+    qt.setQuitOnLastWindowClosed(False)
+    settings = Settings.load(root)
+    fs = make_safe_fs(root, settings)
+    try:
+        scratch = fs.checked_path(root / invite_try.SCRATCH)
+        fs.makedirs(scratch.parent)
+    except OSError:
+        print("invite-try: its scratch file can't be written in the data root.", file=sys.stderr)
+        return 1
+    with closing(db.connect(fs, root)) as conn:
+        person = Model(conn).people.get(settings.me) if settings.me else None
+    me = (person.email or "").strip() if person is not None else ""
+
+    def wait(seconds: float) -> None:
+        until = perf_counter() + seconds
+        while (left := until - perf_counter()) > 0:  # in short turns: Python hears Ctrl+C only between them
+            loop = QEventLoop()
+            QTimer.singleShot(max(1, int(min(left, 0.2) * 1000)), loop.quit)
+            loop.exec()
+
+    def running() -> bool:
+        import ctypes
+
+        from docrepo.app import FOUND_BY
+
+        return bool(ctypes.windll.user32.FindWindowW(None, FOUND_BY))
+
+    def drop(words: str) -> object:
+        from docrepo.ui.invite_drop import one_drop
+
+        return one_drop(words)
+
+    try:
+        text = invite_try.run(args.checks, invite_try.Tools(
+            ask=input, tell=lambda words: print(words, flush=True), wait=wait, scratch=scratch, clear=lambda: fs.empty_invite_copy(scratch), me=me,
+            front=front_watch.calls(), docrepo_running=running, drop=drop))
+    except outlook.OutlookError as e:
+        print(f"invite-try: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("invite-try: stopped before its first check.", file=sys.stderr)
+        return 1
+    print(text)
+    path = timings.save_report(fs, root, text, datetime.now(), prefix="invite-try")
+    print(f"Kept as {path.relative_to(root)} in the data root. Bring it, or the text above, to the personal computer.")
+    return 0
+
+
 def cmd_email_intake(args: argparse.Namespace) -> int:
     """Try the email intake (release 5.262, the email intake plan's release A, decisions 1189 to 1193; ``intake_try.run``):
     the Inbox's, Sent Items' and each ``--folder``'s newest ``--count`` items, each email copied whole to the scratch file
@@ -1474,6 +1565,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "outlook-try": cmd_outlook_try,
     "calendar-try": cmd_calendar_try,
     "email-try": cmd_email_try,
+    "invite-try": cmd_invite_try,
     "email-intake": cmd_email_intake,
     "agent-try": cmd_agent_try,
     "make-shortcut": cmd_make_shortcut,

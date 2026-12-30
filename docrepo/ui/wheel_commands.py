@@ -111,8 +111,9 @@ def _current_open(app: CaptureApp, _args: Mapping[str, Any]) -> None:
 
 
 def _progress_log(app: CaptureApp, _args: Mapping[str, Any]) -> None:
-    """Log progress (release 5.139, decision 583): its window, on the email being written in Outlook."""
-    app.wheels.log_progress()
+    """Log progress (release 5.139, decision 583): its window, on a task, with no email. Since release 5.332 (decision 1631)
+    the email being written in Outlook is its hotkey's alone."""
+    app.wheels.log_progress(with_email=False)
 
 
 def _glossary_lookup(app: CaptureApp, _args: Mapping[str, Any]) -> None:
@@ -171,7 +172,7 @@ _ROWS = (
     Registered(CommandSpec("glossary.lookup", "Glossary lookup: Enter copies a row's tag"), _glossary_lookup),
     Registered(CommandSpec("find_files.current", "Find files for the current task"), _find_files_current),
     Registered(CommandSpec("summary.open", "The quick summary",(Arg("set", "", kind="text"),)), _summary_open),
-    Registered(CommandSpec("progress.log", "Log progress, on the email you're writing in Outlook"), _progress_log),
+    Registered(CommandSpec("progress.log", "Log progress on a task, with no email"), _progress_log),
     Registered(CommandSpec("current.open", "Back to the task you're working on"), _current_open),  # release 5.177, decision 829
     Registered(CommandSpec("mail.new", "A new email", ()), _mail_new),  # release 5.252, decision 1146
     Registered(CommandSpec("meeting.invite", "A meeting invite", ()), _meeting_invite),

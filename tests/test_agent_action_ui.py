@@ -88,7 +88,7 @@ def fake_outlook(monkeypatch):
     def ask(now, to, subject, words, what="Ask for an update", cc=(), attach=(), html="", page=None):
         fake.calls.append(dict(to=list(to), cc=list(cc), subject=subject, words=words, what=what, html=html, attach=list(attach)))
         index = conversations.new_index(now, bytes([len(fake.calls)] * 16))
-        return outlook.AskOpened(outlook.Opened(index, "saved"), bool(to), "editor", bool(cc), (), (), object(), formatted=bool(html))
+        return outlook.AskOpened(outlook.Opened(index, "saved"), bool(to), "editor", bool(cc), (), (), formatted=bool(html))
 
     monkeypatch.setattr(outlook, "ask_t_mail", ask)
     monkeypatch.setattr(outlook, "send_draft", lambda draft: fake.sent.append(draft), raising=False)

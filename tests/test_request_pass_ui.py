@@ -1,7 +1,8 @@
 """The email window on a draft from a meeting's task, and Log progress on it, offscreen (release 5.300; the design workspace's
 ``docs/mods/meeting-emails-plan.md``, RQ4 to RQ8 and PO4 to PO6): its task line, files, line, state and sources; Open in
-Outlook attaching the files ticked, keeping a T-mail of kind ``new`` on the task and opening Log progress on it; Enter there
-sending it to whom Outlook holds and the window showed (release 5.325), from the hotkey too. Asked for from the meeting workspace's cards since release 5.315, whose
+Outlook attaching the files ticked and keeping a T-mail of kind ``new`` on the task, with nothing opened by itself (release
+5.332, decision 1632); the Log progress hotkey over it finding it again, and Enter there sending it to whom Outlook holds and
+the window showed (release 5.325). Asked for from the meeting workspace's cards since release 5.315, whose
 own tests are ``test_meeting_execute_ui.py``'s. Outlook is faked: nothing is opened or sent. Made-up words only."""
 from __future__ import annotations
 
@@ -77,7 +78,7 @@ def fake_outlook(monkeypatch):
                                attach=[Path(p).name for p in attach], paths=[str(p) for p in attach]))
         index = conversations.new_index(now, bytes([len(fake.calls)] * 16))
         return outlook.AskOpened(outlook.Opened(index, "saved"), bool(to), "editor", bool(cc),
-                                 tuple(Path(p).name for p in attach), (), Item(), formatted=bool(html))
+                                 tuple(Path(p).name for p in attach), (), formatted=bool(html))
 
     def read_draft(item, scratch):
         fake.reads += 1
@@ -119,6 +120,15 @@ def progress_window(w, monkeypatch):
     QApplication.processEvents()
 
 
+def as_found(w, n: int = -1) -> request_pass.LogRequest:
+    """The request DocRepo opened, in front in Outlook, as the hotkey finds it (release 5.332: the only way)."""
+    x = request_pass.request_mails(w.conn)[n]
+    draft = outlook.FrontDraft(Item(), False, x["subject"], x["index"], x["entry_id"], x["store_id"], outlook.read_draft(None, None))
+    lr = request_pass.found_request(w.conn, Model(w.conn), draft, log_progress.email_of(draft))
+    assert lr is not None
+    return lr
+
+
 def opened_request(w, fake_outlook) -> request_pass.LogRequest:
     ws = requests_asked(w)
     a1 = follow(w, "A1")
@@ -126,17 +136,18 @@ def opened_request(w, fake_outlook) -> request_pass.LogRequest:
     ws.cards_changed()
     win = email_ui.open_email(w.browse, w.meeting, ws, task=a1.task)
     settle()
-    got: list = []
-    w.ctx.log_request = got.append
+    logged: list = []
+    w.ctx.log_progress = lambda **kw: logged.append(kw)
     win.open_button.click()
     settle()
-    return got[0]
+    assert not win.isVisible() and logged == []  # opened in Outlook, and nothing else (decision 1632)
+    return as_found(w)
 
 
 def test_enter_sends_the_request_docrepo_opened_and_it_counts_as_logged(w, fake_outlook, progress_window):
     lr = opened_request(w, fake_outlook)
     lp = progress_window
-    lp.open_for(lr.draft, lr.task, state=lr.state, request=lr)
+    lp.open_for(lr.draft)
     assert lp.task == lr.task and lp.line.text() == lr.line and lp.line.selectedText() == lr.line
     assert lp.state_key == "Waiting" and lp.people == ["P003"]
     assert lp.sends() and lp.enter.text() == "Send and log"
@@ -146,7 +157,6 @@ def test_enter_sends_the_request_docrepo_opened_and_it_counts_as_logged(w, fake_
     lp.submit()
     settle()
     assert lp.calls == [("send", lr.subject)] and fake_outlook.reads == reads + 1  # read again at Enter, before it's logged
-    assert lr.used
     m = Model(w.conn)
     assert next(t for t in m.t_mails if t.id == lr.t_mail).kind == "progress"  # taken over: the card reads it as sent
     b = meeting_runs.read(w.conn, w.root, w.settings, m, w.meeting)
@@ -165,7 +175,7 @@ def test_enter_sends_a_request_to_whom_outlook_holds_and_the_window_showed(w, fa
 
     def opens(copy) -> str:
         lr.draft.copy = copy
-        lp.open_for(lr.draft, lr.task, state=lr.state, request=lr)
+        lp.open_for(lr.draft)
         return shown(lp)
 
     assert opens(copy_of(["someone.else@example.com"], cc=[priya])) == f"To someone.else\nCc {priya.split('@')[0]}" and lp.sends()
@@ -175,44 +185,45 @@ def test_enter_sends_a_request_to_whom_outlook_holds_and_the_window_showed(w, fa
     before = len(Model(w.conn).t_mails)
     fake_outlook.held = copy_of([tom, "someone.else@example.com"])
     lp.submit()
-    assert lp.calls == [] and lp.isVisible() and lp.problems["to"].text() == recipients.CHANGED_WORDS and not lr.used
+    assert lp.calls == [] and lp.isVisible() and lp.problems["to"].text() == recipients.CHANGED_WORDS
     assert "someone.else" in shown(lp) and len(Model(w.conn).t_mails) == before
     clock[0] += 5
     lp.submit()
     settle()
-    assert lp.calls == [("send", lr.subject)] and lr.used
+    assert lp.calls == [("send", lr.subject)]
 
 
-def test_log_progress_on_the_card_never_reuses_a_stale_request(w, fake_outlook, progress_window):
-    """After a separate review of 5.300: the pass's Log progress… offers the request opened only while it's still to log;
-    logged, sent, or gone from Outlook, it's dropped and Log progress opens on the task with no email."""
+def test_log_progress_on_the_card_logs_on_the_task_with_no_email(w, fake_outlook, progress_window):
+    """Release 5.332 (decision 1632): the card's Log progress… never holds the email, whatever became of it."""
     from docrepo.ui import request_pass as rp_ui
 
     lr = opened_request(w, fake_outlook)
-    asked, logged = [], []
-    w.ctx.log_request, w.ctx.log_progress = asked.append, lambda **kw: logged.append(kw)
+    reads, logged = fake_outlook.reads, []
+    w.ctx.log_progress = lambda **kw: logged.append(kw)
+    r = meeting_runs.read(w.conn, w.root, w.settings, Model(w.conn), w.meeting).standing(lr.task).request
+    rp_ui.log_it(w.browse, r)
+    assert logged == [{"task": lr.task, "state": "Waiting"}] and fake_outlook.reads == reads
 
-    def card_click() -> None:
-        r = meeting_runs.read(w.conn, w.root, w.settings, Model(w.conn), w.meeting).standing(lr.task).request
-        rp_ui.log_it(w.browse, r)
 
-    w.browse.last_request = lr
-    card_click()
-    assert asked == [lr] and logged == []
-    fake_outlook.gone = True  # deleted in Outlook: gone
-    card_click()
-    assert asked == [lr] and len(logged) == 1 and w.browse.last_request is None
-    fake_outlook.gone = False
-    w.browse.last_request = lr
-    with w.conn:  # sent from Outlook and captured: no longer a draft
-        w.conn.execute("UPDATE t_mails SET capture = 'C000001' WHERE id = ?", (lr.t_mail,))
-    card_click()
-    assert asked == [lr] and len(logged) == 2 and w.browse.last_request is None
-    with w.conn:
-        w.conn.execute("UPDATE t_mails SET capture = NULL WHERE id = ?", (lr.t_mail,))
-    w.browse.last_request, lr.used = lr, True  # logged already
-    card_click()
-    assert asked == [lr] and len(logged) == 3 and w.browse.last_request is None
+def test_the_windows_say_the_keys_as_set(w, fake_outlook):
+    """Decision 1632: the card, and the email window, name Log progress's keys, or that there are none."""
+    ws = requests_asked(w)
+    a1 = follow(w, "A1")
+    drop_request(w, a1.task, meeting_email.load_ask(w.conn, w.meeting).rounds[0].digest)
+    ws.cards_changed()
+    win = email_ui.open_email(w.browse, w.meeting, ws, task=a1.task)
+    settle()
+    said = "Press Ctrl+Shift+Enter over it in Outlook to log it."
+    assert said in " ".join(texts(win)) and said in win.open_button.toolTip()
+    win.open_button.click()
+    settle()
+    ws.execute_view.toggle(a1.task) if said not in " ".join(texts(ws)) else None
+    settle()
+    assert f"Send it there. {said}" in " ".join(texts(ws))
+    w.settings.progress_hotkey = "off"
+    ws.execute_view.draw()
+    settle()
+    assert "Log progress has no hotkey: set one in Settings" in " ".join(texts(ws))
 
 
 def test_a_request_is_known_from_the_hotkey_however_old_or_asked_again_and_a_reply_sends_as_ever(w, fake_outlook,
@@ -231,11 +242,9 @@ def test_a_request_is_known_from_the_hotkey_however_old_or_asked_again_and_a_rep
     ws.cards_changed()
     win = email_ui.open_email(w.browse, w.meeting, ws, task=a1.task)
     settle()
-    got: list = []
-    w.ctx.log_request = got.append
     win.open_button.click()
     settle()
-    [lr2] = got
+    lr2 = as_found(w)
     assert lr2.draft.index != lr.draft.index
 
     def hotkey(index: str, subject: str = lr.subject):
@@ -250,7 +259,7 @@ def test_a_request_is_known_from_the_hotkey_however_old_or_asked_again_and_a_rep
     lp.open_for(hotkey(lr.draft.index + "0A0B0C0D0E", f"RE: {lr.subject}"))  # Tom's reply, answered
     assert lp.request is None and not lp.docrepos and lp.sends() and lp.enter.text() == "Send and log"
     lp.ctx.settings.progress_sends = False
-    lp.open_for(lr2.draft, lr2.task, state=lr2.state, request=lr2)
+    lp.open_for(lr2.draft)
     assert not lp.sends()
     lp.ctx.settings.progress_sends = True
 
@@ -406,8 +415,30 @@ def test_a_formatted_request_reaches_outlook_formatted(w, fake_outlook):
     win = email_ui.open_email(w.browse, w.meeting, ws, task=a1.task)
     settle()
     assert "**" not in win.words.toPlainText()
-    w.ctx.log_request = lambda r: None
     win.open_button.click()
     settle()
     assert fake_outlook.calls[0]["html"] == mail_words.outlook_html(words)
     assert fake_outlook.calls[0]["words"] == mail_words.plain(words)
+
+
+def test_the_guided_window_moves_on_once_a_request_is_logged(w, fake_outlook, progress_window):
+    """Release 5.332 (decision 1632): with Log progress opened only by the hotkey, what it logs still moves the meeting's
+    guided window on, through ``CaptureApp.progress_logged``."""
+    from docrepo.app import CaptureApp
+    from docrepo.ui import meeting_guide
+
+    lr = opened_request(w, fake_outlook)
+    guide = meeting_guide.open_guide(w.browse, w.meeting)
+    settle()
+    assert guide.isVisible()
+    read = []
+    first = guide.reread
+    guide.reread = lambda: (read.append(1), first())
+    app = types.SimpleNamespace(browse=w.browse, ctx=w.ctx, notify=lambda title, words: None)
+    lp = progress_window
+    lp.app = types.SimpleNamespace(ctx=w.ctx, progress_logged=lambda *a: CaptureApp.progress_logged(app, *a))
+    lp.open_for(lr.draft)
+    lp.submit()
+    settle()
+    assert lp.calls == [("send", lr.subject)] and read
+    assert "1 of 2" in " ".join(texts(guide))

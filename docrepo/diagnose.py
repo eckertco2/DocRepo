@@ -117,7 +117,7 @@ class ProgressTry:
     came: list[str] = field(default_factory=list)  # each Enter's outcome, with its time
 
 
-#: This session's last Log progress attempts from the hotkey, the wheel or an email DocRepo opened, newest last.
+#: This session's last Log progress attempts from its hotkey over Outlook, newest last.
 PROGRESS_TRIES: deque[ProgressTry] = deque(maxlen=10)
 
 

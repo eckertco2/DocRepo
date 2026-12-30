@@ -406,15 +406,14 @@ class Attachments:
 
 def test_files_ticked_are_attached_before_the_email_is_shown_and_one_refused_is_named(made, tmp_path):
     """Release 5.300 (decision 1469, RQ9 (a), the owner's "DocRepo may attach the files I tick"): each path is attached by
-    value, before Display; one Outlook refuses is named in ``not_attached`` and the email still opens; the item comes back
-    for Log progress."""
+    value, before Display; one Outlook refuses is named in ``not_attached`` and the email still opens."""
     item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
     item.Attachments = Attachments(item, refuse="blocked")  # noqa: N815
     calc, blocked = tmp_path / "Pipe rating.xlsx", tmp_path / "blocked.pdf"
     asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pipe rating", WORDS, what="Request", attach=[calc, blocked])
     assert item.events == ["to", "attach", "display", "words", "save"]
     assert item.Attachments.added == [(str(calc), outlook.OL_BY_VALUE)]
-    assert asked.attached == ("Pipe rating.xlsx",) and asked.not_attached == ("blocked.pdf",) and asked.item is item
+    assert asked.attached == ("Pipe rating.xlsx",) and asked.not_attached == ("blocked.pdf",)
 
 
 def test_no_files_leaves_attachments_untouched(made):
@@ -442,7 +441,7 @@ def test_only_log_progress_sends_and_only_the_owners_draft():
     outlook_text = (root / "outlook.py").read_text(encoding="utf-8")
     assert outlook_text.index(".Send(") > outlook_text.index("def send_draft(")
     callers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "send_draft(" in p.read_text(encoding="utf-8"))
-    assert callers == ["outlook.py", str(Path("ui") / "log_progress.py")]
+    assert callers == ["invite_try.py", "outlook.py", str(Path("ui") / "log_progress.py")]  # invite-try, by hand (5.332)
     inside = [f.name for f in ast.walk(ast.parse(outlook_text)) if isinstance(f, ast.FunctionDef)
               for c in ast.walk(f) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "send_draft"]
     assert inside == ["try_out"]

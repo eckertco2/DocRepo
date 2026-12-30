@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from docrepo.hotkey import OFF, PROGRESS_KEYS, is_off
 from docrepo.layer0 import DEFAULT_DROP, OTHER_LINKS, entry_problem, tidy_list
 from docrepo.safe_fs import SafeFS
 
@@ -141,8 +142,10 @@ class Settings:
     wheel_hotkeys: dict[str, str] = field(default_factory=dict)
     #: Opens or closes the Today side panel (release 5.43).
     today_panel_hotkey: str = ""
-    #: Log progress (release 5.139, the design workspace's docs/mods/email-progress-plan.md, decision 583): off until set.
-    progress_hotkey: str = ""
+    #: Log progress (release 5.139, the design workspace's docs/mods/email-progress-plan.md, decision 583), held only while
+    #: Outlook is in front (release 5.332, docs/mods/log-progress-outlook-plan.md, decision 1630). ``hotkey.OFF`` for none.
+    #: Written once it's changed.
+    progress_hotkey: str = PROGRESS_KEYS
     #: The glossary lookup (release 5.172, the design workspace's docs/mods/glossaries-plan.md, decision 808): off until set.
     lookup_hotkey: str = ""
     #: Back to the task you're working on (release 5.177, the design workspace's docs/mods/current-task-plan.md, decision 829):
@@ -381,6 +384,13 @@ class Settings:
         if "open_tasks_in" in data and data["open_tasks_in"] not in OPEN_TASKS_IN:  # release 5.174
             log.warning("Ignoring open_tasks_in in %s: it isn't one of %s", file, ", ".join(OPEN_TASKS_IN))
             del data["open_tasks_in"]
+        if "progress_hotkey" in data:  # release 5.332: an empty one was cleared by hand, so it's off
+            keys = data["progress_hotkey"]
+            if not isinstance(keys, str):
+                log.warning("Ignoring progress_hotkey in %s: it isn't keys", file)
+                del data["progress_hotkey"]
+            elif is_off(keys):
+                data["progress_hotkey"] = OFF
         if "theme" in data and data["theme"] not in THEMES:  # release 5.194: light, then
             log.warning("Ignoring theme in %s: it isn't one of %s", file, ", ".join(THEMES))
             del data["theme"]
@@ -405,7 +415,7 @@ class Settings:
     def save(self, fs: SafeFS, data_root: Path) -> Path:
         data = asdict(self)
         for key in ("wheel_hotkeys", "today_panel_hotkey", "copilot_folder", "reference_links", "tagged_patterns", "tagged_never",
-                    "summary_pins", "summary_recent", "summary_names", "progress_hotkey", "lookup_hotkey", "glossary_recent", "current_hotkey",
+                    "summary_pins", "summary_recent", "summary_names", "lookup_hotkey", "glossary_recent", "current_hotkey",
                     "glossary_named_only", "mail_hotkey", "invite_hotkey", "meeting_agents_models", "format_bar"):  # written once they're set, as they're optional (releases 5.41, 5.56, 5.67, 5.80, 5.131, 5.139, 5.149, 5.172, 5.177, 5.239, 5.252, 5.280 and 5.282)
             if not data[key]:
                 del data[key]
@@ -427,7 +437,7 @@ class Settings:
         # existing data root gets Never keep's start too, and a list emptied on purpose stays empty.
         for key, default in (("links_keep", []), ("links_drop", list(DEFAULT_DROP)), ("other_links", "keep"),
                              ("stock_headings", _stock_defaults()), ("open_tasks_in", "workspace"),
-                             ("theme", "light")):  # 5.169 (decision 788), 5.174 and 5.194: the same
+                             ("theme", "light"), ("progress_hotkey", PROGRESS_KEYS)):  # 5.169 (decision 788), 5.174, 5.194 and 5.332: the same
             if data[key] == default:
                 del data[key]
         return fs.write_text(data_root / SETTINGS_FILE, json.dumps(data, indent=2) + "\n")

@@ -36,7 +36,7 @@ from docrepo.panel_rules import OPEN_KEY
 from docrepo.safe_fs import SafeFS
 from docrepo.kinds import is_work
 from docrepo.schedule import due_of
-from docrepo.ui import current_ui, follow_run, suggested_people
+from docrepo.ui import current_ui, follow_run, outlook_key, suggested_people
 from docrepo.ui.browse_window import BrowseWindow
 from docrepo.ui.capture_window import CaptureWindow
 from docrepo.ui.context import AppContext
@@ -157,6 +157,8 @@ class _MessageFilter(QAbstractNativeEventFilter):
         except (TypeError, ValueError):
             return False, 0
         if msg.message == hotkey.WM_HOTKEY and msg.wParam in self.app.hotkey_actions:
+            if msg.wParam == outlook_key.ID and not self.app.outlook_key.in_front():  # release 5.332: a press that came late
+                return True, 0
             self.app.idle.pressed()  # a hotkey is the owner at work, as a key pressed in DocRepo is (release 5.265)
             usage_count.hotkey(hotkey.SETTING_OF.get(msg.wParam, ""))  # release 5.322; a wheel's is counted as it opens
             self.app.hotkey_actions[msg.wParam]()
@@ -205,7 +207,6 @@ class CaptureApp(QObject):
         ctx.open_summary = self.wheels.quick_summary  # the quick summary, from a page or Ctrl+K (release 5.131)
         # the status card's (release 5.139); a Today tick's and the state menu's, with the state it opens on (release 5.166)
         ctx.log_progress = lambda task=None, state=None: self.wheels.log_progress(task, with_email=False, state=state)
-        ctx.log_request = self.wheels.log_request  # a request the pass just opened (release 5.300, RQ6)
         ctx.open_recent = self.wheels.recent_captures_from_palette  # Recent captures, from Ctrl+K (release 5.158)
         ctx.open_lookup = self.wheels.glossary_lookup_from_palette  # the glossary lookup, from Ctrl+K (release 5.172)
         self.panel: TodayPanel | None = None  # the Today side panel, made the first time it opens (release 5.43)
@@ -248,13 +249,18 @@ class CaptureApp(QObject):
             hotkey.HOTKEY_IDS["pin_hotkey"]: lambda: self.host.last.toggle_pin(),
             hotkey.HOTKEY_IDS["outlook_hotkey"]: lambda: self.host.last.add_selected_email(),
             hotkey.HOTKEY_IDS["today_panel_hotkey"]: lambda: self.today_panel_action("hotkey"),
-            hotkey.HOTKEY_IDS["progress_hotkey"]: lambda: self.wheels.log_progress(),  # release 5.139, decision 583
+            # Release 5.139, decision 583: taken from Windows only while Outlook is in front (release 5.332: ``outlook_key``).
+            hotkey.HOTKEY_IDS["progress_hotkey"]: lambda: self.wheels.log_progress(),
             hotkey.HOTKEY_IDS["lookup_hotkey"]: lambda: self.wheels.glossary_lookup(),  # release 5.172, decision 808
             hotkey.HOTKEY_IDS["current_hotkey"]: lambda: current_ui.back_to_it(self.browse),  # release 5.177, decision 829
             hotkey.HOTKEY_IDS["mail_hotkey"]: lambda: self.wheels.compose_from_hotkey("email"),  # release 5.252, decision 1152
             hotkey.HOTKEY_IDS["invite_hotkey"]: lambda: self.wheels.compose_from_hotkey("invite"),
         }
+        self.outlook_key = outlook_key.OutlookKey(self)
+        moved = outlook_key.replace_old_keys(ctx)
         self.register_hotkey()
+        if moved:
+            self.notify("Hotkey", moved)
         if db.get_state(ctx.conn, OPEN_KEY) == "1":  # open or closed is remembered across restarts (release 5.43)
             QTimer.singleShot(0, lambda: self.today_panel_action("open"))
         # T-mails captured when they're sent (K8's release C, release 5.123): Sent Items watched while one waits.
@@ -290,9 +296,12 @@ class CaptureApp(QObject):
 
     # ---- the hotkeys ----
     def register_hotkey(self) -> None:
-        """Register the capture window's hotkey and each of the others that's set (hotkey.HOTKEYS)."""
+        """Register the capture window's hotkey and each of the others that's set (hotkey.HOTKEYS). Log progress's is taken
+        only while Outlook is in front, so it's followed from here instead, once the rest are registered."""
         taken = []
         for setting, label in hotkey.HOTKEYS:
+            if setting == outlook_key.SETTING:
+                continue
             keys = getattr(self.ctx.settings, setting)
             if not keys:
                 continue
@@ -324,8 +333,10 @@ class CaptureApp(QObject):
         if taken:
             self.notify("Hotkey taken", f"Another program uses {', '.join(taken)}. Choose another in Settings, or for the capture window "
                         "with: python -m docrepo set-hotkey \"Ctrl+Alt+Space\". The tray icon still opens the capture window.")
+        self.outlook_key.start()
 
     def unregister_hotkeys(self) -> None:
+        self.outlook_key.stop()
         for hotkey_id in self.registered:
             hotkey.unregister(self.hwnd, hotkey_id)
         self.registered = []
@@ -411,9 +422,6 @@ class CaptureApp(QObject):
             self.browse.redraw_work()  # its work windows show it now, the browse window hidden or not (release 5.227)
         from docrepo.ui.meeting_guide import guide_of
 
-        last = getattr(self.browse, "last_request", None)
-        if last is not None and last.used:
-            self.browse.last_request = None  # logged: never offered again (after a separate review of 5.300)
         guide = guide_of(self.browse)  # Pack out's pass moves on to the next request (release 5.300, PO3)
         if guide is not None and guide.isVisible():
             guide.reread()

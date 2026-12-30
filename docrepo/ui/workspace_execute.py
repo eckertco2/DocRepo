@@ -688,7 +688,7 @@ class ExecuteView(QWidget):
         return None
 
     def open_in_outlook(self, key: str) -> None:
-        """Open in Outlook (``ui/meeting_open.py``), then Log progress on it. Nothing is sent."""
+        """Open in Outlook (``ui/meeting_open.py``). Nothing is sent, and nothing else opens (release 5.332, decision 1632)."""
         values = self.cards[key].values() if key in self.cards else ([], "", rp.ASKS)
         s = self._checked(key)
         if s is None:
@@ -712,8 +712,6 @@ class ExecuteView(QWidget):
         usage_count.step("meeting.in_outlook")  # release 5.322
         meeting_guide.changed(self.browse)
         self.win.say(out.words, error=out.trouble)
-        if out.request is not None:
-            self.browse.ctx.log_request(out.request)
 
     def open_window(self, key: str) -> None:
         """The email window: To, Cc and the subject, or a draft opened before."""
