@@ -33,13 +33,16 @@ def rows(tl: timeline.Timeline) -> list[str]:
 
 
 # ---- the mark (decision 977) ----
-def test_the_kind_slot_has_the_projects_layers_ahead_of_a_parents_branches(sample_conn):
+def test_a_projects_layers_stand_in_the_circles_place(sample_conn):
+    """Release 5.340 (decision 1660, amending 977): in place of its state's circle, whose tooltip says both."""
     m = Model(sample_conn)
     reactor = task_tile.tile(m, REACTOR, TODAY)
-    assert task_tile.kind_mark(reactor) == ("kind-project", "Project: 4 subtasks, 3 open")
+    assert task_tile.kind_mark(reactor) is None and task_tile.tint_of(reactor) == task_tile.PROJECT
+    assert task_tile.state_words(reactor) == "Project: 4 subtasks, 3 open\nIn progress. Click to change the state."
     assert task_tile.kind_mark(task_tile.tile(m, INSTALLATION, TODAY))[0] == "kind-parent"  # a parent that isn't one
     holiday = task_tile.tile(m, HOLIDAY, TODAY)  # a project with nothing under it
-    assert task_tile.kind_mark(holiday) == ("kind-project", "Project: no subtasks yet")
+    assert task_tile.state_words(holiday).startswith("Project: no subtasks yet\n")
+    assert task_tile.tint_of(task_tile.tile(m, RIGGING, TODAY)) == task_tile.tint_of(task_tile.tile(m, INSTALLATION, TODAY)) == ""
     assert task_tile.kind_mark(task_tile.tile(m, RIGGING, TODAY)) is None  # a single task: no mark
 
 

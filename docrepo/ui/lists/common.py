@@ -18,7 +18,7 @@ from docrepo.views import (
 log = logging.getLogger("docrepo.ui.browse_window")  # the window's own logger, as it was before the move
 
 VIEWS_HIDDEN_KEY = "browse_views_hidden"
-TODAY_MINE_KEY = "today_due_mine"  # Mine only, on Today's Due in the next 7 days (mods log round 2, M0050)
+TODAY_MINE_KEY = "today_due_mine"  # Mine only, on Today's Overdue and Next 7 days (mods log round 2, M0050)
 NAV_FOLDED_KEY = "browse_nav_folded"  # the sidebar's folded groups (the visual overhaul's decision 10)
 TIMELINE_OPEN_KEY = "timeline_open"  # the timeline's rows whose subtasks are shown (mods log round 4, decision 133)
 TIMELINE_VIEW_KEY = "timeline_view"  # the timeline's range, Order by, bar colours, Hours and Show routine (release 5.29)
@@ -109,17 +109,19 @@ def tile_cells(m: Model, task_id: str, today, *, context: str = "", flat: bool =
     cut at its first sentence or clause, Urgent's flag, the two-parents mark, ``context``, the marks less ``hide``, and depth
     ticks in a ``flat`` list) and its days cell. A ``dim`` row, a parent kept for context, is its icon and title only."""
     from docrepo import task_tile
-    from docrepo.ui.tree_view import Line, state_icon
+    from docrepo.ui.task_tile import lead_of
+    from docrepo.ui.tree_view import Line
 
     t = m.task(task_id)
     shown = task_tile.shown_state(t)  # a collection's folder (release 5.167)
-    icon, colour = state_icon(shown)
+    icon, colour = lead_of(shown, m.is_project(task_id))  # a project's layers in its place (release 5.340, decision 1660)
     if dim:
-        return Line(t.title, icon=icon, icon_tip=shown, dim=True, tile=True), ""
+        return Line(t.title, icon=icon, icon_tip=shown, dim=True, tile=True, strong=m.is_project(task_id)), ""
     tl = task_tile.tile(m, task_id, today, task_tile.marks(m, today), hide=hide, flat=flat, under=under)
     mark = task_tile.kind_mark(tl)  # release 5.168 (decision 786): branches for a parent, a loop for a routine task
     line = Line(t.title, icon=icon, icon_colour=colour, icon_tip=shown, context=context, closed=tl.closed, tile=True, flag=tl.urgent,
-                parents=tl.parents, depth=tl.depth, depth_tip=tl.depth_tip, marks=tl.marks, kind=mark[0] if mark else "", kind_tip=mark[1] if mark else "")
+                parents=tl.parents, depth=tl.depth, depth_tip=tl.depth_tip, marks=tl.marks, kind=mark[0] if mark else "",
+                kind_tip=tl.kind_tip, strong=tl.project, tint=task_tile.tint_of(tl))
     return line, task_tile.days_html(tl.days)
 
 

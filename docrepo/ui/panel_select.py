@@ -2,7 +2,7 @@
 decisions 1612 and 1613): which rows a click or the arrow keys select, how the selection is found again after a redraw, and
 what the keys do to it.
 
-A task's row can be selected under Now, in the bands, in Due in the next 7 days and in Done today; a note only in the
+A task's row can be selected under Now, in the bands, in Overdue and Next 7 days and in Done today; a note only in the
 bands, by the arrow keys, as its click opens its detail. The selection is kept as what the row is (``Picked``), never its
 place, so it follows its task when the list is drawn again, moved, or the task goes from one part of the panel to another.
 
@@ -26,7 +26,7 @@ _NONE = Qt.KeyboardModifier.NoModifier
 
 class Picked(NamedTuple):
     """The row selected, as what it is: its part of the panel, its Today item (None off Today), its task (None for a note)
-    and its words, which tell a task's key dates in Due in the next 7 days apart."""
+    and its words, which tell a task's key dates in Overdue and Next 7 days apart."""
 
     part: str
     item_id: int | None
@@ -39,8 +39,8 @@ def picked_of(row: _EdgeFrame) -> Picked:
 
 
 def rows(panel: TodayPanel) -> list[_EdgeFrame]:
-    """The rows the arrow keys go through, from the top: Now's, the bands', and, while they show (widened), Due in the next 7
-    days' and Done today's tasks."""
+    """The rows the arrow keys go through, from the top: Now's, the bands', and, while they show (widened), Overdue's, Next
+    7 days' and Done today's tasks."""
     more = [w for w in panel.extras if getattr(w, "part", "") in (DUE, DONE) and w.task_id] if panel.hover.wide else []
     return [*panel.now_rows, *panel.rows, *more]
 

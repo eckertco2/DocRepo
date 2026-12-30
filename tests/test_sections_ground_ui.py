@@ -25,7 +25,7 @@ from docrepo.model import Model  # noqa: E402
 from docrepo.ui import task_open, today_bins, today_panel, tokens  # noqa: E402
 from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
 from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import GROUND_ROLE, HEAD_ROLE, NOW_ROLE, ROW_INSET  # noqa: E402
+from docrepo.ui.tree_view import GROUND_ROLE, HEAD_ROLE, NOW_ROLE, ROW_INSET, ZONE_AIR, ZONE_INSET  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 #: Made-up priorities: two Medium tasks (so Medium's first row can be selected under its head), one Critical, one High.
@@ -126,70 +126,68 @@ def run_between(image: QImage, x: int, top: int, first: str, second: str) -> int
 
 
 # ---- the side panel ----
-def test_a_bands_head_lies_on_its_own_ground_its_dot_in_full(browse, panel):
-    """Each band's head on a faint ground in its own hue (``head_critical``, ``head_high``, ``head_medium``), with the air above
-    and below it the list's own white; the dot in the band's full colour."""
+def test_a_band_is_one_zone_its_head_and_rows_on_its_ground(browse, panel):
+    """Release 5.340 (decision 1662, amending 1003): each band's head and rows lie on one faint ground in its own hue, with the
+    list's own white between two zones; the dot keeps the band's full colour, and the name is in the band's ink."""
     ranked_on_today(browse)
     wide(panel)
-    image = picture(panel)
-    for band in ("critical", "high", "medium"):
-        head = next(h for h in panel.heads if h.band == band and h.count)
-        g = head.ground_rect()
-        corner = head.mapTo(panel, QPoint(0, 0))
-        right = corner.x() + g.right() - 20  # past the words, short of the round corner
-        assert at(image, right, corner.y() + g.center().y()) == colour(today_bins.ground_of(band)) == colour(f"head_{band}")
-        assert at(image, right, corner.y() + 1) == colour("content")  # the air above the ground
-        assert at(image, right, corner.y() + head.height() - 2) == colour("content")  # and under it
-        dot = corner + QPoint(10 + today_panel.DOT // 2, head.height() // 2)
-        assert at(image, dot.x(), dot.y()) == today_bins.colour_of(band).name()
+    image = picture(panel.list_widget)
+    zones = panel.list_widget.zones()
+    assert [h.band for h, _ in zones][:3] == ["critical", "high", "medium"]
+    for (head, box), (_, below) in zip(zones, zones[1:], strict=False):
+        ground = colour(today_bins.ground_of(head.band))
+        x = box.right() - 1  # past the rows' own right edge
+        assert at(image, x, box.center().y()) == ground and at(image, box.center().x(), box.bottom() - 1) == ground
+        rows = [r for half in panel.band_rows[head.band] for r in half]
+        assert rows and all(box.contains(r.geometry()) for r in rows)
+        assert below.top() - box.bottom() - 1 >= 6 and at(image, x, box.bottom() + 3) == colour("content")
+        dot = head.pos() + QPoint(10 + today_panel.DOT // 2, head.ground_rect().center().y())
+        assert at(image, dot.x(), dot.y()) == today_bins.colour_of(head.band).name()
 
 
-def test_a_lit_head_keeps_its_lit_look_over_the_ground(browse, panel):
-    """In a drag the lit head has the drop's ground (``selected``) in place of its own; the others keep theirs."""
+def test_a_lit_zone_has_the_drops_ground(browse, panel):
+    """In a drag the lit band's zone has the drop's ground (``selected``) in place of its own; the others keep theirs."""
     ranked_on_today(browse)
     wide(panel)
     high = next(h for h in panel.heads if h.band == "high" and h.count)
-    medium = next(h for h in panel.heads if h.band == "medium" and h.count)
     high.set_drop("Make it High", True, False, True)
-    image = picture(panel)
-    for head, ground in ((high, "selected"), (medium, "head_medium")):
-        corner = head.mapTo(panel, QPoint(0, 0))
-        x, y = corner.x() + head.width() // 2, corner.y() + head.height() // 2
-        assert at(image, x, y) == colour(ground)
+    image = picture(panel.list_widget)
+    for head, box in panel.list_widget.zones():
+        assert at(image, box.right() - 1, box.center().y()) == colour("selected" if head is high else today_bins.ground_of(head.band))
 
 
-def test_nows_heading_stands_three_pixels_off_the_current_tasks_row(browse, panel):
-    """Now's heading on the ``head`` ground, never ``now`` or ``selected``, and 3 px of the list's white between it and the
-    current task's row under it (decision 1003's air), so the two never meet."""
+def test_a_project_on_today_is_teal_and_the_selection_wins(browse, panel):
+    """Release 5.340 (decision 1660): a project's row has its tint, on its zone; selected, the selection's ground."""
+    ranked_on_today(browse)
+    browse.conn.execute("UPDATE tasks SET project = 1 WHERE id = 'T000008'")
+    browse.conn.commit()
+    browse.read_again()
+    wide(panel)
+    row = next(r for r in panel.rows if r.task_id == "T000008")
+    assert row.property("tint") == "project"
+    assert at(picture(row), row.width() - 3, row.height() // 2) == colour("project_bg")
+    panel.select(row)
+    assert at(picture(row), row.width() - 3, row.height() // 2) == colour("selected")
+
+
+def test_nows_heading_and_the_folds_have_no_ground_of_their_own(browse, panel):
+    """Release 5.340 (decision 1662): the grounds are the zones'; a fold still shows the hover grey under the pointer."""
     ranked_on_today(browse, now=(RIGGING,))
     wide(panel)
-    head, row = panel.now_head, panel.now_row
-    image = picture(panel)
-    x = head.mapTo(panel, QPoint(head.width() - 20, 0)).x()
-    top = head.mapTo(panel, QPoint(0, 0)).y()
-    assert at(image, x, top + head.height() // 2) == colour("head") not in (colour("now"), colour("selected"))
-    row_colour = at(image, x, row.mapTo(panel, QPoint(0, row.height() // 2)).y())
-    assert row_colour != colour("head")
-    assert run_between(image, x, top, colour("head"), row_colour) == tokens.HEAD_AIR
-
-
-def test_a_fold_spans_the_list_on_the_ground_and_shows_the_hover_grey(browse, panel):
-    """Due in the next 7 days' fold lies on the ``head`` ground across the list, and under the pointer has the hover grey."""
-    ranked_on_today(browse)
-    wide(panel)
+    head = panel.now_head
+    where = head.mapTo(panel, QPoint(head.width() - 20, head.height() // 2))
+    assert at(picture(panel), where.x(), where.y()) == colour("content")
     fold = next(w for w in panel.extras if w.objectName() == "tpFold")
     assert fold.width() >= panel.list_widget.width() - 12
-    image = picture(fold)
-    assert at(image, fold.width() - 20, fold.height() // 2) == colour("head")
     fold.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
     fold.update()
     assert at(picture(fold), fold.width() - 20, fold.height() // 2) == colour("hover")
 
 
 # ---- the browse window's Today view and lists ----
-def test_in_the_today_view_medium_differs_from_a_selected_row_three_pixels_off_it(browse):
-    """The Today view: each band's head on its own ground, inside the head's own row (every row the view's one height), and
-    3 px of white between Medium's ground and its first row, selected, whose ground is the accent's tint."""
+def test_in_the_today_view_a_band_is_one_zone(browse):
+    """The Today view: each band's head and rows on one ground, every row the view's one height, white between two zones; a
+    selected row keeps its own ground, off Medium's."""
     ranked_on_today(browse)
     browse.set_view("today")
     browse.render_list()
@@ -202,13 +200,48 @@ def test_in_the_today_view_medium_differs_from_a_selected_row_three_pixels_off_i
     head_rect, row_rect = tree.visualItemRect(head), tree.visualItemRect(first)
     assert head_rect.height() == row_rect.height() == tokens.LIST_ROW and tree.uniformRowHeights()
     image = picture(tree.viewport())
+    edge = tree.viewport().width() - ZONE_INSET - 2  # the zone's own edge, past every row's ground
     x = tree.viewport().width() - ROW_INSET - tokens.RADIUS_S - 1  # the grounds' straight part, past every row's words
-    assert at(image, x, head_rect.center().y()) == colour("head_medium")
+    assert at(image, x, head_rect.bottom() - 4) == at(image, edge, row_rect.center().y()) == colour("head_medium")
     assert at(image, x, row_rect.center().y()) == colour("selected") != colour("head_medium")
-    assert run_between(image, x, head_rect.top(), colour("head_medium"), colour("selected")) == tokens.HEAD_AIR
+    assert at(image, x, head_rect.top() + ZONE_AIR // 2) == colour("content")  # the white between it and the zone over it
+    last = items[i + 2]  # the zone's last row is drawn whole: its bottom, in the next row, isn't painted over it
+    tree.setCurrentItem(last, 0, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+    after = picture(tree.viewport())
+    assert at(after, x, tree.visualItemRect(last).center().y()) == colour("selected")
     for band in ("critical", "high"):  # the others' in their own hue
         h = next(it for it in items if (hd := it.data(0, HEAD_ROLE)) is not None and hd.tag == band)
-        assert at(image, x, tree.visualItemRect(h).center().y()) == colour(f"head_{band}")
+        assert at(image, x, tree.visualItemRect(h).bottom() - 4) == colour(f"head_{band}")
+
+
+def test_lines_run_down_the_tree_from_a_project_to_its_rows(browse):
+    """Release 5.340 (decision 1663): one thin line from a row's symbol down to the middle of its last row, a project's in its
+    teal, and none on a row with nothing open under it."""
+    browse.conn.execute("UPDATE tasks SET project = 1 WHERE id = 'T000001'")
+    browse.conn.commit()
+    browse.read_again()
+    browse.set_view("tasks")
+    browse.tree.expandAll()
+    QApplication.processEvents()
+    tree = browse.tree
+    top = next(i for i in tree.items() if tree.row_tint(i) == "project" and i.childCount())
+    index = tree.indexFromItem(top)
+    own = tree.tree_lines(tree.visualRect(index), index)
+    assert len(own) == 1 and own[0][3] == "project_line"
+    last = next(top.child(n) for n in reversed(range(top.childCount())) if not top.child(n).isHidden())
+    for child in (top.child(0), last):
+        rect = tree.visualItemRect(child)
+        up = next(g for g in tree.tree_lines(rect, tree.indexFromItem(child)) if g[3] == "project_line")
+        assert up[0] == own[0][0] and up[1] == rect.top()
+        assert up[2] == (rect.center().y() if child is last else rect.bottom())
+    image = picture(tree.viewport())
+    rect = tree.visualItemRect(top.child(0))
+    assert at(image, own[0][0], rect.top() + 4) == colour("project_line")
+    top.setCheckState(0, Qt.CheckState.Unchecked)  # with a tick box the line stays, clear of the circles of the rows below
+    assert tree.tree_lines(tree.visualRect(index), index)[0][0] == own[0][0]
+    top.setData(0, Qt.ItemDataRole.CheckStateRole, None)
+    tree.collapseItem(top)
+    assert tree.tree_lines(tree.visualRect(index), index) == []
 
 
 def test_in_the_today_view_nows_heading_is_on_the_head_ground_off_the_current_row(browse):
@@ -231,7 +264,7 @@ def test_in_the_today_view_nows_heading_is_on_the_head_ground_off_the_current_ro
 
 
 def test_a_lists_group_head_lies_on_the_head_ground(browse):
-    """Every list's group heads (here Today's own "Today" and Due in the next 7 days) on the ``head`` ground, as one look."""
+    """Every list's group heads (here Today's own "Today" and Next 7 days) on the ``head`` ground, as one look."""
     ranked_on_today(browse)
     browse.set_view("today")
     browse.render_list()

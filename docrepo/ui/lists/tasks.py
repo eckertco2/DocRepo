@@ -136,7 +136,7 @@ class TaskLists:
         # among the filters (the mock's place, the owner's choice of 2026-11-07).
         # In the Filter panel since release 5.184 (decision 855), each with a chip while it's off its default.
         self._check("Urgent only", bool(f.get("urgent")), lambda on: self._set_filter("urgent", on),
-                    "Only the tasks ticked Urgent, with their parents dimmed. Today's Due in the next 7 days puts them first too.")
+                    "Only the tasks ticked Urgent, with their parents dimmed. Today's Overdue and Next 7 days put them first too.")
         self._check("Show parked", f["parked"], lambda on: self._set_filter("parked", on), chip="Parked shown")
         self._check("Show closed", f["closed"], lambda on: self._set_filter("closed", on), chip="Closed shown")
         self._check("Show routine", f["routine"], lambda on: self._set_filter("routine", on), "Recurring tasks, such as meetings, and their subtasks",

@@ -168,9 +168,10 @@ def test_the_state_is_an_icon_before_the_title(browse):
     browse.set_view("tasks")
     labels = [browse.tree.headerItem().text(i) for i in range(browse.tree.columnCount())]
     assert labels == ["Title", "Due"] and browse.tree.isHeaderHidden()
-    line = line_of(browse, ("task", "T000001"))
+    line = line_of(browse, ("task", "T000008"))
     assert (line.icon, line.icon_colour, line.icon_tip) == ("state-ip", "accent", "In progress")
-    assert line_of(browse, ("task", "T000016")).icon == "state-ns"
+    project = line_of(browse, ("task", "T000001"))  # a project's layers stand there (release 5.340), its state in their tooltip
+    assert (project.icon, project.icon_colour) == ("kind-project", "project") and "In progress" in project.icon_tip
 
 
 # ---- L8: a folded parent's count ----
@@ -217,7 +218,7 @@ def test_search_rows_show_no_ids_and_a_tasks_state(browse):
     lines = [(i.data(0, KEY_ROLE), i.data(0, LINE_ROLE)) for i in shown_rows(browse) if i.data(0, LINE_ROLE) is not None]
     assert lines and not any(key[1] in line.words() for key, line in lines)  # its ID is in the tooltip only
     task, *copies = [line for key, line in lines if key == ("task", "T000001")]  # the task's row, then its saved files'
-    assert task.icon == "state-ip" and task.icon_tip == "In progress"
+    assert task.icon == "kind-project" and "In progress" in task.icon_tip  # a project's (release 5.340)
     assert copies and all(c.icon == "type-pdf" and c.icon_tip == "Saved file" for c in copies)  # a file's mark (release 5.114)
 
 
@@ -286,17 +287,14 @@ def test_drawing_a_row_never_reads_the_database(browse, ctx, monkeypatch):
     browse.tree.viewport().grab()
 
 
-def test_todays_rows_and_the_side_panel_show_it_too(browse, ctx):
-    from docrepo.ui.today_panel import edge_of
-
+def test_on_today_its_zone_says_it_in_place_of_the_edge(browse, ctx):
+    """Release 5.340 (decision 1662, amending L9): a row in a priority's zone lies on the zone's ground, with no edge."""
     put_on_today(ctx)
     rank(ctx, "T000009", "medium")  # Vendor drawing package, carried over
     browse.refresh(render=False)
     browse.set_view("today")
     browse.select("task", "T000016")
-    assert edge_pixel(browse, ("task", "T000009")) == tokens.colour("pri_medium")
-    m = Model(ctx.conn)
-    assert edge_of(m.task("T000009")) == tokens.colour("pri_medium") and edge_of(m.task("T000016")) == "" and edge_of(None) == ""
+    assert edge_pixel(browse, ("task", "T000009")) == tokens.colour("head_medium")
 
 
 def test_critical_is_its_edge_and_tooltip_not_a_chip(browse, ctx):

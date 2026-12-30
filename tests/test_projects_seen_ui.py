@@ -78,9 +78,9 @@ def ticked(browse, task_id: str) -> bool | None:
 
 
 # ---- the look (decision 977) ----
-def test_a_projects_row_has_the_mark_and_a_semibold_title_in_the_tree_only(browse):
+def test_a_projects_row_has_the_layers_and_a_semibold_title_everywhere(browse):
     reactor, installation = line(browse, REACTOR), line(browse, INSTALLATION)
-    assert reactor.kind == "kind-project" and reactor.strong
+    assert reactor.icon == "kind-project" and reactor.kind == "" and reactor.strong
     assert installation.kind == "kind-parent" and not installation.strong  # a parent: its branches, regular weight
     assert not line(browse, "T000006").strong  # a top-level task that isn't a project is regular too, as L2 had it
     delegate = browse.tree.itemDelegate()
@@ -89,13 +89,13 @@ def test_a_projects_row_has_the_mark_and_a_semibold_title_in_the_tree_only(brows
     semibold = delegate._title_font(base, reactor)
     assert semibold.styleName().endswith("Semibold") or semibold.weight() == QFont.Weight.DemiBold
     assert delegate._title_font(base, installation) is base
-    # On Today, a flat list, the same project has its mark at regular weight.
+    # On Today, a flat list, the same (release 5.340, decision 1660, amending 977's regular weight there).
     edits.add_to_today(browse.conn, browse.ctx.data_root, browse.ctx.fs, REACTOR, "", NOW)
     browse.read_again()
     browse.set_view("today")
     QApplication.processEvents()
     today = line(browse, REACTOR)
-    assert today.kind == "kind-project" and not today.strong
+    assert today.icon == "kind-project" and today.strong and today.tint == "project"
 
 
 # ---- Choose projects (decisions 988 and 989) ----

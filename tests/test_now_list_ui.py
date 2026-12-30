@@ -103,20 +103,12 @@ def test_work_on_it_on_a_second_task_puts_it_first_with_the_links(browse, panel,
     wide(panel)
     assert now_ids(panel) == [HOLIDAY, RIGGING] and panel.now_row is panel.now_rows[0]
     assert panel.now_head.text() == "Now · 2"
-    box = panel.now_row.parentWidget()
-    links = [b.text() for b in box.findChildren(QPushButton) if b.objectName() == "tpLink" and b.parentWidget().objectName() == "tpNowButtons"]
-    assert links == [current_ui.LOG, current_ui.WORKSPACE]
-    under = box.findChild(QWidget_type(), "tpNowButtons")
-    assert panel.now_rows[0].geometry().bottom() < under.geometry().top() < panel.now_rows[1].geometry().top()  # under the first
+    links = [b.accessibleName() for b in panel.now_row.findChildren(QPushButton, "tpLink") if b.isVisibleTo(panel)]
+    assert links == [current_ui.LOG, current_ui.WORKSPACE]  # at its own end, always shown (release 5.340, decision 1664)
+    assert not any(b.isVisibleTo(panel) for b in panel.now_rows[1].findChildren(QPushButton, "tpLink"))
     assert panel.now_rows[0].property("now") is True and not panel.now_rows[1].property("now")
     assert [r.task_id for r in panel.rows] == []  # each shown once, under Now, not in its band
     assert panel.count.property("total") == 2
-
-
-def QWidget_type():  # noqa: N802 - the widget class, for findChild
-    from PySide6.QtWidgets import QWidget
-
-    return QWidget
 
 
 def test_add_to_now_puts_it_at_the_bottom_and_opens_nothing(browse, panel, opened):

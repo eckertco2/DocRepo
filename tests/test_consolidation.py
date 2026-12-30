@@ -108,7 +108,7 @@ def test_todays_due_shows_urgent_tasks_first_with_their_chip(browse, ctx):
     ctx.conn.execute("UPDATE tasks SET reminder = NULL WHERE id = 'T000019'")  # its reminder would keep it off the list (decision 418)
     browse.refresh()
     browse.set_view("today")
-    head = next(i for i in browse.tree.items() if "Due in the next 7 days" in str(i.data(0, HTML_ROLE)))
+    head = next(i for i in browse.tree.items() if "Next 7 days" in str(i.data(0, HTML_ROLE)))
     due = [head.child(n).data(0, KEY_ROLE)[1] for n in range(head.childCount()) if head.child(n).data(0, KEY_ROLE)]
     assert due == ["T000012", "T000019"]
     # Urgent is the tile's flag since release 5.138 (decision 569), not a chip.

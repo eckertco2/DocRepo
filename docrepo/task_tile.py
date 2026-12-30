@@ -5,7 +5,8 @@ A tile, left to right:
 - depth ticks, in a flat list only (decision 570);
 - the state circle, which opens the state menu (564), or a collection's folder (release 5.167);
 - a small mark for a parent task's branches or a routine task's loop (release 5.168, decision 786): a single task has none;
-  a project's two stacked layers before either (release 5.221, decision 977);
+- a project's two stacked layers in the circle's place, in its own colour, its title Semibold on a tint (release 5.340,
+  decision 1660), and a collection on a faint grey;
 - the title, cut to fit (565);
 - Urgent's flag and the two-parents mark (569, 570);
 - the view's own quiet context;
@@ -26,6 +27,7 @@ from html import escape
 
 from docrepo import kinds
 from docrepo import waits as wait_records
+from docrepo.colours import colour
 from docrepo.dates import day_diff, days_words, long_date, to_date
 from docrepo.model import TODAY, Model, Task
 from docrepo.schedule import due_of
@@ -45,8 +47,11 @@ def shown_state(t: Task) -> str:
 #: has none, so most rows stay as quiet as they were; a collection has its folder in the circle's place.
 KIND_ICONS = {kinds.PARENT: "kind-parent", kinds.ROUTINE: "kind-routine"}
 #: A project's mark (release 5.221, the design workspace's docs/mods/project-plan.md, decisions 977 and 996: the owner's
-#: pick, two stacked layers), ahead of a parent's branches: a project stands out as a hub wherever a tile is drawn.
+#: pick, two stacked layers): a project stands out as a hub wherever a tile is drawn. Since release 5.340 (decision 1660) it's
+#: in the state circle's place, as a collection's folder is, and still opens the state menu.
 PROJECT_ICON = "kind-project"
+#: What a tile's row is tinted as (release 5.340, decision 1660): a project's teal, a collection's faint grey; "" for a task.
+PROJECT, COLLECTION = "project", "collection"
 
 
 def _subtasks_words(m: Model, t: Task) -> str:
@@ -74,13 +79,26 @@ def kind_tip(m: Model, t: Task, kind: str, project: bool = False) -> str:
 
 
 def kind_mark(tile: Tile) -> tuple[str, str] | None:
-    """A tile's kind mark as (icon, tooltip), or None for a single task that isn't a project, or a collection: the one recipe
-    the three renderers draw from (the painted tile, the lists' rows and a page's tile). A project's layers come first,
-    whatever its kind (release 5.221, decision 977); a mark a routine task keeps unseen shows its loop (994)."""
+    """A tile's kind mark as (icon, tooltip), or None for a single task, a project or a collection: the one recipe the three
+    renderers draw from (the painted tile, the lists' rows and a page's tile). A project's layers are in the circle's place
+    since release 5.340 (decision 1660), so it has none here, whatever its kind; a mark a routine task keeps unseen shows
+    its loop (994)."""
     if tile.project:
-        return PROJECT_ICON, tile.kind_tip
+        return None
     icon = KIND_ICONS.get(tile.kind)
     return (icon, tile.kind_tip) if icon else None
+
+
+def tint_of(tile: Tile) -> str:
+    """What a tile's row is tinted as (release 5.340, decision 1660): ``PROJECT``, ``COLLECTION``, or "" for a task, and for
+    anything closed."""
+    return "" if tile.closed else PROJECT if tile.project else COLLECTION if tile.state == COLLECTION_STATE else ""
+
+
+def state_words(tile: Tile) -> str:
+    """The tooltip of a tile's circle, or of the project's layers in its place, which says the state they no longer show."""
+    said = f"{tile.state}. Click to change the state."
+    return f"{tile.kind_tip}\n{said}" if tile.project else said
 
 
 # ---- the title (decision 565) ----
@@ -375,7 +393,8 @@ class Tile:
     #: Its kind (``docrepo.kinds``): "single", "parent", "routine" or "collection" (release 5.168), and the mark's words.
     kind: str = kinds.SINGLE
     kind_tip: str = ""
-    #: A project (``kinds.is_project``, release 5.221, decision 977): its mark in the kind slot, and in trees a semibold title.
+    #: A project (``kinds.is_project``, release 5.221, decision 977): its layers in the circle's place, a Semibold title and a
+    #: tinted row everywhere (release 5.340, decision 1660).
     project: bool = False
 
 
@@ -413,6 +432,8 @@ def tooltip(t: Tile, priority_names: dict[str, str] | None = None) -> str:
 
 # ---- on a page (decision 577) ----
 STATE_KEYS = {"Not started": "ns", "In progress": "ip", "Parked": "pk", "Closed": "cl", COLLECTION_STATE: "co"}
+#: A project's layers in the circle's place on a page (release 5.340), and them on a closed one.
+PROJECT_KEYS = {False: "pr", True: "prc"}
 
 
 def _img(src: str, size: int, tip: str) -> str:
@@ -433,18 +454,21 @@ def days_html(d: Days | None, align: str = "right", block: bool = True) -> str:
 def circle_html(t: Tile, size: int = 14) -> str:
     """A page tile's circle: a ``state:`` link that opens the state menu (decision 564), ``size`` px square (12 on a task
     line in All notes, release 5.293)."""
-    key = STATE_KEYS.get(t.state, "ns")
-    said = "A collection. Click to archive it, or make it a task." if t.state == COLLECTION_STATE else f"{t.state}. Click to change the state."
+    key = PROJECT_KEYS[t.closed] if t.project else STATE_KEYS.get(t.state, "ns")
+    said = "A collection. Click to archive it, or make it a task." if t.state == COLLECTION_STATE else state_words(t)
     return f'<a href="state:{escape(t.task_id)}" title="{escape(said)}">{_img(f"mark:{key}", size, t.state)}</a>'
 
 
 def title_html(t: Tile, link: Callable[[str, str], str]) -> str:
-    """A page tile's title: its kind's mark first (release 5.168; a project's layers since release 5.221), then a link to its
-    page, cut by ``page_title`` with the whole in its tooltip, struck when closed. Regular weight: a page isn't a tree."""
+    """A page tile's title: its kind's mark first (release 5.168; a project's layers are its circle's since release
+    5.340), then a link to its page, cut by ``page_title`` with the whole in its tooltip, struck when closed, Semibold for a
+    project."""
     title = page_title(t.title)
     words = link(f"task:{t.task_id}", title)
     if title != t.title:
         words = f'<span title="{escape(t.title)}">{words}</span>'
+    if t.project:
+        words = f'<span style="font-weight:600">{words}</span>'
     mark = kind_mark(t)
     lead = (_img(f"tm:{mark[0]}", 12, mark[1]) + " ") if mark else ""
     return lead + (f"<s>{words}</s>" if t.closed else words)
@@ -465,7 +489,9 @@ def html(t: Tile, link: Callable[[str, str], str], context: str = "") -> str:
     """A tile as a page's table row: its circle (a ``state:`` link that opens the state menu), its title (cut by
     ``page_title``, the whole in its tooltip), its flag and two-parents mark, ``context`` (HTML already), its marks and its
     days. ``link(href, text)`` writes a link as the page does; a right-click on the title or the circle is the tile's menu."""
-    return (f'<tr><td class="tile" width="20" valign="middle">{circle_html(t)}</td>'
+    tint = tint_of(t)
+    bg = f' bgcolor="{colour(tint + "_bg")}"' if tint else ""  # a project's or a collection's row (release 5.340)
+    return (f'<tr{bg}><td class="tile" width="20" valign="middle">{circle_html(t)}</td>'
             f'<td class="tile" valign="middle">{title_html(t, link)}{extras_html(t)}{(" " + context) if context else ""}</td>'
             f'<td class="tile" align="right" valign="middle" width="{18 * len(t.marks) + 4}">{marks_html(t)}</td>'
             f'<td class="tile" align="right" valign="middle" width="{DAYS_CELL}">{days_html(t.days, block=False)}</td></tr>')

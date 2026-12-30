@@ -69,7 +69,7 @@ TEMPLATES_NOTE = ("Trees of tasks without dates. Nothing here shows on the task 
                   "tasks from it.")
 
 #: The lists with a view of their own. Urgent is a list still (the report has it), but since release 5.97 (the consolidation
-#: plan's decision 386) it's the task tree's Urgent filter, not a view: its tasks are first in Today's Due in the next 7 days.
+#: plan's decision 386) it's the task tree's Urgent filter, not a view: its tasks are first in Today's Overdue and Next 7 days.
 VIEW_LISTS: tuple[TaskList, ...] = tuple(x for x in LISTS if x.id in LIST_NOTES)
 #: Views that are gone, and where their name leads instead: the view, and the task tree's filter it turns on. A wheel's
 #: slot, the palette or a link that still names one goes there rather than nowhere (release 5.97).
@@ -623,7 +623,7 @@ def today_bands(m: Model, today: date | None = None, workdays: Collection[int] |
 
 
 def today_due_entries(m: Model, today: date, me: str | None, mine_only: bool = False) -> list:
-    """Today's Due in the next 7 days, for the Today view and the Today side panel (release 5.43): tasks and key dates
+    """Today's Overdue and Next 7 days, for the Today view and the Today side panel (release 5.43): tasks and key dates
     together, those of urgent tasks first (release 5.97, the consolidation plan's decision 386, as the Urgent view is gone),
     then soonest first; on the same day, a key date before a task."""
     tasks = due_this_week(m, today, me, mine_only)
@@ -634,8 +634,25 @@ def today_due_entries(m: Model, today: date, me: str | None, mine_only: bool = F
     return [e[4] for e in entries]
 
 
+#: The two groups what's due is shown in on Today (release 5.340, decision 1665).
+OVERDUE, NEXT_7_DAYS = "Overdue", "Next 7 days"
+
+
+def due_groups(entries: list, today: date) -> list[tuple[str, list]]:
+    """``today_due_entries``' rows as Overdue, left out when nothing is, and Next 7 days, always there, each in its own order
+    (release 5.340, decision 1665)."""
+    def late(entry: object) -> bool:
+        if isinstance(entry, Task):
+            due = due_of(entry, today)
+            return due is not None and due.date < today
+        return entry.day < today  # type: ignore[attr-defined]
+
+    over = [e for e in entries if late(e)]
+    return [*([(OVERDUE, over)] if over else []), (NEXT_7_DAYS, [e for e in entries if not late(e)])]
+
+
 def entry_task(entry: object) -> Task:
-    """The task a row of Today's Due in the next 7 days is about: the task itself, or a key date's."""
+    """The task a row of Today's Overdue and Next 7 days is about: the task itself, or a key date's."""
     return entry if isinstance(entry, Task) else entry.task  # type: ignore[attr-defined]
 
 
@@ -649,12 +666,12 @@ def find_text(m: Model, task_id: str) -> str:
 
 def waiting_for_reminder(t: Task, today: date) -> bool:
     """A task whose reminder is still to come (release 5.116, decision 418): a reminder says when you want to hear about it,
-    so Due in the next 7 days leaves it out until then. That's how Later takes a row off that list."""
+    so Overdue and Next 7 days leave it out until then. That's how Later takes a row off that list."""
     return bool(t.reminder) and to_date(t.reminder) > today
 
 
 def due_this_week(m: Model, today: date, me: str | None, mine_only: bool = False) -> list[Task]:
-    """Today's Due in the next 7 days (mods log round 2, M0050): the Overdue and next 7 days list's tasks, soonest first,
+    """Today's Overdue and Next 7 days (mods log round 2, M0050): the Overdue and next 7 days list's tasks, soonest first,
     that aren't on Today yet, nor waiting for a reminder still to come (release 5.116, decision 418). With Mine only, those
     I lead or am assigned to. The sidebar's Overdue and next 7 days list keeps them all."""
     on_today = {a.subject for a in m.today_items() if a.subject}

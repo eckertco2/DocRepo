@@ -240,7 +240,7 @@ def test_a_key_dates_row_isnt_a_state_button(browse):
     browse.refresh(render=False)
     browse.show_browse(view="due")
     lines = [(i, i.data(0, LINE_ROLE)) for i in browse.tree.items() if i.data(0, LINE_ROLE) is not None]
-    states_shown = {icon for icon, _ in STATE_ICONS.values()}
+    states_shown = {icon for icon, _ in STATE_ICONS.values()} | {"kind-project"}  # a project's layers stand there (release 5.340)
     assert any(line.icon == "calendar" for _, line in lines)  # the key date due tomorrow has a row of its own
     assert all(i.data(0, STATE_ROLE) is None for i, line in lines if line.icon not in states_shown)
     assert all(line.icon in states_shown for i, line in lines if i.data(0, STATE_ROLE))

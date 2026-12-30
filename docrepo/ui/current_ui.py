@@ -238,18 +238,29 @@ def back_to_it(browse: BrowseWindow) -> bool:
     return True
 
 
+#: The current task's row this wide or wider shows its two buttons at rest: narrower, they'd cover its circle and its title
+#: (release 5.340). The pointer widens the panel, and they show then.
+NOW_BUTTONS_FROM = 150
+LOG_TIP = "A line of what you did, who you're waiting on and when to follow up: on this task"
+WORKSPACE_TIP = "Its work window, to do the work"
+
+
 def _buttons(browse: BrowseWindow, task_id: str, name: str, link: str, left: int = 28) -> QWidget:
-    """Log progress and Work window, under the current task's title, always shown (decision 828)."""
+    """Log progress and Work window, under the current task's title on the Today view, always shown (decision 828)."""
+    from docrepo.ui import tokens
     from docrepo.ui import workspace as workspace_ui
+    from docrepo.ui.icons import icon, icon_size
 
     box = QWidget(objectName=name)
     lay = QHBoxLayout(box)
-    lay.setContentsMargins(left, 0, 2, 2)  # under the title in the view; at the panel's narrow rest, from its edge
+    lay.setContentsMargins(left, 0, 2, 2)  # under the title
     lay.setSpacing(4)
-    for label, tip, do in ((LOG, "A line of what you did, who you're waiting on and when to follow up: on this task",
+    for label, tip, do in ((LOG, LOG_TIP,
                             lambda: browse.ctx.log_progress(task_id)),
-                           (WORKSPACE, "Its work window, to do the work", lambda: workspace_ui.open_workspace(browse, task_id))):
+                           (WORKSPACE, WORKSPACE_TIP, lambda: workspace_ui.open_workspace(browse, task_id))):
         b = QPushButton(label, objectName=link)
+        b.setIcon(icon("edit" if label == LOG else "workspace", tokens.colour("text2")))  # as in the side panel (5.340)
+        b.setIconSize(icon_size(14))
         b.setToolTip(tip)
         b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         b.clicked.connect(do)
@@ -313,13 +324,13 @@ def add_now_panel(panel, m: Model, today: date) -> list[str]:
     """Now in the Today side panel (decisions 828 and 951): a heading in the accent colour ("Now · 3" with more than one),
     then each task on Now in order as a Now row (``NowRow``, a Today row: its menu, its double-click, its card on hover; among
     the keyboard's rows since release 5.327, decision 1612; a file or an email dropped on it goes to its task, release 5.197, decision 873). The first,
-    the current task, has nothing drawn over it under the pointer (release 5.199, decision 882) and Log progress and
-    Work window under its title, at rest and widened; the others are plain rows with a Today row's links. Widened, each is
+    the current task, has Log progress and Work window at its right end, at rest and widened, as icon buttons since release
+    5.340 (decision 1664; words under its title before); the others are plain rows with a Today row's links. Widened, each is
     dragged within Now, or out onto the list to take it off Now (release 5.219, decision 952). ``panel.now_rows`` is the
     rows, ``panel.now_row`` the first, ``panel.now_head`` the heading. Returns the tasks on Now, for the bands to leave
     out."""
     from docrepo import task_tile, urgency
-    from docrepo.ui import today_panel as tp
+    from docrepo.ui import tokens
 
     ids = now_tasks(panel.browse, m)
     panel.now_rows = []
@@ -341,16 +352,14 @@ def add_now_panel(panel, m: Model, today: date) -> list[str]:
         t = m.task(task_id)
         a = on_today.get(task_id)
         tile = task_tile.tile(m, task_id, today, marks, hide=("today",), flat=True)
-        # Its priority down its left edge, as no band's head says it here (decision 828)
-        row = NowRow(panel, a.id if a else None, task_id, t.title, "" if a else "Not on Today", None, t.state, tp.edge_of(t), tile,
-                     first=i == 0)
+        # The current task has the accent down its left edge; no row has its priority's strip (release 5.340, decision 1665).
+        row = NowRow(panel, a.id if a else None, task_id, t.title, "" if a else "Not on Today", None, t.state,
+                     tokens.colour("accent") if i == 0 else "", tile, first=i == 0)
         if a is not None:  # where it goes when it leaves Now: its band and half (decisions 820 and 952)
             row.band = m.today_band(a)
             row.urgent = urgency.is_urgent(m, task_id, today, workdays)
         lay.addWidget(row)
         panel.now_rows.append(row)
-        if i == 0:
-            lay.addWidget(_buttons(panel.browse, task_id, "tpNowButtons", "tpLink", left=4))
     panel.now_row = panel.now_rows[0]
     panel.now_head = heading
     panel._add(box)  # not one of the panel's extras, which go at rest: Now stays, at rest and widened
@@ -363,7 +372,7 @@ _NOW_ROW: type | None = None
 def NowRow(*args, first: bool = True, **kwargs):  # noqa: N802 - it makes the class once, when the panel's module is there, then an instance
     """A task's row under Now in the side panel: a Today row (``today_panel._Row``) selected and keyed as one since
     release 5.327 (decision 1612), and, when the task isn't on Today, has no tick and the tile's own menu. The first (``first``), the current task, has the
-    ``now`` ground and no links over it under the pointer (release 5.199, decision 882); the others are plain rows with a
+    ``now`` ground and Log progress and Work window always shown at its end (release 5.340, decision 1664); the others are plain rows with a
     Today row's Later and Work on it (release 5.219, decision 951). Each is dragged as a Today row is, while the panel is
     widened: within Now, or out onto the list (decision 952). Its menu has Move to top and Move to bottom of Now. A row for a
     task that isn't on Today opens nothing on a click (decision 1040): since release 5.228 (the design workspace's
@@ -383,9 +392,21 @@ def NowRow(*args, first: bool = True, **kwargs):  # noqa: N802 - it makes the cl
                 self.setProperty("now", first)
 
             def bar_links(self) -> list:
-                if self.first:
-                    return []  # it's being worked already, with Log progress and Workspace under it (decision 882)
-                return super().bar_links()
+                if not self.first:
+                    return super().bar_links()
+                from docrepo.ui import workspace as workspace_ui
+
+                browse, task_id = self.panel.browse, self.task_id  # it's being worked already (decision 882)
+                return [(LOG, lambda: browse.ctx.log_progress(task_id), LOG_TIP),
+                        (WORKSPACE, lambda: workspace_ui.open_workspace(browse, task_id), WORKSPACE_TIP)]
+
+            def show_buttons(self, on: bool) -> None:
+                super().show_buttons(on or (self.first and self.width() >= NOW_BUTTONS_FROM))
+
+            def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+                super().resizeEvent(event)
+                if self.first:  # shown at rest only while its title has room beside them
+                    self.show_buttons(self.underMouse())
 
             def set_wide(self, wide: bool) -> None:
                 super().set_wide(wide)

@@ -150,10 +150,8 @@ def test_the_card_is_beside_the_panel_on_its_inner_side(app, panel):
 def test_a_rows_tooltip_is_its_preview(app, panel):
     """887: the card takes the place of a Due row's title tooltip; the days' and the links' stay (889)."""
     row = a_due_task_row(panel)
-    title = row.findChildren(today_panel._Elided)[0]
-    assert title.toolTip() == "" and row.toolTip() == ""
+    assert row.tile.toolTip() == "" and row.toolTip() == ""  # a tile since release 5.340
     assert all(b.toolTip() for b in row.findChildren(QPushButton, "tpLink"))
-    assert all(d.toolTip() for d in row.findChildren(QLabel, "tpDue") if d.text())
 
 
 @pytest.mark.parametrize("how", ["leave", "press", "drag", "redraw", "shrink", "page", "key"])
@@ -296,7 +294,7 @@ def test_now_previews_its_task(app, panel):
 def _click(row, double: bool = False) -> None:
     from PySide6.QtTest import QTest
 
-    label = row.findChildren(today_panel._Elided)[0]
+    label = row.tile or row.findChildren(today_panel._Elided)[0]
     if double:
         QTest.mouseDClick(label, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, label.rect().center())
     else:

@@ -1828,9 +1828,10 @@ class Pages:
 
     # ---- an inner project in All notes (release 5.222, the design workspace's docs/mods/project-plan.md, decision 986) ----
     def project_mark(self, task_id: str, marks: task_tile.Marks | None = None) -> str:
-        """A task's mark as its tile draws it (``task_tile.kind_mark``: since release 5.221 a project's), as a page's small
-        picture before its name; "" for none."""
-        found = task_tile.kind_mark(task_tile.tile(self.m, task_id, self.today, marks))
+        """A task's mark (a project's layers, else ``task_tile.kind_mark``), as a page's small picture before its name; ""
+        for none."""
+        tile = task_tile.tile(self.m, task_id, self.today, marks)
+        found = (task_tile.PROJECT_ICON, tile.kind_tip) if tile.project else task_tile.kind_mark(tile)
         if not found:
             return ""
         icon, tip = found

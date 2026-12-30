@@ -17,7 +17,8 @@ from docrepo.dates import long_date, short, to_date
 from docrepo.detail import esc
 from docrepo.model import TODAY
 from docrepo.ui import meeting_activity
-from docrepo.ui.tree_view import NOTE_ROLE, Line, state_icon
+from docrepo.ui import task_tile as tile_ui
+from docrepo.ui.tree_view import NOTE_ROLE, Line
 from docrepo.ui.widgets import DateField, label_filter, people_filter
 from docrepo.views import (
     VIEW_IDS,
@@ -174,12 +175,13 @@ class ActivityList:
                 chains = m.chains_of(t.id)
                 chain = next((c for c in chains if g.task in c), chains[0])
                 above = " › ".join(m.task(x).title for x in chain[(chain.index(g.task) + 1 if g.task in chain else 0):-1])
-                icon, colour = state_icon(t.state)
+                icon, colour = tile_ui.lead_of(t.state, m.is_project(t.id))
                 kind = kinds.kind_of(m, t)  # the kind's mark in the "↻ Weekly" chip's place (release 5.168, decision 786)
                 cells = [Line(t.title, icon=icon, icon_colour=colour, icon_tip=t.state, lead=f"{above} ›" if above else "",
                               chips=tuple(markers(m, t, routine=False)),
-                              # a project's mark ahead of the kind's (release 5.221, decision 977)
-                              kind=task_tile.PROJECT_ICON if m.is_project(t.id) else task_tile.KIND_ICONS.get(kind, ""),
+                              # a project's layers in the circle's place (release 5.340, decision 1660)
+                              kind="" if m.is_project(t.id) else task_tile.KIND_ICONS.get(kind, ""),
+                              strong=m.is_project(t.id), tint=task_tile.PROJECT if m.is_project(t.id) and t.state != "Closed" else "",
                               kind_tip=task_tile.kind_tip(m, t, kind, m.is_project(t.id)), tile=True), ""]  # its card (5.228)
                 parent = self.tree.add_row(top, ("task", t.id), cells)
                 if select:

@@ -156,7 +156,7 @@ def test_the_circle_and_the_links_dont_select(browse, panel, monkeypatch):
     monkeypatch.setattr(panel, "later", lambda task, item: later.append(task))
     r = row(panel, INSTALL)
     r.show_buttons(True)
-    next(b for b in r.findChildren(QPushButton, "tpLink") if b.text() == "Later").click()
+    next(b for b in r.findChildren(QPushButton, "tpLink") if b.accessibleName() == "Later").click()
     assert later == [INSTALL] and panel.picked_row() is None
 
 

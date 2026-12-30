@@ -1371,7 +1371,7 @@ def reminders_to_today(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, se
 def later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, day: date, at: datetime,
           item_id: int | None = None, model: Model | None = None) -> Outcome:
     """Later (decision 417): the task's Reminder set to ``day``, so it comes back on Today then (decision 415). Its Today
-    item, when it has one, is taken off Today, closed as "Removed" by "Later"; from Due in the next 7 days, the reminder
+    item, when it has one, is taken off Today, closed as "Removed" by "Later"; from Overdue and Next 7 days, the reminder
     keeps it off that list until its day (decision 418)."""
     if day <= at.date():
         raise EditError("Later needs a day after today.")
@@ -1382,7 +1382,7 @@ def later(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Setti
             agenda.close_item(conn, item_id, how="Removed", closed=stamp(at), closed_by=LATER)
         tasks.update_task(conn, settings, task_id, at=at, via=LATER, reminder=day.isoformat())
         current.put_down(conn, task_id)  # off Now until then (release 5.327, decision 1610)
-    off = "off Today" if item_id is not None else "off Due in the next 7 days"
+    off = "off Today" if item_id is not None else "off Today's Overdue and Next 7 days"
     out = Outcome(f"{t.title}: {off} until {long_date(day, at.date())}, when its reminder puts it back on Today.")
     hand_back(out, write_touched_pages(conn, data_root, fs, at, out.problems, [task_id], before, today=True))
     log.info("later: %s until %s", task_id, day.isoformat())

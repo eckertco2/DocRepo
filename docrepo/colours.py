@@ -80,10 +80,10 @@ LIGHT = {
     # Lane D, release 5.187 (decision 863): a confirmation's doing button for what can't be undone, filled as the primary is.
     "critical_fill": "#c9302c", "critical_hover": "#b32a27", "critical_pressed": "#9e2522",
     # Release 5.225 (decisions 962 and 1003): the faint ground behind a section's head, on Today, in the lists and on the
-    # task page. A band's is its bin's hue, lighter than its ``_bg``; Medium's a pale sky blue, off the accent's tint; ``head``
+    # task page; since release 5.340 (decision 1662) a band's is its whole zone's, under its rows too. A band's is its bin's hue, lighter than its ``_bg``; Medium's a pale sky blue, off the accent's tint; ``head``
     # (Not ranked, Parking lot, Now, the folds, the lists' heads, the task page's) a near-white grey. None is within 6 of
     # ``selected``, ``now``, ``hover`` or ``content`` on every channel, and the heads' words (``text2``) keep 4.5:1 on each.
-    "head": "#f7f7f6", "head_critical": "#fef5f4", "head_high": "#fef7ea", "head_medium": "#eaf5fb",
+    "head": "#f7f7f6", "head_critical": "#fdf1ef", "head_high": "#fdf5e6", "head_medium": "#e6f2fc",
     # Release 5.270 (lane C, the file navigation plan's decision 1322): a link's app's mark, a rounded square in its colour
     # with the app's letters in white, so each is 4:1 or more under white and 3:1 or more on white. Icons only, never text.
     "type_teams": "#5b5fc7", "type_onenote": "#7719aa", "type_powerbi": "#9a7700", "type_sharepoint": "#0f6cbd", "type_onedrive": "#1c7fc4",
@@ -96,6 +96,15 @@ LIGHT = {
     # ``base`` and ``content``, and apart by lightness as well as hue, for red-green colour blindness (``test_colours``).
     "kind_capture": "#1f8378", "kind_browse": "#4a54d1", "kind_work": "#d26607", "kind_progress": "#7a5200",
     "kind_meeting": "#8f1a86", "kind_copilot": "#967dd2", "kind_lookup": "#3c3e45",
+    # Release 5.340 (the design workspace's docs/mods/email-notes-2026-12-29-second-plan.md, decisions 1660 to 1663): the kinds
+    # told apart. A project's teal as ink (its layers), its row's ground (15% of it on ``content``, solid, so it's the same on
+    # every priority zone) and that under the pointer; a collection's faint grey, and under the pointer; and the lines down
+    # the task tree, a project's (55% of its teal) and any other parent's.
+    "project": "#0f7a6c", "project_bg": "#dbebe9", "project_hover": "#cae2df",
+    "collection_bg": "#f5f5f5", "collection_hover": "#ebebeb", "project_line": "#7bb6ae", "tree_line": "#cfcfd6",
+    # Its heads' words in each priority zone's own colour (decision 1662), 4.5:1 or more on the zone's ground.
+    "ink_critical": "#b8281a", "ink_high": "#955900", "ink_medium": "#2f69ad", "ink_parking": "#606b77",
+    "zone_none": "#f5f5f7", "zone_parking": "#f8f8fa",
 }
 #: The dark theme's values (decision 14): the same names. Not offered yet; release 5.194 settles how dark looks.
 DARK = {
@@ -136,6 +145,11 @@ DARK = {
     # Release 5.323: the kinds of window's lines, 3:1 or more on ``base`` and ``content``.
     "kind_capture": "#84ead9", "kind_browse": "#7682f7", "kind_work": "#d9641f", "kind_progress": "#f2cf3a",
     "kind_meeting": "#b04a90", "kind_copilot": "#c4a8fb", "kind_lookup": "#9b9b9f",
+    # Release 5.340: a project's teal (20% of it on ``content``, 28% under the pointer), a collection's grey, the tree's lines.
+    "project": "#5fc9b6", "project_bg": "#293e3c", "project_hover": "#2e4c49",
+    "collection_bg": "#242427", "collection_hover": "#2d2d30", "project_line": "#407b72", "tree_line": "#4a4a53",
+    "ink_critical": "#f3968e", "ink_high": "#e8b85c", "ink_medium": "#6fa6e8", "ink_parking": "#8a949e",
+    "zone_none": "#212124", "zone_parking": "#1f1f22",
 }
 
 #: The themes by name.

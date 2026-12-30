@@ -20,12 +20,12 @@ def tile(conn, task_id: str) -> task_tile.Tile:
 
 def test_each_kind_has_its_mark_or_none(sample_conn):
     c = tasks.create_task(sample_conn, Settings(), title="Job aids", at=AT, created_by="test", collection=True)
-    # Since release 5.221 (decision 977) a project's mark comes first, so the parent and the single task here aren't projects.
+    # Since release 5.340 (decision 1660) a project's layers are in the circle's place, so it has no mark here.
     got = {x: (tile(sample_conn, x).kind, task_tile.kind_mark(tile(sample_conn, x))) for x in ("T000008", "T000006", "T000012", c)}
     assert got["T000008"][0] == kinds.PARENT and got["T000008"][1][0] == "kind-parent"
     assert got["T000006"][0] == kinds.ROUTINE and got["T000006"][1] == ("kind-routine", "Routine task: Monthly")
     assert got["T000012"] == (kinds.SINGLE, None) and got[c] == (kinds.COLLECTION, None)
-    assert task_tile.kind_mark(tile(sample_conn, "T000001"))[0] == task_tile.kind_mark(tile(sample_conn, "T000016"))[0] == "kind-project"
+    assert task_tile.kind_mark(tile(sample_conn, "T000001")) is task_tile.kind_mark(tile(sample_conn, "T000016")) is None
 
 
 def test_the_marks_words(sample_conn):
@@ -44,7 +44,8 @@ def test_a_page_tile_draws_the_same_mark(sample_conn):
     link = lambda href, text: f'<a href="{href}">{text}</a>'  # noqa: E731
     assert 'src="tm:kind-parent"' in task_tile.html(tile(sample_conn, "T000008"), link)
     assert 'src="tm:kind-routine"' in task_tile.html(tile(sample_conn, "T000006"), link)
-    assert 'src="tm:kind-project"' in task_tile.html(tile(sample_conn, "T000001"), link)  # release 5.221
+    page = task_tile.html(tile(sample_conn, "T000001"), link)  # a project's layers in the circle's place (release 5.340)
+    assert any(f'src="mark:{key}"' in page for key in task_tile.PROJECT_KEYS.values()) and "tm:kind" not in page and "bgcolor" in page
     assert "tm:kind" not in task_tile.html(tile(sample_conn, "T000012"), link)
 
 

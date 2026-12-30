@@ -1,11 +1,11 @@
-"""Today: its items, its Reminders and Due in the next 7 days, and their actions. Methods of ``BrowseWindow``, as a mixin it inherits (release 5.95, the review's F11): moved from
+"""Today: its items, its Reminders and Overdue and Next 7 days, and their actions. Methods of ``BrowseWindow``, as a mixin it inherits (release 5.95, the review's F11): moved from
 ``browse_window.py`` unchanged, so they still use the window's own helpers through ``self``.
 
 Since release 5.115 (the design workspace's ``docs/mods/today-reminders-plan.md``): Done opens an Update with no question,
 and Done and Remove tell the Today side panel what they did, with Undo (decisions 420 and 421); Done today's rows have Put
 back; and a file, link or email dropped on a task's row opens an Update with it (decision 419). Since release 5.116, a
 reminder puts its task on Today as an item of its own, so Reminders has no heading here (decision 415), and a task's row on
-Today or Due in the next 7 days has Later (decision 417). Since release 5.148 (``docs/mods/today-order-plan.md``, decisions 643
+Today or Overdue and Next 7 days have Later (decision 417). Since release 5.148 (``docs/mods/today-order-plan.md``, decisions 643
 to 648) Today's items are one list in the owner's order: dragged, moved with Alt+Up and Alt+Down, or by Move to top and Move
 to bottom on the right-click menu, while a file dropped on a task's row still opens an Update. Since release 5.154
 (``docs/mods/today-priority-plan.md``, decisions 688 to 692) the list is in priority bands, each under a quiet heading, the
@@ -34,11 +34,13 @@ from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
 from docrepo.ui import current_ui, today_bins, today_meetings
 from docrepo.ui.lists import review as review_list
-from docrepo.ui.tree_view import MOVE_ROLE, NOTE_ROLE, RULE_ROLE, Line, group_ground, state_icon, with_actions
+from docrepo.ui.tree_view import HEAD_ROLE, MOVE_ROLE, NOTE_ROLE, RULE_ROLE, ZONE_ROLE, Line, group_ground, state_icon, with_actions
 from docrepo.views import (
     project_text,
     VIEW_IDS,
     due_cell,
+    OVERDUE,
+    due_groups,
     today_due_entries,
     full_path,
     since_text,
@@ -155,7 +157,7 @@ def window_reached(m: Model, task_id: str, meeting: str, reach: set[str]) -> boo
     return bool(_up(m, [task_id, *([meeting] if meeting else [])]) & reach)
 
 class TodayList:
-    """Today: its items, its Reminders and Due in the next 7 days, and their actions."""
+    """Today: its items, its Reminders and Overdue and Next 7 days, and their actions."""
 
     @contextmanager
     def work_touches(self, task_ids: Collection[str] | None) -> Iterator[None]:
@@ -176,7 +178,7 @@ class TodayList:
 
 
     def _today_view(self) -> None:
-        """Today (mods log round 1, M0016): the day's list in the owner's order (release 5.148), then Due in the next 7 days and
+        """Today (mods log round 1, M0016): the day's list in the owner's order (release 5.148), then Overdue and Next 7 days and
         what's been done today."""
         m, today = self.model(), self.today()
         self._set_head("Today", VIEW_IDS["today"].note)
@@ -218,7 +220,8 @@ class TodayList:
             if band not in by_band:  # an empty band's head: hidden, shown as a slim target while a task is dragged
                 empty = self.tree.add_head(head, TODAY_BAND_NAMES[band], count="0", dot=colour, tag=band,
                                            tip=f"{TODAY_BAND_NAMES[band]}: drop a task here to change its priority",
-                                           ground=today_bins.ground_of(band))
+                                           ground=today_bins.ground_of(band), ink=today_bins.ink_of(band))
+                empty.setData(0, ZONE_ROLE, today_bins.ground_of(band))
                 empty.setHidden(True)
                 self._today_groups[band] = (empty, [], [])
                 continue
@@ -226,7 +229,9 @@ class TodayList:
             # the band's head: its colour as a dot, its name grey like every head (release 5.183, decision 856), on a faint
             # ground in its own hue (release 5.225, decisions 962 and 1003)
             band_head = self.tree.add_head(head, name, count=str(len(group)), dot=colour, tag=band,
-                                           tip=f"{name}: drag a task onto a group to change its priority", ground=today_bins.ground_of(band))
+                                           tip=f"{name}: drag a task onto a group to change its priority", ground=today_bins.ground_of(band),
+                                           ink=today_bins.ink_of(band))
+            band_head.setData(0, ZONE_ROLE, today_bins.ground_of(band))  # the head and its rows, one block (release 5.340, decision 1662)
             self._today_groups[band] = (band_head, [], [])
             halves = {True: [a.id for a in group if a.id in hot], False: [a.id for a in group if a.id not in hot]}
             for a in group:
@@ -254,6 +259,7 @@ class TodayList:
                 own = f"Added {long_date(date.fromisoformat(a.added[:10]), today)}" + (f"\nUrgent: {why}" if why else "")
                 item = self.tree.add_row(head, key, _shape([line, _row_state(t.state) if t else _row_word("Note"), days]),
                                          tip=f"{tip}{own}")
+                item.setData(0, ZONE_ROLE, today_bins.ground_of(band))
                 item.setData(0, NOTE_ROLE, own)  # its card's note: its tooltip but its path (release 5.218, decision 944)
                 self.tree.set_actions(item, self._today_actions(a.id, t.id if t else None))
                 self._today_groups[band][1 if a.id in hot else 2].append(item)
@@ -428,19 +434,30 @@ class TodayList:
         return True
 
     def _today_due_rows(self, m: Model, today: date, grey: QColor) -> None:
-        """Due in the next 7 days (mods log round 2, M0050): tasks overdue or due soon that aren't on Today, urgent ones first
-        (release 5.97), each with Add to Today. Mine only, remembered in app_state, leaves those I neither lead nor am assigned to."""
+        """Overdue and Next 7 days (mods log round 2, M0050; two groups since release 5.340, decision 1665): tasks overdue or
+        due soon that aren't on Today, urgent ones first (release 5.97), each with Add to Today. Mine only, remembered in app_state, leaves those I neither lead nor am assigned to."""
         mine = db.get_state(self.conn, TODAY_MINE_KEY) == "1"
         box = QCheckBox("Mine only")
-        box.setToolTip("Only tasks you lead or are assigned to, in Due in the next 7 days")
+        box.setToolTip("Only tasks you lead or are assigned to, in Overdue and Next 7 days")
         box.setChecked(mine)
         box.toggled.connect(self.set_today_mine)
         self._filter_widget(box, "filter")  # in the Filter panel, with a chip while it's on (release 5.184)
         if mine:
             self.head.add_chip("Mine only", lambda: self.set_today_mine(False))
-        head = self.tree.add_row(None, None, ["<b>Due in the next 7 days</b>" + (" <span class=\"sub\">· yours</span>" if mine else "")],
-                                 grey, selectable=False, span=True)
+        yours = ' <span class="sub">· yours</span>' if mine else ""
         entries = today_due_entries(m, today, self.ctx.settings.me, mine)  # shared with the Today side panel (release 5.43)
+        for name, group in due_groups(entries, today):
+            head = self.tree.add_row(None, None, [f"<b>{name}</b>{yours}"], grey, selectable=False, span=True)
+            if name == OVERDUE:
+                head.data(0, HEAD_ROLE).ink = "critical"
+            self._today_due_group(m, today, head, group)
+            if not group:
+                self.tree.add_row(head, None, ['<span class="sub">Nothing else is due in the next 7 days' + (" for you." if mine else ".") + "</span>"],
+                                  selectable=False, span=True)
+            head.setExpanded(True)
+
+    def _today_due_group(self, m: Model, today: date, head, entries: list) -> None:
+        """One of the two groups' rows."""
         for t in entries:
             if isinstance(t, key_dates.Due):
                 item = self.tree.add_row(head, ("task", t.task.id), self._key_date_cells(t),
@@ -454,13 +471,9 @@ class TodayList:
             item = self.tree.add_row(head, ("task", t.id), _shape([line, _row_state(t.state), days]), tip=full_path(m, t.id))
             self.tree.set_actions(item, [("Add to Today", lambda i=t.id: self.add_to_today(i), "Put it on Today (D)"),
                                          ("Later…", lambda i=t.id: self.later_menu(i), LATER_TIP)])
-        if not entries:
-            self.tree.add_row(head, None, ['<span class="sub">Nothing else is due in the next 7 days' + (" for you." if mine else ".") + "</span>"],
-                              selectable=False, span=True)
-        head.setExpanded(True)
 
     def set_today_mine(self, on: bool) -> None:
-        """Mine only, on Today's Due in the next 7 days. The choice is kept in docs.db's app_state."""
+        """Mine only, on Today's Overdue and Next 7 days. The choice is kept in docs.db's app_state."""
         self.ctx.keep_state(TODAY_MINE_KEY, "1" if on else "0")
         self.render_list()
 
@@ -493,7 +506,7 @@ class TodayList:
 
     def do_later(self, task_id: str, *, day, item_id: int | None = None,
                  tell: Callable[[str, Callable[[], None] | None], None] | None = None) -> None:
-        """Later to ``day``: off Today, or off Due in the next 7 days, with the task's Reminder set to bring it back then.
+        """Later to ``day``: off Today, or off Overdue and Next 7 days, with the task's Reminder set to bring it back then.
         Undo, for ten seconds, puts back the reminder it had and its Today item."""
         old, on_now = self.model().task(task_id).reminder, current.stored(self.conn)
         args = (self.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id)

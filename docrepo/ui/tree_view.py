@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QMen
 
 from docrepo.detail import chip, esc
 from docrepo.model import PRIORITY_NAMES
-from docrepo.task_tile import fit_title
+from docrepo.task_tile import PROJECT_ICON, fit_title
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.look import paint_focus_ring
@@ -67,6 +67,9 @@ GROUND_ROLE = Qt.ItemDataRole.UserRole + 13
 #: docs/mods/views-standard-plan.md, decision 1012): a callable, such as a Saved file search result's file or a Notes
 #: result's block. A click still shows the task's page, as the key says.
 OPENS_ROLE = Qt.ItemDataRole.UserRole + 14
+#: The token of the block a row is part of (release 5.340, decision 1662): a Today band's head and its rows lie on one faint
+#: ground, its zone, from the head's top to its last row's bottom.
+ZONE_ROLE = Qt.ItemDataRole.UserRole + 15
 
 #: The categories' colours, read from the active theme when they're drawn (release 5.180).
 GROUP_COLOURS = tokens.LiveList(tokens.GROUP_KEYS)
@@ -82,12 +85,17 @@ ROW_ICON, ROW_ICON_GAP = 16, 8
 RING_GAP = 2
 #: The widest a column after the title grows to fit what it says.
 MAX_CELL = 220
+#: A tinted row's ground at rest and under the pointer (release 5.340, decision 1660), by ``task_tile.tint_of``.
+TINTS = {"project": ("project_bg", "project_hover"), "collection": ("collection_bg", "collection_hover")}
+#: A zone's block (release 5.340, decision 1662): how far it stands from the pane's edges, the room above its head, in the
+#: head's own row, so every row keeps the view's one height, and how far it runs under its last row, into the next one's room.
+ZONE_INSET, ZONE_AIR, ZONE_TAIL = 2, 8, 2
 
 #: A task's state as the icon before its title (decision L7) is ``task_tile.STATE_ICONS``, imported: one recipe for every
 #: tile since release 5.168 (decision 786).
 #: A row action's icon, by its words (decision L5). An action not here keeps its words.
 ACTION_ICONS = {"Edit": "edit", "Note": "note", "Done": "state-cl", "Remove": "close", "Clear": "close", "Discussed": "state-cl",
-                "Add to Today": "sun", "Make it a task": "task", "Work on it": "workspace"}  # Work on it: Today's, release 5.199
+                "Add to Today": "add", "Make it a task": "task", "Work on it": "play", "Later…": "clock"}  # release 5.340, decision 1664
 #: The chips a row can carry, from the pages' chip classes: text colour, fill and whether it's semibold.
 CHIPS = {"urgent": ("critical", "critical_bg", True), "pri-critical": ("on_accent", "critical", True), "new": ("caution", "caution_bg", False),
          "st-pk": ("parked", "parked_bg", False), "st-ip": ("accent", "info_bg", False), "st-cl": ("text2", "hover", False),
@@ -133,9 +141,11 @@ class Line:
     second: str | None = None
     #: A parent's open subtasks, shown while it's folded (decision L8).
     count: int = 0
-    #: A project in a tree of tasks: its title in Semibold (release 5.221, decision 977, which amends L2's "no bold on task
-    #: rows" for projects alone). Flat lists leave it off, since a bold row there reads as urgent.
+    #: A project's title in Semibold (release 5.221, decision 977, which amends L2's "no bold on task rows" for projects
+    #: alone); in flat lists too since release 5.340 (decision 1660), as its tint and layers say what the weight means.
     strong: bool = False
+    #: The row's tint, ``task_tile.tint_of``: "project", "collection" or "" (release 5.340, decision 1660).
+    tint: str = ""
     #: Struck through and quiet: done or closed.
     closed: bool = False
     #: All quiet: a parent kept for context.
@@ -227,6 +237,8 @@ class Head:
     dot: str = ""
     tag: str = ""
     ground: str = "head"
+    #: The token of its name's colour: a Today band's own since release 5.340 (decision 1662).
+    ink: str = "text2"
 
 
 _TAGS = re.compile(r"<[^>]+>")
@@ -325,7 +337,7 @@ class HtmlDelegate(QStyledItemDelegate):
         head = index.siblingAtColumn(0).data(HEAD_ROLE)
         if head is not None:  # a group's head: a small grey label, no band (release 5.183, decision 856)
             if index.column() == 0:
-                self._paint_head(painter, option, head)
+                self._paint_head(painter, option, head, bool(index.data(ZONE_ROLE)))
             return
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
@@ -366,12 +378,14 @@ class HtmlDelegate(QStyledItemDelegate):
         painter.drawRoundedRect(rect, tokens.RADIUS_S, tokens.RADIUS_S)
         painter.restore()
 
-    def _paint_head(self, painter: QPainter, option: QStyleOptionViewItem, head: Head) -> None:
+    def _paint_head(self, painter: QPainter, option: QStyleOptionViewItem, head: Head, zone: bool = False) -> None:
         """A group's head (release 5.183, decision 856): on one line in the middle of the row, from the cell's own left, the dot
         when there is one, the name small and semibold, then its count and any words after it, small and regular, cut with "…"
         at the row's end. Its ground is ``RowTree.drawRow``'s (release 5.225); its words in the second grey since then, as the
         third keeps no 4.5:1 on a ground (decision 1003)."""
         r = option.rect
+        if zone:  # a zone's: in the middle of its own ground, under the room above it
+            r = r.adjusted(0, ZONE_AIR, 0, 0)
         right = self.view.viewport().width() - ROW_INSET - ROW_END
         x = r.left() + self.view.cell_pad + 2
         painter.save()
@@ -384,13 +398,14 @@ class HtmlDelegate(QStyledItemDelegate):
             x += HEAD_DOT + HEAD_DOT_GAP
         name_font, rest_font = tokens.ui_font(tokens.LABEL, semibold=True), tokens.ui_font(tokens.LABEL)
         nfm, rfm = QFontMetrics(name_font), QFontMetrics(rest_font)
-        painter.setPen(QColor(tokens.colour("text2")))
+        painter.setPen(QColor(tokens.colour(head.ink)))
         painter.setFont(name_font)
         name = nfm.elidedText(head.name, Qt.TextElideMode.ElideRight, max(0, right - x))
         painter.drawText(QRect(x, r.top(), max(0, right - x), r.height()), Qt.AlignmentFlag.AlignVCenter, name)
         x += nfm.horizontalAdvance(name) + 6
         rest = " ".join(w for w in (head.count, head.sub) if w)
         if rest and x < right:
+            painter.setPen(QColor(tokens.colour("text2")))
             painter.setFont(rest_font)
             painter.drawText(QRect(x, r.top(), right - x, r.height()), Qt.AlignmentFlag.AlignVCenter,
                              rfm.elidedText(rest, Qt.TextElideMode.ElideRight, right - x))
@@ -604,7 +619,9 @@ class HtmlDelegate(QStyledItemDelegate):
         if line is not None and index.column() == 0:
             left = option.rect.left() + self.view.cell_pad + 2 + line.icon_offset
             if line.icon_tip and left - 2 <= pos.x() <= left + ROW_ICON + 2:
-                return line.icon_tip + (". Click to change the state." if index.data(STATE_ROLE) else "")
+                said = line.icon_tip + (". Click to change the state." if index.data(STATE_ROLE) else "")
+                # a project's layers are in its state's place (release 5.340, decision 1660): both are said
+                return f"{line.kind_tip}\n{said}" if line.icon == PROJECT_ICON and line.kind_tip else said
             said = self.line_tip(line, option, index, pos)
             if said:
                 return said
@@ -795,7 +812,7 @@ class RowTree(QTreeWidget):
                 continue
             if head.isHidden() or rect.isNull():
                 continue
-            out.append(make_group(band, rect, chip_rect(rect), [self.visualItemRect(i) for i in urgent],
+            out.append(make_group(band, rect, chip_rect(rect.adjusted(0, ZONE_AIR, 0, 0)), [self.visualItemRect(i) for i in urgent],
                                   [self.visualItemRect(i) for i in rest], len(urgent) + len(rest)))
         return out
 
@@ -1068,14 +1085,14 @@ class RowTree(QTreeWidget):
         return item
 
     def add_head(self, parent: QTreeWidgetItem | None, name: str, count: str = "", sub: str = "", dot: str = "", tag: str = "",
-                 tip: str = "", ground: str = "head") -> QTreeWidgetItem:
+                 tip: str = "", ground: str = "head", ink: str = "text2") -> QTreeWidgetItem:
         """A group's head made directly (release 5.183, decision 856): a row that can't be selected, spanning the list, its
         ``HTML_ROLE`` written as ``add_row``'s callers write a head's, so Find and the tests read it the same. ``ground`` is the
         token of its faint ground (release 5.225): a Today band's own, else ``head``."""
         words = " ".join(esc(w) for w in (count, sub) if w)
         item = self.add_row(parent, None, [f"<b>{esc(name)}</b>" + (f' <span class="sub">{words}</span>' if words else "")], None, tip,
                             selectable=False, span=True)
-        item.setData(0, HEAD_ROLE, Head(name, count, sub, dot, tag, ground))
+        item.setData(0, HEAD_ROLE, Head(name, count, sub, dot, tag, ground, ink))
         return item
 
     @contextlib.contextmanager
@@ -1209,6 +1226,7 @@ class RowTree(QTreeWidget):
         selected = item.isSelected()
         if strip.property("sel") != selected:
             strip.setProperty("sel", selected)
+            strip.setProperty("tint", self.row_tint(item))  # its row's colour (release 5.340)
             strip.style().unpolish(strip)
             strip.style().polish(strip)
         rect = self.visualItemRect(item)
@@ -1459,29 +1477,43 @@ class RowTree(QTreeWidget):
         first = index.siblingAtColumn(0)
         selected = self.selectionModel().isSelected(first)
         head = self.head_ground(first)
-        if head:
+        zone = first.data(ZONE_ROLE)
+        above = self.indexAbove(first)
+        if above.isValid() and (up := above.data(ZONE_ROLE)) and (up != zone or first.data(HEAD_ROLE) is not None):
+            painter.save()  # its tail runs into this row, and only that is painted: the row above is drawn already
+            painter.setClipRect(option.rect, Qt.ClipOperation.IntersectClip)
+            self._paint_zone(painter, option.rect.translated(0, -option.rect.height()), above, up)
+            painter.restore()
+        if zone:
+            self._paint_zone(painter, option.rect, first, zone)
+        elif head:
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(tokens.colour(head)))
             painter.drawRoundedRect(QRectF(self.head_rect(option.rect)), tokens.RADIUS_S, tokens.RADIUS_S)
             painter.restore()
-        ground = None
+        ground, tint, fill = None, "", self.fill_rect(option.rect)
         if first.flags() & Qt.ItemFlag.ItemIsSelectable:
             item = self.itemFromIndex(first)
-            ground = ("selected" if selected else "hover" if item is not None and item is self._hover
-                      else "now" if first.data(NOW_ROLE) else None)
+            tint = self.row_tint(item)
+            hover = item is not None and item is self._hover
+            ground = ("selected" if selected else "now" if first.data(NOW_ROLE) and not hover
+                      else TINTS[tint][hover] if tint else "hover" if hover else None)
+            if tint and ground in TINTS[tint]:  # a tint starts where its row does, so a project inside another reads as inside it
+                fill.setLeft(ROW_INSET + self._level(first) * self.indentation())
         if ground:
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(tokens.colour(ground)))
-            painter.drawRoundedRect(QRectF(self.fill_rect(option.rect)), tokens.RADIUS_S, tokens.RADIUS_S)
+            painter.drawRoundedRect(QRectF(fill), tokens.RADIUS_S, tokens.RADIUS_S)
             painter.restore()
+        self._paint_lines(painter, option.rect, first)
         super().drawRow(painter, option, index)
         bucket = self.row_priority(first)
         mark = (tokens.colour("accent") if first.data(NOW_ROLE)  # the current task's row: the accent mark (5.177)
-                else tokens.colour(PRIORITY_EDGES[bucket]) if bucket in PRIORITY_EDGES else None)
+                else tokens.colour(PRIORITY_EDGES[bucket]) if bucket in PRIORITY_EDGES and not zone else None)  # its zone says it (5.340)
         if mark:
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -1494,6 +1526,82 @@ class RowTree(QTreeWidget):
         rule = first.data(RULE_ROLE)
         if rule:  # the hairline over the first of a band's rest (decision 821)
             painter.fillRect(ROW_INSET + 8, option.rect.top(), self.viewport().width() - 2 * (ROW_INSET + 8), 1, QColor(rule))
+
+    # ---- the kinds, the zones and the tree's lines (release 5.340, decisions 1660 to 1663) ----
+    @staticmethod
+    def row_tint(item: QTreeWidgetItem | None) -> str:
+        """A row's tint, its ``Line``'s: "project", "collection" or "" (decision 1660)."""
+        line = item.data(0, LINE_ROLE) if item is not None else None
+        return line.tint if line is not None else ""
+
+    @staticmethod
+    def _level(index: QModelIndex) -> int:
+        """How many rows that aren't heads a row is under: how far its tint starts in."""
+        n, up = 0, index.parent()
+        while up.isValid():
+            n += up.data(LINE_ROLE) is not None
+            up = up.parent()
+        return n
+
+    def _next_shown(self, index: QModelIndex) -> QModelIndex:
+        """The next row showing under the same parent, or an invalid index."""
+        nxt = index.siblingAtRow(index.row() + 1)
+        while nxt.isValid() and self.isRowHidden(nxt.row(), nxt.parent()):
+            nxt = nxt.siblingAtRow(nxt.row() + 1)
+        return nxt
+
+    def zone_rect(self, rect: QRect, first: QModelIndex) -> tuple[QRect, bool, bool]:
+        """A row's part of its zone's block (decision 1662), and whether it's the block's top and its bottom."""
+        top = first.data(HEAD_ROLE) is not None
+        nxt = self._next_shown(first)
+        last = not nxt.isValid() or nxt.data(ZONE_ROLE) is None or nxt.data(HEAD_ROLE) is not None
+        out = QRect(ZONE_INSET, rect.top(), self.viewport().width() - 2 * ZONE_INSET, rect.height())
+        below = self.indexBelow(first)
+        tail = ZONE_TAIL if last and below.isValid() and below.data(ZONE_ROLE) else 0  # none into a plain head's own room
+        return out.adjusted(0, ZONE_AIR if top else 0, 0, tail), top, last
+
+    def _paint_zone(self, painter: QPainter, rect: QRect, first: QModelIndex, token: str) -> None:
+        part, top, last = self.zone_rect(rect, first)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(tokens.colour(token)))
+        painter.setClipRect(part, Qt.ClipOperation.IntersectClip)
+        r = tokens.RADIUS
+        painter.drawRoundedRect(QRectF(part).adjusted(0, 0 if top else -2 * r, 0, 0 if last else 2 * r), r, r)
+        painter.restore()
+
+    def tree_lines(self, rect: QRect, first: QModelIndex) -> list[tuple[int, int, int, str]]:
+        """The lines down the tree a row shows (decision 1663), each as (x, top, bottom, colour token): one under each row it's
+        in, from that row's symbol to half-way down the last of its rows; and, open, one from its own symbol down."""
+        if first.data(LINE_ROLE) is None:
+            return []
+        out = []
+        step, middle = self.indentation(), rect.center().y()
+
+        def at(parent: QModelIndex, left: int) -> tuple[int, str]:
+            line = parent.data(LINE_ROLE)
+            # With tick boxes (Choose projects, Select) it stays here, under the box: under the icon it would cross the circles
+            # of the rows below.
+            return left + self.cell_pad + 2 + line.icon_offset + ROW_ICON // 2, "project_line" if line.tint == "project" else "tree_line"
+
+        left = self.visualRect(first).left()
+        if self.isExpanded(first) and any(not self.isRowHidden(i, first) for i in range(first.model().rowCount(first))):
+            x, colour = at(first, left)
+            out.append((x, middle + ROW_ICON // 2 + 3, rect.bottom(), colour))
+        child, up, near = first, first.parent(), True
+        while up.isValid() and up.data(LINE_ROLE) is not None:
+            left -= step
+            last = not self._next_shown(child).isValid()
+            if near or not last:
+                x, colour = at(up, left)
+                out.append((x, rect.top(), middle if last else rect.bottom(), colour))
+            child, up, near = up, up.parent(), False
+        return out
+
+    def _paint_lines(self, painter: QPainter, rect: QRect, first: QModelIndex) -> None:
+        for x, top, bottom, colour in self.tree_lines(rect, first):
+            painter.fillRect(x, top, 1, bottom - top + 1, QColor(tokens.colour(colour)))
 
     def _item_changed(self, item: QTreeWidgetItem, column: int) -> None:
         if self._building or column != 0 or item.data(0, Qt.ItemDataRole.CheckStateRole) is None:
