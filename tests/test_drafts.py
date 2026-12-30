@@ -203,6 +203,103 @@ def test_discarding_has_undo(window, ctx):
     assert [d.id for d in listed(ctx)] == [kept.id] and not window.undo_clear.isVisibleTo(window)
 
 
+def kept_drafts(window, ctx, n: int) -> list[str]:
+    """``n`` drafts closed one after another, and the window open and empty: their IDs as the list has them."""
+    for i in range(n):
+        typed(window, f"Draft number {i + 1}")
+        window.hide()
+        window.show_capture()
+    found = [d.id for d in listed(ctx)]
+    assert len(found) == n
+    return found
+
+
+def test_the_list_stays_open_while_drafts_are_discarded(window, ctx):
+    """Release 5.333 (decision 1635): each × takes its row and the list stays, its size kept, on the next row."""
+    ids = kept_drafts(window, ctx, 4)
+    window.show_drafts()
+    shown = window._drafts_list
+    QApplication.processEvents()
+    assert shown.scroll.verticalScrollBar().maximum() == 0  # a few fit with no scroll bar
+    size, second = shown.size(), shown.texts[1]
+    for left in (3, 2):
+        shown.rows[1][1].click()
+        QApplication.processEvents()
+        assert shown.isVisible() and shown.size() == size and len(shown.rows) == left
+    assert second not in shown.texts
+    assert [d.id for d in listed(ctx)] == [ids[0], ids[3]]
+    assert shown.undo.isVisible() and shown.note.text() == "Draft discarded."
+    shown.close()
+
+
+def test_the_lists_undo_brings_the_last_one_back(window, ctx):
+    ids = kept_drafts(window, ctx, 3)
+    window.show_drafts()
+    shown = window._drafts_list
+    shown.rows[0][1].click()
+    shown.rows[0][1].click()
+    shown.undo.click()
+    assert [d.id for d in listed(ctx)] == ids[1:] and len(shown.rows) == 2
+    assert shown.isVisible() and not shown.undo.isVisible() and shown.note.text() == "The draft is back in Drafts."
+    shown.rows[0][1].click()
+    window._undo_gone()  # ten seconds on
+    assert not shown.undo.isVisible() and shown.note.text() == ""
+    shown.close()
+
+
+def test_the_list_closes_with_its_last_draft(window, ctx):
+    kept_drafts(window, ctx, 1)
+    window.show_drafts()
+    shown = window._drafts_list
+    shown.rows[0][1].click()
+    assert not shown.isVisible() and listed(ctx) == []
+    assert window.undo_clear.isVisibleTo(window)  # the footer's, as before
+
+
+def test_a_draft_that_cant_be_discarded_keeps_its_row(window, ctx, monkeypatch):
+    kept_drafts(window, ctx, 2)
+    window.show_drafts()
+    shown = window._drafts_list
+
+    def refused(*_a):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(drafts, "finish", refused)
+    shown.rows[0][1].click()
+    assert shown.isVisible() and len(shown.rows) == 2 and "couldn't be discarded" in shown.note.text()
+    assert not shown.undo.isVisible()
+    shown.close()
+
+
+def test_a_long_list_stays_on_the_screen_and_scrolls(window, ctx):
+    """Release 5.333 (decision 1634): its top was above the screen's, with no way to reach it."""
+    kept_drafts(window, ctx, 24)
+    area = window.drafts_button.screen().availableGeometry()
+    for up in (False, True):  # the button near the screen's top, then near its foot
+        button = window.drafts_button.mapToGlobal(window.drafts_button.rect().topLeft()).y()
+        window.move(window.x(), window.y() + (area.bottom() - 60 if up else area.top() + 60) - button)
+        QApplication.processEvents()
+        window.show_drafts()
+        QApplication.processEvents()
+        shown = window._drafts_list
+        button = window.drafts_button.mapToGlobal(window.drafts_button.rect().topLeft()).y()
+        assert area.contains(shown.geometry())
+        assert (shown.geometry().bottom() < button) is up  # on the side with the room
+        assert shown.height() > area.height() * 0.8  # all of it, not a few rows
+    bar = shown.scroll.verticalScrollBar()
+    assert bar.maximum() > 0
+    last = shown.rows[-1][0]
+    bar.setValue(bar.maximum())
+    QApplication.processEvents()
+    assert shown.scroll.viewport().rect().contains(last.mapTo(shown.scroll.viewport(), last.rect().center()))
+    at = bar.value() // 2
+    bar.setValue(at)
+    shown.rows[12][1].click()  # the list stays where it was scrolled to
+    QApplication.processEvents()
+    assert abs(bar.value() - at) <= 2 * last.height()
+    shown.close()
+
+
 def test_clear_makes_no_draft_and_undo_brings_files_back(window, ctx, tmp_path):
     f = tmp_path / "Lift plan.txt"
     f.write_text("made up", encoding="utf-8")

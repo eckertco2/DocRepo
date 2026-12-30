@@ -2417,15 +2417,15 @@ class CaptureWindow(QWidget):
 
     def show_drafts(self) -> None:
         """The Drafts button: the list, above it."""
-        found = drafts.listed(self.ctx.data_root, but=self._open_drafts())
         self._sync_drafts()
-        if not found:
+        if not drafts.listed(self.ctx.data_root, but=self._open_drafts()):
             self.draft_label.setText("There are no drafts. A capture closed before it's saved waits there.")
             return
         m = self.ctx.model()
         self._close_drafts_list()
-        self._drafts_list = draft_ui.DraftsList(self, found, lambda t: m.tasks[t].title if t in m.tasks else "", self.ctx.now().date(),
-                                                self.open_draft, self.discard_draft)
+        self._drafts_list = draft_ui.DraftsList(self, lambda: drafts.listed(self.ctx.data_root, but=self._open_drafts()),
+                                                lambda t: m.tasks[t].title if t in m.tasks else "", self.ctx.now().date(),
+                                                self.open_draft, self.discard_draft, self._undo_clear, self.draft_label.text)
         self._drafts_list.show_at(self.drafts_button)
 
     def _close_drafts_list(self) -> None:
@@ -2501,13 +2501,14 @@ class CaptureWindow(QWidget):
         self.quick_mode = bool(data.get("quick", bool(data.get("today")) and "new_task" in (data.get("types") or [])))
         self._setting = False
 
-    def discard_draft(self, draft_id: str) -> None:
-        """× in the list: the draft's folder moves to Done, with Undo in the footer for ten seconds (decision 338)."""
+    def discard_draft(self, draft_id: str) -> bool:
+        """× in the list: the draft's folder moves to Done, with Undo in the footer for ten seconds (decision 338), and in the
+        list, which stays open (release 5.333, decision 1635). Whether it was discarded."""
         try:
             done = drafts.finish(self.ctx.fs, self.ctx.data_root, draft_id)
         except OSError as e:
             self.draft_label.setText(f"The draft couldn't be discarded ({type(e).__name__}).")
-            return
+            return False
         self._drafts_changed()
 
         def undo() -> None:
@@ -2521,6 +2522,7 @@ class CaptureWindow(QWidget):
             self.draft_label.setText("The draft is back in Drafts.")
 
         self._offer_undo("Draft discarded.", undo)
+        return True
 
     def _offer_undo(self, text: str, undo: Callable[[], None]) -> None:
         self._undo = undo
@@ -2531,6 +2533,8 @@ class CaptureWindow(QWidget):
     def _undo_gone(self) -> None:
         self.undo_clear.hide()
         self._undo = None
+        if self._drafts_list is not None:
+            self._drafts_list.undo_gone()
 
     def _apply_draft(self, data: dict) -> None:
         """Put a kept draft back in the window."""

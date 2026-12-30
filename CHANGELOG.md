@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Fourth train of 2026-12-29
+
+Releases 5.333 and 5.340, pushed to GitHub on Tuesday 2026-12-29, together, at the owner's word ("Ship them both out"), after the third train of that day: the Drafts list, and the look of projects, collections and Today. No schema change (38), no new setting or package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.333 | 2026-12-29 | The Drafts list scrolls and stays open (the design workspace's `docs/mods/email-notes-2026-12-29-second-plan.md`, decisions 1634 and 1635). **It's never taller than the screen:** the drafts scroll under the heading, and the list opens below its button when there's more room there. **× leaves it open:** the draft goes, the next one comes under the pointer, and **Undo** beside the heading brings back the last one. It closes when none are left. No schema change, no new package. |
+
 ## Third train of 2026-12-29
 
 Release 5.332, pushed to GitHub on Tuesday 2026-12-29, alone, at the owner's word ("ship 5.332 once the tests pass"), after the second train of that day. No schema change (38), no new setting or package. Two of the hard rules change with it (a made-up test invite, and Log progress on a meeting's email).
