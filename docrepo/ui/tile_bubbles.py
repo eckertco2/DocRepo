@@ -419,6 +419,7 @@ class Bubbles(QObject):
         completer = ed.completer()
         if completer is not None:
             completer.activated.connect(self._completed)
+            completer.popup().installEventFilter(self)  # its list's keys too (release 5.344): ``_list_event``
         self.editor = ed
         self._place()
         ed.show()
@@ -431,7 +432,10 @@ class Bubbles(QObject):
         if self.editor is not ed or not ed.isVisible():
             return
         c = ed.completer()
-        c.setCompletionPrefix(c.splitPath(ed.text())[0])
+        # The box's whole words, as Qt's own typing gives them: the list still matches on ``splitPath``'s part, and with
+        # no row picked (Down past the end, Up off the top) Qt puts these back, not only what's after the last comma,
+        # which emptied a Who that had someone (release 5.344, decision 1754).
+        c.setCompletionPrefix(ed.text())
         c.complete()
 
     def _completed(self, _text: str) -> None:
@@ -475,6 +479,7 @@ class Bubbles(QObject):
             ed.removeEventFilter(self)
             c = ed.completer()
             if c is not None and c.popup() is not None:
+                c.popup().removeEventFilter(self)
                 c.popup().hide()
             ed.hide()
             ed.deleteLater()
@@ -536,8 +541,10 @@ class Bubbles(QObject):
 
     # -- the editor's keys --
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt's name
-        if watched is not self.editor:
+        if self.editor is None:
             return False
+        if watched is not self.editor:
+            return self._list_event(watched, event)
         t = event.type()
         if t == QEvent.Type.ShortcutOverride and self._own_key(event):
             event.accept()
@@ -551,13 +558,50 @@ class Bubbles(QObject):
                 self.go(NAME)
                 return True
             if k == Qt.Key.Key_Backspace and self.part == MORE and not self.editor.text():
-                last = self.fields().more[-1:] if self.block() is not None else ()
-                if last:  # Backspace in an empty ⋯: its last pick off
-                    self.unpick(last[0])
-                return True
+                return self._last_pick_off()
         if t == QEvent.Type.FocusOut and event.reason() != Qt.FocusReason.PopupFocusReason:
             QTimer.singleShot(0, self._focus_gone)
         return False
+
+    def _list_event(self, watched, event) -> bool:
+        """A key given to the open bubble's list (release 5.344, decisions 1750 and 1751). An open list gets the keyboard's
+        keys and hands what it doesn't use straight to its box, past this filter, so Tab only shut it and a second press
+        moved on. Tab, Shift+Tab and Ctrl+Tab are the bubble's all the same: the row the arrows are on is taken, as Tab on a
+        list's row takes it anywhere, and the caret moves on with the same press; a row of ⋯ that waits for its value does
+        what Enter on it does. Backspace in an empty ⋯ takes its last pick off, its list open or not."""
+        ed = self.editor
+        c = ed.completer() if ed is not None else None
+        if c is None or watched is not c.popup():
+            return False
+        t = event.type()
+        if t not in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            return False
+        k, mods = event.key(), event.modifiers()
+        if k in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            if t == QEvent.Type.ShortcutOverride:
+                event.accept()
+                return True
+            popup = c.popup()
+            chosen = popup.currentIndex()
+            popup.hide()
+            back = k == Qt.Key.Key_Backtab or bool(mods & Qt.KeyboardModifier.ShiftModifier)
+            if chosen.isValid():
+                ed.setText(c.pathFromIndex(c.completionModel().mapToSource(chosen)))
+                if isinstance(ed, MoreEdit) and not back and ed.pick() is None and tf.kind_of(ed.text()):
+                    self._row_picked(ed)  # a kind that takes a value: the bubble stays for it
+                    return True
+            self.step(back)
+            return True
+        if t == QEvent.Type.KeyPress and k == Qt.Key.Key_Backspace and self.part == MORE and not ed.text():
+            return self._last_pick_off()
+        return False
+
+    def _last_pick_off(self) -> bool:
+        """Backspace in an empty ⋯: its last pick off."""
+        last = self.fields().more[-1:] if self.block() is not None else ()
+        if last:
+            self.unpick(last[0])
+        return True
 
     @staticmethod
     def _own_key(event) -> bool:

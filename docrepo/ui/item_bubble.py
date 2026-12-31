@@ -437,7 +437,7 @@ class ItemBubble(QFrame):
         ed = next((x for x in (self.who, self.more) if x is not None and x.hasFocus()), None)
         if ed is not None and self.index >= 0:
             c = ed.completer()
-            c.setCompletionPrefix(c.splitPath(ed.text())[0])
+            c.setCompletionPrefix(ed.text())  # the whole words, which no row picked puts back (release 5.344, decision 1754)
             c.complete()
 
     # -- its keys --

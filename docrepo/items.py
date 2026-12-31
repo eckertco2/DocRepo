@@ -54,7 +54,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
-from docrepo import markup, ties
+from docrepo import kinds, markup, ties
 from docrepo.db import RECURRENCES
 from docrepo.model import PRIORITY_NAMES, TODAY, Tie, is_person
 from docrepo.parse import (
@@ -913,6 +913,19 @@ class Known:
     held: bool = False
     people: frozenset[str] | None = None
     shares: Mapping[tuple[str, str], int] = field(default_factory=dict)
+    #: A project that's already there (release 5.344, decision 1752): a line can't make it a routine task or a meeting.
+    project: bool = False
+
+
+#: Why a line can't make a project that's already there a routine task or a meeting (release 5.344, decisions 1752 and
+#: 1753): it can't be one (decision 971). Edit task still can, where the owner sees Project go grey (decision 994).
+PROJECT_KEEPS = {"recurrence": "A project can't be a routine task: change it in Edit task if you mean to",
+                 "meeting": "A project can't be a meeting: change it in Edit task if you mean to"}
+
+
+def _project_keeps(op: Operator, value: Value, k: Known) -> str:
+    """Why this line can't go on a project that's already there, or ""."""
+    return PROJECT_KEEPS[op.task_field] if k.project and op.task_field in PROJECT_KEEPS and value.changes.get(op.task_field) else ""
 
 
 def known_of(task: Any, made_here: bool = False) -> Known:
@@ -921,13 +934,16 @@ def known_of(task: Any, made_here: bool = False) -> Known:
     if made_here:
         return Known(routine=bool(task.recurrence), people=who)
     return Known(bool(task.start or "start" in task.ties), bool(task.due or "due" in task.ties), bool(task.recurrence),
-                 bool(task.duration and (task.start or task.due)), who, task.involvement)
+                 bool(task.duration and (task.start or task.due)), who, task.involvement, kinds.is_project(task))
 
 
 def stopped(op: Operator, value: Value, k: Known, name: Callable[[str], str] = str) -> str:
     """Why a parameter can't go on a task with these facts, or "" (decisions 297 to 299). These would otherwise change or drop
-    something with nobody asked: a Duration moves a date, and a routine task keeps no Duration, rate or tie."""
+    something with nobody asked: a Duration moves a date, and a routine task keeps no Duration, rate or tie. Since release
+    5.344 (decisions 1752 and 1753) a Recurrence or Meeting yes on a project too, which took its mark out of sight."""
     changes = value.changes
+    if kept := _project_keeps(op, value, k):
+        return kept
     if k.routine and "ties" in changes:
         return "A routine task has no one date to tie"
     if k.routine and (op.task_field in ("duration", "calendar_days") or any(x.endswith(("_per_day", "_per_week")) for x in changes)):
@@ -1310,7 +1326,8 @@ def _settle(found: list[Item], names: Names, own: str | None) -> None:
         record = names.records.get(own if w.kind == "home" else w.ref) if w.kind != "item" else None
         mine = next((x for x in found if x.key == w.ref), None) if w.kind == "item" else None
         base = known_of(record) if record else Known()
-        near = [x for x in live if x is not it and w in x.where]
+        # A card this task stops for being a project changes nothing on it, so it counts for nothing beside it (5.344).
+        near = [x for x in live if x is not it and w in x.where and not _project_keeps(x.op, x.value, base)]
         fields = {x.op.task_field for x in near}
         on_line = [p.id for p in (*mine.leads, *mine.assignees) if p.id] if mine else []
         added = [who.id for x in near for key in ("leads", "assignees") for who in x.value.changes.get(key, ()) if who.id]

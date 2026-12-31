@@ -732,3 +732,17 @@ def test_a_collections_notes_may_give_it_a_recurrence(window, ctx):
     window.save()
     t = made(ctx, "Job aids")
     assert t.collection and t.recurrence == "Weekly"
+
+
+@pytest.mark.parametrize("keys", [(Qt.Key.Key_Down, Qt.Key.Key_Up), (Qt.Key.Key_Up, Qt.Key.Key_Down)])
+def test_the_arrows_off_the_end_of_a_kind_s_values_keep_the_kind(window, keys):
+    """Release 5.344 (decision 1754): no row picked puts back what the box read, not only what's after its comma. (Who's
+    list opens by itself only on an empty box here, so it's More's that could lose its words.)"""
+    chain(window, "order seals")
+    to_more(window)
+    pick_row(window, "lead", "enter")
+    b = window.item_bubble
+    assert b.more.text() == "lead, " and b._list_open()
+    for k in keys:
+        send(window, k)
+    assert b.more.text() == "lead, "
