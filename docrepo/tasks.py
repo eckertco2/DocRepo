@@ -905,6 +905,23 @@ def descendant_ids(conn: sqlite3.Connection, task_id: str) -> set[str]:
     return {r["id"] for r in rows}
 
 
+def _discarded_parents(conn: sqlite3.Connection, task_id: str) -> list[str]:
+    """A live task's discarded parents (release 5.343, the design workspace's docs/mods/work-and-places-plan.md, decision
+    1740): a held meeting's, kept so Bring back puts it back under them, and out of the tree until then
+    (``Model.discarded_above``). None for a task that's discarded itself: its parents are its own."""
+    if get_task(conn, task_id).discarded:
+        return []
+    return [r["id"] for r in conn.execute("SELECT t.id FROM task_parents p JOIN tasks t ON t.id = p.parent"
+                                          " WHERE p.child = ? AND t.discarded IS NOT NULL ORDER BY p.id", (task_id,))]
+
+
+def _only_discarded(conn: sqlite3.Connection, task_id: str) -> bool:
+    """Whether every parent a live task has is discarded. One getting a live parent then is filed there, so those links go,
+    and bringing the discarded task back leaves it where it was filed (release 5.343, decision 1740)."""
+    gone = _discarded_parents(conn, task_id)
+    return bool(gone) and conn.execute("SELECT count(*) AS n FROM task_parents WHERE child = ?", (task_id,)).fetchone()["n"] == len(gone)
+
+
 def add_parent(conn: sqlite3.Connection, task_id: str, parent_id: str, *, at: datetime, via: str) -> Change:
     """Put a task under another parent as well. A task can't end up under itself."""
     with transaction(conn):
@@ -915,6 +932,8 @@ def add_parent(conn: sqlite3.Connection, task_id: str, parent_id: str, *, at: da
         if conn.execute("SELECT 1 FROM task_parents WHERE child = ? AND parent = ?", (task_id, parent_id)).fetchone():
             raise TaskError(f"{task_id} is already under {parent_id}.")
         before = parent_titles(conn, task_id)
+        if _only_discarded(conn, task_id):
+            conn.execute("DELETE FROM task_parents WHERE child = ?", (task_id,))
         conn.execute("INSERT INTO task_parents (child, parent) VALUES (?, ?)", (task_id, parent_id))
         change = Change("Parents", before, parent_titles(conn, task_id))
         _log(conn, task_id, at, via, [change])
@@ -930,6 +949,7 @@ def move_parent(conn: sqlite3.Connection, task_id: str, old_parent: str | None, 
     with transaction(conn):
         get_task(conn, task_id)
         before = parent_titles(conn, task_id)
+        filed = _only_discarded(conn, task_id)  # as it is before the move: one live parent for another files nothing away
         if old_parent is not None:
             cur = conn.execute("DELETE FROM task_parents WHERE child = ? AND parent = ?", (task_id, old_parent))
             if cur.rowcount == 0:
@@ -940,6 +960,8 @@ def move_parent(conn: sqlite3.Connection, task_id: str, old_parent: str | None, 
                 raise TaskError("That would put the task under itself.")
             if conn.execute("SELECT 1 FROM task_parents WHERE child = ? AND parent = ?", (task_id, new_parent)).fetchone():
                 raise TaskError(f"{task_id} is already under {new_parent}.")
+            if filed:
+                conn.execute("DELETE FROM task_parents WHERE child = ?", (task_id,))
             conn.execute("INSERT INTO task_parents (child, parent) VALUES (?, ?)", (task_id, new_parent))
         change = Change("Parents", before, parent_titles(conn, task_id))
         if change.from_value != change.to_value:
@@ -949,7 +971,8 @@ def move_parent(conn: sqlite3.Connection, task_id: str, old_parent: str | None, 
 
 def set_parents(conn: sqlite3.Connection, task_id: str, parents: Sequence[str], *, at: datetime, via: str) -> Change | None:
     """Put a task under exactly these parents (none makes it top-level), as one change. Returns it, or None if nothing changed.
-    A task can't end up under itself."""
+    A task can't end up under itself. A live task's discarded parents (a held meeting's, release 5.343) aren't among those a
+    form shows, so they stay beside the ones given, and go when it had no other and is filed under one now."""
     parents = list(dict.fromkeys(parents))
     with transaction(conn):
         get_task(conn, task_id)
@@ -959,6 +982,14 @@ def set_parents(conn: sqlite3.Connection, task_id: str, parents: Sequence[str], 
             if p == task_id or p in below:
                 raise TaskError("That would put the task under itself.")
         current = [r["parent"] for r in conn.execute("SELECT parent FROM task_parents WHERE child = ? ORDER BY id", (task_id,))]
+        gone = _discarded_parents(conn, task_id)
+        if gone:
+            parents = [p for p in parents if p not in gone]
+            had = [p for p in current if p not in gone]
+            if had == parents:
+                return None
+            if had:
+                parents += gone
         if current == parents:
             return None
         before = parent_titles(conn, task_id)
@@ -980,7 +1011,8 @@ def restore_parents(conn: sqlite3.Connection, task_id: str, links: Sequence[tupl
     """Put a task back under exactly these parent links, ``parent_links`` from before a move, each with its own number
     again: the same parents, in the same order, and the same place among each one's subtasks. Undo after a move (release
     5.118, decisions 436 and 437). Only while its links are still ``expect``, what the move left; a parent that's gone, or
-    one that's under the task by now, refuses it too. A number another link has taken since (only the newest link's can be)
+    one that's under the task by now, refuses it too; so does one discarded since, for a task that isn't a one-off meeting
+    or an occurrence (release 5.343, decision 1740: those can stand with nothing live above them, and are listed). A number another link has taken since (only the newest link's can be)
     puts the task last among that parent's subtasks, and the links after it follow, so its parents keep their order. One
     Parents line in the status log; None when nothing changed."""
     links, expect = list(links), list(expect)
@@ -993,6 +1025,8 @@ def restore_parents(conn: sqlite3.Connection, task_id: str, links: Sequence[tupl
             parent = get_task(conn, p)
             if p == task_id or p in below:
                 raise TaskError(f"{parent.title} is under {t.title} now, so it can't go back under it.")
+            if parent.discarded and not t.discarded and p not in [x for _, x in expect] and (not t.meeting or t.recurrence or t.collection):
+                raise TaskError(f"{parent.title} has been discarded since, so {t.title} can't go back under it.")
         if links == expect:
             return None
         before = parent_titles(conn, task_id)

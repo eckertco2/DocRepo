@@ -204,6 +204,27 @@ class ElidedLabel(QLabel):
                                   self._shown(), self.foregroundRole())
 
 
+class WrappedLabel(QLabel):
+    """Plain text that's one line where there's room and wraps where there isn't, all of it shown (release 5.343). In a
+    ``FlowLayout`` it stays beside what's before it while it fits there, so its words never set how narrow a window can be."""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None, objectName: str = "") -> None:  # noqa: N803 - Qt's name
+        super().__init__(text, parent)
+        if objectName:
+            self.setObjectName(objectName)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt's name
+        self.ensurePolished()
+        m = self.contentsMargins()
+        width = self.fontMetrics().horizontalAdvance(self.text()) + m.left() + m.right() + 2
+        return QSize(width, self.heightForWidth(width))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt's name
+        return QSize(0, self.sizeHint().height())
+
+
 class ElidedCheck(QCheckBox):
     """A tick box whose words end in "…" when they don't fit. Its tooltip has all of them, and ``text()`` is always all of them
     (release 5.58)."""
@@ -226,7 +247,7 @@ class ElidedCheck(QCheckBox):
 class FlowLayout(QLayout):
     """Lays its items out left to right, wrapping onto new lines, like words in a paragraph. A widget whose ``flowEnd``
     property is set sits at its line's right end, and one whose ``flowFill`` is set has a line of its own, as high as its words
-    take at that width (release 5.331)."""
+    take at that width (release 5.331). A ``WrappedLabel`` too wide for a whole line has one of its own, wrapped on it."""
 
     def __init__(self, parent: QWidget | None = None, spacing: int = 4) -> None:
         super().__init__(parent)
@@ -292,6 +313,8 @@ class FlowLayout(QLayout):
                 current = []
                 x, y, line = left, y + line + self.spacing(), 0
             widget = item.widget()
+            if isinstance(widget, WrappedLabel) and hint.width() > right + 1 - left > 0:  # it's on a line of its own by now
+                hint = QSize(right + 1 - left, widget.heightForWidth(right + 1 - left))
             if widget is not None and widget.property("flowFill"):
                 hint = QSize(right + 1 - left, widget.heightForWidth(right + 1 - left) if widget.hasHeightForWidth() else hint.height())
                 if line > 0:

@@ -61,7 +61,7 @@ DocRepo, a desktop app, wrote this folder from its own database. It holds one pe
 
 | Path | What it holds |
 |---|---|
-| `Contents.md` | The open tasks as a tree, parked tasks, tasks closed in the last 30 days, agendas, unfiled captures, people and labels |
+| `Contents.md` | The open tasks as a tree, parked tasks, tasks closed in the last 30 days, agendas, unfiled meetings and captures, people and labels |
 | `Views\Projects.md` | Every project, open, parked and closed, with its latest update and last activity |
 | `Views\Meetings.md`, `Views\Meetings\<YYYY>.md` | Meetings coming up, the regular ones and the last 30 days; then every meeting by year and month, one line each |
 | `Tasks\<task ID>\Project.md` | A project's page: where it stands, its work, the projects inside it, waits, recent activity, decisions, its newest meetings, emails, its files in brief and its people. Only a project has one |

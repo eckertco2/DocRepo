@@ -234,7 +234,9 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
     Nothing for a gone or discarded task. ``after`` and ``tell`` are a tree move's, and ``state_pick`` a state's, for a
     place outside the browse window that redraws itself (the side panel)."""
     from docrepo import task_commands
-    from docrepo.ui import t_mails, task_menus
+    from docrepo.kinds import placeless
+    from docrepo.meeting_place import FILE_TIP, FILE_UNDER
+    from docrepo.ui import meeting_place, t_mails, task_menus
 
     m = browse.model()
     t = m.tasks.get(task_id)
@@ -243,6 +245,9 @@ def fill_menu(browse: BrowseWindow, task_id: str, menu: QMenu, own: Iterable[Own
     menu.setToolTipsVisible(True)
     if not menu.isEmpty():
         menu.addSeparator()
+    own = list(own)
+    if placeless(m, t) and not any(a[0] == FILE_UNDER for a in own):  # a meeting with no project or task (release 5.343, decision 1732)
+        own.insert(0, (FILE_UNDER, lambda: meeting_place.file_under(browse, task_id, anchor), FILE_TIP))
     if open_it:
         from docrepo.ui import task_open
         from docrepo.ui import workspace as workspace_ui

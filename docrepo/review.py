@@ -59,7 +59,7 @@ class Step:
 
 
 STEPS = (
-    Step("unfiled", "Unfiled", "File each capture to its task, or make it a task."),
+    Step("unfiled", "Unfiled", "File each capture to its task, or make it a task. File each meeting under its project or task."),
     Step("due", "Overdue and due in the next 7 days", "Move each date, or close or park the task."),
     Step("waiting", "Waiting on others", "The longest waits first. Ask for an update where one is due."),
     Step("projects", "Projects due for review", "Read each one's latest update, what's happened since its last review and what's next, "
@@ -271,7 +271,7 @@ def counts(m: Model, today: date, me: str | None, default_weeks: int, quiet_days
     lists = {x.id: x for x in LISTS}
     due = due_for_review(m, today, default_weeks)
     return {
-        "unfiled": len(m.unfiled_captures()),
+        "unfiled": len(m.unfiled_captures()) + len(m.unfiled_meetings()),  # as Unfiled counts them (release 5.343, decision 1734)
         "due": len(list_tasks(m, lists["due"], today, me)) + len(key_dates_due(m, today)),
         "waiting": len(list_tasks(m, lists["waiting"], today, me)),
         "projects": len(due),

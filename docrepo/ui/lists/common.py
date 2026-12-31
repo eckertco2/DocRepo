@@ -43,7 +43,8 @@ ACT_ICONS = {"task": "task", "update": "update", "note": "note", "email": "type-
 #: Unfiled's sources as icons (release 5.78), in place of a Source column.
 SOURCE_ICONS = {"Email": ("type-mail", "type_mail"), "File path": ("file", "text2"), "Typed": ("note", "text2")}
 UNFILED_NOTE = ("Unfiled captures: saved without a task. Their folders are already in Captures. Filing one links it in docs.db and sets "
-                "the task in its capture.md; the folder doesn't move.")
+                "the task in its capture.md; the folder doesn't move. Meetings with no project or task are listed above "
+                "them, until File under… gives them one.")
 
 
 def _answers(title: str, text: str) -> tuple[str, str]:

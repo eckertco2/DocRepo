@@ -181,10 +181,13 @@ def test_projects_of_one_chain_two_chains_nested_and_none(sample_conn):
     assert m.projects_of(INSTALLATION) == [REACTOR] and m.home_of(INSTALLATION) == INSTALLATION
 
 
-def test_a_discarded_project_in_between_is_passed_over(sample_conn):
+def test_a_live_task_under_a_discarded_project_has_no_project(sample_conn):
+    """Edit and Discard never leave one there but a held meeting; since release 5.343 it reads as having nothing above it
+    (``Model.hides_link``), so it's in the tree rather than lost under a project that isn't."""
     tasks.set_project(sample_conn, INSTALLATION, True, at=AT, via="test")
     tasks.set_discarded(sample_conn, SETTINGS, INSTALLATION, "Merged into the reactor work", at=AT, via="test")
-    assert Model(sample_conn).projects_of(RIGGING) == [REACTOR]
+    m = Model(sample_conn)
+    assert m.projects_of(RIGGING) == [] and RIGGING in [t.id for t in m.top_level()] and m.discarded_above(RIGGING) == [INSTALLATION]
 
 
 def test_work_of_stops_at_a_project_below(sample_conn):

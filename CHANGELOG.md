@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Next train
+
+| Release | Date | What |
+|---|---|---|
+| 5.343 | 2026-12-31 | Every meeting has a place (the design workspace's `docs/mods/work-and-places-plan.md`, decisions 1730 to 1741). **Unfiled** lists the one-off meetings with nothing above them, in a group of their own over the captures, newest day first, counted in the sidebar, the weekly review and `Contents.md`. **File under…**, on such a meeting's row, its menu and its page, puts it under a project, task or collection, and the follow-ups still waiting directly under it, or in Quick tasks alone, go along, with one Undo. **Saving the notes of such a meeting asks once** where its follow-ups go, and whether the meeting goes there too; Enter at once puts them in Quick tasks, and Esc goes back with nothing saved. A `**parent,` on a task is its place, and on the meeting itself the meeting's and its follow-ups'. **Move follow-ups out of meetings…** lists the tasks put under a meeting by hand too, unticked, says where each goes, and has Under… to pick another place. **A task with only held meetings under it can be discarded**: they stay, listed in Unfiled, and Bring back puts them back unless they've been filed since. The weekly review's window can be half a 1920 px screen wide at every step. No schema change (38), no new setting or package. |
+
 ## Train of 2026-12-31
 
 Release 5.341, pushed to GitHub on Thursday 2026-12-31, alone, at the owner's word ("Yes, ship it"): pypdf 7.4.2, for the third Frogbot scan's findings. No schema change (38), no new setting or package.

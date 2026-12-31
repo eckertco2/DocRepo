@@ -22,7 +22,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from docrepo import (agenda, captures, conversations, duplicates, edits, items, kinds, layer0, markup, meetings, page_lines, people, priorities, quick,
+from docrepo import (agenda, captures, conversations, duplicates, edits, items, kinds, layer0, markup, meeting_place, meetings, page_lines, people, priorities, quick,
                      search, tasks, tile_fields, transcripts, waits)
 from docrepo.captures import copy_name
 from docrepo.config import Settings
@@ -323,6 +323,12 @@ class CaptureDraft:
     chain_kinds: list[str] = field(default_factory=list)
     #: What each of ``chain`` was given in its bubble (release 5.337, decision 1685): a ``tile_fields.Fields.dumps()``; "" is none.
     chain_fields: list[str] = field(default_factory=list)
+    #: Where the tasks these meeting notes make go when the meeting has no place (release 5.343, the design workspace's
+    #: docs/mods/work-and-places-plan.md, decisions 1735 and 1736): the item picked at Save's question, or None for Quick
+    #: tasks, which is also what a save nobody could answer does.
+    follow_ups_under: str | None = None
+    #: Save's File the meeting there too: the meeting goes under ``follow_ups_under`` with them.
+    file_meeting: bool = False
     #: Outlook events picked in the agenda box that weren't linked yet (release 5.231, decision 1001): each chip's value
     #: (``meetings.NewMeeting.value``), and the meeting task Save made for it, so a note split by # task makes it once.
     #: The parts share this.
@@ -392,6 +398,8 @@ class SaveResult:
     #: ``docs/mods/speed-plan.md``, decision 1485), for the window to keep as the shared one (``AppContext.keep``) rather
     #: than read docs.db again, as an ``edits.Outcome``'s ``model`` is. None when it was read inside a transaction.
     model: Model | None = field(default=None, repr=False, compare=False)
+    #: Where the follow-ups of a meeting with no place went (release 5.343, decisions 1735 and 1736); None when it had one.
+    placed: meeting_place.Placed | None = None
 
 
 #: The reason a capture undone after its save is discarded with (release 5.91).
@@ -461,36 +469,72 @@ def _event_meeting(conn: sqlite3.Connection, settings: Settings, draft: CaptureD
 def meeting_home(conn: sqlite3.Connection, meeting_id: str) -> str:
     """A meeting's home task (release 5.142, the notes consolidation plan's decision 610): the nearest task above it, by
     first parents, that isn't a meeting; with none, the topmost meeting (a regular meeting's series with no parent, or the
-    meeting itself). Its follow-ups go under it, not under the meeting."""
-    here, seen = meeting_id, {meeting_id}
-    while True:
-        row = conn.execute("SELECT meeting FROM tasks WHERE id = ?", (here,)).fetchone()
-        if row is None or not row["meeting"]:
-            return here
-        up = conn.execute("SELECT parent FROM task_parents WHERE child = ? ORDER BY id LIMIT 1", (here,)).fetchone()
-        if up is None or up["parent"] in seen:
-            return here
-        here = up["parent"]
-        seen.add(here)
+    meeting itself). Its follow-ups go under it, not under the meeting. A discarded task above it isn't one (release 5.343,
+    decision 1740), and ``placed_home`` says when there's none."""
+    def kind(x: str) -> str:
+        row = conn.execute("SELECT meeting, collection, recurrence FROM tasks WHERE id = ?", (x,)).fetchone()
+        return "place" if row is None or not row["meeting"] or row["collection"] else "series" if row["recurrence"] else "meeting"
+
+    def above(x: str) -> list[str]:
+        return [r["parent"] for r in conn.execute("SELECT p.parent FROM task_parents p JOIN tasks t ON t.id = p.parent"
+                                                  " WHERE p.child = ? AND t.discarded IS NULL ORDER BY p.id", (x,))]
+
+    return _home(meeting_id, kind, above)
+
+
+def _home(meeting_id: str, kind: Callable[[str], str], above: Callable[[str], list[str]]) -> str:
+    """``meeting_home``'s walk, over docs.db or a Model: the first place met going up by first parents, then by the others;
+    with none, the topmost regular meeting; with none, the topmost meeting."""
+    seen: set[str] = set()
+    series = top = None
+    stack = [meeting_id]
+    walked_up = True  # still on the chain of first parents
+    while stack:
+        x = stack.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        what = kind(x)
+        if what == "place":
+            return x
+        if what == "series":
+            series = x
+        if walked_up:
+            top = x
+        parents = above(x)
+        walked_up = walked_up and bool(parents)
+        stack.extend(reversed(parents))
+    return series or top or meeting_id
 
 
 def follow_up_home(model: Model, task_id: str | None) -> str | None:
-    """Where Meeting notes on ``task_id`` will put their follow-ups (decision 610), for the item cards before Save: a task
-    that isn't a meeting is the new meeting's home; a meeting's (this time's of a regular meeting, or a one-off) is its
-    own home task; with no task picked, the new top-level meeting itself (None)."""
-    t = model.tasks.get(task_id) if task_id else None
-    if t is None:
+    """``meeting_home`` from a Model, for the item cards before Save (decision 610), Settle and the pages: a task that isn't
+    a meeting is the new meeting's home; a meeting's (this time's of a regular meeting, or a one-off) is its own home task,
+    or the topmost meeting with none; with no task picked, the new top-level meeting itself (None). ``follow_up_place``
+    says when that's no place for them."""
+    if not task_id or task_id not in model.tasks:
         return None
-    if not t.meeting:
-        return t.id
-    here, seen = t.id, {t.id}
-    while model.tasks[here].meeting and model.parents_of(here):
-        up = model.parents_of(here)[0]
-        if up in seen or up not in model.tasks:
-            break
-        here = up
-        seen.add(here)
-    return here
+
+    def kind(x: str) -> str:
+        t = model.tasks[x]
+        return "place" if not t.meeting or t.collection else "series" if t.recurrence else "meeting"
+
+    return _home(task_id, kind, lambda x: [p for p in model.parents_of(x) if p in model.tasks])
+
+
+def follow_up_place(model: Model, task_id: str | None) -> str | None:
+    """Where Meeting notes on ``task_id`` put their follow-ups, or None with no place for them (release 5.343, decision
+    1735): no item picked, or a one-off meeting with nothing above it but such meetings. Save asks, then."""
+    home = follow_up_home(model, task_id)
+    return home if home is not None and kinds.is_line(model, model.tasks[home]) else None
+
+
+def placed_home(conn: sqlite3.Connection, meeting_id: str) -> str | None:
+    """``meeting_home``, or None when the meeting has no place (release 5.343, decision 1735): all there is above it, if
+    anything, is one-off meetings, so its follow-ups go where the owner says at Save, or in Quick tasks, never under it."""
+    home = meeting_home(conn, meeting_id)
+    row = conn.execute("SELECT meeting, collection, recurrence FROM tasks WHERE id = ?", (home,)).fetchone()
+    return None if row is not None and row["meeting"] and not row["collection"] and not row["recurrence"] else home
 
 
 #: A new meeting under a task that isn't a meeting starts named by today's date and this word, "2026-12-03 Discussion"
@@ -533,6 +577,14 @@ def meeting_name(model: Model, task_id: str | None, today: date) -> str:
 def item_names(model: Model, settings: Settings, refs: dict[str, str] | None = None) -> items.Names:
     """The people and tasks the content text's operators can name."""
     return items.names_of(model, _parse_people(model, settings), refs, settings.reference_fields, len(workday_numbers(settings.workdays)))
+
+
+def read_draft(model: Model, settings: Settings, draft: CaptureDraft, today: date, names: items.Names | None = None) -> items.Reading:
+    """The content text's items, as Save reads them."""
+    is_new = "new_task" in draft.types
+    return items.read(draft.lines(), names or item_names(model, settings, draft.refs), today, labels=_parse_labels(model), events=settings.event_words,
+                      home=bool(draft.task) or is_new or draft.meeting, new_task=is_new and not draft.new_task.named,
+                      overrides=draft.item_overrides, own=draft.own_task())
 
 
 def msg_name(position: int) -> str:
@@ -606,6 +658,22 @@ def _check(draft: CaptureDraft, task_exists: bool, today: date | None = None) ->
     past = next((n for n in map(meetings.new_meeting_of, targets) if n is not None and not n.recurrence and today and n.day < today), None)
     if past is not None:  # a one-off's day gone by (a draft kept overnight, say): its meeting has been held (release 5.231)
         raise SaveError(f"{past.title} has been held, so it takes no agenda: take it off, or pick a meeting to come.", "agenda")
+
+
+def _meeting_named(model: Model, draft: CaptureDraft, today: date) -> str:
+    """The meeting's name, typed or the one it starts with; refused with neither."""
+    name = draft.meeting_name.strip() or meeting_name(model, draft.task, today)
+    if not name:
+        raise SaveError("Name the meeting first: Save makes it as a task.", "meeting")
+    return name
+
+
+def check_form(model: Model, draft: CaptureDraft, today: date) -> None:
+    """What Save would refuse on a meeting's form, for the capture window to say before it asks where the follow-ups go
+    (release 5.343, decision 1735): the same refusals, in the same words. Anything else is ``save_capture``'s to say."""
+    if draft.meeting and not draft.chain:
+        _check(replace(draft, types={"note"}, agenda=[]), draft.task in model.tasks, today)
+        _meeting_named(model, draft, today)
 
 
 # ---- a note split by # task (the knowledge base's phase 0, decisions 29 and 30; release 5.32) ----
@@ -758,9 +826,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     _check(draft, task_row is not None, at.date())
     model0 = edits.model_now(conn, model)
     case = meeting_case(model0, t) if draft.meeting else ""
-    meet_name = (draft.meeting_name.strip() or meeting_name(model0, t, at.date())) if draft.meeting else ""
-    if draft.meeting and not meet_name:
-        raise SaveError("Name the meeting first: Save makes it as a task.", "meeting")
+    meet_name = _meeting_named(model0, draft, at.date()) if draft.meeting else ""
     words = draft.words()
     # A picture or a file line among the words (release 5.255) is markup, with words or not.
     formatted = draft.formatted and (bool(words) or markup.has_placed(draft.content))
@@ -774,9 +840,7 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     # its ID; titles read the words without the operators.
     names = item_names(model0, settings, draft.refs)
     labels = _parse_labels(model0)
-    reading = None if draft.from_capture else items.read(
-        draft.lines(), names, at.date(), labels=labels, events=settings.event_words,
-        home=bool(t) or is_new or draft.meeting, new_task=is_new and not draft.new_task.named, overrides=draft.item_overrides, own=draft.own_task())
+    reading = None if draft.from_capture else read_draft(model0, settings, draft, at.date(), names)
     # Several # tasks, with no task picked, split a note into a capture per task (release 5.32).
     parts = split_parts(draft, reading, lambda p: items.read(p.lines(), names, at.date(), labels=labels, events=settings.event_words,
                                                             home=bool(p.task), overrides=p.item_overrides, own=p.own_task())) if reading else None
@@ -1084,11 +1148,16 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         on_agendas: list[str] = []  # the tasks and targets **agenda, lines put on agendas (release 5.133), for their pages
         made: dict[str, int] = {}
         unused = 0
+        put: meeting_place.Placed | None = None
         used: set[str] = set()  # the items that did something, and each task item's task (release 5.150)
         item_made: dict[str, str] = {}
         if (capture_id or page_note) and reading:
             # Meeting notes' follow-ups go under the meeting's home task, not the meeting (release 5.142, decision 610).
             follow_home = meeting_home(conn, t) if draft.meeting and t else None
+            if follow_home and placed_home(conn, t) is None and any(meeting_place.goes_home(it, reading) for it in reading.items):
+                # A meeting with no place (release 5.343, decisions 1735 and 1736): where the owner said, else Quick tasks.
+                put = meeting_place.place_at_save(conn, settings, model0, draft, follow_home, at, via, reading)
+                follow_home = put.home
             item_files, made, unused = _save_items(conn, settings, reading, names, content, formatted, via, capture_id, created or t, when, at,
                                                    person, home_is_new=bool(created or meeting_made), on_agendas=on_agendas,
                                                    follow_home=follow_home, used=used, made_tasks=item_made)
@@ -1138,6 +1207,9 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                         meeting=t if draft.meeting else None, items=[cid for cid, _, _ in item_files], made=made, discussed=discussed, unused=unused,
                         noted_on=t if page_note else None, noted_under=noted_under, replaced=[r.doc for r in replacing])
     result.problems += left_out + old_notes
+    result.placed = put
+    if put is not None and put.problem:
+        result.problems.append(put.problem)
     final, final_mark = None, None  # the Model as docs.db is after the save's last write, when it's known without a read
     if capture_id or item_files:
         # The Model read inside the transaction is the one after it, when nothing has been written since (release 5.303).
@@ -1178,6 +1250,8 @@ def save_capture(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         for cid in [capture_id, *result.items]:
             if cid and cid in after.captures:
                 touched.update(after.capture_tasks(after.captures[cid]))
+        if put is not None:
+            touched.update(x for x in (put.home, put.filed, *(put.with_it or [])) if x)
         if source_capture:
             touched.update(model0.capture_tasks(source_capture))
         write_pages(after, data_root, fs, at.date(), at, pages_touched(after, touched) | pages_touched(model0, touched))
@@ -1304,7 +1378,8 @@ def _save_items(conn: sqlite3.Connection, settings: Settings, reading: items.Rea
     whether that's markup), how many of each kind were made, and how many lines couldn't be used.
 
     In meeting notes (``follow_home``, the meeting's home task; release 5.142, decision 610) a task item goes under its
-    ``#`` tasks when it has any, else under ``follow_home``, never under the meeting itself; its capture is still the
+    ``#`` tasks when it has any, or the parents its own ``**parent,`` names (release 5.343), else under ``follow_home``, never
+    under the meeting itself; its capture is still the
     meeting's record, filed to the meeting. A note, an update or a decision with no ``#`` is still the meeting's.
 
     ``used`` gains the key of each item that did something, and ``made_tasks`` each task item's task (release 5.150): a
@@ -1324,6 +1399,8 @@ def _save_items(conn: sqlite3.Connection, settings: Settings, reading: items.Rea
         text = block if block_formatted or not formatted else markup.to_plain(block)
         where: list[str] = []
         named = any(w.kind == "task" for w in it.where)
+        if follow_home and it.kind == "task" and not named and any(w.kind == "home" for w in it.where) and (own := meeting_place.parents_named(reading, it)):
+            where, named = own, True  # so does a **parent, of its own (release 5.343): its line finds it there already
         for w in it.where:
             if w.kind == "home" and it.kind == "task" and follow_home:
                 if named:  # a # task decides alone in meeting notes (decision 610)
@@ -1870,6 +1947,14 @@ def _message(conn: sqlite3.Connection, draft: CaptureDraft, r: SaveResult, targe
     counts = [f"{n} {items.KIND_NAMES[k].lower()}{'s' if n > 1 else ''}" for k, n in r.made.items() if n]
     if counts:
         bits.append(f"Made {_and_list(counts)} from its entries.")
+    if r.placed:  # a meeting that had no place (release 5.343, decisions 1735 and 1736)
+        into = model.task(r.placed.home).title
+        if r.placed.filed:
+            earlier = len(r.placed.with_it or [])
+            bits.append(f"Filed {model.task(r.placed.filed).title} under {into}, its follow-ups there too"
+                        + (f", {earlier} from before among them." if earlier else "."))
+        else:
+            bits.append(f"Its follow-ups are {'in' if r.placed.quick else 'under'} {into}.")
     if r.unused:
         bits.append(_unused_text(r.unused))
     if r.discussed:

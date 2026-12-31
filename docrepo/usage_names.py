@@ -47,7 +47,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
     },
     "Tasks": {
         "task.open": "Open a task's page", "task.edit": "Edit task", "task.quick_edit": "Quick edit", "task.state": "Change a task's state",
-        "task.priority": "Set a priority or Urgent", "task.move": "Move or put under", "task.discard": "Discard or bring back",
+        "task.priority": "Set a priority or Urgent", "task.move": "Move or put under", "meeting.file": "File a meeting under a project or task", "task.discard": "Discard or bring back",
         "task.edit_selected": "Edit selected", "task.copy": "Copy a title, ID, reference or address", "task.folder": "Open a task's folder",
         "task.collection": "Collections", "task.project": "Mark a project", "task.split": "Split off the doing", "task.sort": "Group, sort or filter a list",
         "task.key_date": "Key dates done or made a subtask", "task.template_make": "Save as template", "task.template_use": "Use a template",

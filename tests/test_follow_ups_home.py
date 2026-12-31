@@ -63,11 +63,11 @@ def test_a_cross_project_series_keeps_its_follow_ups(sample_root):
     assert Model(conn).parents_of(made(conn, r)["Check the cooling water chemistry"]) == [series]
 
 
-def test_a_meeting_with_nothing_above_it_holds_its_follow_ups(sample_root):
+def test_a_meeting_with_nothing_above_it_puts_its_follow_ups_in_quick_tasks(sample_root):  # release 5.343, decision 1736
     conn = sample_root[0]
     r = notes(sample_root, None, "- Order the spare impeller @Tyler", name="Vendor call")
     m = Model(conn)
-    assert m.parents_of(made(conn, r)["Order the spare impeller"]) == [r.meeting]
+    assert [m.task(p).title for p in m.parents_of(made(conn, r)["Order the spare impeller"])] == ["Quick tasks"] and m.children_of(r.meeting) == []
     assert save.follow_up_home(m, None) is None
 
 
@@ -159,14 +159,14 @@ def test_tidy_finds_the_follow_ups_still_under_their_meetings(sample_root, ex):
     from docrepo import edits
 
     as_before(sample_root, ex)
-    hand = new_task(sample_root, "Agenda for the next session", ex.kickoff)  # put under the meeting by hand: not a follow-up
+    hand = new_task(sample_root, "Agenda for the next session", ex.kickoff)  # put under the meeting by hand: listed last, unticked (release 5.343, decision 1738)
     m = Model(sample_root[0])
     moves = edits.follow_ups_to_tidy(m, edits.meetings_in(m, ex.project))
     assert [(mv.task, mv.meeting, mv.parents) for mv in moves] == [
         (ex.survey, ex.kickoff, [ex.project]), (ex.fill, ex.kickoff, [ex.project]), (ex.crane, ex.kickoff, [ex.project]),
-        (ex.blades, ex.weekly, [ex.project]), (ex.rig, ex.weekly, [ex.crane])]
-    assert hand not in [mv.task for mv in moves]
-    assert [mv.task for mv in edits.follow_ups_to_tidy(m, edits.meetings_in(m, ex.kickoff))] == [ex.survey, ex.fill, ex.crane]
+        (ex.blades, ex.weekly, [ex.project]), (ex.rig, ex.weekly, [ex.crane]), (hand, ex.kickoff, [ex.project])]
+    assert [mv.task for mv in moves if not mv.ticked] == [hand] == [mv.task for mv in moves if mv.by_hand]
+    assert [mv.task for mv in edits.follow_ups_to_tidy(m, edits.meetings_in(m, ex.kickoff))] == [ex.survey, ex.fill, ex.crane, hand]
     assert edits.meetings_in(m, None) and set(edits.meetings_in(m, ex.project)) == {ex.kickoff, ex.weekly}
 
 
@@ -202,7 +202,7 @@ def test_undo_leaves_a_task_changed_since(sample_root, ex):
     assert Model(conn).parents_of(ex.fill) == [ex.crane]
 
 
-def test_a_meeting_with_nothing_above_it_keeps_its_follow_ups(sample_root):
+def test_a_meeting_with_nothing_above_it_has_nothing_under_it_to_move(sample_root):  # its follow-ups are in Quick tasks (5.343)
     from docrepo import edits
 
     conn = sample_root[0]

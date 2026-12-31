@@ -117,7 +117,7 @@ def view_counts(m: Model, today: date, me: str | None) -> dict[str, int]:
     """The numbers shown next to the views."""
     counts = {
         "today": len(m.today_items()),
-        "unfiled": len(m.unfiled_captures()),
+        "unfiled": len(m.unfiled_captures()) + len(m.unfiled_meetings()),  # meetings with no place too (release 5.343, decision 1734)
         "tasks": open_tasks(m),
         "people": len(m.active_people()),
         "labels": len(m.active_labels()),

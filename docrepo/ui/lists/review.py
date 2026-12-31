@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QLabel, QMenu, QPushButton
+from PySide6.QtWidgets import QMenu, QPushButton
 
 from docrepo.ui.empty_state import LEFT, Empty, say  # empty states (release 5.196)
 from docrepo import activity, edits, progress_report, review, usage_count
@@ -35,9 +35,11 @@ from docrepo.tasks import REVIEW_WEEKS, review_every_words
 from docrepo.ui import progress_report as report_ui
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
+from docrepo.ui.lists.captures import first_unfiled
 from docrepo.ui.lists.common import _cols
 from docrepo.ui.state_menu import open_below
 from docrepo.ui.tree_view import Line, group_ground, tint
+from docrepo.ui.widgets import WrappedLabel
 from docrepo.views import LIST_IDS, VIEW_IDS, full_path, list_tree, pruned_tree
 
 if TYPE_CHECKING:
@@ -111,8 +113,7 @@ def first(w: BrowseWindow) -> tuple[str, str] | None:
     m, today, st = w.model(), w.today(), w.ctx.settings
     sid = step_id(w)
     if sid == "unfiled":
-        caps = m.unfiled_captures()
-        return ("capture", caps[-1].id) if caps else None
+        return first_unfiled(m)
     if sid == "due":
         ts = w._matching(LIST_IDS[sid])
         return ("task", ts[0].id) if ts else None
@@ -170,8 +171,8 @@ def _bar(w: BrowseWindow, index: int, counts: dict[str, int]) -> None:
                    else f"On to {review.STEPS[on_to].name} (Alt+Right). Empty steps are passed over.")
     nxt.clicked.connect(lambda _=False: go(w))
     w._filter_widget(nxt)
-    hint = QLabel(review.step_hint(review.STEPS[index], w.ctx.settings.quiet_days), objectName="paneNote")
-    hint.setTextFormat(Qt.TextFormat.PlainText)
+    # Wrapped where the list is narrow: one line of it held the window to 1265 px with a task's page open (release 5.343).
+    hint = WrappedLabel(review.step_hint(review.STEPS[index], w.ctx.settings.quiet_days), objectName="paneNote")
     w._filter_widget(hint)
     for b in (back, nxt, hint):  # shown once they're in the bar, which shows only when something in it is
         b.setVisible(b is not nxt or not last)

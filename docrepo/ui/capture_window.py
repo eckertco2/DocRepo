@@ -84,9 +84,11 @@ from docrepo.text import typed_path
 from docrepo.model import TODAY, Model, Task
 from docrepo.parse import Found, Known, Who, as_plant_event, parse_capture
 from docrepo.prompts import capture_blocks, load_summary_types, prompt_text
+from docrepo.meeting_place import place_named
 from docrepo.save import (
     UNDONE,
     CaptureDraft,
+    check_form,
     Attachment,
     EmailItem,
     FileRow,
@@ -99,6 +101,7 @@ from docrepo.save import (
     DISCUSSION,
     held_day,
     follow_up_home,
+    follow_up_place,
     item_names,
     meeting_agenda,
     meeting_case,
@@ -121,12 +124,13 @@ from docrepo.ui import link_filter
 from docrepo.ui import capture_waiting
 from docrepo.ui import reminder_note
 from docrepo.ui import file_versions
+from docrepo.ui import meeting_place
 from docrepo.ui import meeting_start
 from docrepo.ui import meeting_pick
 from docrepo.ui import calendar_scope
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, set_fold
-from docrepo.ui.items_panel import AgendaPanel, ItemCards, OperatorHighlighter, RefPopup, _drop, task_colour, where_text
+from docrepo.ui.items_panel import ASKED_AT_SAVE, AgendaPanel, ItemCards, OperatorHighlighter, RefPopup, _drop, task_colour, where_text
 from docrepo.ui.keymap import KeyMapDialog
 from docrepo.ui.drop_target import MAX_DROP, too_big
 from docrepo.ui.save_link import SAVE, UNFOUND_SWITCH_TIP, SaveLinkSwitch, SaveLinkZones, zone_at
@@ -2135,6 +2139,7 @@ class CaptureWindow(QWidget):
                                        self._stripe)
             m = self.ctx.model()
             top = m.tasks[self.task].title if self.task in m.tasks else None
+            self.item_cards.say_where(meeting_place.where_line(self))
             self.item_cards.show_chain(self.task_box.cards(top))  # the item box's items to make (release 5.268, decision 1305)
         cards = self.item_cards
         self.item_cards.setVisible(not self.from_capture and (bool(cards.cards or cards.unread_cards or cards.people_ticks or cards.before_notes
@@ -2283,15 +2288,18 @@ class CaptureWindow(QWidget):
         return topics.options(self.ctx.model(), self.heading_task(), level, typed, under, own, stock=stock)
 
     def _follow_up_home_name(self) -> str | None:
-        """In Meeting notes, where the follow-ups go, in words (release 5.142, decision 610): the meeting's home task, or the
-        meeting itself when it has none above it. None outside Meeting notes."""
+        """In Meeting notes, where the follow-ups go, in words (release 5.142, decision 610): the meeting's home task, or since
+        release 5.343 (decision 1736) that Save asks, when the meeting has no place. None outside Meeting notes."""
         if not self.meeting_on:
             return None
         if self.task_box.makes:  # the chain's lowest task to make (release 5.328, decision 1616)
             return self.task_box.makes[0]
         m = self.ctx.model()
-        home = follow_up_home(m, self.task)
-        return m.task(home).title if home and home in m.tasks else (self.meet_name.text().strip() or "the meeting")
+        given = meeting_place.answer(self)  # said at a Save that then failed
+        home = follow_up_place(m, self.task) or place_named(m, self.reading, self.task) or (given[0] if given else None)
+        if given and not home:
+            return "Quick tasks"
+        return m.task(home).title if home and home in m.tasks else ASKED_AT_SAVE
 
     def _home_name(self) -> str:
         """What the items go under, in words: the meeting, the new task or the picked task."""
@@ -3042,6 +3050,7 @@ class CaptureWindow(QWidget):
         if hasattr(self, "item_bubble"):
             self.item_bubble.close_it(back=False, take=False)
         self.task_box.reset()  # no chain, nothing typed (release 5.268)
+        self.where_answer: tuple | None = None  # Save's question about a meeting's follow-ups, answered (5.343; ui/meeting_place.answer)
         self._after_pick = None  # nor a hotkey's wait for a pick (decision 1304)
         # The task came from the content text's one # task, and follows it; by_hand: a task (or none) was picked by hand,
         # so the text no longer picks it (the knowledge base's decision 28, release 5.32).
@@ -4936,12 +4945,20 @@ class CaptureWindow(QWidget):
             if not self._check_fields() or not self._check_task_box():
                 return
             draft = self.draft()
+            try:  # what's missing is said before anything is asked: a question about a meeting with no name can't name it (5.343)
+                check_form(self.ctx.model(), draft, self.ctx.now().date())
+            except SaveError as e:
+                self._refused(e)
+                return
             # A file DocRepo holds already, or likely a version of one, is asked about first (release 5.206, decisions 915 and
             # 916): Esc stops the save here, with nothing written.
             if not file_versions.check(self, draft):
                 return
             from docrepo.ui import projects_ui  # an Update closing a project with open work asks first (release 5.240, decision 1062)
             if not projects_ui.check_update(self, draft):
+                return
+            # Notes on a meeting with no project or task that make follow-ups ask where they go (release 5.343, decision 1735).
+            if not meeting_place.check(self, draft):
                 return
             # A note can go straight onto its task's page (release 5.69): any page open with unsaved typing is saved first.
             self.ctx.save_open_pages()
@@ -4950,8 +4967,8 @@ class CaptureWindow(QWidget):
                 result = save_capture(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, draft, self.ctx.now())
             except (SaveError, tasks.TaskError) as e:  # a TaskError: an item can't be made with what its bubble was given
                 QGuiApplication.restoreOverrideCursor()
-                self._fail(str(e), {"task": self.task_box, "title": self.title if self.from_capture else self.task_box, "content": self.content, "meeting": self.meet_name,
-                                     "agenda": self.agenda.edit}.get(getattr(e, "focus", "task")))
+                self._refused(e)
+                self.read_items()  # an answer given to where the follow-ups go is said over them, for the next Save (5.343)
                 return
             QGuiApplication.restoreOverrideCursor()
         finally:
@@ -4984,6 +5001,11 @@ class CaptureWindow(QWidget):
         self._close_pin()
         self.hide()
         self.saved.emit(result)
+
+    def _refused(self, e: Exception) -> None:
+        """Why Save couldn't, with the cursor on what's at fault."""
+        self._fail(str(e), {"task": self.task_box, "title": self.title if self.from_capture else self.task_box, "content": self.content, "meeting": self.meet_name,
+                            "agenda": self.agenda.edit}.get(getattr(e, "focus", "task")))
 
     def _save_undo(self, capture_id: str, done: str, draft_id: str) -> Callable[[], bool]:
         """Save's Undo: the capture is discarded with the reason "undone", and its draft comes back from Done into the window.

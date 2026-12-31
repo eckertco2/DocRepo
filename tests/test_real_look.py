@@ -243,6 +243,47 @@ print(json.dumps(out))
 
 
 @windows_only
+def test_the_review_can_snap_too_at_every_step_with_a_task_or_a_meeting_open():
+    """Release 5.343: a step's hint was one line that couldn't be narrower than its words, so a step with a task's page beside
+    it asked for up to 1265 px. It wraps now, all of it shown, and stays beside Next when there's room."""
+    got = run_look(SAMPLE + """
+from PySide6.QtWidgets import QLabel
+from docrepo import review
+from docrepo.ui.lists import review as steps
+from docrepo import tasks
+tasks.create_task(conn, settings, title="Vendor call", at=datetime(2026, 10, 8, 9, 0), created_by="Test", meeting=True, due="2026-10-08")
+out = {"start": None, "steps": {}}
+browse.set_view("review")
+settle()
+m = browse.model()
+kind, first = browse.sel
+out["start"] = [kind, kind == "task" and first in {t.id for t in m.unfiled_meetings()}]
+if kind != "task":
+    first = None
+other = next(t.id for t in m.tasks.values() if t.meeting is False and not t.discarded)
+for i, s in enumerate(review.STEPS):
+    steps.goto(browse, i)
+    browse.select("task", first if s.id == "unfiled" and first else other)
+    settle()
+    seen = {"width": browse.minimumSizeHint().width(), "page": browse.actions.isVisibleTo(browse)}
+    for name, width in (("half", 960), ("full", 1900)):
+        browse.resize(width, 900)
+        settle()
+        hint = next(x for x in browse.head.findChildren(QLabel, "paneNote") if x.text() == review.step_hint(s, browse.ctx.settings.quiet_days) and x.isVisibleTo(browse))
+        seen[name] = [browse.width(), hint.height() >= hint.heightForWidth(hint.width()), hint.height() // hint.fontMetrics().height(),
+                      hint.mapTo(browse.head, hint.rect().bottomRight()).x() <= browse.head.width()]
+    out["steps"][s.id] = seen
+print(json.dumps(out))
+""", "windows")
+    assert got["start"] == ["task", True]  # the step opens on the meeting with no place
+    for step, seen in got["steps"].items():
+        assert seen["page"] and seen["width"] <= 960, (step, seen)
+        assert seen["half"][0] == 960 and seen["half"][1] and seen["half"][3], (step, seen)
+        assert seen["full"][1] and seen["full"][3], (step, seen)
+    assert got["steps"]["unfiled"]["full"][2] == 1  # one line where there's room
+
+
+@windows_only
 def test_the_timeline_pages_controls_fit_one_row_and_its_parts_share_the_axis():
     """The review's stage V5: one row of controls at the usual window, not three, and a day in one place all down the page."""
     got = run_look(SAMPLE + """

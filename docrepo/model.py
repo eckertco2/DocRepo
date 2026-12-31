@@ -733,9 +733,17 @@ class Model:
         for r in q("SELECT * FROM task_dates ORDER BY task, pos, id"):
             self.key_dates.setdefault(r["task"], []).append(KeyDate(r["id"], r["task"], r["start_day"], r["end_day"], r["description"],
                                                                     bool(r["plant"]), bool(r["deadline"]), r["done"], r["pos"]))
+        #: The tree's links (release 5.343, the design workspace's docs/mods/work-and-places-plan.md, decision 1740): every one
+        #: of ``links`` but a live task's to a discarded parent, kept in ``_discarded_above``. A held meeting stays live when
+        #: the task above it is discarded, its link kept for Bring back; until then it reads as a task with nothing above it
+        #: everywhere, since every reader asks ``parents_of`` and ``children_of``. A discarded task keeps all its parents.
         self._parents: dict[str, list[str]] = {}
         self._children: dict[str, list[str]] = {}
+        self._discarded_above: dict[str, list[str]] = {}
         for child, parent in self.links:
+            if self.hides_link(child, parent):
+                self._discarded_above.setdefault(child, []).append(parent)
+                continue
             self._parents.setdefault(child, []).append(parent)
             self._children.setdefault(parent, []).append(child)
         self.captures: dict[str, Capture] = _carried(q, "captures", old.captures if old else None, start, _capture_rows)
@@ -943,8 +951,18 @@ class Model:
 
     # ---- the tree ----
     def parents_of(self, task_id: str) -> list[str]:
-        """A task's parents' IDs, oldest link first."""
+        """A task's parents' IDs, oldest link first; a live task's discarded ones left out (``discarded_above``)."""
         return self._parents.get(task_id, [])
+
+    def hides_link(self, child: str, parent: str) -> bool:
+        """Whether a parent link is out of the tree for now: a live task's to a discarded one (release 5.343)."""
+        c, p = self.tasks.get(child), self.tasks.get(parent)
+        return c is not None and p is not None and not c.discarded and bool(p.discarded)
+
+    def discarded_above(self, task_id: str) -> list[str]:
+        """A live task's discarded parents, which ``parents_of`` leaves out: where Bring back would put it back (release
+        5.343, decision 1740)."""
+        return self._discarded_above.get(task_id, [])
 
     def children_of(self, task_id: str) -> list[str]:
         """A task's subtasks' IDs."""
@@ -998,7 +1016,7 @@ class Model:
 
     def projects_of(self, task_id: str) -> list[str]:
         """A task's projects: the nearest project above it on each of its chains, in ``chains_of``'s order, each once. A
-        discarded project, or a mark a routine, a meeting or a collection keeps unseen, is passed over for the one above it.
+        discarded project is above no live task (``hides_link``), and a mark a routine, a meeting or a collection keeps unseen, is passed over for the one above it.
         Empty for a task with no project above it, which has no project (no fallback to its top-level task)."""
         if task_id not in self._projects_of:
             ids = self.project_ids()
@@ -1108,6 +1126,13 @@ class Model:
     def unfiled_captures(self) -> list[Capture]:
         """The captures with no task linked yet."""
         return [c for c in self.captures.values() if self.is_unfiled(c)]
+
+    def unfiled_meetings(self) -> list[Task]:
+        """The meetings without a place (``kinds.placeless``; release 5.343, decision 1730), newest day first, those with no
+        day last: Unfiled's group above the captures."""
+        from docrepo.kinds import meeting_day, placeless  # kinds reads the Model
+
+        return sorted((t for t in self.tasks.values() if placeless(self, t)), key=lambda t: (meeting_day(t), t.id), reverse=True)
 
     def live_captures(self) -> list[Capture]:
         """Every capture that isn't discarded."""

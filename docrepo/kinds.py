@@ -19,6 +19,8 @@ So a single task turns into a parent the moment a task is made under it, and bac
 beside it: a meeting held or to come is a record, not a line of work, so what counts a task's subtasks, the open tasks or
 what closes with a project asks it. ``is_work`` still says yes to an open meeting, as agendas and the meeting lists need.
 
+``placeless`` (release 5.343, decision 1730) is a third: a one-off meeting with nothing live above it, which Unfiled lists.
+
 A **project** (release 5.220, the design workspace's docs/mods/project-plan.md, decisions 971 and 994) isn't a kind: it's a
 mark the owner sets on a task, usually a parent task, as the hub for the work under it (``Task.project``, schema 32). A
 routine task, a meeting or a collection can't be one; one made so keeps its mark unseen, and is a project again when it's
@@ -27,6 +29,7 @@ made back into a task. ``is_project`` says which marks count.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from datetime import date
 from typing import TYPE_CHECKING
 
 from docrepo.schedule import is_open
@@ -123,6 +126,25 @@ def is_line(m: Model, t: Task) -> bool:
     occurrence of a regular one, which are both meetings with no recurrence of their own. A regular meeting is one, and so
     is everything else. Closed or discarded doesn't matter here: a list of open work asks ``is_work`` too."""
     return is_collection(t) or not t.meeting or bool(t.recurrence)
+
+
+def is_held_meeting(m: Model, t: Task, today: date) -> bool:
+    """A one-off meeting already held, by the one rule for it (``Model.meeting_held``): not a regular meeting, nor an
+    occurrence of one, which has its series. A task with only these under it can be discarded (release 5.343, the design
+    workspace's docs/mods/work-and-places-plan.md, decision 1740)."""
+    return t.meeting and not is_line(m, t) and not is_occurrence(m, t) and bool(m.meeting_held(t, today))
+
+
+def placeless(m: Model, t: Task) -> bool:
+    """A meeting without a place (release 5.343, decision 1730): a one-off meeting, held or to come, not discarded, with
+    nothing live above it, so nobody meets it from a project. A regular meeting is an item itself, an occurrence has its
+    series, and a collection is a place. One closed by hand is left out, so years of old ones don't arrive at once."""
+    return t.meeting and not is_line(m, t) and not t.discarded and t.state != "Closed" and not m.parents_of(t.id)
+
+
+def meeting_day(t: Task) -> str:
+    """A meeting's day, as ``Model.meeting_held`` takes it: its Due, else its Deadline, else its Start; "" with none."""
+    return t.due or t.deadline or t.start or ""
 
 
 def subtasks(m: Model, task_id: str, through: Callable[[Task], bool] | None = None) -> Iterator[Task]:

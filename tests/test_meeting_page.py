@@ -231,12 +231,12 @@ def test_what_it_made_each_group_a_discarded_item_left_out_and_lines_moved(sampl
     assert "Fan blade inspection" not in weekly and "Rig the east cell first" in weekly
 
 
-def test_a_follow_up_made_under_the_meeting_itself_counts(sample_root, ex):
+def test_a_follow_up_of_a_meeting_with_nothing_above_it_counts(sample_root, ex):
     conn, root, fs = sample_root
     r = notes(sample_root, None, "- Order the spare impeller @Tom", name="Vendor call")
     write(conn, root, fs)
     made = section(meeting_md(root, r.meeting), "## What it made")
-    assert items(made)[0].startswith("- [Order the spare impeller](../T") and items(made)[0].endswith(" · under [Vendor call](Task.md)")
+    assert items(made)[0].startswith("- [Order the spare impeller](../T") and "under [Quick tasks](../T" in items(made)[0]
     assert " · made a follow-up · " in next(x for x in items(read(root, "Views", "Meetings.md")) if f"../Tasks/{r.meeting}/Meeting.md" in x)
 
 
