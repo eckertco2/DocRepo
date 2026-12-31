@@ -69,8 +69,8 @@ def test_tidy_from_the_browse_window_with_undo(setup):
     seen = []
 
     def accept(dialog) -> bool:
-        seen.append([dialog.rows.item(i).text() for i in range(dialog.rows.count())])
-        dialog.rows.item(2).setCheckState(Qt.CheckState.Unchecked)  # leave the crane
+        seen.append([item.toolTip(0) for item in dialog.items])
+        dialog.items[2].setCheckState(0, Qt.CheckState.Unchecked)  # leave the crane
         return True
 
     w.run_dialog = accept

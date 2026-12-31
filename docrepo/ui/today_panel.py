@@ -91,7 +91,7 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo import current as now_list
-from docrepo import appbar, db, edits, key_dates, lists, meetings, panel_rules, selection, task_tile, urgency, waits
+from docrepo import appbar, db, edits, key_dates, lists, meetings, off_today, panel_rules, selection, task_tile, urgency, waits
 from docrepo.detail import esc
 from docrepo.dates import WEEKDAYS
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model, is_person
@@ -103,7 +103,7 @@ from docrepo.ui.context import AppContext
 from docrepo.ui.drop_target import DropOverlay, DropRead
 from docrepo.ui.icons import icon, icon_size, tinted
 from docrepo.ui.page_view import PageView
-from docrepo.ui import current_ui, panel_select, task_preview, today_bins, today_bulk, today_meetings
+from docrepo.ui import current_ui, off_today as off_today_ui, panel_select, task_preview, today_bins, today_bulk, today_meetings
 from docrepo.ui.panel_detail import PanelDetail
 from docrepo.ui.task_preview import windows_hover_ms  # Windows' hover time, in the card's module since release 5.218
 from docrepo.ui import task_tile as tile_ui
@@ -1474,9 +1474,10 @@ class TodayPanel(QWidget):
         else:
             # Details (release 5.235, decision 1040): the panel's detail, as Enter on the row selected.
             came = lists.key_dates_come(self._model(), self._today()).get(task_id, [])  # its key dates come (release 5.335)
-            own = [("Done for today\tSpace", lambda: self.done(item_id), DONE_TIP),  # release 5.199, decision 884
+            asks = off_today.asks(self._model(), task_id)  # release 5.342
+            own = [("Done for today\tSpace", lambda: self.done(item_id), off_today_ui.TIP if asks else DONE_TIP),  # release 5.199, decision 884
                    ("Later…", lambda: self.later(task_id, item_id), "Off Today until a later day, when its reminder puts it back"),
-                   ("Remove from Today\tDelete", lambda: self.remove(item_id), "Off Today; the task stays as it is"),
+                   ("Remove from Today\tDelete", lambda: self.remove(item_id), off_today_ui.TIP if asks else "Off Today; the task stays as it is"),
                    *self.browse.key_dates_done_lines(came),
                    ("Details\tEnter", lambda: self.open_detail(item_id), DETAILS_TIP), *moves]
             menu = tile_ui.tile_menu(self.browse, task_id, self, own,
@@ -1587,9 +1588,18 @@ class TodayPanel(QWidget):
     def _close_item(self, item_id: int | None, how: str) -> None:
         if item_id is None:
             return
-        with self._drawn_once():  # drawn once, below (release 5.306, decision 1488)
-            self.browse.close_today_item(item_id, how, tell=self.tell_state, log=how == "Done")  # a tick opens Log progress (5.166)
-        if self._detail and self._detail[1] == item_id:
+        subject = next((a.subject for a in self._model().today_items() if a.id == item_id), None)
+        asks = off_today.asks(self._model(), subject)
+        self._menu_open = self._menu_open or asks  # a project's Off Today keeps the panel open while it is (release 5.342)
+        try:
+            with self._drawn_once():  # drawn once, below (release 5.306, decision 1488)
+                self.browse.close_today_item(item_id, how, tell=self.tell_state, log=how == "Done", check=True)  # a tick opens Log progress (5.166)
+        finally:
+            if asks:
+                self._menu_open = False
+                self._hover_timer.start()
+        kept = asks and any(a.id == item_id for a in self._model().today_items())  # Keep on Today: its detail stays too
+        if self._detail and self._detail[1] == item_id and not kept:
             self.back()  # the detail before it, after a task's link was followed (release 5.230); else the list
         self.refresh()
         self._update_state()

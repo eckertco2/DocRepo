@@ -519,8 +519,17 @@ class Pages:
             out += [f"### {head}" + (f" · next {when}" if when and when != "no date set" else ""), "",
                     *[f"- {self._agenda_text([], a.subject, a.note)}" for a in items], ""]
         unfiled = m.unfiled_captures()
-        out += [f"## Unfiled ({len(unfiled)})", "",
-                *[f"- [{c.id}]({rel_link([], [*capture_dir(c), 'capture.md'])}) · {minutes(c.saved)} · {c.title}" for c in unfiled]]
+        from docrepo.kinds import meeting_day
+        from docrepo.meeting_place import HEAD  # it reads tasks, which reads this module
+
+        meetings = m.unfiled_meetings()  # those with no project or task, first, as the Unfiled view has them (release 5.343, decision 1734)
+        if meetings:
+            out += [f"## Unfiled ({len(meetings) + len(unfiled)})", "", f"### {HEAD}", "",
+                    *[f"- {link(t.id)}" + (f" · {meeting_day(t)}" if meeting_day(t) else "") for t in meetings], ""]
+            out += ["### Captures", ""] if unfiled else []
+        else:
+            out += [f"## Unfiled ({len(unfiled)})", ""]
+        out += [f"- [{c.id}]({rel_link([], [*capture_dir(c), 'capture.md'])}) · {minutes(c.saved)} · {c.title}" for c in unfiled]
         out += ["", "## People", "", "| Name | Aliases | Hours per week |", "|---|---|---|",
                 *[f"| {_cell(p.name)} | {_cell(', '.join(p.aliases))} | {num(p.hours) if p.hours is not None else 'Not set'} |" for p in m.active_people()]]
         out += ["", "## Labels", "", "| Label | Keywords |", "|---|---|",

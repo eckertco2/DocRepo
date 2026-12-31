@@ -349,6 +349,77 @@ def test_sixty_overdue_onto_today_within_a_state_changes_budget(scale_root: Path
     assert every <= 0.1, timings.duration(every)
 
 
+def test_taking_a_project_off_today_within_its_budgets(scale_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Release 5.342 (the design workspace's docs/mods/work-and-places-plan.md): Off Today on a project with 1,500 open
+    tasks under it, its window worked out and drawn offscreen within a second, and its OK, with one step's Reminder set, at most
+    half as long again as the same change made to a step of that project the ordinary way, the two timed in turn: what takes it
+    is the project's own generated pages, which any change under it writes again. And within half a second. On a copy of docs.db,
+    timed alone (``-k taking_a_project_off``)."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from docrepo import current, edits, off_today, today_bulk
+    from docrepo.db import transaction
+    from docrepo.model import Model
+    from docrepo.safe_fs import SafeFS
+    from docrepo.tasks import create_task
+    from docrepo.ui.browse_window import BrowseWindow
+    from docrepo.ui.capture_window import CaptureWindow
+    from docrepo.ui.context import AppContext
+    from docrepo.ui.off_today import OffTodayDialog
+
+    app = QApplication.instance() or QApplication([])
+    root, day = tmp_path / "DocRepoData", SAMPLE_AS_OF.date()
+    db.db_path(root).parent.mkdir(parents=True)
+    shutil.copyfile(db.db_path(scale_root), db.db_path(root))
+    fs, settings = SafeFS([root]), Settings.load(scale_root)
+    conn = db.connect(fs, root)
+    try:
+        with transaction(conn):
+            p = create_task(conn, settings, title="Cooling tower repair", project=True, at=SAMPLE_AS_OF, created_by="Browse tool")
+            made = [create_task(conn, settings, title=f"Step {n}", at=SAMPLE_AS_OF, created_by="Browse tool", parents=[p],
+                                due=(day + timedelta(days=1 + n % 90)).isoformat() if n % 3 else None) for n in range(1500)]
+        edits.add_to_today(conn, root, fs, p, "", SAMPLE_AS_OF)
+        browse = BrowseWindow(AppContext(conn, root, fs, settings, now=lambda: SAMPLE_AS_OF), capture := CaptureWindow(
+            AppContext(conn, root, fs, settings, now=lambda: SAMPLE_AS_OF)))
+        browse.model()
+        opened = []
+        for _ in range(3):
+            clock = time.perf_counter()
+            shown = off_today.view(browse.model(), p, SAMPLE_AS_OF, settings, current.stored(conn))
+            dialog = OffTodayDialog(browse, shown, today_bulk.choices(day, range(5)), off_today.in_a_week(day, range(5)))
+            dialog.show()
+            app.processEvents()
+            opened.append(time.perf_counter() - clock)
+            assert len(shown.lines) == 1500
+            dialog.close()
+            dialog.deleteLater()
+        took, plain = [], []
+        remind = (day + timedelta(days=3)).isoformat()
+        for _ in range(3):
+            m = Model(conn)
+            clock = time.perf_counter()
+            edits.change_task(conn, root, fs, settings, made[0], SAMPLE_AS_OF, model=m, reminder=remind)
+            plain.append(time.perf_counter() - clock)
+            edits.change_task(conn, root, fs, settings, made[0], SAMPLE_AS_OF, reminder=None)
+            m = Model(conn)
+            shown = off_today.view(m, p, SAMPLE_AS_OF, settings, current.stored(conn))
+            clock = time.perf_counter()
+            out = off_today.apply(conn, root, fs, settings, shown, [today_bulk.Edit(made[0], dates={"reminder": remind})], [], "Removed", SAMPLE_AS_OF, m)
+            took.append(time.perf_counter() - clock)
+            off_today.undo(conn, root, fs, settings, out.undo, SAMPLE_AS_OF)
+        browse.deleteLater()
+        capture.deleteLater()
+        app.processEvents()
+    finally:
+        conn.close()
+    print(f"Off Today, 1,500 tasks under it: opened in {timings.duration(min(opened))}, OK {timings.duration(min(took))}, "
+          f"an ordinary change to one of them {timings.duration(min(plain))}")
+    assert min(opened) <= 1.0, timings.duration(min(opened))
+    assert min(took) <= 0.5, timings.duration(min(took))
+    assert min(took) <= 1.5 * min(plain), f"{timings.duration(min(took))} against {timings.duration(min(plain))}"
+
+
 #: Release 5.314 (the design workspace's docs/mods/meeting-workspace-build-plan.md, section 6, Speed): with 70 follow-ups, an
 #: Enter in the meeting workspace's Screen or a drop in its Group, what it redraws included; and Make tasks, no slower than
 #: the Settle proposals window's Settle was at three years (release 5.308).

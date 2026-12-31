@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 from docrepo import items, kinds, page_tasks as pt, tile_fields
 from docrepo.dates import long_date, short
 from docrepo.markup import esc
+from docrepo.meeting_place import parents_named
 from docrepo.model import AgendaItem, Model
 from docrepo.ui import tile_edit, tokens
 from docrepo.ui.tokens import C
@@ -341,6 +342,12 @@ class ItemCards(QFrame):
         self.count = QLabel(objectName="hint")
         head.addWidget(self.count)
         lay.addLayout(head)
+        # Where a meeting's follow-ups go, when Save asks (release 5.343, decision 1736): ``ui/meeting_place.where_line``'s words.
+        self.where_line = QLabel(objectName="hint")
+        self.where_line.setTextFormat(Qt.TextFormat.PlainText)
+        self.where_line.setWordWrap(True)
+        self.where_line.hide()
+        lay.addWidget(self.where_line)
         # The item box's chain (release 5.268, the design workspace's docs/mods/notes-tasks-plan.md, decision 1305): a card for
         # each task to make, the lowest first, before the text's tiles: its name, which renames it, and where it goes.
         self.chain_box = QVBoxLayout()
@@ -393,6 +400,11 @@ class ItemCards(QFrame):
         self.before_box.setSpacing(4)
         lay.insertLayout(lay.indexOf(self.hint), self.before_box)
         self.before_notes: list[QLabel] = []
+
+    def say_where(self, words: str) -> None:
+        """The line over the follow-ups: "Save asks where these follow-ups go". Gone with no words."""
+        self.where_line.setText(words)
+        self.where_line.setVisible(bool(words))
 
     def show_chain(self, cards: list[tuple[int, str, str, str]]) -> None:
         """The item box's items to make (release 5.268, decision 1305; release 5.337, decision 1689), as ``TaskBox.cards``
@@ -788,18 +800,23 @@ class RefPopup(TaskList):
         return super().handle_key(key)
 
 
+#: Where a follow-up goes when its meeting has no project or task (release 5.343, decision 1736): Save asks.
+ASKED_AT_SAVE = "asked at Save"
+
+
 def where_text(it: items.Item, home: str, names: items.Names, r: items.Reading, follow_home: str | None = None) -> str:
     """Where an item goes, in words: "Business team meeting 8 Oct and Reactor impeller upgrade". In meeting notes
     (``follow_home``, the meeting's home task's name; release 5.142, decision 610) a task goes under its # tasks, else
-    under that, never under the meeting."""
+    under that, never under the meeting; and under the parents its own ``**parent,`` names (release 5.343) in its place."""
     out = []
     named = any(w.kind == "task" for w in it.where)
+    own = parents_named(r, it) if follow_home is not None and it.kind == "task" else []
     for w in it.where:
         if w.kind == "quick":
             out.append("Quick tasks")
         elif w.kind == "home" and follow_home is not None and it.kind == "task":
             if not named:
-                out.append(follow_home)
+                out += [names.task_title(x) for x in own] or [follow_home]
         elif w.kind == "home":
             out.append(home or "the capture's task")
         elif w.kind == "item":

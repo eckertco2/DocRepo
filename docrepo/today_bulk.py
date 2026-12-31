@@ -11,12 +11,15 @@ anywhere else (``tasks.update_task``), but a task the window showed keeps the Du
 tied to. Refused whole when a row isn't as it was shown, or anything in it can't be done.
 
 ``undo`` puts it all back in one step, and is refused once any task it would touch has changed since.
+
+Taking a project off Today (release 5.342, ``off_today``) shares the row, the check (``check``), the save (``make``) and the
+undo (``changed_since`` and ``put_back``).
 """
 from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -246,12 +249,13 @@ def leaves(row: Row, e: Edit, today: date) -> bool:
     return (e.state == "Parked" and row.state != "Parked") or (taken and not left)
 
 
-def discardable(m: Model, wanted: Collection[str]) -> tuple[set[str], dict[str, str]]:
+def discardable(m: Model, wanted: Collection[str], today: date | None = None) -> tuple[set[str], dict[str, str]]:
     """Of the tasks to discard, those that can be, all together (decision 1713), and why each of the others can't: a task
-    whose subtasks are all going too can go."""
+    whose subtasks are all going too can go. ``today``: the day a meeting under one is held or still to come by (release 5.343),
+    the computer's when it isn't given."""
     going, why = set(wanted), {}
     while True:
-        stuck = {x: p for x in going if (p := discard_problem(m, x, going))}
+        stuck = {x: p for x in going if (p := discard_problem(m, x, going, today))}
         if not stuck:
             return going, why
         why.update(stuck)
@@ -282,15 +286,17 @@ def _moved(row: tasks.KeyDateRow, day: date) -> tasks.KeyDateRow:
     return replace(row, start=(to_date(row.start) + by).isoformat(), end=day.isoformat())
 
 
-def _check(m: Model, now: Sequence[str], shown: Mapping[str, Row], edits: Sequence[Edit], today: date) -> None:
-    """Refuse the whole save when a row isn't as it was shown, or a change on it can't be made."""
+def check(m: Model, now: Sequence[str], shown: Mapping[str, Row], edits: Sequence[Edit], today: date, *, anywhere: bool = False,
+          changed: str = CHANGED) -> None:
+    """Refuse the whole save when a row isn't as it was shown (said as ``changed``), or a change on it can't be made.
+    ``anywhere``: a row's task needn't be on Today or Now."""
     items = {a.subject: a for a in m.today_items() if a.subject}
     come = key_dates_come(m, today)
     for e in edits:
         was, t = shown.get(e.task), m.tasks.get(e.task)
-        here = row_of(m, t, items.get(e.task), today, False, come) if t is not None and not t.discarded and (e.task in items or e.task in now) else None
+        here = row_of(m, t, items.get(e.task), today, False, come) if t is not None and not t.discarded and (anywhere or e.task in items or e.task in now) else None
         if was is None or here is None or here.facts != was.facts:
-            raise EditError(CHANGED.format(title=was.title if was is not None else e.task))
+            raise EditError(changed.format(title=was.title if was is not None else e.task))
         if e.discard:
             continue
         if any(day and to_date(day) < today for day in (*e.dates.values(), *e.keys.values())):
@@ -300,7 +306,7 @@ def _check(m: Model, now: Sequence[str], shown: Mapping[str, Row], edits: Sequen
                 raise EditError(f"{t.title}: {ROUTINE}")
             if not day and f in here.held:
                 raise EditError(f"{t.title}: {here.held[f]}")
-    why = discardable(m, {e.task for e in edits if e.discard})[1]
+    why = discardable(m, {e.task for e in edits if e.discard}, today)[1]
     if why:
         raise EditError(next(iter(why.values())))
 
@@ -317,19 +323,23 @@ def _took(conn: sqlite3.Connection, before: Model, e: Edit) -> None:
         raise EditError(NOT_TAKEN.format(title=before.task(e.task).title, name=wrong[0]))
 
 
-def apply(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, shown: Sequence[Row], edits: Sequence[Edit], at: datetime,
-          model: Model | None = None) -> Outcome:
-    """Make every change in one transaction (decision 1714). ``shown`` is every row the window had. Any refusal changes
-    nothing. The outcome's ``undo`` is an ``Undo``."""
-    before, today = model_now(conn, model), at.date()
-    by_task = {r.task: r for r in shown}
-    edits = [e for e in edits if e.count]
-    if not edits:
-        return Outcome("Nothing changed.")
-    on_now = tuple(current.stored(conn))
-    _check(before, on_now, by_task, edits, today)
+@dataclass(frozen=True)
+class Made:
+    """What ``make`` did: the tasks that left Today, those the change touched, what moved with it, and what puts it back."""
+
+    off: list[str]
+    touched: list[str]
+    moved: str
+    undo: Undo
+
+
+def make(conn: sqlite3.Connection, settings: Settings, before: Model, by_task: Mapping[str, Row], edits: Sequence[Edit], at: datetime,
+         on_now: tuple[str, ...], *, via: str = VIA, also: Callable[[], None] | None = None) -> Made:
+    """The changes in one transaction, already checked (``check``), with what ``undo`` needs. ``also``: the caller's own part of
+    it, once the changes are made and before Today's items are closed for them."""
+    today = at.date()
     # Every Due the window showed stays as shown, whatever it's tied to, but the ones changed there.
-    leave = {r.task for r in shown if r.due and not r.routine} | {e.task for e in edits if "due" in e.dates}
+    leave = {r.task for r in by_task.values() if r.due and not r.routine} | {e.task for e in edits if "due" in e.dates}
     links = tasks.all_links(conn)
     open_before = {a.id: a for a in before.agenda if not a.closed}
     by_edit = {e.task: e for e in edits}
@@ -347,41 +357,58 @@ def apply(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Setti
                     rows = tasks.key_date_rows(conn, e.task)
                     key_rows[e.task] = tuple(rows)
                     new = [_moved(r, to_date(day)) if (day := e.keys.get(r.id, "")) else r for r in rows if e.keys.get(r.id, "") is not None]  # type: ignore[arg-type]
-                    logged += tasks.set_key_dates(conn, e.task, new, at=at, via=VIA, settings=settings, leave=leave)
+                    logged += tasks.set_key_dates(conn, e.task, new, at=at, via=via, settings=settings, leave=leave)
                 values = {**e.dates, **({"state": e.state} if e.state is not None else {})}
                 if values:
-                    logged += tasks.update_task(conn, settings, e.task, at=at, via=VIA, leave=leave, **values)
+                    logged += tasks.update_task(conn, settings, e.task, at=at, via=via, leave=leave, **values)
             except tasks.TaskError as err:
                 raise EditError(f"{before.task(e.task).title}: {err}") from err
         for e in edits:
             _took(conn, before, e)
+        if also is not None:
+            also()
         for x in going:
             for a in before.agendas_on(x):
-                agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=VIA)
+                agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=via)
         order = _children_first(before, going)
         for x in order:
-            tasks.set_discarded(conn, settings, x, DISCARD_REASON, at=at, via=VIA)
+            tasks.set_discarded(conn, settings, x, DISCARD_REASON, at=at, via=via)
         shut = {r["id"] for r in conn.execute("SELECT id FROM agenda_items WHERE closed IS NOT NULL")} & set(open_before)
         for x in off:
             item = by_task[x].item
             if item is not None and item not in shut:
                 # one whose date went is DocRepo's to put back, should it have a date again today (``lists.due_for_today``)
                 gone = by_task[x].added_by == DUE and not any((*by_edit[x].dates.values(), *by_edit[x].keys.values()))
-                agenda.close_item(conn, item, how="Removed", closed=stamp(at), closed_by=DUE if gone else VIA)
+                agenda.close_item(conn, item, how="Removed", closed=stamp(at), closed_by=DUE if gone else via)
             current.put_down(conn, x)
         closed = tuple((r["id"], r["target"], r["subject"], r["closed"], r["closed_by"]) for r in conn.execute(
             "SELECT id, target, subject, closed, closed_by FROM agenda_items WHERE closed IS NOT NULL ORDER BY id") if r["id"] in open_before)
-        touched = tasks.logged_since(conn, mark)
+        touched = [x for x in tasks.logged_since(conn, mark) if x in before.tasks]  # not one ``also`` made
         last = tasks.last_log(conn)
-    n, moved = sum(e.count for e in edits), tasks.moved_words(logged)
+    was = Undo(last, {x: tasks.fields_of(before.task(x), links.get(x, ())) for x in touched}, key_rows, tuple(order), closed, on_now,
+               tuple(e.task for e in edits), {a.subject: (a.id, a.added, a.added_by, a.note) for a in before.today_items() if a.subject in touched},
+               frozenset(x for x in touched if before.task(x).reminder_repeat and day_picked(before, before.task(x))))
+    return Made(off, touched, tasks.moved_words(logged), was)
+
+
+def apply(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, shown: Sequence[Row], edits: Sequence[Edit], at: datetime,
+          model: Model | None = None) -> Outcome:
+    """Make every change in one transaction (decision 1714). ``shown`` is every row the window had. Any refusal changes
+    nothing. The outcome's ``undo`` is an ``Undo``."""
+    before = model_now(conn, model)
+    by_task = {r.task: r for r in shown}
+    edits = [e for e in edits if e.count]
+    if not edits:
+        return Outcome("Nothing changed.")
+    on_now = tuple(current.stored(conn))
+    check(before, on_now, by_task, edits, at.date())
+    made = make(conn, settings, before, by_task, edits, at, on_now)
+    n, off, moved = sum(e.count for e in edits), made.off, made.moved
     out = Outcome(f"{n} change{'' if n == 1 else 's'}." + (f" {len(off)} task{'' if len(off) == 1 else 's'} off Today." if off else "")
                   + (f" {moved}" if moved else ""), moved=moved)
-    changed = tuple(e.task for e in edits)
-    out.undo = Undo(last, {x: tasks.fields_of(before.task(x), links.get(x, ())) for x in touched}, key_rows, tuple(order), closed, on_now, changed,
-                    {a.subject: (a.id, a.added, a.added_by, a.note) for a in before.today_items() if a.subject in touched},
-                    frozenset(x for x in touched if before.task(x).reminder_repeat and day_picked(before, before.task(x))))
-    _write(conn, data_root, fs, at, out, [*changed, *touched], before, bool(going))
-    log.info("bulk today edit: %d changes on %d tasks, %d off Today, %d discarded", n, len(edits), len(off), len(going))
+    out.undo = made.undo
+    _write(conn, data_root, fs, at, out, [*made.undo.changed, *made.touched], before, bool(made.undo.discarded))
+    log.info("bulk today edit: %d changes on %d tasks, %d off Today, %d discarded", n, len(edits), len(off), len(made.undo.discarded))
     return out
 
 
@@ -432,6 +459,15 @@ def undo(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settin
     other = changed_since(conn, was)
     if other:
         raise EditError(CHANGED_SINCE.format(title=before.task(other).title if other in before.tasks else other))
+    put_back(conn, settings, was, at)
+    out = Outcome("Everything is as it was.")
+    _write(conn, data_root, fs, at, out, list(dict.fromkeys([*was.changed, *was.before])), before, bool(was.discarded))
+    log.info("bulk today edit undone")
+    return out
+
+
+def put_back(conn: sqlite3.Connection, settings: Settings, was: Undo, at: datetime) -> None:
+    """``undo``'s change, in one transaction, or the caller's."""
     with transaction(conn):
         used = _used_since(conn, was)
         for item_id in _put_there(conn, was, used).values():
@@ -451,11 +487,7 @@ def undo(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settin
         for item_id, *_ in was.items:
             agenda.reopen_item(conn, item_id)
         current.restore(conn, was.now, was.changed)
-    out = Outcome("Everything is as it was.")
-    _write(conn, data_root, fs, at, out, list(dict.fromkeys([*was.changed, *was.before])), before, bool(was.discarded))
-    log.info("bulk today edit undone")
-    return out
 
 
 __all__ = ["NAME", "NOW", "TODAY", "VIA", "DATES", "KeyLine", "Row", "Group", "Edit", "Undo", "groups", "choices", "leaves", "discardable",
-           "apply", "undo", "changed_since", "first_words", "used_words"]
+           "check", "make", "apply", "undo", "put_back", "changed_since", "first_words", "used_words"]

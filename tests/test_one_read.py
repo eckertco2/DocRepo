@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, current, db, edits, priorities, prompts, search, today_bulk, waits
+from docrepo import capacity, current, db, edits, off_today, priorities, prompts, search, tasks, today_bulk, waits
 from docrepo import workspace as ws
 from docrepo.config import Settings
 from docrepo.db import transaction
@@ -116,7 +116,28 @@ def _due_then_moved(env) -> None:
     _UNDO[env[1]] = _new_date(env, None).undo
 
 
-#: Every caller of ``write_touched_pages`` (decision 747): the 23 in edits.py, workspace's one and Bulk today edit's two.
+def _project_on_today(env) -> None:
+    """A project on Today, with a task under it."""
+    p = tasks.create_task(env[0], SETTINGS, title="Cooling tower repair", project=True, at=AT, created_by="Browse tool")
+    tasks.create_task(env[0], SETTINGS, title="Get a crane quote", at=AT, created_by="Browse tool", parents=[p])
+    put_on_today(env, p)
+
+
+def _take_off(env, model):
+    m = model if model is not None else Model(env[0])
+    p = next(t.id for t in m.tasks.values() if t.title == "Cooling tower repair")
+    v = off_today.view(m, p, AT, SETTINGS, current.stored(env[0]))
+    return off_today.apply(*env, SETTINGS, v, [today_bulk.Edit(v.lines[0].row.task, dates={"due": "2026-10-15"})],
+                           [off_today.Step("Tell Dana")], "Removed", AT, model)
+
+
+def _taken_off(env) -> None:
+    _project_on_today(env)
+    _UNDO[env[1]] = _take_off(env, None).undo
+
+
+#: Every caller of ``write_touched_pages`` (decision 747): the 23 in edits.py, workspace's one, and Bulk today edit's and Off
+#: Today's two each.
 CASES = {
     "file_capture": Case(nothing, lambda e, m: edits.file_capture(*e, "C000021", RIGGING, AT, m)),
     "edit_capture": Case(nothing, lambda e, m: edits.edit_capture(*e, "C000001", "Impeller datasheet, rev B", "", None, AT, m)),
@@ -138,6 +159,8 @@ CASES = {
     "due_to_today": Case(nothing, None),  # its own test below (release 5.335)
     "today_bulk.apply": Case(_due, _new_date),
     "today_bulk.undo": Case(_due_then_moved, lambda e, m: today_bulk.undo(*e, SETTINGS, _UNDO[e[1]], AT, m)),
+    "off_today.apply": Case(_project_on_today, _take_off),
+    "off_today.undo": Case(_taken_off, lambda e, m: off_today.undo(*e, SETTINGS, _UNDO[e[1]], AT, m)),
     "later": Case(nothing, lambda e, m: edits.later(*e, SETTINGS, RIGGING, date(2026, 10, 12), AT, None, m)),
     "undo_later": Case(lambda e: edits.later(*e, SETTINGS, RIGGING, date(2026, 10, 12), AT),
                        lambda e, m: edits.undo_later(*e, SETTINGS, RIGGING, None, AT, None, m)),

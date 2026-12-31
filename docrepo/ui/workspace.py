@@ -1226,10 +1226,11 @@ class Workspace(QWidget):
         self.host.later_menu(self.acting, item.id if item is not None else None, at)
 
     def done_for_today(self) -> None:
-        """Done for today (666, 687): off Today as done, said on its window's line, and the window stays."""
+        """Done for today (666, 687): off Today as done, said on its window's line, and the window stays. An open project's
+        opens Off Today first (release 5.342, decision 1717)."""
         item = ws.today_item(self.browse.model(), self.here)
         if item is not None:
-            self.browse.close_today_item(item.id, "Done", tell=self.host.tell)
+            self.browse.close_today_item(item.id, "Done", tell=self.host.tell, check=True)
 
     # ---- Dates (681, 698 and 699) ----
     def _edit_day(self, key: str) -> None:

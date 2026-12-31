@@ -38,11 +38,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import activity, bulk, capacity, captures, current, db, edits, items, notes_page, opener, outlook, people, pins, prompts, search, usage_count, whatif
+from docrepo import activity, bulk, capacity, captures, current, db, edits, items, meeting_place, notes_page, opener, outlook, people, pins, prompts, search, usage_count, whatif
 from docrepo.agenda import AgendaError
 from docrepo.captures import capture_folder, capture_md_path
 from docrepo.dates import workday_numbers
 from docrepo.detail import PageState, Pages
+from docrepo.kinds import placeless
 from docrepo.links import is_folder, is_link, listed_name
 from docrepo.model import TODAY, Model, is_person
 from docrepo.people import PeopleError
@@ -109,7 +110,7 @@ from docrepo.ui.lists.today import TodayList
 from docrepo.ui.lists.agendas import AgendaList
 from docrepo.ui.lists.people_labels import PeopleAndLabelLists
 from docrepo.ui.lists.documents import DocumentLists
-from docrepo.ui.lists.captures import CaptureLists
+from docrepo.ui.lists.captures import CaptureLists, first_unfiled
 from docrepo.ui.lists.activity import ActivityList
 from docrepo.ui.lists.planning import PlanningHooks
 from docrepo.ui.lists.page_commands import PageCommands
@@ -1197,7 +1198,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
             self.view = "discarded"
             self.select("task", task_id, tab, update_list=True)
             return
-        if self.view not in TASK_VIEWS:
+        if self.view not in TASK_VIEWS and not (self.view == "unfiled" and placeless(m, m.task(task_id))):  # Unfiled lists it (5.343)
             self.view = "tasks"
         if pin:
             self.pin = task_id
@@ -1288,8 +1289,7 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
                          now[0] if now else None)
             new = ("task", first) if first else None
         elif v == "unfiled":
-            caps = m.unfiled_captures()
-            new = ("capture", caps[-1].id) if caps else None
+            new = first_unfiled(m)
         elif v == "docs":
             new = ("doc", next(iter(m.documents))) if m.documents else None
         elif v == "people":
@@ -1907,10 +1907,15 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         return confirm.ask_text(self, title, text, edits.DISCARD_REASON, yes=v.yes, no=v.no, danger=v.danger)
 
     def discard_task(self, task_id: str) -> None:
-        t = self.model().task(task_id)
+        t, today = self.model().task(task_id), self._now().date()
+        stuck = edits.discard_problem(self.model(), task_id, today=today)  # said now, rather than after a reason's typed (5.343)
+        if stuck:
+            self.say(stuck, error=True)
+            return
+        stay = meeting_place.discard_words(self.model(), task_id, today)  # the held meetings under it (release 5.343, decision 1740)
         reason = self.ask_reason("Discard this task?", f"Discard {t.title}? It's hidden from the task tree, the lists, the pickers, search and the "
                                                  "capacity calendar, and kept in the Discarded view, where Bring back restores it. Nothing "
-                                                 "is deleted.\n\nWhy?")
+                                                 f"is deleted.{chr(10) * 2 + stay if stay else ''}\n\nWhy?")
         if reason is None:
             return
         parent = next(iter(self.model().parents_of(task_id)), None)

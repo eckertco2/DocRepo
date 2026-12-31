@@ -26,10 +26,11 @@ from docrepo.config import Settings
 from docrepo.dates import long_date, stamp, to_date, workday_numbers
 from docrepo.db import get_state, set_state, transaction
 from docrepo.lists import day_began, day_picked, due_for_today, due_gone, key_dates_come, reminders_due
+from docrepo.meeting_place import Tidy, follow_ups_to_tidy, in_its_series, meetings_in, placeless_after, tidy_follow_ups, undo_tidy  # noqa: F401 - kept here for those who import them
 from docrepo.model import DUE_BY, TODAY, TODAY_BAND_NAMES, TODAY_BANDS, AgendaItem, Model, Task, is_person, place_key
 from docrepo.pages import write_pages, write_task_page
 from docrepo.safe_fs import SafeFS
-from docrepo.kinds import is_project, is_work
+from docrepo.kinds import is_held_meeting, is_project, is_work
 from docrepo.schedule import due_of, start_of
 from docrepo.stories import Stories
 
@@ -124,7 +125,7 @@ def write_all_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: d
 
 def write_touched_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, problems: list[str],
                         task_ids: Collection[str], before: Model | None, after: Model | None = None,
-                        today: bool = False) -> Model:
+                        today: bool = False, alone: Collection[str] = ()) -> Model:
     """Write only the pages a change to these tasks can reach (release 5.90): ``pages.pages_touched`` of them, in the
     Model from before the change and after it, and Contents.md. ``before`` is None for a change that takes no link away,
     such as a priority (release 5.159): what it reaches is then the same before and after. Returns the Model read after
@@ -132,14 +133,17 @@ def write_touched_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, a
 
     Since release 5.305 (decision 1487) of the pages every write makes only those the change can reach are made
     (``pages.Reach``): ``Views\\Projects.md`` when a task it reaches is a project, and with ``today`` (a change to Today
-    alone, which the Today edits say) none that can't show Today."""
+    alone, which the Today edits say) none that can't show Today. ``alone`` (release 5.342): tasks of which only their place on
+    Today and their Reminder changed, which no page but their own and those of the tasks above can show: a project with
+    1,500 tasks under it leaves theirs be."""
     from docrepo.pages import pages_touched, reach_of
 
     after = after if after is not None else Model(conn)
     try:
         touched = pages_touched(after, task_ids) | (pages_touched(before, task_ids) if before is not None else set())
+        touched |= {x for t in alone if t in after.tasks for x in (t, *after.ancestors_of(t))}
         write_pages(after, data_root, fs, at.date(), at, touched, reach=reach_of(touched, after, before, today_only=today),
-                    also_cards=file_notes.linked_from([before], task_ids))
+                    also_cards=file_notes.linked_from([before], [*task_ids, *alone]))
     except OSError as e:
         problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
     return after
@@ -281,6 +285,9 @@ def model_after(before: Model, conn: sqlite3.Connection, *, pages: dict[str, str
         after.links = [*before.links, *links]
         parents, children = dict(before._parents), dict(before._children)
         for child, parent in links:
+            if after.hides_link(child, parent):  # as Model reads them (release 5.343)
+                after._discarded_above = {**after._discarded_above, child: [*after._discarded_above.get(child, []), parent]}
+                continue
             parents[child] = [*parents.get(child, []), parent]
             children[parent] = [*children.get(parent, []), child]
         after._parents, after._children = parents, children
@@ -376,13 +383,15 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
     made a new label. The outcome's ``undo`` is the new tasks, in the order made, for ``unmake_tiles``, which takes a
     tile's Today and agenda items off first."""
     from docrepo.pages import pages_touched
-    from docrepo.save import meeting_home
+    from docrepo.save import placed_home
 
     before = model_now(conn, model)
     page = before.tasks.get(page_task)
     if page is None or page.discarded:
         raise EditError(f"There's no task {page_task} to make tasks under.")
-    home = meeting_home(conn, page_task)
+    home = placed_home(conn, page_task)
+    waiting: str | None = None  # Quick tasks, for a tile on the notes page of a meeting with no place (release 5.343, decision 1737)
+    in_quick = 0
     made: list[str] = []
     problems: list[str] = []
     linked: dict[str, str] = {}  # the new tasks whose name links to a file, and their notes page
@@ -396,8 +405,11 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
                 under = made[parent]
             elif isinstance(parent, str) and parent in before.tasks and not before.tasks[parent].discarded:
                 under = parent
-            else:
+            elif home is not None:
                 under = home
+            else:
+                waiting = waiting or quick.ensure_parent(conn, settings, at)
+                under, in_quick = waiting, in_quick + 1
             fields = rest[0] if rest and rest[0] else None
             task_id, new_label = make_with_fields(conn, settings, before, title, fields, at, TILE_VIA, [under], problems)
             labelled = labelled or new_label
@@ -408,12 +420,14 @@ def make_tiles(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: 
                 notes_page.put(conn, task_id, linked[task_id], at)
     # A new label is read again with the whole Model; otherwise the new tasks are brought in, with their agenda items and
     # key dates when their tiles had fields (release 5.248), and docs.db isn't read again.
-    after = Model(conn) if labelled else model_after(before, conn, pages=linked, new_tasks=made, fielded=fielded)
+    new = [waiting, *made] if waiting and waiting not in before.tasks else made  # Quick tasks itself, made just now
+    after = Model(conn) if labelled else model_after(before, conn, pages=linked, new_tasks=new, fielded=fielded)
     if linked:
         search.index_pages(conn, list(linked), after)
         after = model_after(after, conn)  # the index's writes since
     first = after.tasks[made[0]].title if made else ""
-    out = Outcome(f"{first} is now a task" if len(made) == 1 else f"{len(made)} tasks made", undo=made)
+    said = f"{first} is now a task" if len(made) == 1 else f"{len(made)} tasks made"
+    out = Outcome(said + (", in Quick tasks" if in_quick == len(made) else f", {in_quick} in Quick tasks" if in_quick else ""), undo=made)
     out.problems += problems
     try:
         write_pages(after, data_root, fs, at.date(), at, pages_touched(after, made))
@@ -1414,7 +1428,7 @@ _COME = """((NOT t.project AND coalesce(nullif(t.due, ''), nullif(t.deadline, ''
 _PICKED = """(EXISTS (SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended IS NULL AND w.follow_up = t.reminder)
   OR EXISTS (SELECT 1 FROM agenda_items a WHERE a.subject = t.id AND a.target = :today AND a.closed_by = 'Later'
              AND a.closed >= coalesce((SELECT max(s.at) FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder'), ''))
-  OR coalesce((SELECT s.via IN ('Later', 'Log progress', 'Bulk today edit') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (
+  OR coalesce((SELECT s.via IN ('Later', 'Log progress', 'Bulk today edit', 'Off Today') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (
                  SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended = s.at AND w.reminder_before = t.reminder))
                FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder' ORDER BY s.id DESC LIMIT 1), 0))"""
 #: ``lists.due_for_today`` asked of docs.db, so a minute with nothing to add reads no Model: the same rules, so a task that
@@ -1853,12 +1867,29 @@ def clip_note(note: str, limit: int = 40) -> str:
 DISCARD_REASON = "Made by mistake"
 
 
-def discard_problem(m: Model, task_id: str, going: Collection[str] = ()) -> str:
+def discard_problem(m: Model, task_id: str, going: Collection[str] = (), today: date | None = None) -> str:
     """Why a task can't be discarded, or "": subtasks that aren't discarded, or open items on its own agenda. ``going``: the
-    tasks being discarded with it (release 5.339, decision 1713), whose own items go too."""
+    tasks being discarded with it (release 5.339, decision 1713), whose own items go too.
+
+    Since release 5.343 (the design workspace's docs/mods/work-and-places-plan.md, decision 1740) one-off meetings already
+    held don't stop it: they stay, with nothing above them (``meeting_place.discard_words``). Nor does an occurrence already
+    held that's under its regular meeting too: it stays there, with what's under it. A meeting still to come, a regular
+    meeting, or a task under it or under one of the one-off meetings does. ``today``: the day a meeting is held by, the computer's when
+    it isn't given."""
     t = m.task(task_id)
-    if any(not m.task(k).discarded and k not in going for k in m.children_of(task_id)):
+    today = today or date.today()
+    live = [k for k in m.children_of(task_id) if not m.task(k).discarded and k not in going and not in_its_series(m, k, task_id, today)]
+    held = [k for k in live if is_held_meeting(m, m.task(k), today)]
+    rest = [m.task(k) for k in live if k not in held]
+    if rest and all(k.meeting and not k.recurrence and not k.collection for k in rest) and not (t.meeting and t.recurrence):
+        names = ", ".join(k.title for k in rest)
+        return (f"{t.title} has {'a meeting' if len(rest) == 1 else 'meetings'} not held yet: {names}. Move "
+                f"{'it' if len(rest) == 1 else 'them'} somewhere else, or discard {'it' if len(rest) == 1 else 'them'} first.")
+    if rest:
         return f"{t.title} has subtasks. Move them somewhere else, or discard them first."
+    for k in held:
+        if any(not m.task(x).discarded and x not in going and not is_held_meeting(m, m.task(x), today) for x in m.descendants_of(k)):
+            return f"{m.task(k).title}, a meeting under {t.title}, has tasks under it. Move them somewhere else, or discard them first."
     if any(a.subject not in going for a in m.open_items_for(task_id)):
         return f"{t.title}'s agenda has open items. Mark them Discussed or Remove them first."
     return ""
@@ -1877,15 +1908,18 @@ def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
         t = m.tasks.get(task_id)
         if t is None:
             raise EditError(f"There's no task {task_id}.")
-        problem = discard_problem(m, task_id)
+        problem = discard_problem(m, task_id, today=at.date())
         if problem:
             raise EditError(problem)
+        left = placeless_after(m, task_id, at.date())
         removed = m.agendas_on(task_id)
         for a in removed:
             agenda.close_item(conn, a.id, how="Removed", closed=stamp(at), closed_by=BROWSE)
         tasks.set_discarded(conn, settings, task_id, reason, at=at, via=BROWSE)
     off = f" It's off {len(removed)} agenda{'s' if len(removed) > 1 else ''}." if removed else ""
-    out = Outcome(f"Discarded {t.title}.{off} It's in the Discarded view, where Bring back restores it.")
+    n = len(left)
+    now = "" if not n else (f" {m.task(left[0]).title} is in Unfiled now." if n == 1 else f" Its {n} meetings are in Unfiled now.")
+    out = Outcome(f"Discarded {t.title}.{off}{now} It's in the Discarded view, where Bring back restores it.")
     if all_pages:
         write_all_pages(conn, data_root, fs, at, out.problems, [task_id])
     log.info("task %s discarded", task_id)
@@ -1893,16 +1927,21 @@ def discard_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
 
 
 def bring_back_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, task_id: str, at: datetime) -> Outcome:
-    """Bring a discarded task back, as it was. One whose parents are all discarded waits until one of them is back."""
+    """Bring a discarded task back, as it was, a held meeting it left going back under it unless it's been filed since (release
+    5.343, decision 1740). One whose parents are all discarded waits until one of them is back; a held meeting, which can
+    stand with nothing above it, doesn't."""
     m = Model(conn)
     t = m.tasks.get(task_id)
     if t is None:
         raise EditError(f"There's no task {task_id}.")
     parents = m.parents_of(task_id)
-    if parents and all(m.task(p).discarded for p in parents):
+    if parents and all(m.task(p).discarded for p in parents) and not is_held_meeting(m, t, at.date()):
         raise EditError(f"{t.title}'s parent is discarded too. Bring {m.task(parents[0]).title} back first.")
     tasks.set_discarded(conn, settings, task_id, None, at=at, via=BROWSE)
-    out = Outcome(f"Brought back {t.title}.")
+    back = [x for x in m.tasks if task_id in m.discarded_above(x) and m.task(x).meeting]
+    n = len(back)
+    out = Outcome(f"Brought back {t.title}." if not n else f"Brought back {t.title}, with {m.task(back[0]).title if n == 1 else f'its {n} meetings'} "
+                  "under it again.")
     write_all_pages(conn, data_root, fs, at, out.problems, [task_id])
     log.info("task %s brought back", task_id)
     return out
@@ -1954,102 +1993,17 @@ def move_task(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, task_id: st
               at: datetime) -> Outcome:
     """Move a task under another parent, add a parent, or take it out from under one: the Edit menu's Move…, Put under…,
     Also put under… and Remove from under…, saying which in the mock's words (release 5.118, decision 439)."""
-    had = tasks.parent_links(conn, task_id)
     tasks.move_parent(conn, task_id, old_parent, new_parent, at=at, via=BROWSE)
     m = Model(conn)
-    out = Outcome(moved_line(m, task_id, old_parent, new_parent, bool(had)))
+    # Its other parents as the tree has them: one that's discarded isn't one (release 5.343).
+    out = Outcome(moved_line(m, task_id, old_parent, new_parent, any(p != new_parent for p in m.parents_of(task_id))))
     write_all_pages(conn, data_root, fs, at, out.problems)
     return out
 
 
 # ---- Tidy: follow-ups out of their meetings (release 5.142, the notes consolidation plan's decision 612) ----
-@dataclass
-class Tidy:
-    """A follow-up still under the meeting whose notes made it, and the parents Tidy gives it: its others, with the
-    meeting's home task added when none of them is the work (decision 610)."""
-
-    task: str
-    meeting: str
-    parents: list[str]
-
-
-def meetings_in(m: Model, task_id: str | None) -> list[str]:
-    """The live meetings Tidy looks at: on a meeting's page, it and the meetings under it (a series' occurrences); on
-    another task's, the meetings under it; with none, every meeting."""
-    if task_id is None:
-        ids = [t.id for t in m.tasks.values() if t.meeting and not t.discarded]
-    else:
-        ids = ([task_id] if task_id in m.tasks and m.task(task_id).meeting else []) + m.descendants_of(task_id)
-    return [x for x in dict.fromkeys(ids) if x in m.tasks and m.task(x).meeting and not m.task(x).discarded]
-
-
-def follow_ups_to_tidy(m: Model, meetings: Sequence[str]) -> list[Tidy]:
-    """Each live task a meeting's notes made that's still under that meeting (decision 612), oldest first, with where it
-    will go: off the meeting, and under its home task unless it has another parent that isn't a meeting. A meeting with
-    nothing above it is its own home, so its follow-ups stay. A task the owner put under a meeting by hand isn't one."""
-    from docrepo.save import follow_up_home
-
-    out: list[Tidy] = []
-    seen: set[str] = set()
-    for meeting in meetings:
-        notes = {c.id for c in m.captures.values() if c.item == "notes" and c.task == meeting and not c.discarded}
-        home = follow_up_home(m, meeting)
-        for c in sorted(m.captures.values(), key=lambda c: c.id):
-            t = c.created_task
-            if c.from_notes not in notes or c.item != "task" or c.discarded or t not in m.tasks or m.task(t).discarded or t in seen:
-                continue
-            parents = m.parents_of(t)
-            if meeting not in parents:
-                continue
-            rest = [p for p in parents if p != meeting]
-            if not any(p in m.tasks and not m.task(p).meeting for p in rest):
-                if not home or home == meeting or home == t:
-                    continue
-                rest.append(home)
-            seen.add(t)
-            out.append(Tidy(t, meeting, list(dict.fromkeys(rest))))
-    return out
-
-
-def tidy_follow_ups(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, moves: Sequence[Tidy], at: datetime
-                    ) -> tuple[Outcome, list[tuple[str, list[tuple[int, str]], list[tuple[int, str]]]]]:
-    """Move follow-ups out of their meetings (decision 612), as one change: each a Parents line in its status log as
-    "Browse tool". Returns what it said, and each task's parent links before and after, for Undo."""
-    undo: list[tuple[str, list[tuple[int, str]], list[tuple[int, str]]]] = []
-    with transaction(conn):
-        for mv in moves:
-            before = tasks.parent_links(conn, mv.task)
-            tasks.set_parents(conn, mv.task, mv.parents, at=at, via=BROWSE)
-            undo.append((mv.task, before, tasks.parent_links(conn, mv.task)))
-    m = Model(conn)
-    meetings = list(dict.fromkeys(mv.meeting for mv in moves))
-    out_of = m.task(meetings[0]).title if len(meetings) == 1 else f"{len(meetings)} meetings"
-    n = len(moves)
-    out = Outcome(f"Moved {n} follow-up{'s' if n != 1 else ''} out of {out_of}.")
-    write_all_pages(conn, data_root, fs, at, out.problems)
-    log.info("tidied %d follow-ups out of %d meetings", n, len(meetings))
-    return out, undo
-
-
-def undo_tidy(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, undo: Sequence[tuple[str, list[tuple[int, str]], list[tuple[int, str]]]],
-              at: datetime) -> Outcome:
-    """Tidy's Undo (decision 612, as 5.118's): each task back under exactly the parents it had, while they're still what
-    Tidy left; one whose parents have changed since stays, and the line says so."""
-    back, kept = 0, []
-    with transaction(conn):
-        for task_id, had, left in reversed(undo):
-            try:
-                tasks.restore_parents(conn, task_id, had, expect=left, at=at, via=BROWSE)
-                back += 1
-            except tasks.TaskError:
-                kept.append(task_id)
-    m = Model(conn)
-    words = f"Set back: {back} follow-up{'s' if back != 1 else ''} under {'its meeting' if back == 1 else 'their meetings'} again."
-    if kept:
-        words += f" {', '.join(m.task(t).title for t in kept if t in m.tasks)} changed since, so stayed."
-    out = Outcome(words)
-    write_all_pages(conn, data_root, fs, at, out.problems)
-    return out
+# In ``docrepo/meeting_place.py`` since release 5.343, its names imported above: ``Tidy``, ``meetings_in``, ``follow_ups_to_tidy``,
+# ``tidy_follow_ups`` and ``undo_tidy``.
 
 
 # ---- Tidy the notes (release 5.150, the notes syntax plan's decision 656) ----

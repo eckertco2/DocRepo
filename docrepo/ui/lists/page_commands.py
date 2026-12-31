@@ -18,9 +18,11 @@ from shiboken6 import isValid
 from docrepo import edits, opener, progress_report, prompts, task_commands, usage_count
 from docrepo.captures import capture_md_path
 from docrepo.detail import SCOPE_NAMES
+from docrepo.kinds import placeless
 from docrepo.links import is_folder, is_link
+from docrepo.meeting_place import FILE_TIP, FILE_UNDER
 from docrepo.schedule import is_open
-from docrepo.ui import conversation_page, decision_register, file_menu, t_mails, task_menus, tidy_follow_ups, tidy_notes
+from docrepo.ui import conversation_page, decision_register, file_menu, meeting_place, t_mails, task_menus, tidy_follow_ups, tidy_notes
 from docrepo.ui import handover as handover_ui
 from docrepo.ui import task_tile as tile_ui
 from docrepo.ui.lists import review as review_list
@@ -138,6 +140,9 @@ class PageCommands:
         menu_key = "\t"  # a menu's key column
         if self.view == "review":  # the weekly review's step 4 (release 5.128): Mark reviewed first
             review_list.page_actions(self, task_id)
+        if placeless(m, t):  # a meeting with no project or task (release 5.343, decision 1732)
+            pick = self._action(FILE_UNDER, tip=FILE_TIP, icon_name="folder")
+            pick.clicked.connect(lambda: meeting_place.file_under(self, task_id, pick))
         self._action("Note", lambda: self.open_capture(task=task_id, mode="note"), "Add a note to this task's notes page", icon_name="note", key="N")
         self._action("Update", lambda: self.open_capture(task=task_id, mode="update"), "Update this task: its state, latest update, dates and more",
                      icon_name="update", key="U")

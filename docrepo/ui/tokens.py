@@ -463,6 +463,12 @@ QLabel#bulkHow, QLabel#bulkSaid, QLabel#bulkFoot { color: $text2; }
 QLabel#bulkTicked { font-weight: 600; }
 QLineEdit#dateCellBox { min-height: 24px; max-height: 24px; padding: 1px 7px; border-radius: ${radius_s}px; }
 QLineEdit#dateCellBox:focus { padding: 0 6px; }
+/* release 5.342: Off Today (decision 1718) */
+QLabel#offTitle { font-size: 13pt; font-weight: 600; }
+QLabel#offUpdate { color: $text2; font-size: ${caption}pt; }
+QLabel#offAgain { color: $text; padding-left: 6px; }
+QLineEdit#offStep { min-height: 24px; max-height: 24px; padding: 1px 7px; border-radius: ${radius_s}px; }
+QLineEdit#offStep:focus { padding: 0 6px; }
 QWidget#firstDue { background: $sunken; border-radius: ${radius}px; }
 QLabel#firstDueWords { background: transparent; color: $text; }
 QPushButton#firstDueHide { background: transparent; border: none; padding: 0; min-height: 0; border-radius: ${radius_s}px; }

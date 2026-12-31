@@ -314,6 +314,19 @@ def test_discard_with_subtasks_and_with_open_agenda_items(env):
     assert not m.task(top).discarded and not m.task(kid).discarded and on_today(env) == {top, kid, other}
 
 
+def test_a_meeting_is_held_or_to_come_by_the_day_given(env):
+    """The day of the change, in the window and at Save, not the computer's (release 5.343)."""
+    top = make(env, "Crane survey")
+    add(env, top)
+    make(env, "Vendor call", parents=[top], meeting=True, start="2026-10-07", due="2026-10-07")
+    env[0].commit()
+    m = Model(env[0])
+    assert today_bulk.discardable(m, {top}, date(2026, 10, 8)) == ({top}, {})
+    assert "not held yet" in today_bulk.discardable(m, {top}, date(2026, 10, 7))[1][top]
+    apply(env, Edit(top, discard=True))
+    assert Model(env[0]).task(top).discarded
+
+
 def test_a_blocked_parent_blocks_the_one_above_it(env):
     a = make(env, "Top")
     b = make(env, "Middle", parents=[a])
