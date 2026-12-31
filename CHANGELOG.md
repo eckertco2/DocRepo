@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Second train of 2026-12-31
+
+Release 5.344, pushed to GitHub on Thursday 2026-12-31, alone, at the owner's word ("Include the third fix and also ship out the other stuff"): three small, older faults in a tile's Who and ⋯ and in a note's lines on a project. No schema change (38), no new setting or package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.344 | 2026-12-31 | Three small, older faults. **Tab in a tile's Who or ⋯ with its list open** moves on at the first press, where the first only shut the list: Tab, Shift+Tab and Ctrl+Tab alike, a row the arrows are on taken with the same press, and Backspace in an empty ⋯ takes its last pick off with the list open too. **A `**recurrence,` or `**meeting, yes` line in a note on a project** no longer makes the project a routine task or a meeting, which took its mark out of sight: the line's card says "A project can't be a routine task: change it in Edit task if you mean to" (or "a meeting"), unticked, the line stays in the notes, and Save says a line wasn't used. Edit task is as it was. **Down then Up in a tile's Who that had someone** no longer empties it (Tab then saved nobody): with no row picked the box reads what it read, in a tile's Who and ⋯ and in an item to make's ⋯ alike. No schema change, no new setting or package. |
+
 ## Train of 2026-12-31
 
 Release 5.341, pushed to GitHub on Thursday 2026-12-31, alone, at the owner's word ("Yes, ship it"): pypdf 7.4.2, for the third Frogbot scan's findings. No schema change (38), no new setting or package.
