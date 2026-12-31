@@ -194,8 +194,9 @@ PANEL_KEYS = (
     ("Up, Down", "Selects the row above or below, through Now, Today, Overdue, Next 7 days and Done today"),
     ("Alt+Up, Alt+Down", "Moves the item itself up or down Today's list (release 5.148), or up or down Now"),
     ("Enter", "Shows the item's detail"),
-    ("Space", "Done, for an item on Today: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today"),
-    ("Delete", "Removes it from Today"),
+    ("Space", "Done, for an item on Today: on an open task Log progress opens on Closed, and its Enter takes it off Today; a note goes off Today. "
+              "On a project, Off Today opens, which says what will bring it back (release 5.342)"),
+    ("Delete", "Removes it from Today; on a project, Off Today opens first (release 5.342)"),
     ("W", "Work on it: the task becomes the one you're working on, first under Now, and its work window opens (release 5.199)"),
     ("Shift+W", "Add to Now: the task at the bottom of Now, nothing opened (release 5.219)"),
     ("M", "Discussion or meeting: its notes, summary and transcript; on a task that isn't a meeting, a new discussion under it (release 5.241)"),

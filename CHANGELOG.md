@@ -4,6 +4,12 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Release 5.342, not pushed yet
+
+| Release | Date | What |
+|---|---|---|
+| 5.342 | 2026-12-31 | Taking a project off Today says what will bring it back (the design workspace's `docs/mods/work-and-places-plan.md`, decisions 1717 to 1727). **Done, Space, Remove or Delete on a project on Today, and Done for today in its work window, open Off Today**: its latest update, **what comes back to Today next and when**, or that nothing here will, and every open task under it, a line each. **A task's Reminder or Due can be changed there**, and its circle changes its state. Parked tasks, and those past eight with no day, are folded. **Add a next step**, with a day or none, and **Check on this again**, the project's own Reminder. With nothing coming back, the main button is **Remind me**, a week on, and **Take it off, no reminder** is beside it. **Keep on Today** (Esc) changes nothing. All of it is one save with one **Undo**. Later, a task, and a closed project are as they were. No schema change, no new setting or package. |
+
 ## Train of 2026-12-31
 
 Release 5.341, pushed to GitHub on Thursday 2026-12-31, alone, at the owner's word ("Yes, ship it"): pypdf 7.4.2, for the third Frogbot scan's findings. No schema change (38), no new setting or package.

@@ -33,10 +33,10 @@ from PySide6.QtWidgets import (
 )
 
 from docrepo.ui.empty_state import FIRST, LEFT, Empty, has_tasks, say  # empty states (release 5.196)
-from docrepo import current, db, edits, key_dates, later, lists, meeting_rows, priorities, urgency, usage_count, waits
+from docrepo import current, db, edits, key_dates, later, lists, meeting_rows, off_today, priorities, urgency, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model
-from docrepo.ui import current_ui, icons, today_bins, today_bulk, today_drop, today_meetings
+from docrepo.ui import current_ui, icons, off_today as off_today_ui, today_bins, today_bulk, today_drop, today_meetings
 from docrepo.ui.lists import review as review_list
 from docrepo.ui.tree_view import HEAD_ROLE, MOVE_ROLE, NOTE_ROLE, RULE_ROLE, ZONE_ROLE, Line, group_ground, state_icon, with_actions
 from docrepo.views import (
@@ -555,15 +555,20 @@ class TodayList:
 
     # ---- Done, Remove and Back on Today (release 5.115, decisions 420 and 421) ----
     def close_today_item(self, item_id: int, how: str, tell: Callable[[str, Callable[[], None] | None], None] | None = None,
-                         log: bool = False) -> None:
+                         log: bool = False, check: bool = False) -> None:
         """Done or Remove on Today. Since release 5.166 (decision 755) a tick, ``log`` (the side panel's and the Today view's
         Done), on an open task opens Log progress for it, on Closed, and changes nothing until its Enter; the work window's
         Done for today, which means just that, still closes the item. Done on a note, or on a task already closed, closes the item; on the
         closed task the capture window then opens as an Update on it, its text starting "Done today: " (decision 421). Undo, for ten seconds, puts the item back as it was and takes away that
         Update if nothing was typed in it, as Discussed's Undo does (release 5.91). ``tell``: where to say it, with Undo, such
-        as the Today side panel's line (decision 420); the status line by default."""
+        as the Today side panel's line (decision 420); the status line by default. ``check``
+        (release 5.342, decision 1717): from a Today row, or the work window's Done for today, an open project opens Off Today
+        first, which says what will bring it back and makes the change at its OK (``ui/off_today.py``)."""
         item = next((a for a in self.model().agenda if a.id == item_id), None)
         if item is None:
+            return
+        if check and not item.closed and off_today.asks(self.model(), item.subject):
+            off_today_ui.run(self, item, how, tell)
             return
         ticked = self.model().tasks.get(item.subject) if item.subject and how == "Done" and log else None
         if ticked is not None and not ticked.discarded and ticked.state != "Closed":
@@ -675,7 +680,8 @@ class TodayList:
     def _today_closers(self, item_id: int, task_id: str | None) -> list[tuple[str, Callable[[], None], str]]:
         """Done and Remove, a Today item's right-click menu lines with no button on the row (release 5.199, decision 883):
         Done ticks it (on an open task Log progress on Closed, since release 5.166), Remove takes it off Today. The side
-        panel's Space and Delete are as they were."""
-        return [("Done", lambda: self.close_today_item(item_id, "Done", log=True),
-                 "Log progress on it, on Closed: Enter takes it off Today" if task_id else "Take it off Today as done"),
-                ("Remove", lambda: self.close_today_item(item_id, "Removed"), "Take it off Today")]
+        panel's Space and Delete are as they were. On an open project both open Off Today (release 5.342)."""
+        asks = off_today.asks(self.model(), task_id)
+        return [("Done", lambda: self.close_today_item(item_id, "Done", log=True, check=True),
+                 off_today_ui.TIP if asks else "Log progress on it, on Closed: Enter takes it off Today" if task_id else "Take it off Today as done"),
+                ("Remove", lambda: self.close_today_item(item_id, "Removed", check=True), off_today_ui.TIP if asks else "Take it off Today")]

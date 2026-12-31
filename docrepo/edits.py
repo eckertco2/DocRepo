@@ -124,7 +124,7 @@ def write_all_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: d
 
 def write_touched_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, at: datetime, problems: list[str],
                         task_ids: Collection[str], before: Model | None, after: Model | None = None,
-                        today: bool = False) -> Model:
+                        today: bool = False, alone: Collection[str] = ()) -> Model:
     """Write only the pages a change to these tasks can reach (release 5.90): ``pages.pages_touched`` of them, in the
     Model from before the change and after it, and Contents.md. ``before`` is None for a change that takes no link away,
     such as a priority (release 5.159): what it reaches is then the same before and after. Returns the Model read after
@@ -132,14 +132,17 @@ def write_touched_pages(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, a
 
     Since release 5.305 (decision 1487) of the pages every write makes only those the change can reach are made
     (``pages.Reach``): ``Views\\Projects.md`` when a task it reaches is a project, and with ``today`` (a change to Today
-    alone, which the Today edits say) none that can't show Today."""
+    alone, which the Today edits say) none that can't show Today. ``alone`` (release 5.342): tasks of which only their place on
+    Today and their Reminder changed, which no page but their own and those of the tasks above can show: a project with
+    1,500 tasks under it leaves theirs be."""
     from docrepo.pages import pages_touched, reach_of
 
     after = after if after is not None else Model(conn)
     try:
         touched = pages_touched(after, task_ids) | (pages_touched(before, task_ids) if before is not None else set())
+        touched |= {x for t in alone if t in after.tasks for x in (t, *after.ancestors_of(t))}
         write_pages(after, data_root, fs, at.date(), at, touched, reach=reach_of(touched, after, before, today_only=today),
-                    also_cards=file_notes.linked_from([before], task_ids))
+                    also_cards=file_notes.linked_from([before], [*task_ids, *alone]))
     except OSError as e:
         problems.append(f"The generated pages weren't all updated ({type(e).__name__}).")
     return after
@@ -1414,7 +1417,7 @@ _COME = """((NOT t.project AND coalesce(nullif(t.due, ''), nullif(t.deadline, ''
 _PICKED = """(EXISTS (SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended IS NULL AND w.follow_up = t.reminder)
   OR EXISTS (SELECT 1 FROM agenda_items a WHERE a.subject = t.id AND a.target = :today AND a.closed_by = 'Later'
              AND a.closed >= coalesce((SELECT max(s.at) FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder'), ''))
-  OR coalesce((SELECT s.via IN ('Later', 'Log progress', 'Bulk today edit') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (
+  OR coalesce((SELECT s.via IN ('Later', 'Log progress', 'Bulk today edit', 'Off Today') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (
                  SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended = s.at AND w.reminder_before = t.reminder))
                FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder' ORDER BY s.id DESC LIMIT 1), 0))"""
 #: ``lists.due_for_today`` asked of docs.db, so a minute with nothing to add reads no Model: the same rules, so a task that

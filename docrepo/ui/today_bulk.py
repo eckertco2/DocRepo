@@ -590,6 +590,23 @@ class _Body(QWidget):
         return self.size()
 
 
+def card_beside(dialog, line) -> None:
+    """The lists' own card for a row (decision 1706), beside the window, level with the row; or, on a screen with no room
+    there, under the row's title, short of its dates. ``dialog`` has ``cards`` and ``open_cell``, and ``line`` ``row`` and
+    ``title_rect``: this window's, and Off Today's (``ui/off_today.py``)."""
+    def anchor() -> QRect | None:
+        if not line.isVisible() or dialog.open_cell() is not None:
+            return None
+        r = line.title_rect()
+        at = QRect(line.mapToGlobal(r.topLeft()), r.size())
+        frame, screen = dialog.frameGeometry(), dialog.screen().availableGeometry()
+        room = tokens.SIZE["preview_width"] + tokens.SIZE["preview_gap"]
+        if frame.left() - room >= screen.left() or frame.right() + room <= screen.right():
+            return QRect(frame.left(), at.top(), frame.width(), at.height())
+        return QRect(at.left() - tokens.SIZE["preview_gap"] - 1, at.bottom() + 2, 1, 1)
+    dialog.cards.spot(line, anchor, line.row.task)
+
+
 class BulkTodayDialog(_Form):
     """``zones`` and their ``rows``; ``answer()``, what's changed. ``do``, given the changes, makes them and answers why not,
     or "" once they're made: the window closes only then."""
@@ -724,19 +741,7 @@ class BulkTodayDialog(_Form):
         self.commit_button.setFocus()  # type: ignore[attr-defined]
 
     def show_card(self, line: RowLine) -> None:
-        """The lists' own card for a row (decision 1706), beside the window, level with the row; or, on a screen with no room
-        there, under the row's title, short of its dates."""
-        def anchor() -> QRect | None:
-            if not line.isVisible() or self.open_cell() is not None:
-                return None
-            r = line.title_rect()
-            at = QRect(line.mapToGlobal(r.topLeft()), r.size())
-            frame, screen = self.frameGeometry(), self.screen().availableGeometry()
-            room = tokens.SIZE["preview_width"] + tokens.SIZE["preview_gap"]
-            if frame.left() - room >= screen.left() or frame.right() + room <= screen.right():
-                return QRect(frame.left(), at.top(), frame.width(), at.height())
-            return QRect(at.left() - tokens.SIZE["preview_gap"] - 1, at.bottom() + 2, 1, 1)
-        self.cards.spot(line, anchor, line.row.task)
+        card_beside(self, line)
 
     # ---- its rows ----
     def ticked_rows(self) -> list[RowLine]:
@@ -831,19 +836,13 @@ class BulkTodayDialog(_Form):
 def run(browse: BrowseWindow, tell: Tell | None = None, late: bool = False) -> None:
     """The window, then what it did, said with Undo for ten seconds; ``tell`` says it in the Today side panel too. ``late``:
     it opens at the first overdue row."""
-    def say(text: str, undo: Callable[[], None] | None = None) -> None:
-        if tell is not None:
-            tell(text, undo)
-        if undo is not None:
-            browse.say_undo(text, undo)
-        else:
-            browse.say(text)
-
     ctx, today = browse.ctx, browse.today()
     m = browse.model()
     groups = today_bulk.groups(m, current.listed(browse.conn, m), today, browse._workdays())
     if not groups:
-        say(NOTHING)
+        if tell is not None:
+            tell(NOTHING, None)
+        browse.say(NOTHING)
         return
     shown = [r for g in groups for r in g.rows]
     done: list[Outcome] = []
@@ -864,13 +863,19 @@ def run(browse: BrowseWindow, tell: Tell | None = None, late: bool = False) -> N
         dialog.deleteLater()
     if not done:
         return
-    out = done[0]
+    said(browse, tell, done[0], lambda was: today_bulk.undo(browse.conn, ctx.data_root, ctx.fs, ctx.settings, was, browse._now(), browse.model()))
+
+
+def said(browse: BrowseWindow, tell: Tell | None, out: Outcome, put_back: Callable[[object], Outcome]) -> None:
+    """What a window's OK did, on the browse window's line and by ``tell``, with Undo for ten seconds, once: ``put_back``,
+    given the outcome's ``undo``, puts it all back."""
     line = out.message + (" Problems: " + " ".join(out.problems) if out.problems else "")
-    was = out.undo
-    if not isinstance(was, today_bulk.Undo):
-        say(line)
+    was, undone = out.undo, []
+    if was is None:
+        if tell is not None:
+            tell(line, None)
+        browse.say(line)
         return
-    undone: list[bool] = []
 
     def failed(text: str, error: bool = False) -> None:
         browse.say(text, error=error)
@@ -881,12 +886,13 @@ def run(browse: BrowseWindow, tell: Tell | None = None, late: bool = False) -> N
         if undone:
             return
         undone.append(True)
-        back = browse._do(lambda: today_bulk.undo(browse.conn, ctx.data_root, ctx.fs, ctx.settings, was, browse._now(), browse.model()),
-                          browse.sel, say=failed)
+        back = browse._do(lambda: put_back(was), browse.sel, say=failed)
         if isinstance(back, Outcome) and tell is not None:
             tell(back.message, None)
 
-    say(line, undo)
+    if tell is not None:
+        tell(line, undo)
+    browse.say_undo(line, undo)
 
 
 # ---- Today's line about the first day's overdue tasks (decision 1647) ----

@@ -57,7 +57,7 @@ WORKFLOWS: Mapping[str, Mapping[str, str]] = {
         "work.open": "Open a work window", "work.on_it": "Work on it", "work.now": "Add to Now, or take it off",
         "work.back": "Back to the task you're working on", "work.pages": "A work window's pages", "work.note": "Quick entry on a task",
         "today.add": "Add to Today", "today.panel": "Today side panel", "today.done": "Finish or remove a Today item",
-        "today.later": "Later…", "today.move": "Reorder Today", "today.new_dates": "Bulk today edit…", "agenda.add": "Add to an agenda", "agenda.open": "Open an agenda",
+        "today.later": "Later…", "today.move": "Reorder Today", "today.new_dates": "Bulk today edit…", "today.project_off": "Off Today, on a project", "agenda.add": "Add to an agenda", "agenda.open": "Open an agenda",
         "agenda.discussed": "Agenda item discussed",
     },
     "Log progress and waits": {
@@ -293,7 +293,7 @@ BUTTONS: Mapping[str, str] = {
 }
 #: Buttons that only confirm, close, move about or pick, or whose feature is counted as its window opens or where it succeeds.
 BUTTONS_QUIET = frozenset({
-    "bulk today edit", "set", "clear ticks",
+    "bulk today edit", "set", "clear ticks", "keep on today", "ok, off today", "take it off, no reminder", "reminder", "due",
     "", "ok", "yes", "no", "save", "close", "cancel", "done", "apply", "add", "remove", "browse", "choose", "more", "more options", "more commands",
     "more fields", "people", "labels", "show", "copy", "import", "export", "dismiss", "remove link", "add key date", "+ add key date", "undo changes",
     "log, then next", "draft with copilot", "make tasks", "prepare", "confirm", "ask copilot", "open in outlook", "edit it in outlook", "email", "open page",
@@ -347,7 +347,7 @@ CLASSES: Mapping[str, tuple[str, str]] = {
     "TaggedImportDialog": ("imports", "tagged.edit"), "TreeImportDialog": ("imports", "task.tree"), "EditReviewDialog": ("imports", "task.tree"),
     "PersonDialog": ("people_forms", "people.edit"), "LabelDialog": ("people_forms", "labels.edit"),
     "TaggedLabelDialog": ("people_forms", "tagged.edit"), "SuggestedPeopleDialog": ("people_forms", "people.suggested"),
-    "FiledItselfDialog": ("form", "mail.filed_itself"), "BulkTodayDialog": ("form", "today.new_dates"),
+    "FiledItselfDialog": ("form", "mail.filed_itself"), "BulkTodayDialog": ("form", "today.new_dates"), "OffTodayDialog": ("form", "today.project_off"),
     "LabelMatchDialog": ("people_forms", "labels.match"), "KeyMapDialog": ("keys", "tool.keys"), "UsageWindow": ("usage", "tool.usage"),
     "TidyDialog": ("form", "notes.tidy"), "TidyNotesDialog": ("form", "notes.tidy"), "RenameLinkDialog": ("form", "file.rename"),
     "RenameTopicDialog": ("form", "notes.topic"), "LinkBox": ("form", "notes.link"), "FileLinkBox": ("form", "notes.link"), "ProblemsDialog": ("form", "tool.problems"),

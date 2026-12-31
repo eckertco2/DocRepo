@@ -166,6 +166,20 @@ class DateCell(QWidget):
         self.close_box(take=False)
         self._take(value)
 
+    def set_words(self, words: str) -> None:
+        """What's typed that can't be read, from another cell."""
+        self.close_box(take=False)
+        self._take(None, words)
+
+    def rebase(self, value: str | None, held: str = "", late: bool = False) -> None:
+        """``value`` is the date now, as it was changed elsewhere while this was open: what's been picked here stays."""
+        kept = self.changed()
+        self.close_box(take=False)
+        self.was, self.held, self.late = value, held, late
+        if not kept:
+            self.value = value
+        self._say()
+
     def reset(self) -> None:
         """Nothing picked: the date it was given."""
         self.close_box(take=False)

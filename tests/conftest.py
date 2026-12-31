@@ -181,6 +181,25 @@ def no_copilot_cli(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def off_today_answered(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Off Today's window (release 5.342) answered as it would open, so a test that takes a project off Today never waits for
+    one: off Today with no Reminder and nothing else changed, as before it had a window. ``tests/test_off_today_ui.py`` stands
+    in for ``run_dialog``, so it answers for itself. For every test marked ``gui``, so one that first imports Qt inside itself
+    too. Any other test that comes to the window without Qt loaded yet, through a module that doesn't name it, fails there as
+    it can't be imported, rather than waiting on it; the fast run still never imports Qt."""
+    if request.node.get_closest_marker("gui") is None and "PySide6.QtWidgets" not in sys.modules:
+        monkeypatch.setitem(sys.modules, "docrepo.ui.off_today", None)
+        return
+    from docrepo.ui.off_today import OffTodayDialog
+
+    def answered(dialog) -> int:
+        dialog._finish(False)
+        return dialog.result()
+
+    monkeypatch.setattr(OffTodayDialog, "exec", answered)
+
+
+@pytest.fixture(autouse=True)
 def close_log_file():
     """Detach DocRepo's log file after each test, so it doesn't stay open."""
     yield
