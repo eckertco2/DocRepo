@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Train of 2026-12-31
+
+Release 5.341, pushed to GitHub on Thursday 2026-12-31, alone, at the owner's word ("Yes, ship it"): pypdf 7.4.2, for the third Frogbot scan's findings. No schema change (38), no new setting or package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.341 | 2026-12-31 | pypdf 7.4.2, for the third Frogbot scan's findings: CVE-2026-134366, CVE-2026-145060, CVE-2026-145079 and CVE-2026-145085, each a PDF made to use up the computer's memory. Run `pip install -r requirements.txt` after updating. **A PDF's table is read a row to a line**, where each cell was on a line of its own, in PDFs saved from now on. CVE-2026-156183 stays open until pypdf 7.5.0 is out. No schema change, no new setting or package. |
+
 ## Third train of 2026-12-30
 
 Release 5.339, pushed to GitHub on Wednesday 2026-12-30, alone, at the owner's word ("Ship once tests pass"), after the second train of that day: Bulk today edit. No schema change (38), no new setting or package.
