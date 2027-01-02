@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import cli, db, notes_page, tasks, templates, tree_files as tf
-from docrepo.config import Settings
-from docrepo.model import Model, load_tasks
-from docrepo.templates import Choice, Library
-from docrepo.tree_files import Settled
+from libra import cli, db, notes_page, tasks, templates, tree_files as tf
+from libra.config import Settings
+from libra.model import Model, load_tasks
+from libra.templates import Choice, Library
+from libra.tree_files import Settled
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 AT = datetime(2026, 11, 1, 9, 15)
@@ -477,7 +477,7 @@ def built(sample_conn):
 
 
 def timing_tie(source, point, amount, unit, direction):
-    from docrepo.timing import RowTie
+    from libra.timing import RowTie
     return RowTie(source, point, amount, unit, direction)
 
 
@@ -799,7 +799,7 @@ def test_an_applied_edit_file_is_kept_in_imports(built, on_disk):
     conn, r = built
     root, _fs = on_disk
     plan = template_edit(built, {"id": r["change"], "duration": 3, "quote": "q"})
-    out = tf.apply_edit(conn, root, _fs, SETTINGS, plan, tf.Reading(text='{"format": "docrepo-edit-1"}'), "edit.json", AT)
+    out = tf.apply_edit(conn, root, _fs, SETTINGS, plan, tf.Reading(text='{"format": "libra-edit-1"}'), "edit.json", AT)
     assert "Applied 1 change." in out.message and len(list((root / "Imports").iterdir())) == 1
 
 
@@ -965,13 +965,13 @@ def root_on_disk(tmp_path):
 def counts(root) -> tuple:
     conn = db.connect(*_fs_for(root))
     try:
-        return tuple(conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("tasks", "templates", "status_log", "people"))  # noqa: S608 - a column or table name of DocRepo's own; values are parameters
+        return tuple(conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("tasks", "templates", "status_log", "people"))  # noqa: S608 - a column or table name of Libra's own; values are parameters
     finally:
         conn.close()
 
 
 def _fs_for(root):
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
     return SafeFS([root]), root
 
 
@@ -987,7 +987,7 @@ def test_tree_check_prints_and_changes_nothing(root_on_disk, tmp_path, capsys):
 
 def test_tree_check_fails_on_a_problem(root_on_disk, tmp_path, capsys):
     file = tmp_path / "bad.json"
-    file.write_text('{"format": "docrepo-tree-1", "rows": [{"key": "a"}]}', encoding="utf-8")
+    file.write_text('{"format": "libra-tree-1", "rows": [{"key": "a"}]}', encoding="utf-8")
     assert cli.main(["--data-root", str(root_on_disk), "tree-check", str(file)]) == 1
     assert "Problem: a has no title." in capsys.readouterr().out
 
@@ -1038,7 +1038,7 @@ def test_the_folder_offers_whats_not_imported_yet(data_root, fs, tmp_path):
     folder.mkdir()
     text = json.dumps(TALK)
     (folder / "a.json").write_text(text, encoding="utf-8")
-    (folder / "b.json").write_text('{"format": "docrepo-edit-1"}', encoding="utf-8")
+    (folder / "b.json").write_text('{"format": "libra-edit-1"}', encoding="utf-8")
     (folder / "notes.txt").write_text("not a tree", encoding="utf-8")
     assert [w.name for w in tf.waiting_files(str(folder), data_root)] == ["a.json", "b.json"]
     tf.save_record(fs, data_root, tf.IMPORTS, text, "a.json", AT)

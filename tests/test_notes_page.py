@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import db, edits, notes_page, search
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.notes_page import add_block, caption_line, file_line, heading_line, lines_of, read_line, remove_block, text_line, write
-from docrepo.save import CaptureDraft, EmailItem, FileRow, email_rows, first_line, save_capture
+from libra import db, edits, notes_page, search
+from libra.config import Settings
+from libra.model import Model
+from libra.notes_page import add_block, caption_line, file_line, heading_line, lines_of, read_line, remove_block, text_line, write
+from libra.save import CaptureDraft, EmailItem, FileRow, email_rows, first_line, save_capture
 
 AT = datetime(2026, 10, 16, 9, 30)
 SETTINGS = Settings(me="P001")
@@ -250,7 +250,7 @@ def test_the_owner_s_edit_keeps_the_day_s_version_and_updates_task_md_and_search
     assert notes_page.versions(conn, "T000012") == [("2026-10-16", True)]  # the page as it stood at the day's end
     assert notes_page.version(conn, "T000012", "2026-10-16").endswith("checked twice.")
     assert Model(conn).page_edits == [("T000012", "2026-10-16", "2026-10-16 17:00:00")]
-    from docrepo.activity import Activity
+    from libra.activity import Activity
 
     lines = [x for x in Activity(Model(conn), date(2026, 10, 16)).lines(date(2026, 10, 12), date(2026, 10, 16)) if x.key.startswith("p:")]
     assert [(x.at, x.task, x.chip, x.text, x.open) for x in lines] == [("2026-10-16 17:00", "T000012", "Notes", "Notes edited", ("task", "T000012"))]

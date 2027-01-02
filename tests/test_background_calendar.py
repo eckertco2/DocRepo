@@ -6,9 +6,9 @@ import os
 from datetime import date
 from types import SimpleNamespace
 
-from docrepo import capacity, system_idle
-from docrepo.config import Settings
-from docrepo.db import transaction
+from libra import capacity, system_idle
+from libra.config import Settings
+from libra.db import transaction
 
 TODAY = date(2026, 10, 8)
 REAL_SECONDS = system_idle.seconds  # taken at import, before the autouse fixture stands in for it

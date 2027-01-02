@@ -16,15 +16,15 @@ from PySide6.QtGui import QContextMenuEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, edits, markup, notes_page, quiet_notes, task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import tidy_notes  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
+from libra import db, edits, markup, notes_page, quiet_notes, task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui import tidy_notes  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
 
 SAVED = datetime(2026, 10, 16, 9, 30)
 NOW = datetime(2026, 10, 16, 9, 45)
@@ -49,7 +49,7 @@ def setup(qapp, sample_root):
     conn.execute("UPDATE tasks SET due = NULL WHERE id = ?", (RIGGING,))
     conn.commit()
     save_capture(conn, root, fs, SETTINGS, CaptureDraft(content=marked(ROWS), task=INSTALLATION, formatted=True), SAVED)
-    # As drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    # As drawn before release 5.201: Show what Libra added on (``test_quiet_notes_ui.py`` has it off).
     db.set_state(conn, quiet_notes.SETTING, "1")
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)

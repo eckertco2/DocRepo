@@ -17,13 +17,13 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo import notes_page, topics  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.task_list import can_pick  # noqa: E402
+from libra import notes_page, topics  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.task_list import can_pick  # noqa: E402
 from notes_example import SETTINGS, build  # noqa: E402
 
 NOW = datetime(2026, 11, 17, 9, 0)

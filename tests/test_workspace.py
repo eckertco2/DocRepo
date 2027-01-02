@@ -10,10 +10,10 @@ from datetime import date
 
 import pytest
 
-from docrepo import edits, file_list, tasks, waits
-from docrepo import workspace as ws
-from docrepo.detail import Pages
-from docrepo.model import Model
+from libra import edits, file_list, tasks, waits
+from libra import workspace as ws
+from libra.detail import Pages
+from libra.model import Model
 from notes_example import SETTINGS
 from workspace_example import AT, Work, make
 
@@ -210,7 +210,7 @@ def test_a_key_date_is_done_taken_off_and_put_back(sample_root, work):
 def test_add_a_date_reads_a_key_date_as_a_capture_does(sample_root, work):
     """Release 5.205 (decision 913): Add a date's Key date… and Plant event… words mean what a ``**key date,`` line means
     (``items.read_key_date``), where 5.152 read a start alone and kept "by" in the words."""
-    from docrepo import items
+    from libra import items
 
     def read(text: str, plant: bool = False) -> tuple:
         kd = ws.read_key_date(text, TODAY, plant=plant)

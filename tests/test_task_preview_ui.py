@@ -17,13 +17,13 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QContextMenuEvent, QEnterEvent, QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSystemTrayIcon, QWidget  # noqa: E402
 
-from docrepo import capacity, current, db, edits, hotkey, preview, prompts  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import task_preview, today_panel, tokens  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, current, db, edits, hotkey, preview, prompts  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import task_preview, today_panel, tokens  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 HOVER_MS = 400
@@ -339,7 +339,7 @@ def test_a_today_rows_detail_is_as_it_was(app, panel):
 
 
 def test_a_double_click_on_a_due_row_opens_its_workspace(app, panel, monkeypatch):
-    from docrepo.ui import task_open
+    from libra.ui import task_open
 
     opened = []
     monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False: opened.append(task_id))
@@ -360,7 +360,7 @@ def test_a_right_click_on_a_due_row_is_the_tiles_menu(app, panel, monkeypatch):
 
 def test_a_key_dates_row_does_the_same_for_its_task(app, panel, monkeypatch):
     """A key date's row previews its task, and its clicks are its task's; its whole words are under the card's facts."""
-    from docrepo import tasks
+    from libra import tasks
 
     tasks.set_key_dates(app.ctx.conn, "T000012", [tasks.KeyDateRow(None, "2026-10-10", "Crane on site")], at=NOW, via="test")
     app.browse.refresh(render=False)

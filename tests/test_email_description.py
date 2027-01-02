@@ -13,14 +13,14 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, captures, db, overview, prompts, search  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import Pages  # noqa: E402
-from docrepo.model import CaptureEmail, Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, captures, db, overview, prompts, search  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import Pages  # noqa: E402
+from libra.model import CaptureEmail, Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
 INSTALLATION = "T000008"

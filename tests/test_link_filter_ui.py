@@ -13,16 +13,16 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame  # noqa: E402
 
-from docrepo import layer0  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.layer0 import DEFAULT_DROP  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import EmailItem, FileRow  # noqa: E402
-from docrepo.ui import drafts as draft_ui  # noqa: E402
-from docrepo.ui import link_filter  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.settings_view import SettingsProblem, SettingsView, check_link_lists, update_settings  # noqa: E402
+from libra import layer0  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.layer0 import DEFAULT_DROP  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import EmailItem, FileRow  # noqa: E402
+from libra.ui import drafts as draft_ui  # noqa: E402
+from libra.ui import link_filter  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.settings_view import SettingsProblem, SettingsView, check_link_lists, update_settings  # noqa: E402
 
 AT = datetime(2026, 11, 13, 9, 0)
 JOIN = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZjQ1NzA2%40thread.v2/0"

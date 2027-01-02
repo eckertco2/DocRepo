@@ -15,12 +15,12 @@ from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import NAV_FOLDED_KEY, BrowseWindow  # noqa: E402
-from docrepo.ui.content_card import CARD_GAP, CARD_PAD, ContentCard  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import db  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import NAV_FOLDED_KEY, BrowseWindow  # noqa: E402
+from libra.ui.content_card import CARD_GAP, CARD_PAD, ContentCard  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -153,7 +153,7 @@ def test_hairlines_by_view(browse):
 def test_no_hairline_with_a_work_window_open(browse):
     """Since release 5.227 the work is in a window of its own (decision 965): the browse window's card stays as it was, its
     list and page showing, and the work window's card has no hairline either."""
-    from docrepo.ui import workspace as workspace_ui
+    from libra.ui import workspace as workspace_ui
 
     browse.set_view("tasks")
     _settle(browse)
@@ -171,7 +171,7 @@ def test_no_hairline_with_a_work_window_open(browse):
 
 def test_the_frame_reaches_this_window_alone(browse):
     """The grey frame in the top bar and beside the sidebar; a Task view, also named ``browse``, keeps its white."""
-    from docrepo.ui.task_view import TaskView
+    from libra.ui.task_view import TaskView
 
     rect, img = _card_in_window(browse)
     bar = browse.views_button.parentWidget()
@@ -229,7 +229,7 @@ def test_the_open_view_is_grey_with_no_pill(browse):
 
 
 def test_the_problems_button_shows_in_the_top_bar(browse, ctx):
-    from docrepo.ui.problems import Problems
+    from libra.ui.problems import Problems
 
     assert browse.problems_line.isHidden()
     ctx.problem_log.add(Problems(NOW, "a capture", ["The copy of Lift plan.pdf couldn't be saved (PermissionError)."]))

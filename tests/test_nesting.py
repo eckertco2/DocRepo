@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from docrepo import nesting
-from docrepo.workspace import Entry, headings
+from libra import nesting
+from libra.workspace import Entry, headings
 
 TODAY = date(2026, 12, 9)
 DEC_3 = date(2026, 12, 3)
@@ -18,7 +18,7 @@ def test_levels_1_and_2_count_and_level_3_is_retired():
 
 def test_a_day_heading_counts_only_where_it_isn_t_a_day_line():
     assert nesting.counted(1, day=True, day_lines=True) == 0  # the quiet page: a day line, no level (1096)
-    assert nesting.counted(1, day=True, day_lines=False) == 1  # Show what DocRepo added on: a heading, as before
+    assert nesting.counted(1, day=True, day_lines=False) == 1  # Show what Libra added on: a heading, as before
     assert nesting.counted(1, day=False, day_lines=True) == 1 and nesting.counted(3, day=True) == 0
 
 
@@ -94,7 +94,7 @@ def test_the_sticky_line_s_words():
 
 
 def test_the_workspace_outline_leaves_a_retired_level_3_out_keeping_each_heading_s_number():
-    from docrepo import workspace as ws
+    from libra import workspace as ws
 
     class M:
         pages = {"T000001": "# Thu 12 Nov 2026\n## Quotes\n### Deep\n## Lead time"}

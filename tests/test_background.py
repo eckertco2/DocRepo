@@ -12,12 +12,12 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import app as app_module  # noqa: E402
-from docrepo import capacity, db, hotkey, intake, outlook, prompts, selection  # noqa: E402
-from docrepo import model as model_module  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import app as app_module  # noqa: E402
+from libra import capacity, db, hotkey, intake, outlook, prompts, selection  # noqa: E402
+from libra import model as model_module  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -71,21 +71,21 @@ def model_reads(monkeypatch):
 
 
 # ---- the idle measure ----
-def test_the_idle_measure_is_the_smaller_of_docrepos_and_the_computers():
+def test_the_idle_measure_is_the_smaller_of_libras_and_the_computers():
     now = [100.0]
     anywhere: list[float | None] = [50.0]
     watch = app_module.IdleWatch(clock=lambda: now[0], system=lambda: anywhere[0])
-    now[0] = 130.0  # 30 seconds since DocRepo started, the clock's own last
-    assert watch.idle_for() == 30.0  # Windows says 50: DocRepo's own is the smaller
+    now[0] = 130.0  # 30 seconds since Libra started, the clock's own last
+    assert watch.idle_for() == 30.0  # Windows says 50: Libra's own is the smaller
     anywhere[0] = 4.0  # typing in another program
     assert watch.idle_for() == 4.0
-    anywhere[0] = None  # Windows can't say: DocRepo's own alone
+    anywhere[0] = None  # Windows can't say: Libra's own alone
     assert watch.idle_for() == 30.0
     watch.pressed()
     assert watch.idle_for() == 0.0
 
 
-def test_a_reader_that_fails_leaves_docrepos_own_measure():
+def test_a_reader_that_fails_leaves_libras_own_measure():
     def broken():
         raise OSError("no")
 
@@ -103,7 +103,7 @@ def test_with_no_reader_it_is_what_it_was():
 
 
 def test_the_application_s_measure_reads_windows_through_system_idle(qapp, monkeypatch):
-    from docrepo import system_idle
+    from libra import system_idle
 
     monkeypatch.setattr(app_module, "_IDLE", None)
     monkeypatch.setattr(system_idle, "seconds", lambda: 1.5)
@@ -120,7 +120,7 @@ def test_the_intake_waits_for_the_whole_computer(qapp, capture_app, monkeypatch)
     capture_app.idle.system = lambda: 2.0  # typing in Word two seconds ago
     now = [1000.0]
     capture_app.idle.clock = lambda: now[0]
-    capture_app.idle.last = 0.0  # nothing pressed in DocRepo for ages
+    capture_app.idle.last = 0.0  # nothing pressed in Libra for ages
     capture_app.intake.due = True
     capture_app.intake_slice()
     assert seen == [2.0] and seen[0] < intake.IDLE_SECONDS

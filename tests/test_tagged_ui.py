@@ -11,14 +11,14 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import finder, tagged  # noqa: E402
-from docrepo import tagged_import as ti  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import tagged as tagged_list  # noqa: E402
-from docrepo.ui.tagged_import_dialog import TaggedImportDialog  # noqa: E402
+from libra import finder, tagged  # noqa: E402
+from libra import tagged_import as ti  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import tagged as tagged_list  # noqa: E402
+from libra.ui.tagged_import_dialog import TaggedImportDialog  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TAGS = "Tag No.,Service,Other names\nR-101,Reactor 1,reactor one\nV-110,Feed surge drum,feed drum\nP-204A,Charge pump A,\n"
@@ -109,7 +109,7 @@ def test_add_by_hand_from_the_glossary_or_new(browse, tmp_path):
 
 def test_edit_a_label_and_a_chip_opens_its_page(browse, tmp_path):
     import_through_the_form(browse, tmp_path)
-    from docrepo.ui.dialogs import TaggedLabelDialog
+    from libra.ui.dialogs import TaggedLabelDialog
 
     def run(dialog):
         assert isinstance(dialog, TaggedLabelDialog)
@@ -127,7 +127,7 @@ def test_edit_a_label_and_a_chip_opens_its_page(browse, tmp_path):
 
 def test_a_bad_alias_is_said_and_saves_nothing(browse, tmp_path):
     import_through_the_form(browse, tmp_path)
-    from docrepo.ui.dialogs import TaggedLabelDialog
+    from libra.ui.dialogs import TaggedLabelDialog
 
     dialog = TaggedLabelDialog(browse, "V-110", "", ["feed drum"], check_aliases=tagged_list.alias_check(browse, browse.model().tagged.by_key["V110"].id))
     dialog.aliases.setText("R-101; 110")
@@ -156,7 +156,7 @@ def test_the_task_views_tag_filter(ctx, tmp_path):
     path.write_text(TAGS, encoding="utf-8")
     rows = ti.read_rows(path)
     ti.run_import(ctx.conn, ti.preview(ctx.conn, rows, ti.Plan(0, ti.propose(rows, 0))), "tags.csv", NOW)
-    from docrepo.model import Model
+    from libra.model import Model
 
     m = Model(ctx.conn)
     f = finder.Filters()
@@ -173,7 +173,7 @@ def test_a_big_glossary_lists_what_is_mentioned_and_says_how_many_more(browse, t
     assert [k for k in browse.tree.keys() if k] == [("tagged", "R101")]  # the only one something mentions
     tagged_list.set_mentioned(browse, False)
     assert [k for k in browse.tree.keys() if k] == [("tagged", "P204A"), ("tagged", "R101")]
-    from docrepo.ui.tree_view import HTML_ROLE
+    from libra.ui.tree_view import HTML_ROLE
 
     texts = [str(browse.tree.topLevelItem(i).data(0, HTML_ROLE)) for i in range(browse.tree.topLevelItemCount())]
     assert any("And 1 more. Search finds any of them" in t for t in texts)

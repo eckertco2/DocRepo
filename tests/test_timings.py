@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 from conftest import asks_for_scale
 
-from docrepo import cli, db, sample_scale, timings
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.safe_fs import WriteRefused
-from docrepo.sample import SAMPLE_AS_OF, load_sample, read_sample
-from docrepo.sample_scale import add_scale_extras, add_years, totals
+from libra import cli, db, sample_scale, timings
+from libra.config import Settings
+from libra.model import Model
+from libra.safe_fs import WriteRefused
+from libra.sample import SAMPLE_AS_OF, load_sample, read_sample
+from libra.sample_scale import add_scale_extras, add_years, totals
 
 SMALL = 0.02  # a fiftieth of decision 469's sizes
 
@@ -174,7 +174,7 @@ def test_the_command_says_when_docs_db_is_at_another_schema(tmp_path: Path, caps
     conn.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION - 1}")
     conn.close()
     assert cli.main(["--data-root", str(root), "timings"]) == 1
-    assert "Start DocRepo once" in capsys.readouterr().err
+    assert "Start Libra once" in capsys.readouterr().err
 
 
 def test_the_scale_tests_run_only_when_asked_for():
@@ -199,4 +199,4 @@ def test_now_is_what_the_report_says(sample_root):
     conn, root, _fs = sample_root
     conn.close()
     when = datetime(2026, 11, 11, 9, 30)
-    assert timings.report(root, [], when, []).startswith("# DocRepo timings, 2026-11-11 09:30")
+    assert timings.report(root, [], when, []).startswith("# Libra timings, 2026-11-11 09:30")

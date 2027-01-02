@@ -1,14 +1,14 @@
 """A made-up project with two meetings whose notes make follow-ups (release 5.140, the design workspace's notes
-consolidation research of 2026-11-12, section 1.1), saved through DocRepo's own save on the sample data root, for the
+consolidation research of 2026-11-12, section 1.1), saved through Libra's own save on the sample data root, for the
 tests of All notes and the Meetings section. Every name and line here is made up."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
 
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 
 SETTINGS = Settings(me="P001")
 KICKOFF_NOTES = """Attendees: Priya, Tom, Mike.

@@ -12,11 +12,11 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import activity, db, edits, priorities  # noqa: E402
-from docrepo.activity import Activity, Filter, window  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import TODAY as TODAY_ID, Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
+from libra import activity, db, edits, priorities  # noqa: E402
+from libra.activity import Activity, Filter, window  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import TODAY as TODAY_ID, Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
 
 TODAY = date(2026, 10, 8)  # a Thursday
 AT = datetime(2026, 10, 8, 14, 10)
@@ -145,8 +145,8 @@ def qapp():
 
 @pytest.fixture
 def browse(qapp, sample_root):
-    from docrepo.ui.browse_window import BrowseWindow
-    from docrepo.ui.context import AppContext
+    from libra.ui.browse_window import BrowseWindow
+    from libra.ui.context import AppContext
 
     conn, root, fs = sample_root
     w = BrowseWindow(AppContext(conn, root, fs, Settings(me="P001"), now=lambda: AT), None)

@@ -11,12 +11,12 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE  # noqa: E402
-from docrepo.views import TreeFilter, tree_sections, walk  # noqa: E402
+from libra import db  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE  # noqa: E402
+from libra.views import TreeFilter, tree_sections, walk  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
 
@@ -64,8 +64,8 @@ def qapp():
 
 @pytest.fixture
 def browse(qapp, sample_root):
-    from docrepo.ui.browse_window import BrowseWindow
-    from docrepo.ui.context import AppContext
+    from libra.ui.browse_window import BrowseWindow
+    from libra.ui.context import AppContext
 
     conn, root, fs = sample_root
     w = BrowseWindow(AppContext(conn, root, fs, Settings(me="P001"), now=lambda: AT), None)

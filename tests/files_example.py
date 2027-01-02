@@ -1,13 +1,13 @@
 """Files on the workspace's made-up work (release 5.275, the work window's Files, At hand and a file's card): a saved tie-in
 list and an older one kept by Replace it, a link to its newest revision on a team site, a linked pump curve, an email's
 attachment on Rig the east cell first, a folder and a Teams channel on the project, and a reference field's link, beside
-the link in Crane for the fan lift's notes. Recorded with DocRepo's own calls, no file written. Every name and address here
+the link in Crane for the fan lift's notes. Recorded with Libra's own calls, no file written. Every name and address here
 is made up."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from docrepo import captures, tasks
+from libra import captures, tasks
 from notes_example import SETTINGS
 from workspace_example import AT, Work, make
 

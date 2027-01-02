@@ -6,9 +6,9 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import email_people as ep, msg, people
-from docrepo.captures import capture_folder
-from docrepo.model import Model
+from libra import email_people as ep, msg, people
+from libra.captures import capture_folder
+from libra.model import Model
 from msg_builder import FakeEmail, FakeRecipient, build
 from unfiled_emails import capture
 

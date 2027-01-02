@@ -15,14 +15,14 @@ from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, detail, edits, hotkey, prompts  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import panel_detail, task_open, today_panel  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_header import NARROW_OPEN, OPEN_BY_DEFAULT  # noqa: E402
+from libra import capacity, db, detail, edits, hotkey, prompts  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import panel_detail, task_open, today_panel  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_header import NARROW_OPEN, OPEN_BY_DEFAULT  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 #: A made-up task with subtasks, emails and files in the sample, and one of its subtasks.
@@ -238,7 +238,7 @@ def test_a_circle_opens_the_state_menu_and_a_right_click_the_tile_menu(app, pane
 
 
 def test_open_follows_settings(app, panel, monkeypatch):
-    from docrepo.ui import workspace as workspace_ui
+    from libra.ui import workspace as workspace_ui
 
     put_on_today(app)
     open_task(panel)

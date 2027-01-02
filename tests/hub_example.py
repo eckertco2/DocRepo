@@ -1,5 +1,5 @@
 """A made-up outage for the project as a hub (release 5.222, the design workspace's ``docs/mods/project-plan.md``,
-decisions 986 and 987): a project with a project inside it, saved through DocRepo's own calls on the sample data root.
+decisions 986 and 987): a project with a project inside it, saved through Libra's own calls on the sample data root.
 For the tests of the walks, the task page, All notes, the History and the workspace. Every name and line here is made up.
 
     Spring outage 2027 (a project)
@@ -16,9 +16,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from docrepo import msg, tasks
-from docrepo.config import Settings
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture
+from libra import msg, tasks
+from libra.config import Settings
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture
 from msg_builder import FakeEmail, build
 
 SETTINGS = Settings(me="P001")

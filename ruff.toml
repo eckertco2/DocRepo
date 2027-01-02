@@ -8,6 +8,6 @@ line-length = 200
 select = ["E", "F", "B", "BLE", "S"]
 ignore = [
     "E501",  # a line is as long as it reads well, up to 200 characters or so; the markers' reasons run past that
-    "S101",  # an assert states an invariant or narrows a type; DocRepo never runs with -O, and the tests are asserts
+    "S101",  # an assert states an invariant or narrows a type; Libra never runs with -O, and the tests are asserts
     "B905",  # zip pairs lists made together; strict= would change what a mismatch does
 ]

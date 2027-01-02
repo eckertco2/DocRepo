@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, conversations, db, diagnose, msg, outlook
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture
+from libra import capacity, conversations, db, diagnose, msg, outlook
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture
 from msg_builder import FakeEmail, build
 
 AT = datetime(2026, 10, 8, 9, 0)
@@ -417,10 +417,10 @@ def test_a_report_line_is_ok_failed_or_a_finding():
 
 
 def test_nothing_here_sends_an_email():
-    """DocRepo never sends an email of its own (the rules file): no Send in the T-mail code. The one Send in DocRepo is
+    """Libra never sends an email of its own (the rules file): no Send in the T-mail code. The one Send in Libra is
     ``outlook.send_draft``'s, Log progress's (release 5.139, decision 590 A; and ``outlook-try``'s on its own yes, release
     5.198), which ``test_ask_update`` pins down."""
-    root = Path(__file__).resolve().parent.parent / "docrepo"
+    root = Path(__file__).resolve().parent.parent / "libra"
     for name in ("conversations.py", "diagnose.py", "ui/t_mails.py"):
         text = (root / name).read_text(encoding="utf-8")
         assert ".Send(" not in text and ".Send()" not in text, name

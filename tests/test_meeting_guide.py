@@ -1,7 +1,7 @@
 """Process with Copilot's steps, without Qt (release 5.297; the design workspace's ``docs/mods/meeting-guide-plan.md``, MG9
 to MG11, MG18 and MG19): where a run is, read from its files each time (``meeting_guide.progress``), the agents' chat
 commands from their prompt files' names, and the check's stamps. Since release 5.298 fewer stops (MG2, MG3 and MG17): the
-gate, the speaker map confirmed by DocRepo, a transcript with no speaker labels used as written, and a summary noticed. The made-up debrief in ``tests/fixtures/meetings/debrief``
+gate, the speaker map confirmed by Libra, a transcript with no speaker labels used as written, and a summary noticed. The made-up debrief in ``tests/fixtures/meetings/debrief``
 as a meeting on the sample root, its agents' files dropped in a made-up Copilot's folder. Made-up people and words only."""
 from __future__ import annotations
 
@@ -15,15 +15,15 @@ import pytest
 import test_meeting_steps as steps
 from test_meeting_steps import MEETING, NORMALIZE, PROPOSALS, RECORD, WHEN
 
-from docrepo import agent_files, meeting_agents, meeting_check, meeting_clean, meeting_email, meeting_file, meeting_record
-from docrepo import meeting_steps
-from docrepo import meeting_guide as mg
-from docrepo import meeting_prepare as mp
-from docrepo import db, tagged, tasks, transcripts
-from docrepo.config import Settings
-from docrepo.meeting_pack import PackError
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, save_capture
+from libra import agent_files, meeting_agents, meeting_check, meeting_clean, meeting_email, meeting_file, meeting_record
+from libra import meeting_steps
+from libra import meeting_guide as mg
+from libra import meeting_prepare as mp
+from libra import db, tagged, tasks, transcripts
+from libra.config import Settings
+from libra.meeting_pack import PackError
+from libra.sample import load_sample
+from libra.save import CaptureDraft, save_capture
 
 TODAY = WHEN.date()
 SHORT = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nThe seal kit ships Friday.\n"
@@ -107,7 +107,7 @@ def test_a_run_from_nothing_to_settled(w):
 
     drop(w, "extract.md", "# Extraction\n", WHEN + timedelta(minutes=31))
     p = progress(w)
-    assert p.step(mg.EXTRACT).done == "Its extraction is in, 09:31. DocRepo doesn't read it: it's for meeting-reconcile."
+    assert p.step(mg.EXTRACT).done == "Its extraction is in, 09:31. Libra doesn't read it: it's for meeting-reconcile."
     assert p.current.kind == mg.RECONCILE and p.current.file is None
 
     drop(w, "record.md", RECORD, WHEN + timedelta(minutes=44))
@@ -349,17 +349,17 @@ def test_a_file_in_which_nothing_needs_you_clears_the_gate_and_one_that_needs_yo
     assert meeting_clean.read_confirmed(w.root, w.meeting) is None  # progress writes nothing: the window confirms
 
 
-def test_confirmed_by_docrepo_says_so_and_confirming_again_sends_extract_back(w):
+def test_confirmed_by_libra_says_so_and_confirming_again_sends_extract_back(w):
     prepare(w)
     drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=12))
     run = progress(w).run
-    meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, run, WHEN + timedelta(minutes=13))
+    meeting_steps.confirm_by_libra(w.conn, w.root, w.fs, w.settings, run, WHEN + timedelta(minutes=13))
     at(meeting_clean.confirmed_path(w.root, w.meeting), WHEN + timedelta(minutes=13))
     p = progress(w)
     assert p.step(mg.SPEAKERS).state == mg.DONE and p.current.kind == mg.EXTRACT and not p.clears
-    assert re.fullmatch(r"Confirmed by DocRepo as proposed: 5 speakers named, 2 corrections\. Nothing needed you\."
+    assert re.fullmatch(r"Confirmed by Libra as proposed: 5 speakers named, 2 corrections\. Nothing needed you\."
                         r"( \d+ spellings? you could add\.)?", p.step(mg.SPEAKERS).done)
-    assert p.confirmed.how == meeting_clean.BY_DOCREPO
+    assert p.confirmed.how == meeting_clean.BY_APP
     could = meeting_steps.could_add(run, w.model(), tagged.read_labels(w.conn), steps.vocabulary.read(w.root))
     assert could and p.step(mg.SPEAKERS).done.endswith(f" {could} spelling{'s' if could > 1 else ''} you could add.")
     drop(w, "extract.md", "# Extraction\n", WHEN + timedelta(minutes=20))
@@ -372,11 +372,11 @@ def test_confirmed_by_docrepo_says_so_and_confirming_again_sends_extract_back(w)
 
 
 #: meeting-normalize's file for the made-up summary: no speakers, nothing to correct.
-SUMMARY_NORMALIZE = ('{"format": "docrepo-meeting-normalize-1", "meeting": "%s", "transcript": "transcript.md", '
+SUMMARY_NORMALIZE = ('{"format": "libra-meeting-normalize-1", "meeting": "%s", "transcript": "transcript.md", '
                      '"speakers": [], "corrections": [], "questions": [], "degraded_from": null}')
 
 
-def test_docrepo_never_replaces_the_owners_confirmation_but_may_replace_its_own(w):
+def test_libra_never_replaces_the_owners_confirmation_but_may_replace_its_own(w):
     """After a separate review of 5.298: a newer file for a transcript the owner confirmed is the owner's to confirm."""
     prepare(w)
     drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=12))
@@ -388,14 +388,14 @@ def test_docrepo_never_replaces_the_owners_confirmation_but_may_replace_its_own(
     p = progress(w)
     assert (p.current.kind, p.current.title, p.needs) == (mg.SPEAKERS, "Speaker map ready", [])
     assert p.current.file.line == meeting_steps.proposes_words(p.run) and not p.clears
-    meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, p.run, WHEN + timedelta(minutes=15))
+    meeting_steps.confirm_by_libra(w.conn, w.root, w.fs, w.settings, p.run, WHEN + timedelta(minutes=15))
     at(meeting_clean.confirmed_path(w.root, w.meeting), WHEN + timedelta(minutes=15))
     drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=16))
     p = progress(w)
-    assert p.current.kind == mg.SPEAKERS and p.clears  # DocRepo's own may be replaced
+    assert p.current.kind == mg.SPEAKERS and p.clears  # Libra's own may be replaced
 
 
-def test_no_confirming_by_docrepo_when_the_transcript_changed_since_prepare(w):
+def test_no_confirming_by_libra_when_the_transcript_changed_since_prepare(w):
     prepare(w)
     drop(w, "normalize.json", steps.clear(), WHEN + timedelta(minutes=12))
     assert progress(w).clears
@@ -436,7 +436,7 @@ def test_a_summary_has_no_speaker_map_to_make_and_used_as_written_goes_on_to_ext
     assert p.step(mg.NORMALIZE).title == mg.TITLES[mg.NORMALIZE] and p.step(mg.NORMALIZE).state == mg.DONE
     assert (p.current.kind, p.current.title) == (mg.SPEAKERS, "Speaker map ready")
     assert p.step(mg.EXTRACT).state == mg.WAITING and p.run.after_skip and not p.run.confirmed
-    assert p.needs == [] and not p.clears  # nothing needs the owner, but the skip was theirs: no confirming by DocRepo
+    assert p.needs == [] and not p.clears  # nothing needs the owner, but the skip was theirs: no confirming by Libra
     confirm(w, WHEN + timedelta(minutes=16))
     p = progress(w)
     assert p.step(mg.SPEAKERS).state == mg.DONE and p.current.kind == mg.EXTRACT

@@ -17,11 +17,11 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 from test_meeting_activity_ui import browse, meeting_rows, qapp, w  # noqa: E402, F401 - fixtures
 from test_meeting_steps import WHEN  # noqa: E402
 
-from docrepo import meeting_state as ms  # noqa: E402
-from docrepo.detail import PREPARE  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui.lists import meetings  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra import meeting_state as ms  # noqa: E402
+from libra.detail import PREPARE  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui.lists import meetings  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
 
 
 @pytest.fixture
@@ -92,7 +92,7 @@ def test_its_picks_are_its_own(view):
 
 
 def test_process_with_copilot_is_a_button_on_a_ready_row_and_on_every_rows_menu(view, monkeypatch):
-    from docrepo.ui import meeting_prepare
+    from libra.ui import meeting_prepare
 
     wm, asked = view.w, []
     monkeypatch.setattr(meeting_prepare, "prepare", lambda b, meeting: asked.append(meeting))
@@ -151,7 +151,7 @@ def test_a_meeting_with_no_date_in_its_name_shows_its_day_when_the_days_column_g
 
 
 def test_a_click_shows_a_meeting_and_a_double_click_or_enter_opens_it(view, monkeypatch):
-    from docrepo.ui import workspace
+    from libra.ui import workspace
 
     wm, opened = view.w, []
     monkeypatch.setattr(workspace, "open_row", lambda b, task: opened.append(task))

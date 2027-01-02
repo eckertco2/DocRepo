@@ -7,10 +7,10 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from docrepo import conversations, detail, email_drop, msg, progress, recent_captures, sent_watch, waits
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture
+from libra import conversations, detail, email_drop, msg, progress, recent_captures, sent_watch, waits
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture
 from msg_builder import FakeEmail, FakeRecipient, build
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
@@ -86,7 +86,7 @@ def test_the_owners_email_is_kept_once_as_a_t_mail_with_its_copy(sample_root):
     assert holding(m, RIGGING) == [done.capture] and m.captures[done.capture].has("update")
     assert waits.current(m, RIGGING).t_mail == t.id
     assert t not in sent_watch.waiting(m, NOW, sent_watch.drafts(conn))  # its copy is here: none is looked for
-    assert detail.brought(m, done.capture)[1].count("Crane quote") == 1 and "sent by DocRepo" not in detail.brought(m, done.capture)[1]
+    assert detail.brought(m, done.capture)[1].count("Crane quote") == 1 and "sent by Libra" not in detail.brought(m, done.capture)[1]
     assert recent_captures.kind_of(m.captures[done.capture], recent_captures.sent_copies(m)) == "email"
 
 

@@ -16,14 +16,14 @@ from PySide6.QtGui import QFont  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton, QStyleOptionViewItem  # noqa: E402
 
-from docrepo import edits, project_lists, tasks, timeline  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import choose_projects  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE, HtmlDelegate, Line  # noqa: E402
+from libra import edits, project_lists, tasks, timeline  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import choose_projects  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE, HtmlDelegate, Line  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 REACTOR, WALKTHROUGH, INSTALLATION, VENDOR, RIGGING, HOLIDAY = "T000001", "T000002", "T000008", "T000009", "T000012", "T000016"

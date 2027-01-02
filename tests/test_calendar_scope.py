@@ -10,12 +10,12 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import agenda, capacity, db, meetings, tasks
-from docrepo.config import Settings
-from docrepo.meetings import FREE, Appointment, NewMeeting
-from docrepo.model import TODAY, Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, SaveError, save_capture
+from libra import agenda, capacity, db, meetings, tasks
+from libra.config import Settings
+from libra.meetings import FREE, Appointment, NewMeeting
+from libra.model import TODAY, Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, SaveError, save_capture
 
 NOW = datetime(2026, 10, 8, 10, 40)  # a Thursday
 SETTINGS = Settings(me="P001")

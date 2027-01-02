@@ -10,11 +10,11 @@ import re
 
 import pytest
 
-from docrepo import captures, detail, file_list, pins
-from docrepo import summary as qs
-from docrepo.activity import Line
-from docrepo.detail import ROW_DESC_CHARS, PageState, Pages, cut_name
-from docrepo.model import Model
+from libra import captures, detail, file_list, pins
+from libra import summary as qs
+from libra.activity import Line
+from libra.detail import ROW_DESC_CHARS, PageState, Pages, cut_name
+from libra.model import Model
 from files_example import REFS, Files, doc, make_files, note
 from workspace_example import AT
 

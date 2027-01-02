@@ -22,13 +22,13 @@ from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import finder, pins  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.file_list import FileRow  # noqa: E402
-from docrepo.ui import file_drag, task_view_files, work_files, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import HEAD_ROLE, LINE_ROLE  # noqa: E402
+from libra import finder, pins  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.file_list import FileRow  # noqa: E402
+from libra.ui import file_drag, task_view_files, work_files, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import HEAD_ROLE, LINE_ROLE  # noqa: E402
 from files_example import make_files  # noqa: E402
 from workspace_example import AT  # noqa: E402
 
@@ -498,7 +498,7 @@ def test_a_file_the_table_finds_missing_is_find_files_missing(setup, qapp):
 
 
 def test_the_palettes_group_by_is_the_tables_on_the_files_tab(setup):
-    from docrepo.ui.palette import Command
+    from libra.ui.palette import Command
 
     browse, f = setup
     view = files_tab(browse, f.work.project)
@@ -547,8 +547,8 @@ def test_overviews_show_all_opens_the_table(setup):
 def test_closing_find_files_keeps_its_size_and_the_shared_model(setup):
     """Its size and place are app_state only, kept with ``ctx.keep_state`` (release 5.309, decision 1492): closing it
     reads nothing again at the next ``ctx.model()``."""
-    from docrepo import db
-    from docrepo.ui.task_view import GEOMETRY_KEY
+    from libra import db
+    from libra.ui.task_view import GEOMETRY_KEY
 
     browse, files = setup
     view = find_files(browse, files.work.crane)

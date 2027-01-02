@@ -1,4 +1,4 @@
-"""Capacity's half of the Timeline page (release 5.40, ``docrepo.ui.capacity_strip``; a test of its own in release 5.102),
+"""Capacity's half of the Timeline page (release 5.40, ``libra.ui.capacity_strip``; a test of its own in release 5.102),
 offscreen, over made-up hours: a row per person (under their group's heading when grouped), the team chart's words, a
 click on a name or a cell, the keys moving between cells, and that both paint."""
 from __future__ import annotations
@@ -14,11 +14,11 @@ from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QToolTip  # noqa: E402
 
-from docrepo import load  # noqa: E402
-from docrepo.model import Person  # noqa: E402
-from docrepo.timeline import Timeline  # noqa: E402
-from docrepo.ui.capacity_strip import CapacityRows, CapacityTeam, Spot, StripData  # noqa: E402
-from docrepo.ui.timeline_view import _Scale  # noqa: E402
+from libra import load  # noqa: E402
+from libra.model import Person  # noqa: E402
+from libra.timeline import Timeline  # noqa: E402
+from libra.ui.capacity_strip import CapacityRows, CapacityTeam, Spot, StripData  # noqa: E402
+from libra.ui.timeline_view import _Scale  # noqa: E402
 
 TODAY = date(2026, 10, 8)
 START = date(2026, 10, 5)  # a Monday

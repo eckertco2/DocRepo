@@ -38,7 +38,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-#: Shared by every worktree: the lock, the times, the passes and each round's logs.
+#: Shared by every worktree: the lock, the times, the passes and each round's logs. Its name is from before release 5.346, as
+#: a worktree not renamed yet must wait for the same lock.
 HOME = Path(tempfile.gettempdir()) / "docrepo-tests"
 #: Files no test reads, so a change to one (the counts written up after a pass) isn't a change of what was tested.
 #: ``tests/test_run_all.py`` fails if a test names one.
@@ -351,5 +352,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(REPO))  # conftest.py, beside this file, imports docrepo
+    sys.path.insert(0, str(REPO))  # conftest.py, beside this file, imports libra
     raise SystemExit(main())

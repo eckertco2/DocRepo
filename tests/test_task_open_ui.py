@@ -14,12 +14,12 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import task_open, task_search, today_panel  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import task_open, task_search, today_panel  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 RIGGING, HOLIDAY = "T000012", "T000016"
@@ -126,7 +126,7 @@ def test_shift_enter_in_the_tree_opens_the_page(browse):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
-    from docrepo.ui.tree_view import KEY_ROLE
+    from libra.ui.tree_view import KEY_ROLE
 
     browse.set_view("tasks")
     browse.render_list()
@@ -140,7 +140,7 @@ def test_shift_enter_in_the_tree_opens_the_page(browse):
 
 # ---- Today, the view and the side panel (after release 5.176's order and bins, merged in) ----
 def _today_row(browse, task_id: str):
-    from docrepo.ui.tree_view import KEY_ROLE
+    from libra.ui.tree_view import KEY_ROLE
 
     return next(i for i in browse.tree.items() if i.data(0, KEY_ROLE) == ("task", task_id))
 
@@ -149,7 +149,7 @@ def test_a_today_rows_double_click_and_shift_enter(browse, monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
-    from docrepo import edits
+    from libra import edits
 
     edits.add_to_today(browse.conn, browse.ctx.data_root, browse.ctx.fs, HOLIDAY, "", NOW)
     browse.refresh()
@@ -172,8 +172,8 @@ def test_a_today_rows_double_click_and_shift_enter(browse, monkeypatch):
 
 
 def test_the_side_panels_double_click_follows_the_setting(browse, monkeypatch):
-    from docrepo import edits
-    from docrepo import wheels_config as wc
+    from libra import edits
+    from libra import wheels_config as wc
 
     edits.add_to_today(browse.conn, browse.ctx.data_root, browse.ctx.fs, HOLIDAY, "", NOW)
     browse.refresh()

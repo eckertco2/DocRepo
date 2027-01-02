@@ -16,14 +16,14 @@ from PySide6.QtCore import QDate, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTableView  # noqa: E402
 
-from docrepo import meetings, outlook, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.meetings import FREE, Appointment, DayCalendars, UpcomingCalendar  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import meeting_pick, today_meetings  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_list import Words  # noqa: E402
+from libra import meetings, outlook, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.meetings import FREE, Appointment, DayCalendars, UpcomingCalendar  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import meeting_pick, today_meetings  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_list import Words  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 10, 40)  # a Thursday
 TOM, RIGGING, BUSINESS, INSTALLATION = "P003", "T000012", "T000010", "T000008"
@@ -466,9 +466,9 @@ def test_a_pick_with_a_chain_names_the_meeting_only(window, ctx):
     assert window.meet_name.text() == "2026-10-12 Business team meeting"
 
 
-# ---- the name DocRepo gave stays to type over, and a past day's meeting starts on it (release 5.328's review) ----
+# ---- the name Libra gave stays to type over, and a past day's meeting starts on it (release 5.328's review) ----
 @pytest.mark.parametrize("how", ["typed", "calendar", "back", "esc"])
-def test_typing_after_another_day_replaces_the_name_docrepo_gave(window, ctx, how):
+def test_typing_after_another_day_replaces_the_name_libra_gave(window, ctx, how):
     window.show_capture(task=INSTALLATION, meeting=True)
     alt(window)
     if how == "typed":
@@ -508,14 +508,14 @@ def pick_past(window) -> None:
 
 
 def starts(ctx, title: str) -> tuple[str | None, str]:
-    from docrepo.model import Model
+    from libra.model import Model
 
     t = next(t for t in Model(ctx.conn).tasks.values() if t.title == title)
     return t.start, t.description
 
 
 def test_a_meeting_picked_from_a_past_day_starts_on_it_and_says_so(window, ctx):
-    from docrepo import drafts
+    from libra import drafts
 
     pick_past(window)
     says = "a meeting under <b>Installation</b>, starting Fri 2 Oct, In progress until you close it"

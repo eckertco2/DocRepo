@@ -1,10 +1,10 @@
-"""Pulling text out of files: each kind DocRepo reads, the cap, and files it can't read."""
+"""Pulling text out of files: each kind Libra reads, the cap, and files it can't read."""
 from __future__ import annotations
 
 import zipfile
 from pathlib import Path
 
-from docrepo.extract import extract_text, file_info, to_unc
+from libra.extract import extract_text, file_info, to_unc
 
 CAP = 10_000
 
@@ -120,7 +120,7 @@ def test_pptx_slides_tables_groups_and_notes(tmp_path):
 
 
 def test_a_pptx_built_to_trick_the_reader_is_refused(tmp_path, monkeypatch):
-    from docrepo import extract
+    from libra import extract
 
     make_pptx(tmp_path / "plan.pptx", [(box("Turnaround plan"), None)], order=[1])
     with zipfile.ZipFile(tmp_path / "plan.pptx") as z:

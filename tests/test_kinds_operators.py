@@ -6,11 +6,11 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from docrepo import items
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.parse import ParsePerson
-from docrepo.save import CaptureDraft, save_capture
+from libra import items
+from libra.config import Settings
+from libra.model import Model
+from libra.parse import ParsePerson
+from libra.save import CaptureDraft, save_capture
 
 TODAY = date(2026, 10, 8)
 

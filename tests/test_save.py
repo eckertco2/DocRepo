@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, db, notes_page
-from docrepo.config import Settings
-from docrepo.log_setup import setup_logging
-from docrepo.model import Model
-from docrepo.parse import Who
-from docrepo.sample import load_sample
-from docrepo.edits import source_of
-from docrepo.save import (
+from libra import capacity, db, notes_page
+from libra.config import Settings
+from libra.log_setup import setup_logging
+from libra.model import Model
+from libra.parse import Who
+from libra.sample import load_sample
+from libra.edits import source_of
+from libra.save import (
     Attachment,
     CaptureDraft,
     EmailItem,
@@ -300,7 +300,7 @@ def test_the_log_holds_ids_not_content(env):
     setup_logging(fs, root)
     save(env, CaptureDraft(content="Secret pricing details for the turnaround.", task="T000008", types={"note"}))
     save(env, CaptureDraft(content="More secret pricing.", types={"note"}))
-    log_text = (root / "System" / "logs" / "docrepo.log").read_text(encoding="utf-8")
+    log_text = (root / "System" / "logs" / "libra.log").read_text(encoding="utf-8")
     assert "saved: note on T000008's notes page, no capture" in log_text and "capture C000026 saved: unfiled" in log_text
     assert "Secret pricing" not in log_text and "secret pricing" not in log_text
 

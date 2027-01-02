@@ -8,12 +8,12 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import items, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import item_names
-from docrepo.task_commands import add_to_entries
-from docrepo.views import meetings_for_menu
+from libra import items, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.save import item_names
+from libra.task_commands import add_to_entries
+from libra.views import meetings_for_menu
 
 DAY = date(2026, 10, 8)  # a Thursday
 AT = datetime(2026, 10, 8, 10, 0)

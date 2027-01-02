@@ -6,11 +6,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, db, edits, later
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model
-from docrepo.sample import load_sample
-from docrepo.views import due_this_week, today_due_entries, entry_task
+from libra import capacity, db, edits, later
+from libra.config import Settings
+from libra.model import TODAY, Model
+from libra.sample import load_sample
+from libra.views import due_this_week, today_due_entries, entry_task
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday; the sample's reminders: T000016 yesterday, T000018 today, T000019 tomorrow
 WEEK = frozenset(range(5))

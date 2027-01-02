@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo.ui import tokens  # noqa: E402
+from libra.ui import tokens  # noqa: E402
 
 LANES = (("A", "the shell"), ("B", "the lists"), ("C", "the pages"), ("D", "the floating windows"), ("E", "planning views and forms"))
 #: Every scale the lanes name in a template (section 5a).
@@ -85,7 +85,7 @@ def test_the_controls_rules(qapp):
 
 def test_a_state_is_coloured_as_well_as_shaped(qapp):
     """Decision 858: not started grey, in progress the accent, parked violet, closed green, in every recipe for a state's mark."""
-    from docrepo.ui import state_menu, task_tile
+    from libra.ui import state_menu, task_tile
 
     want = {"Not started": "text3", "In progress": "accent", "Parked": "parked", "Closed": "success"}
     for state, colour in want.items():
@@ -95,6 +95,6 @@ def test_a_state_is_coloured_as_well_as_shaped(qapp):
 
 
 def test_popups_ask_windows_for_its_full_round_corners():
-    from docrepo.ui import look
+    from libra.ui import look
 
     assert (look.DWMWCP_ROUND, look.DWMWCP_ROUNDSMALL) == (2, 3)

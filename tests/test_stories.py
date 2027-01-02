@@ -10,9 +10,9 @@ from datetime import date
 
 import pytest
 
-from docrepo.captures import read_content
-from docrepo.model import Model, StatusEntry
-from docrepo.stories import Stories, state_words
+from libra.captures import read_content
+from libra.model import Model, StatusEntry
+from libra.stories import Stories, state_words
 from conftest import FIXTURES
 
 TODAY = date(2026, 10, 8)

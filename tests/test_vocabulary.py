@@ -8,8 +8,8 @@ import logging
 
 import pytest
 
-from docrepo import vocabulary
-from docrepo.vocabulary import SEED, VOCABULARY_FILE, Entry, Row, Vocabulary, VocabularyError
+from libra import vocabulary
+from libra.vocabulary import SEED, VOCABULARY_FILE, Entry, Row, Vocabulary, VocabularyError
 
 #: A hand-edited table, as Notepad saves one: a BOM and Windows' line endings; the columns in another order, named
 #: loosely; an extra column; no outer pipes on some rows; a short row; a row with no term (line 9); an escaped pipe; a
@@ -64,7 +64,7 @@ def test_ensure_writes_the_seed_once(fs, data_root):
     assert not vocabulary.ensure(fs, data_root)
     v = vocabulary.read(data_root)
     assert (v.found, v.table, v.entries, v.problems) == (True, True, [], [])
-    assert "| Term | Kind | Also written | Heard as | First seen |" in SEED and "Data from DocRepo" not in SEED
+    assert "| Term | Kind | Also written | Heard as | First seen |" in SEED and "Data from Libra" not in SEED
 
 
 def test_ensure_leaves_a_file_that_is_there_byte_for_byte(fs, data_root):
@@ -178,10 +178,10 @@ def test_add_keeps_the_lines_around_the_table_its_extra_column_and_a_row_it_cant
 
 
 def test_add_to_a_file_with_no_table_puts_one_at_its_end(fs, data_root):
-    write_hand(data_root, ["# Words", "", "Mine, not DocRepo's."], bom=False, newline="\n")
+    write_hand(data_root, ["# Words", "", "Mine, not Libra's."], bom=False, newline="\n")
     assert vocabulary.add(fs, data_root, Entry("LOTO", "acronym", heard_as=["low toe"])) == "added"
     assert path_of(data_root).read_text(encoding="utf-8") == (
-        "# Words\n\nMine, not DocRepo's.\n\n| Term | Kind | Also written | Heard as | First seen |\n|---|---|---|---|---|\n"
+        "# Words\n\nMine, not Libra's.\n\n| Term | Kind | Also written | Heard as | First seen |\n|---|---|---|---|---|\n"
         "| LOTO | acronym |  | low toe |  |\n")
 
 
@@ -228,7 +228,7 @@ def test_join_keeps_a_person_and_a_tag_of_one_term_apart():
 # ---- the log ----
 def test_the_log_says_counts_never_a_term(fs, data_root, caplog):
     write_hand(data_root)
-    with caplog.at_level(logging.DEBUG, logger="docrepo.vocabulary"):
+    with caplog.at_level(logging.DEBUG, logger="libra.vocabulary"):
         vocabulary.read(data_root)
         vocabulary.add(fs, data_root, Entry("Ventura valve", heard_as=["vent your a valve"]))
         vocabulary.add(fs, data_root, Entry("LOTO", heard_as=["lock toe"]))

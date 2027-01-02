@@ -9,11 +9,11 @@ import json
 import logging
 from datetime import datetime
 
-from docrepo import glossaries, lookup, people
-from docrepo.config import Settings
-from docrepo.glossaries import FoundIn, Glossary
-from docrepo.lookup import Listing, PersonFound
-from docrepo.model import Model, Person
+from libra import glossaries, lookup, people
+from libra.config import Settings
+from libra.glossaries import FoundIn, Glossary
+from libra.lookup import Listing, PersonFound
+from libra.model import Model, Person
 
 AT = datetime(2026, 12, 7, 9, 0)
 COLUMNS = ("Line", "Tag No.", "Description", "Service")

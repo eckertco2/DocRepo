@@ -1,5 +1,5 @@
 {
-  "format": "docrepo-meeting-normalize-1",
+  "format": "libra-meeting-normalize-1",
   "meeting": "T000123",
   "transcript": "transcript.md",
   "speakers": [

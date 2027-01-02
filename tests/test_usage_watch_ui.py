@@ -18,15 +18,15 @@ from PySide6.QtGui import QDropEvent, QKeyEvent, QKeySequence, QShortcut, QShort
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QPushButton, QTextEdit, QToolButton, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo import hotkey, usage_count, usage_names  # noqa: E402
-from docrepo.app import IdleWatch  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import current_ui, drop_target, task_menus, task_tile, usage_page, usage_watch  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.palette import Command, CommandPalette  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE  # noqa: E402
+from libra import hotkey, usage_count, usage_names  # noqa: E402
+from libra.app import IdleWatch  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import current_ui, drop_target, task_menus, task_tile, usage_page, usage_watch  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.palette import Command, CommandPalette  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 OWN = "Call Dana about the V-110 inspection"
@@ -143,7 +143,7 @@ def test_a_key_is_counted_and_typing_is_not(watch, browse):
 
 
 def test_a_window_counts_when_opened_by_the_owner_and_once(watch, browse):
-    browse.show_browse()  # by itself: at DocRepo's start, say
+    browse.show_browse()  # by itself: at Libra's start, say
     assert not counted(watch)
     browse.hide()
     usage_count.hotkey(hotkey.SETTING_OF[hotkey.HOTKEY_IDS["browse_hotkey"]])
@@ -338,7 +338,7 @@ def test_the_work_a_letter_does_is_counted_where_it_succeeds(watch, browse, monk
     m = browse.model()
     on = {a.subject for a in m.today_items()}
     ids = [t for t in m.tasks if t not in on and m.tasks[t].state == "In progress" and not m.tasks[t].collection and not m.tasks[t].recurrence]
-    monkeypatch.setattr("docrepo.ui.workspace.open_workspace", lambda *a, **k: None)
+    monkeypatch.setattr("libra.ui.workspace.open_workspace", lambda *a, **k: None)
     watch.counter.counts.clear()
 
     def after(run) -> dict[str, int]:
@@ -436,7 +436,7 @@ def test_what_you_use_and_its_copy(ctx, qapp, monkeypatch):
     assert "Edit task" in text and "1 h 1 min" in text and "Not used in the last 90 days" in text and "Dana" not in text
     page.copy()
     copied = copies[-1]
-    assert copied.startswith("# What I use in DocRepo, as of 2026-10-08") and "| Edit task | Tasks | 4 | 4 | 4 | key 4 |" in copied
+    assert copied.startswith("# What I use in Libra, as of 2026-10-08") and "| Edit task | Tasks | 4 | 4 | 4 | key 4 |" in copied
     assert "Dana" not in copied and page.said.text() == "Copied as Markdown."
     page.close()
     assert "couldn't be read" not in text

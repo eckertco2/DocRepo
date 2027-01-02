@@ -18,15 +18,15 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
-from docrepo import db, edits, markup, notes_page, page_tasks as pt  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.due_edit import DueEdit  # noqa: E402
-from docrepo.ui import tile_edit  # noqa: E402
-from docrepo.ui.page_tasks import COL  # noqa: E402
+from libra import db, edits, markup, notes_page, page_tasks as pt  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.due_edit import DueEdit  # noqa: E402
+from libra.ui import tile_edit  # noqa: E402
+from libra.ui.page_tasks import COL  # noqa: E402
 
 NOW = datetime(2026, 12, 4, 9, 30)  # a Friday
 TODAY = NOW.date()
@@ -347,7 +347,7 @@ def test_a_row_to_make_s_circle_makes_it_now_or_shows_its_line(setup):
     QApplication.processEvents()
     guard = made_now(w, "Check the guard")
     assert guard is not None and Model(w.conn).parents_of(guard.id) == [seals.id]  # a tile under a tile: its subtask
-    from docrepo.ui.page_tasks import show_line
+    from libra.ui.page_tasks import show_line
 
     r = row_named(table, "Book the crane")
     show_line(pane, int(table.shown[r].key))

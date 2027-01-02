@@ -18,14 +18,14 @@ from PySide6.QtCore import QItemSelectionModel, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame, QWidget  # noqa: E402
 
-from docrepo import current, edits, priorities  # noqa: E402
-from docrepo import wheels_config as wc  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import task_open, today_bins, today_panel, tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import GROUND_ROLE, HEAD_ROLE, NOW_ROLE, ROW_INSET, ZONE_AIR, ZONE_INSET  # noqa: E402
+from libra import current, edits, priorities  # noqa: E402
+from libra import wheels_config as wc  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import task_open, today_bins, today_panel, tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import GROUND_ROLE, HEAD_ROLE, NOW_ROLE, ROW_INSET, ZONE_AIR, ZONE_INSET  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 #: Made-up priorities: two Medium tasks (so Medium's first row can be selected under its head), one Critical, one High.

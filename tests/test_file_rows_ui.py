@@ -12,14 +12,14 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QColor, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit, file_name_end  # noqa: E402
-from docrepo.ui.page_view import picture  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit, file_name_end  # noqa: E402
+from libra.ui.page_view import picture  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -141,10 +141,10 @@ def test_the_files_group_draws_each_type_s_mark(qapp):
 
 def test_a_link_to_a_file_s_mark_has_the_ring(qapp):
     """Release 5.278 (decision 1333): ``ftr:`` is the ``ft:`` mark in the middle with the work window's ring round it, a
-    1 px circle in the third grey, so the task page's Files rows tell a link to a file from a file DocRepo holds."""
+    1 px circle in the third grey, so the task page's Files rows tell a link to a file from a file Libra holds."""
     from PySide6.QtCore import QUrl
 
-    from docrepo.detail import RING_MARK
+    from libra.detail import RING_MARK
 
     plain, ringed = picture(QUrl("ft:sheet"), 1.0), picture(QUrl("ftr:sheet"), 1.0)
     assert ringed is not None and ringed.width() == ringed.height() == RING_MARK == 22

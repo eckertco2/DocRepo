@@ -13,18 +13,18 @@ from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 
-from docrepo import edits, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import Pages, PageState  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.tasks import KeyDateRow  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_edit import QuickEdit  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
-from docrepo.views import view_counts  # noqa: E402
+from libra import edits, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import Pages, PageState  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.tasks import KeyDateRow  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_edit import QuickEdit  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra.views import view_counts  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
 SETTINGS = Settings(me="P001")

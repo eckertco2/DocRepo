@@ -5,8 +5,8 @@ import sqlite3
 
 import pytest
 
-from docrepo import db
-from docrepo.safe_fs import SafeFS, WriteRefused
+from libra import db
+from libra.safe_fs import SafeFS, WriteRefused
 
 
 def test_connect_creates_the_schema(data_root, fs):
@@ -78,7 +78,7 @@ def test_a_version_1_database_is_brought_up_to_date(data_root, fs):
         assert conn.execute("SELECT count(*) FROM document_uses").fetchone()[0] == 0  # version 13: the Task view's uses and pins
         assert conn.execute("SELECT count(*) FROM task_pins").fetchone()[0] == 0
         for table in ("templates", "template_rows", "template_row_people", "template_row_labels", "task_template", "task_links"):  # version 14
-            assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0  # noqa: S608 - a column or table name of DocRepo's own; values are parameters
+            assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0  # noqa: S608 - a column or table name of Libra's own; values are parameters
         assert conn.execute("SELECT count(*) FROM template_log").fetchone()[0] == 0  # version 15
         assert conn.execute("SELECT count(*) FROM tasks WHERE duration IS NOT NULL OR calendar_days <> 0 OR lead_per_day IS NOT NULL").fetchone()[0] == 0  # version 16
         assert conn.execute("SELECT count(*) FROM task_people WHERE involvement <> 100").fetchone()[0] == 0  # version 17
@@ -103,13 +103,13 @@ def test_another_programs_database_is_refused(data_root, fs):
     other = sqlite3.connect(data_root / "System" / "docs.db")
     other.execute("CREATE TABLE notes (x)")
     other.close()
-    with pytest.raises(db.DatabaseError, match="isn't a DocRepo database"):
+    with pytest.raises(db.DatabaseError, match="isn't a Libra database"):
         db.connect(fs, data_root)
 
 
 def test_the_database_must_be_inside_an_allowed_folder(tmp_path):
     with pytest.raises(WriteRefused):
-        db.connect(SafeFS([tmp_path / "elsewhere"]), tmp_path / "DocRepoData")
+        db.connect(SafeFS([tmp_path / "elsewhere"]), tmp_path / "LibraData")
 
 
 def test_a_failed_transaction_changes_nothing():
@@ -237,7 +237,7 @@ def test_names_outside_the_allow_list_are_refused():
 
 
 def test_the_task_columns_are_the_tasks_tables():
-    from docrepo.model import TASK_COLUMNS
+    from libra.model import TASK_COLUMNS
 
     conn = db.connect_memory()
     assert sorted(TASK_COLUMNS) == sorted(r["name"] for r in conn.execute("PRAGMA table_info(tasks)"))
@@ -246,16 +246,16 @@ def test_the_task_columns_are_the_tasks_tables():
 def test_the_helpers_that_build_sql_refuse_other_names(sample_conn):
     from datetime import datetime
 
-    from docrepo import agenda, people, tasks
+    from libra import agenda, people, tasks
 
-    with pytest.raises(ValueError, match="DocRepo builds SQL with"):
+    with pytest.raises(ValueError, match="Libra builds SQL with"):
         agenda._exists(sample_conn, "captures", "C000001")
-    with pytest.raises(ValueError, match="DocRepo builds SQL with"):
+    with pytest.raises(ValueError, match="Libra builds SQL with"):
         people._set_list(sample_conn, "people", "id", "P001", "name", ["x"])
-    with pytest.raises(ValueError, match="DocRepo builds SQL with"):
+    with pytest.raises(ValueError, match="Libra builds SQL with"):
         people._set_list(sample_conn, "person_aliases", "person", "P001", "name", ["x"])
-    with pytest.raises(ValueError, match="DocRepo builds SQL with"):
+    with pytest.raises(ValueError, match="Libra builds SQL with"):
         tasks._apply_columns(sample_conn, "T000001", {"title": "x", "title = 'y' --": "z"})
-    with pytest.raises(ValueError, match="DocRepo builds SQL with"):
+    with pytest.raises(ValueError, match="Libra builds SQL with"):
         tasks._end_ties(sample_conn, "task", "T000001", datetime(2026, 10, 8, 9, 0), "test")
     assert agenda._exists(sample_conn, "people", "P001")

@@ -1,5 +1,7 @@
 # DocRepo progress
 
+Libra was called DocRepo until release 5.346; entries below are as they were written.
+
 DocRepo is being rebuilt on the owner's personal computer, starting 2026-10-08. The first version's phases 0 to 2, built on the corporate computer, are replaced.
 
 ## Phases

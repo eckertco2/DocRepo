@@ -6,11 +6,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import edits, key_dates, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.stories import Stories
-from docrepo.tasks import KeyDateRow, TaskError
+from libra import edits, key_dates, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.stories import Stories
+from libra.tasks import KeyDateRow, TaskError
 
 AT = datetime(2026, 10, 8, 9, 30)
 TODAY = AT.date()

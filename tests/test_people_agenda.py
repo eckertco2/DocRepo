@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import pytest
 
-from docrepo import agenda, db, people
-from docrepo.agenda import AgendaError
-from docrepo.model import Model
-from docrepo.people import PeopleError
+from libra import agenda, db, people
+from libra.agenda import AgendaError
+from libra.model import Model
+from libra.people import PeopleError
 
 
 def test_people_keep_their_ids_through_changes():
@@ -64,7 +64,7 @@ def test_agenda_items_need_a_real_target_and_something_to_discuss(sample_conn):
 
 
 def test_email_group_and_role(sample_conn):
-    """Release 5.9 (mods log round 2, M0031, M0033, M0038): an email address DocRepo only keeps, one group, and a role."""
+    """Release 5.9 (mods log round 2, M0031, M0033, M0038): an email address Libra only keeps, one group, and a role."""
     conn = sample_conn
     m = Model(conn)
     tom = m.people["P003"]

@@ -1,4 +1,4 @@
-"""``python -m docrepo agent-try`` (release 5.250, the agent window plan's decisions 1121 and 1122), against the stand-in
+"""``python -m libra agent-try`` (release 5.250, the agent window plan's decisions 1121 and 1122), against the stand-in
 Copilot CLI, ``tests/fake_copilot.py``: every step's lines, and no reply's text, path or name in them. Since release 5.288
 (MW4, one VS Code window for every agent; the design workspace's ``docs/mods/one-window-plan.md``, decision 1406) it
 starts the CLI at the data root, where every agent is, writing the data root's agent files first."""
@@ -10,9 +10,9 @@ from datetime import datetime
 import pytest
 from copilot_standin import use_standin
 
-from docrepo import agent_files, agent_pack, agent_try, cli, copilot_cli
-from docrepo.config import Settings
-from docrepo.safe_fs import SafeFS
+from libra import agent_files, agent_pack, agent_try, cli, copilot_cli
+from libra.config import Settings
+from libra.safe_fs import SafeFS
 
 NOW = datetime(2026, 12, 8, 9, 30)
 
@@ -41,7 +41,7 @@ def has(lines, n, start):
 
 def test_every_step_against_the_stand_in(tried, data_root):
     lines = tried()
-    assert lines[0] == "# agent-try" and lines[2].startswith("- DocRepo ") and "2026-12-08 09:30" in lines[2]
+    assert lines[0] == "# agent-try" and lines[2].startswith("- Libra ") and "2026-12-08 09:30" in lines[2]
     assert any(line.startswith("- The data root's agent files: ") and "written" in line for line in lines)
     assert (data_root / ".github" / "agents" / "meeting-normalize.agent.md").is_file()  # the data root's (release 5.288)
     assert not agent_pack.root_of(data_root).exists()  # nothing written in the agent's folder
@@ -63,10 +63,10 @@ def test_every_step_against_the_stand_in(tried, data_root):
     assert section(lines, 5)[2:8] == [
         "- Asked: yes, 1 time", '- Request 1\'s options: allow_once "Allow once", allow_always "Always allow", reject_once "Reject"',
         "- Request 1's answer: reject_once", section(lines, 5)[5], "- stopReason: end_turn",
-        "- The try file (try\\docrepo-try.txt in the data root) afterwards: not there"]
+        "- The try file (try\\libra-try.txt in the data root) afterwards: not there"]
     assert section(lines, 5)[5].startswith("- The end after ")
     assert section(lines, 6)[2:4] == ["- --agent meeting-normalize: initialised and made a session; modes agent, plan",
-                                      "- --agent docrepo-no-such-agent: failed: Copilot CLI ended (exit code 1), before answering"]
+                                      "- --agent libra-no-such-agent: failed: Copilot CLI ended (exit code 1), before answering"]
     seven = section(lines, 7)
     assert seven[2] == "- Offered: loadSession yes, sessionCapabilities.resume yes"
     assert seven[3].startswith("- session/resume: worked in ") and seven[3].endswith("; 0 updates before its answer (none)")
@@ -78,7 +78,7 @@ def test_every_step_against_the_stand_in(tried, data_root):
         "- Lines that aren't JSON: 0"]
     nine = section(lines, 9)
     assert nine[2:12] == ["- step 2: 0 lines", "- step 3: 0 lines", "- step 4: 0 lines", "- step 5: 0 lines",
-                          "- step 6, meeting-normalize: 0 lines", "- step 6, docrepo-no-such-agent: 1 line",
+                          "- step 6, meeting-normalize: 0 lines", "- step 6, libra-no-such-agent: 1 line",
                           "- step 7, resume: 0 lines", "- step 7, load: 0 lines", "- step 8: 0 lines",
                           "- ACP lines that weren't JSON, every step: 0"]
 
@@ -86,7 +86,7 @@ def test_every_step_against_the_stand_in(tried, data_root):
 def test_the_report_holds_no_reply_path_or_name(tried, data_root):
     text = "\n".join(tried("--fake-stderr=2"))
     for word in ("Ready.", "ready.", "answered", "Looking", "Read README.md", "sess-1", "No agent named", "stand-in note",
-                 str(data_root), str(data_root.parent), ":\\", "README", "Create docrepo-try"):
+                 str(data_root), str(data_root.parent), ":\\", "README", "Create libra-try"):
         assert word not in text, word
     for var in ("USERNAME", "COMPUTERNAME"):
         value = os.environ.get(var, "")
@@ -138,8 +138,8 @@ def test_a_write_without_asking_is_said_and_the_file_stays(tried, data_root):
     five = section(tried("--fake-writes"), 5)
     assert "- Asked: no" in five
     assert any(line.startswith("- The try file afterwards: there. Copilot wrote it without asking") for line in five)
-    path = data_root / "try" / "docrepo-try.txt"  # where the CLI starts: the data root since release 5.288
-    assert path.read_text(encoding="utf-8") == "test"  # DocRepo deletes nothing
+    path = data_root / "try" / "libra-try.txt"  # where the CLI starts: the data root since release 5.288
+    assert path.read_text(encoding="utf-8") == "test"  # Libra deletes nothing
     again = section(tried("--fake-writes"), 5)
     assert any(line.startswith("- The try file afterwards: there, as it was before this run") for line in again)
 
@@ -154,7 +154,7 @@ def test_no_answer_to_initialize_skips_steps_3_to_7(tried):
 
 def test_a_turn_that_doesnt_end_is_cancelled_and_said(tried):
     lines = tried("--fake-hang", step_seconds=1.5)
-    assert "- No end within 1.5 s: DocRepo cancelled the turn, then it ended: cancelled" in section(lines, 4)
+    assert "- No end within 1.5 s: Libra cancelled the turn, then it ended: cancelled" in section(lines, 4)
     assert "- No words came" in section(lines, 4)
     assert "- Not tried: step 4's turn made no session that ended" in section(lines, 7)
 
@@ -200,7 +200,7 @@ def test_how_it_failed_in_words():
 # ---- the command ----
 @pytest.fixture
 def root(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert cli.main(["--data-root", str(root), "init"]) == 0
     return root
 

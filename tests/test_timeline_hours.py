@@ -7,9 +7,9 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, tasks, timeline, whatif
-from docrepo.config import Settings
-from docrepo.model import Model, load_tasks
+from libra import capacity, tasks, timeline, whatif
+from libra.config import Settings
+from libra.model import Model, load_tasks
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()

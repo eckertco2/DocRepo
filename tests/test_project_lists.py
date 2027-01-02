@@ -7,12 +7,12 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 
-from docrepo import items, kinds, project_lists, task_tile, tasks, timeline
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.parse import ParsePerson
-from docrepo.sample import SAMPLE_AS_OF
-from docrepo.views import TreeFilter, task_tree, walk
+from libra import items, kinds, project_lists, task_tile, tasks, timeline
+from libra.config import Settings
+from libra.model import Model
+from libra.parse import ParsePerson
+from libra.sample import SAMPLE_AS_OF
+from libra.views import TreeFilter, task_tree, walk
 
 SETTINGS = Settings(me="P001")
 TODAY = SAMPLE_AS_OF.date()

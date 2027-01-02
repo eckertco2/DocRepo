@@ -19,7 +19,7 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, QMimeData, QObject  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from docrepo.ui import file_drag, shell_drag  # noqa: E402
+from libra.ui import file_drag, shell_drag  # noqa: E402
 
 windows = pytest.mark.skipif(sys.platform != "win32" or shell_drag.pythoncom is None, reason="Windows' shell, through pywin32")
 CF_TEXT, CF_UNICODETEXT, CF_HDROP = 1, 13, 15
@@ -126,7 +126,7 @@ def test_a_folder_that_changes_between_two_looks_is_still_one(study, tmp_path, m
 
 
 @windows
-def test_docrepos_mark_is_on_it_and_reads_back(study):
+def test_libras_mark_is_on_it_and_reads_back(study):
     import win32clipboard
 
     obj = shell_drag.data_object([str(study)], {file_drag.FROM: b"workspace:T000008"})

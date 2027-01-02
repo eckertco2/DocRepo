@@ -12,13 +12,13 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import page_view, tree_view  # noqa: E402
-from docrepo.ui import task_tile as tile_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra import task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import page_view, tree_view  # noqa: E402
+from libra.ui import task_tile as tile_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 # A parent, a monthly routine task, a single task; and two projects, one with subtasks and one without (release 5.221).

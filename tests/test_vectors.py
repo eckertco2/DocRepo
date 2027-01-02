@@ -6,10 +6,10 @@ from datetime import date, timedelta
 
 from conftest import table_lines, vector_lines
 
-from docrepo import capacity
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.report import build_report, fixed2
+from libra import capacity
+from libra.config import Settings
+from libra.model import Model
+from libra.report import build_report, fixed2
 
 TODAY = date(2026, 10, 8)
 WEEKS = [date(2026, 10, 5) + timedelta(weeks=i) for i in range(9)]

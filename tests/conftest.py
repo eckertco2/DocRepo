@@ -1,7 +1,7 @@
 """Shared test fixtures. Every test runs away from the real %LOCALAPPDATA%, data root and OneDrive.
 
 ``tests/fixtures`` holds the browse tool mockup's ``examples.md`` and ``test-vectors.md``:
-the expected results for the made-up sample data in ``docrepo/sample``.
+the expected results for the made-up sample data in ``libra/sample``.
 """
 from __future__ import annotations
 
@@ -14,20 +14,20 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import db
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample
+from libra import db
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TESTS = Path(__file__).resolve().parent
 #: Each run's temporary folders go in a folder of its own here (release 5.88), so two runs at once don't clear each other's.
 TEMP_ROOT = TESTS.parent / ".pytest_tmp"
 #: The imports that mark a test module as one that uses Qt.
-GUI_IMPORTS = ("docrepo.ui", "PySide6")
+GUI_IMPORTS = ("libra.ui", "PySide6")
 
 
 def is_gui_module(path: Path) -> bool:
-    """True when a test module uses Qt: it imports docrepo.ui or PySide6 (anywhere in it, read from its syntax tree, so
+    """True when a test module uses Qt: it imports libra.ui or PySide6 (anywhere in it, read from its syntax tree, so
     a sample in a string doesn't count), or sets QT_QPA_PLATFORM."""
     import ast
 
@@ -101,7 +101,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 def example_block(name: str) -> str:
-    """One file's text from examples.md, such as "Tasks/T000008/Task.md", as DocRepo writes it (ending in a newline)."""
+    """One file's text from examples.md, such as "Tasks/T000008/Task.md", as Libra writes it (ending in a newline)."""
     text = (FIXTURES / "examples.md").read_text(encoding="utf-8")
     m = re.search(rf"^## {re.escape(name)}\n\n[^\n]*\n\n```\w+\n(.*?)\n```", text, re.S | re.M)
     assert m, f"no example called {name}"
@@ -131,7 +131,7 @@ def sample_conn() -> Iterator[sqlite3.Connection]:
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
-    for name in ("DOCREPO_DATA_ROOT", "OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
+    for name in ("LIBRA_DATA_ROOT", "OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -139,7 +139,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def verify_model_carry(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every Model built from a carry (release 5.302, decision 1484) also reads docs.db whole and must equal it, order
     included, so the whole suite checks the carry on every read it makes. Not in the scale run, which times the reads."""
-    from docrepo.model import VERIFY_SWITCH
+    from libra.model import VERIFY_SWITCH
 
     if request.node.get_closest_marker("scale") is None:
         monkeypatch.setenv(VERIFY_SWITCH, "1")
@@ -152,7 +152,7 @@ def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
     """Today's meetings (release 5.127), the week's (release 5.272) and another day's (release 5.328) read as if Outlook weren't
     open, so no test asks the computer's own Outlook, and Today draws the same everywhere. ``tests/test_meetings.py`` and
     the windows' tests stand in for a calendar of their own."""
-    from docrepo import outlook
+    from libra import outlook
 
     def closed(day, days=1):
         raise outlook.CalendarProblem("closed", "Outlook isn't open.", "finding Outlook", "not running in the tests")
@@ -166,7 +166,7 @@ def no_outlook_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_system_idle(monkeypatch: pytest.MonkeyPatch) -> None:
     """The whole computer's idle time (release 5.304) reads as no answer, so a test's made clock decides what's idle and the
     machine's real keyboard never does. ``tests/test_background.py`` stands in for Windows' reader."""
-    from docrepo import system_idle
+    from libra import system_idle
 
     monkeypatch.setattr(system_idle, "seconds", lambda: None)
 
@@ -175,7 +175,7 @@ def no_system_idle(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_copilot_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     """Copilot CLI isn't found (release 5.250), so no test ever starts the computer's own and nothing reaches the network.
     The tests that drive one start ``tests/fake_copilot.py``, the stand-in, in its place (``tests/test_acp.py``)."""
-    from docrepo import copilot_cli
+    from libra import copilot_cli
 
     monkeypatch.setattr(copilot_cli, "resolve", lambda settings=None: None)
 
@@ -188,9 +188,9 @@ def off_today_answered(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
     too. Any other test that comes to the window without Qt loaded yet, through a module that doesn't name it, fails there as
     it can't be imported, rather than waiting on it; the fast run still never imports Qt."""
     if request.node.get_closest_marker("gui") is None and "PySide6.QtWidgets" not in sys.modules:
-        monkeypatch.setitem(sys.modules, "docrepo.ui.off_today", None)
+        monkeypatch.setitem(sys.modules, "libra.ui.off_today", None)
         return
-    from docrepo.ui.off_today import OffTodayDialog
+    from libra.ui.off_today import OffTodayDialog
 
     def answered(dialog) -> int:
         dialog._finish(False)
@@ -201,10 +201,10 @@ def off_today_answered(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 
 @pytest.fixture(autouse=True)
 def close_log_file():
-    """Detach DocRepo's log file after each test, so it doesn't stay open."""
+    """Detach Libra's log file after each test, so it doesn't stay open."""
     yield
     root = logging.getLogger()
-    for handler in [h for h in root.handlers if h.get_name() == "docrepo-file"]:
+    for handler in [h for h in root.handlers if h.get_name() == "libra-file"]:
         root.removeHandler(handler)
         handler.close()
 
@@ -273,14 +273,14 @@ def format_bar_off():
     """After each test, Show the format bar off again (release 5.282): it's one switch for every window, so a test that
     turns it on and stops partway would leave the fixed bars on for the files after it. Only where Qt's been imported."""
     yield
-    bar = sys.modules.get("docrepo.ui.selection_bar")
+    bar = sys.modules.get("libra.ui.selection_bar")
     if bar is not None and bar.fixed_bars():
         bar.set_fixed_bars(False)
 
 
 @pytest.fixture
 def data_root(tmp_path: Path) -> Path:
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     root.mkdir()
     return root
 
@@ -295,9 +295,9 @@ def sample_root(data_root: Path, fs: SafeFS) -> Iterator[tuple[sqlite3.Connectio
     """A data root holding the sample data with its files (capture.md, extracted.txt), its calendar and its search index."""
     from datetime import date
 
-    from docrepo import capacity, prompts, search
-    from docrepo.config import Settings
-    from docrepo.sample import write_sample_files
+    from libra import capacity, prompts, search
+    from libra.config import Settings
+    from libra.sample import write_sample_files
 
     conn = db.connect(fs, data_root)
     load_sample(conn)

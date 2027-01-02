@@ -16,14 +16,14 @@ from PySide6.QtCore import QEvent, QMimeData, QObject, QPointF, Qt, QUrl  # noqa
 from PySide6.QtGui import QKeyEvent, QMouseEvent, QShortcut, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, opener, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import link_box, text_links  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import RichEdit  # noqa: E402
+from libra import capacity, db, opener, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import link_box, text_links  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.rich_edit import RichEdit  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SPEC = "https://pumps.example.com/p-200/spec-rev-c"
@@ -208,7 +208,7 @@ def test_the_link_box_refuses_what_isnt_a_link_or_a_path(qapp):
     assert box.on.text() == "On “Dana”" and not box.remove_button.isVisibleTo(box)
     box.box.setText("mailto:dana@example.com")
     box.save()
-    assert box.result() != box.DialogCode.Accepted and box.error.text().startswith("That's a mailto: link. DocRepo keeps web links")
+    assert box.result() != box.DialogCode.Accepted and box.error.text().startswith("That's a mailto: link. Libra keeps web links")
     box.pick = lambda parent, start: "C:\\Docs\\Lift plan.pdf"  # Browse… reads a path only
     box._browse()
     box.save()
@@ -288,7 +288,7 @@ def test_ctrl_click_on_a_notes_page_and_the_browse_tool_opens_it(qapp, opened):
 
 def test_the_browse_tools_openpath_link(qapp, opened):
     """``page_commands.on_link``'s branch for a path in a note's words: opened through the opener, said at the bottom."""
-    from docrepo.ui.lists.page_commands import PageCommands
+    from libra.ui.lists.page_commands import PageCommands
 
     said: list[tuple[str, bool]] = []
 
@@ -309,7 +309,7 @@ def test_the_browse_tools_openpath_link(qapp, opened):
 
 @pytest.fixture
 def browse(qapp, sample_root):
-    from docrepo.ui.browse_window import BrowseWindow
+    from libra.ui.browse_window import BrowseWindow
 
     conn, root, fs = sample_root
     ctx = AppContext(conn, root, fs, Settings(me="P001"), notify=lambda t, m: None, now=lambda: NOW)
@@ -373,7 +373,7 @@ def test_a_notes_page_keeps_a_copied_link(qapp):
 
 
 def test_labels_in_reads_both_forms():
-    from docrepo.task_links import labels_in
+    from libra.task_links import labels_in
 
     assert labels_in(f'Read <a href="{SPEC}">the pump spec</a> and the drawings \\<https://example.com/b>') == {
         SPEC: "the pump spec", "https://example.com/b": "and the drawings"}

@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import opener, pins
-from docrepo.overview import Record
+from libra import opener, pins
+from libra.overview import Record
 
 
 # ---- pins and uses ----
@@ -39,7 +39,7 @@ def test_uses_are_kept_newest_first(sample_conn):
 
 
 def test_the_model_and_task_md_carry_the_pins(sample_conn):
-    from docrepo.model import Model
+    from libra.model import Model
 
     pins.set_pinned(sample_conn, "T000008", "D000002", True)
     assert Model(sample_conn).pins == {"T000008": ["D000002"]}

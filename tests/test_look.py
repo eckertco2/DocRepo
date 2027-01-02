@@ -15,13 +15,13 @@ from PySide6.QtCore import QRect, qInstallMessageHandler  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from docrepo import db  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import palette, tokens  # noqa: E402
-from docrepo.ui.look import LOOK, Help, KeyBadge, KeyTips, set_hints  # noqa: E402
-from docrepo.ui.palette import Command, rank  # noqa: E402
-from docrepo.ui.widgets import DateField, FlowLayout, InfoButton, parse_day  # noqa: E402
+from libra import db  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import palette, tokens  # noqa: E402
+from libra.ui.look import LOOK, Help, KeyBadge, KeyTips, set_hints  # noqa: E402
+from libra.ui.palette import Command, rank  # noqa: E402
+from libra.ui.widgets import DateField, FlowLayout, InfoButton, parse_day  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -67,7 +67,7 @@ def test_the_size_scale_sits_on_the_grid_and_agrees_with_the_heights():
     assert (s["row_tree"], s["row_list"], s["control"], s["icon_button"]) == (tokens.TREE_ROW, tokens.LIST_ROW, tokens.CONTROL, tokens.ICON_BUTTON)
     assert all(v % 2 == 0 for v in (*tokens.SPACE.values(), *s.values()))
     assert s["icon_xs"] < s["icon_s"] < s["icon"] < s["icon_l"] < s["control_s"] < s["icon_button"] < s["control"]
-    from docrepo.ui import result_list
+    from libra.ui import result_list
 
     assert (result_list.HEAD_HEIGHT, result_list.ITEM_HEIGHT, result_list.COMPACT_HEIGHT) == (s["row_head"], s["row_two_line"], s["row_list"])
 
@@ -118,7 +118,7 @@ def test_show_hints_lets_go_of_help_whose_window_qt_deleted(qapp):
     assert not shiboken6.isValid(held)
     set_hints(True)  # raised before
     set_hints(False)
-    from docrepo.ui import look
+    from libra.ui import look
     assert held not in look._gated
 
 
@@ -128,13 +128,13 @@ def test_the_tips_filter_lets_a_stale_wrapper_by(qapp):
     from PySide6.QtGui import QShowEvent
     from PySide6.QtWidgets import QWidgetItem
 
-    from docrepo.ui import look
+    from libra.ui import look
 
     item = QWidgetItem(QWidget())
     assert look._TipsHub().eventFilter(item, QShowEvent()) is False
 
 
-def test_the_date_field_reads_like_the_rest_of_docrepo(qapp):
+def test_the_date_field_reads_like_the_rest_of_libra(qapp):
     """The visual overhaul's O4: "Fri 9 Oct 2026" when you're not in it, YYYY-MM-DD as its value and to type."""
     d = DateField()
     d.set_value("2026-10-09")
@@ -173,8 +173,8 @@ def test_key_tips_come_in_groups(qapp):
 
 @pytest.fixture
 def ctx(qapp, data_root, fs):
-    from docrepo import capacity, prompts
-    from docrepo.ui.context import AppContext
+    from libra import capacity, prompts
+    from libra.ui.context import AppContext
 
     conn = db.connect(fs, data_root)
     load_sample(conn)
@@ -189,7 +189,7 @@ def ctx(qapp, data_root, fs):
 def test_the_capture_window_in_the_new_look(ctx):
     """The visual overhaul's O3: the items' column only when there are items, State beside the picker for an update,
     Clear with Undo, and a palette of every command."""
-    from docrepo.ui.capture_window import CaptureWindow
+    from libra.ui.capture_window import CaptureWindow
 
     w = CaptureWindow(ctx)
     w.show_capture()
@@ -213,8 +213,8 @@ def test_the_capture_window_in_the_new_look(ctx):
 def test_the_browse_tool_in_the_new_look(ctx):
     """The visual overhaul's O5: groups in the sidebar that fold and stay folded, the detail pane only once something is
     picked, and the palette's commands for the selected task and the views."""
-    from docrepo.ui.browse_window import NAV_FOLDED_KEY, BrowseWindow
-    from docrepo.ui.capture_window import CaptureWindow
+    from libra.ui.browse_window import NAV_FOLDED_KEY, BrowseWindow
+    from libra.ui.capture_window import CaptureWindow
 
     cap = CaptureWindow(ctx)
     w = BrowseWindow(ctx, cap)
@@ -235,7 +235,7 @@ def test_the_browse_tool_in_the_new_look(ctx):
 
 def test_clear_takes_parse_and_populates_marks_with_it(ctx):
     """The filled look on a field goes with what filled it: an empty Title isn't left yellow for the next capture (release 5.57)."""
-    from docrepo.ui.capture_window import CaptureWindow
+    from libra.ui.capture_window import CaptureWindow
 
     w = CaptureWindow(ctx)
     make_it_a_task(w, "Replace the Line 2 pump seal by Fri 16 Oct. Mike leads, 6 h")  # the one new item it fills (release 5.337)
@@ -269,7 +269,7 @@ def test_the_flow_layout_keeps_its_margins_and_centres_each_line(qapp):
 
 def test_no_text_is_styled_below_the_floor():
     """Decision 2: nothing is smaller than a group label (9 pt, ``LABEL``; captions are 9.5 since release 5.181) in the style sheets."""
-    from docrepo.ui.today_panel import panel_qss
+    from libra.ui.today_panel import panel_qss
 
     sizes = re.findall(r"font-size:\s*([\d.]+)pt", tokens.qss() + tokens.css() + panel_qss())
     assert sizes and min(float(s) for s in sizes) >= tokens.LABEL
@@ -295,7 +295,7 @@ def test_the_redesigns_contrast_figures_hold_in_both_themes():
 
 def test_settings_keep_show_hints_and_have_no_look_row(ctx):
     """Release 5.179 (the redesign's decision 840): the Look row went with the Classic look; Show hints stays."""
-    from docrepo.ui.settings_view import SettingsView, update_settings
+    from libra.ui.settings_view import SettingsView, update_settings
 
     view = SettingsView(ctx, lambda text: None, lambda title, text: True)
     view.load()
@@ -315,7 +315,7 @@ def _palette_commands(ran: list) -> list[Command]:
 
 
 def _palette_rows(p) -> list[tuple[object, str]]:
-    from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE
+    from libra.ui.tree_view import HTML_ROLE, KEY_ROLE
 
     return [(p.list.topLevelItem(i).data(0, KEY_ROLE), p.list.topLevelItem(i).data(0, HTML_ROLE)) for i in range(p.list.topLevelItemCount())]
 
@@ -323,7 +323,7 @@ def _palette_rows(p) -> list[tuple[object, str]]:
 def test_the_palette_names_each_group_once(qapp):
     """With nothing typed, each run of one group has a head, which never runs, and a command's row is its name alone; typed,
     the rows are ranked with no heads, each with its group after its name."""
-    from docrepo.ui.palette import ROW, CommandPalette
+    from libra.ui.palette import ROW, CommandPalette
 
     ran: list[str] = []
     host = QWidget()  # kept, or the palette goes with it
@@ -346,8 +346,8 @@ def test_the_palettes_keys_go_past_its_heads(qapp):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
-    from docrepo.ui.palette import CommandPalette
-    from docrepo.ui.tree_view import KEY_ROLE
+    from libra.ui.palette import CommandPalette
+    from libra.ui.tree_view import KEY_ROLE
 
     ran: list[str] = []
     host = QWidget()  # kept, or the palette goes with it
@@ -367,7 +367,7 @@ def test_the_palettes_keys_go_past_its_heads(qapp):
 
 
 def test_a_floating_window_asks_windows_for_its_corners_and_edge(qapp, monkeypatch):
-    from docrepo.ui import look
+    from libra.ui import look
 
     calls = []
     monkeypatch.setattr(look, "dwm_set", lambda window, attribute, value: calls.append((attribute, value)) or True)

@@ -9,16 +9,16 @@ from typing import Any
 
 import pytest
 
-from docrepo import db, meeting_file, meeting_groups, meeting_pack, tasks
-from docrepo.config import Settings
-from docrepo.meeting_file import TOP, Choice, Merge
-from docrepo.meeting_groups import NEW, OUT, Groups, GroupError
-from docrepo.meeting_record import PROPOSALS_FORMAT, Context, ProposalsReport, check_proposals
-from docrepo.model import Model
-from docrepo.people import add_person
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, save_capture
-from docrepo.turns import Turn
+from libra import db, meeting_file, meeting_groups, meeting_pack, tasks
+from libra.config import Settings
+from libra.meeting_file import TOP, Choice, Merge
+from libra.meeting_groups import NEW, OUT, Groups, GroupError
+from libra.meeting_record import PROPOSALS_FORMAT, Context, ProposalsReport, check_proposals
+from libra.model import Model
+from libra.people import add_person
+from libra.sample import load_sample
+from libra.save import CaptureDraft, save_capture
+from libra.turns import Turn
 
 AT = datetime(2026, 12, 23, 9, 0)
 SETTINGS = Settings(me="P001")
@@ -318,7 +318,7 @@ def test_a_workspace_comes_back_as_it_was_kept(e):
     assert meeting_groups.load(e.conn, "other", e.report, meeting_pack.BOTH).blocks == []
 
 
-@pytest.mark.parametrize("raw", ["not json", "[]", '{"format": "docrepo-meeting-workspace-9"}', "[" * 100_000], ids=["not json", "a list", "another format", "too deep"])
+@pytest.mark.parametrize("raw", ["not json", "[]", '{"format": "libra-meeting-workspace-9"}', "[" * 100_000], ids=["not json", "a list", "another format", "too deep"])
 def test_a_kept_workspace_that_cant_be_read_starts_afresh(e, raw):
     db.set_state(e.conn, meeting_file.WORKSPACE_KEY + "d", raw)
     assert e.groups(every=False).ready() == ["A1", "A4", "A5", "A6"]
@@ -409,7 +409,7 @@ def test_a_settles_workspace_to_look_at_is_the_one_kept_or_made_from_its_choices
 
 def test_a_settled_file_with_blocks_and_parents_is_read_for_the_summary_email(e, data_root, fs):
     """``meeting_email.settled_text`` on format 3: each task once, under its parent."""
-    from docrepo import meeting_email
+    from libra import meeting_email
 
     g = e.groups()
     a = g.move(["A2", "A3"], NEW)

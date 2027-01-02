@@ -1,5 +1,5 @@
 ---
-format: docrepo-meeting-record-1
+format: libra-meeting-record-1
 generated_by: AI
 review_status: unreviewed
 meeting: T000123

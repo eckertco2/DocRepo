@@ -1,5 +1,5 @@
 """Release 5.201 without Qt (the design workspace's notes history plan, decisions 890 to 896): which captures are
-update-only, an update's block as DocRepo added it found on a page (and an edited one not), All notes By day and By topic
+update-only, an update's block as Libra added it found on a page (and an edited one not), All notes By day and By topic
 and a page read in place drawn quiet, the hover text of a capture's files and links, and By topic first. Display only:
 the stored page doesn't change. ``test_quiet_notes_ui.py`` has the editor and the switch. Made up."""
 from __future__ import annotations
@@ -8,13 +8,13 @@ import dataclasses
 import re
 from datetime import date, datetime
 
-from docrepo import all_notes, detail, markup, notes_page, quiet_notes, topics
-from docrepo import workspace as ws
-from docrepo.captures import read_content
-from docrepo.detail import PageState, Pages
-from docrepo.model import Model
-from docrepo.notes_page import Line
-from docrepo.save import CaptureDraft, FileRow, save_capture
+from libra import all_notes, detail, markup, notes_page, quiet_notes, topics
+from libra import workspace as ws
+from libra.captures import read_content
+from libra.detail import PageState, Pages
+from libra.model import Model
+from libra.notes_page import Line
+from libra.save import CaptureDraft, FileRow, save_capture
 from notes_example import SETTINGS
 from quiet_example import FILES_WORDS, NOTE_UPDATE_WORDS, UPDATE_WORDS, make
 
@@ -120,7 +120,7 @@ def test_lines_typed_after_an_update_stay_in_all_notes(sample_root):
     conn, root, fs = sample_root
     q = make(conn, root, fs)
     body = notes_page.get(conn, q.ex.project).replace(UPDATE_WORDS, UPDATE_WORDS + "\nTyped on the page after the update.")
-    from docrepo import edits
+    from libra import edits
 
     edits.save_page(conn, root, fs, q.ex.project, body, datetime(2026, 11, 12, 11, 0))
     words = shown(pages_of(conn, root).all_notes(q.ex.project, PageState())[0])
@@ -237,7 +237,7 @@ def test_log_progress_s_block_and_its_email_s_file_aren_t_drawn(sample_root, tmp
     save_capture(conn, root, fs, SETTINGS, CaptureDraft(content="Asked Tom to confirm the crane.", task=q.ex.project, types={"update"},
                                                         update={"current_status": "Asked Tom to confirm the crane."},
                                                         files=[FileRow("Crane booking.msg", str(sent), "")]), datetime(2026, 11, 13, 9, 0))
-    assert "Crane booking" in notes_page.get(conn, q.ex.project)  # on the page as DocRepo added it
+    assert "Crane booking" in notes_page.get(conn, q.ex.project)  # on the page as Libra added it
     for html in (pages_of(conn, root).all_notes(q.ex.project, PageState())[0], ws.read_html(pages_of(conn, root), q.ex.project)[0]):
         assert "Asked Tom to confirm the crane." not in shown(html) and "Crane booking" not in shown(html)
     loud = pages_of(conn, root, quiet=False).all_notes(q.ex.project, PageState())[0]

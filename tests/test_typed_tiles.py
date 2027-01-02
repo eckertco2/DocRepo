@@ -7,9 +7,9 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import edits, markup, notes_page, search
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, save_capture
+from libra import edits, markup, notes_page, search
+from libra.model import Model
+from libra.save import CaptureDraft, save_capture
 from notes_example import SETTINGS, build
 
 AT = datetime(2026, 11, 13, 10, 0)

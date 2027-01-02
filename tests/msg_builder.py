@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import pythoncom
 from win32com import storagecon as sc
 
-from docrepo import msg
+from libra import msg
 
 _NEW = sc.STGM_READWRITE | sc.STGM_SHARE_EXCLUSIVE | sc.STGM_CREATE
 #: An attachment that's an email of its own (afEmbeddedMessage, MS-OXCMSG): a forwarded email Outlook attached as an item.

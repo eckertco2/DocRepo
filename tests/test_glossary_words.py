@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-UI = Path(__file__).resolve().parent.parent / "docrepo" / "ui"
+UI = Path(__file__).resolve().parent.parent / "libra" / "ui"
 OTHERS = [UI.parent / name for name in ("activity.py", "stories.py", "detail.py")]  # their words are shown in the windows too
 RETIRED = ("New subtask", "Take off", "Take out", "Put back")
 

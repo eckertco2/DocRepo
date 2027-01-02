@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import re
 
-from docrepo import clip_html, colours, notes_page
-from docrepo.clip_html import HEAD, TAIL, from_markup, page_html, words_html
-from docrepo.tile_fields import Fields, Pick, line_words
+from libra import clip_html, colours, notes_page
+from libra.clip_html import HEAD, TAIL, from_markup, page_html, words_html
+from libra.tile_fields import Fields, Pick, line_words
 
 LIST = 'style="margin-top:0;margin-bottom:0"'
 

@@ -7,11 +7,11 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import capacity, db, items, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, NewTaskFields, SaveError, can_undo, save_capture, split_parts
+from libra import capacity, db, items, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, NewTaskFields, SaveError, can_undo, save_capture, split_parts
 
 AT = datetime(2026, 10, 16, 9, 30)
 SETTINGS = Settings(me="P001")
@@ -54,7 +54,7 @@ def test_a_note_on_a_chain_of_two_makes_both_top_down(env):
 
 
 def test_a_capture_with_a_file_on_a_chain_is_on_the_lowest(env, tmp_path):
-    from docrepo.save import FileRow
+    from libra.save import FileRow
 
     conn, _root, _fs = env
     doc = tmp_path / "Seal inventory.txt"
@@ -129,7 +129,7 @@ def test_a_chain_draft_has_no_own_task_no_agenda_and_no_split(env):
 
 
 def test_a_draft_with_only_a_chain_or_words_in_the_task_box_holds_something():
-    from docrepo import drafts
+    from libra import drafts
 
     assert drafts.holds_anything({"chain": [{"make": "order seals"}, {"task": None}]})
     assert drafts.holds_anything({"task_words": "pump"})
@@ -138,7 +138,7 @@ def test_a_draft_with_only_a_chain_or_words_in_the_task_box_holds_something():
 
 # ---- meeting notes on a chain (release 5.328, the design workspace's docs/mods/email-notes-2026-12-29-plan.md, decision 1616) ----
 def test_meeting_notes_on_a_chain_make_the_tasks_then_the_meeting_under_the_lowest(env, tmp_path):
-    from docrepo.save import FileRow
+    from libra.save import FileRow
 
     conn, root, _fs = env
     doc = tmp_path / "Seal inventory.txt"
@@ -160,7 +160,7 @@ def test_meeting_notes_on_a_chain_make_the_tasks_then_the_meeting_under_the_lowe
 
 
 def test_a_named_meeting_on_a_chain_works_through_the_agenda_it_was_given(env):
-    from docrepo import agenda
+    from libra import agenda
 
     conn, _root, _fs = env
     item = agenda.add_item(conn, subject=REACTOR, target="P003", note="", added="2026-10-16 09:00:00", added_by="test")
@@ -182,7 +182,7 @@ def test_a_chain_over_a_regular_meeting_makes_a_new_meeting(env):
 @pytest.mark.parametrize("where", ["meeting", "record", "capture"])
 def test_a_meeting_that_fails_to_save_leaves_no_task_of_its_chain(env, monkeypatch, where):
     """All or nothing: the meeting's making, the capture's record or its capture.md failing leaves no half-made tasks."""
-    from docrepo import captures
+    from libra import captures
 
     conn, _root, _fs = env
     m = Model(conn)

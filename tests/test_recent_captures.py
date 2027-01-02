@@ -7,12 +7,12 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, db
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.recent_captures import LIMIT, OFF_PAGE, ON_AGENDA, UNFILED, kind_of, listed, page_of, recent_rows, when_text
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, save_capture
+from libra import capacity, db
+from libra.config import Settings
+from libra.model import Model
+from libra.recent_captures import LIMIT, OFF_PAGE, ON_AGENDA, UNFILED, kind_of, listed, page_of, recent_rows, when_text
+from libra.sample import load_sample
+from libra.save import CaptureDraft, save_capture
 
 TODAY = date(2026, 10, 8)  # the sample data's day, a Thursday
 AT = datetime(2026, 10, 8, 14, 10)

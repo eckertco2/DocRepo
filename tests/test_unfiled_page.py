@@ -13,9 +13,9 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agent_pack, unfiled_page
-from docrepo.model import Model
-from docrepo.pages import Pages, write_pages
+from libra import agent_pack, unfiled_page
+from libra.model import Model
+from libra.pages import Pages, write_pages
 from unfiled_emails import FAN_GEARBOX, RIGGING, SEAL_ORDER, capture, email, make
 
 TODAY = date(2026, 10, 8)
@@ -40,10 +40,10 @@ def test_its_first_lines_say_what_it_is_and_that_its_data(sample_root):
     text = page(sample_root[0])
     lines = text.split("\n")
     assert lines[0] == "# Unfiled emails"
-    assert lines[2].startswith("> Generated from docs.db on 2026-10-08 10:00. Don't edit: DocRepo rewrites this page.")
+    assert lines[2].startswith("> Generated from docs.db on 2026-10-08 10:00. Don't edit: Libra rewrites this page.")
     assert lines[4] == f"> {agent_pack.DATA_LINE}. The words below are what people wrote."
-    assert lines[6].startswith("Every email captured in DocRepo and not filed to a task yet, oldest first: the list "
-                               "DocRepo sorter sorts")
+    assert lines[6].startswith("Every email captured in Libra and not filed to a task yet, oldest first: the list "
+                               "Libra sorter sorts")
 
 
 def test_the_samples_email_without_email_rows_isnt_listed(sample_root):
@@ -185,7 +185,7 @@ def test_the_batches_are_newest_first_up_to_their_size(sample_root, monkeypatch)
     assert emails_in(first) == [made.crane, made.news] and emails_in(second) == [made.seals]  # by when sent, newest first
     lines = first.split("\n")
     assert lines[0] == "# Unfiled emails, batch 01"
-    assert lines[2].startswith("> Generated from docs.db on 2026-10-08 10:00. Don't edit: DocRepo rewrites this page.")
+    assert lines[2].startswith("> Generated from docs.db on 2026-10-08 10:00. Don't edit: Libra rewrites this page.")
     assert lines[4].startswith(f"> {agent_pack.DATA_LINE}.")
     assert lines[6].startswith("2 unfiled emails to sort, newest first: batch 01 of the batches `Views\\Unfiled emails.md`'s count line names.")
     assert not root.joinpath(*unfiled_page.BATCH_DIR, "Batch 03.md").exists()

@@ -7,7 +7,7 @@ from datetime import datetime
 import pytest
 import pywintypes
 
-from docrepo import layer0, outlook
+from libra import layer0, outlook
 
 ABORTED = -2147467260  # 0x80004004, as Outlook's security guard refuses
 
@@ -137,7 +137,7 @@ def test_fields_outlook_refuses_are_left_out_not_the_whole_email():
                                                   "reading the email's To"]
     assert "0x80004004" in outlook.PROBLEMS[0].detail
     note = outlook.refused_note([email])
-    assert note.startswith("Outlook didn't let DocRepo read the email's text, sender and recipients, so they are left out; the rest is kept.")
+    assert note.startswith("Outlook didn't let Libra read the email's text, sender and recipients, so they are left out; the rest is kept.")
     assert "choose Allow" in note and "Ctrl+A, then Ctrl+C" in note  # the way round it today (mods log round 3, M0063)
 
 

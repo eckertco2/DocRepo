@@ -14,7 +14,7 @@ from datetime import datetime
 
 import pywintypes
 
-from docrepo import outlook
+from libra import outlook
 
 ABORTED = -2147467260  # 0x80004004, as Outlook's security guard refuses
 NOT_FOUND = -2147221233  # 0x8004010F, MAPI_E_NOT_FOUND: Folders(name) with no such folder

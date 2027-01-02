@@ -13,12 +13,12 @@ from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import tasks, timeline  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Tie, load_tasks  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import tasks, timeline  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Tie, load_tasks  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()
@@ -306,7 +306,7 @@ def test_a_selected_bar_draws_lines_to_its_ties_and_nothing_otherwise(browse):
 
 
 def test_a_key_dates_line_starts_on_the_key_dates_strip(browse):
-    from docrepo.tasks import KeyDateRow
+    from libra.tasks import KeyDateRow
 
     outage = make(browse, title="Line 2 outage", start="2026-11-02", due="2026-11-20")
     conn = browse.ctx.conn

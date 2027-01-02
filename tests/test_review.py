@@ -12,14 +12,14 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, conversations, db, edits, review, tasks
-from docrepo.config import Settings
-from docrepo.detail import Pages
-from docrepo.model import TODAY as TODAY_TARGET
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.views import VIEWS, list_tree
-from docrepo.lists import LISTS
+from libra import capacity, conversations, db, edits, review, tasks
+from libra.config import Settings
+from libra.detail import Pages
+from libra.model import TODAY as TODAY_TARGET
+from libra.model import Model
+from libra.sample import load_sample
+from libra.views import VIEWS, list_tree
+from libra.lists import LISTS
 
 SETTINGS = Settings(me="P001")
 FRI = date(2026, 10, 9)
@@ -56,9 +56,9 @@ def test_the_version_26_root_comes_up_with_no_reviews_and_its_asks_and_meeting_l
     import zipfile
     from pathlib import Path
 
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
 
-    root = tmp_path / "DocRepoData-v26"  # schema 26 is 5.127's meeting links; 27 is this release's
+    root = tmp_path / "LibraData-v26"  # schema 26 is 5.127's meeting links; 27 is this release's
     with zipfile.ZipFile(Path(__file__).resolve().parent / "fixtures" / "roots" / "v26.zip") as z:
         z.extractall(root)
     c = db.connect(SafeFS([root]), root)
@@ -300,7 +300,7 @@ def test_done_counts_what_happened_since_the_review_started(conn, data_root, fs)
 def test_an_ask_sent_with_log_progress_still_counts_as_asked(conn, data_root, fs):
     """Release 5.296 (RQ7): Log progress on Ask for an update's own draft takes its T-mail over as kind ``progress``, one
     email one T-mail; the review still counts it as asked, by the wait the ask started."""
-    from docrepo import ask_update, progress, sent_watch
+    from libra import ask_update, progress, sent_watch
 
     started = "2026-10-09 09:00:00"
     at = datetime(2026, 10, 9, 9, 15)
@@ -321,7 +321,7 @@ def test_an_ask_sent_with_log_progress_still_counts_as_asked(conn, data_root, fs
 
 
 def test_since_group_holds_whats_happened_since_the_last_review(conn):
-    from docrepo.activity import Activity
+    from libra.activity import Activity
 
     m = Model(conn)
     lines = Activity(m, FRI).lines(date(2026, 9, 1), FRI)

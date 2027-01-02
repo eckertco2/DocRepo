@@ -15,10 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import captures, current, db, decisions, edits, notes_page, sort_apply, sort_file, tree_files, waits
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
+from libra import captures, current, db, decisions, edits, notes_page, sort_apply, sort_file, tree_files, waits
+from libra.config import Settings
+from libra.model import Model
+from libra.safe_fs import SafeFS
 from msg_builder import FakeAttachment, FakeEmail, build
 from unfiled_emails import G1, INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, capture, email, index, make
 
@@ -41,7 +41,7 @@ def sort_text(made, **parts) -> str:
     """A sort file: the crane email sure to the rigging plan, the newsletter sure not work, and the seals email likely to
     a new task under the reactor project; a decision and a task and a wait. ``parts`` replaces any list."""
     data = {
-        "format": "docrepo-sort-1", "sorted_at": "2026-10-08T07:42",
+        "format": "libra-sort-1", "sorted_at": "2026-10-08T07:42",
         "emails": [
             {"capture": made.crane, "task": RIGGING, "confidence": "sure", "reason": "A reply in the crane booking thread",
              "quote": "the crane is booked for Tuesday"},
@@ -91,7 +91,7 @@ def test_a_sort_file_is_found_checked_kept_and_recorded(world):
     assert f.failed is None and f.steps == (0, 1)  # the sure filing and the sure not-work
     sort = sort_apply.get_sort(conn, f.sort)
     kept = root / "Imports" / sort.file
-    assert kept.exists() and json.loads(kept.read_text(encoding="utf-8"))["format"] == "docrepo-sort-1"
+    assert kept.exists() and json.loads(kept.read_text(encoding="utf-8"))["format"] == "libra-sort-1"
     assert (sort.sorted_at, sort.found, sort.failed, sort.undone) == ("2026-10-08T07:42", "2026-10-08 07:45:00", None, None)
     assert sort.digest == tree_files._digest(sort_text(made))
     items = {x.key: x for x in sort_apply.items_of(conn, f.sort)}
@@ -146,7 +146,7 @@ def test_a_file_that_fails_the_check_is_recorded_with_its_code_and_nothing_else(
     sort = sort_apply.get_sort(conn, f.sort)
     assert (f.failed, sort.failed, sort_apply.items_of(conn, f.sort), f.steps) == ("not-json", "not-json", [], ())
     assert sort_apply.latest(conn) is None  # a file that failed isn't a sort
-    assert sort_apply.failed_words(sort) == ("The sort file of 06:50 couldn't be used: it isn't JSON that DocRepo can read. "
+    assert sort_apply.failed_words(sort) == ("The sort file of 06:50 couldn't be used: it isn't JSON that Libra can read. "
                                             "Nothing in it was acted on.")
     assert Model(conn).is_unfiled(Model(conn).captures[made.crane])
 
@@ -174,7 +174,7 @@ def test_oldest_name_first_and_only_the_sorters_files(world):
 def test_the_import_window_doesnt_list_the_sorters_files(world):
     conn, root, fs, settings, folder, made = world
     for name in ("email-sort-2026-10-08-0742.json", "EMAIL-SORT-x.json", "shift-log-2026-10-08.json", "tree file.json"):
-        drop(folder, json.dumps({"format": "docrepo-tree-1", "name": name}), name)
+        drop(folder, json.dumps({"format": "libra-tree-1", "name": name}), name)
     assert [w.name for w in tree_files.waiting_files(str(folder), root)] == ["tree file.json"]
     assert tree_files.is_sorters("Email-Sort-2026.JSON") and not tree_files.is_sorters("email-sorted.json")
 
@@ -196,7 +196,7 @@ def test_the_sure_ones_are_applied_and_the_rest_wait(world):
     sort = sort_apply.get_sort(conn, f.sort)
     assert sort_apply.band_words(sort, c, AT.date()) == (
         "The sort of 07:42 is in", "It filed 1 email it was sure of and put aside 1 as not work. 1 email, 1 decision and 2 tasks wait for your yes.")
-    assert sort_apply.header_words(sort, c) == "3 emails sorted. When it came in, DocRepo filed the 1 sure one and put aside 1 sure as not work."
+    assert sort_apply.header_words(sort, c) == "3 emails sorted. When it came in, Libra filed the 1 sure one and put aside 1 sure as not work."
     assert sort_apply.how_filed(conn, m, made.crane) == [("Filed", "By the sort of Thu 8 Oct, 07:42, as sure: A reply in the crane booking thread"),
                                                        ("Its words", "“the crane is booked for Tuesday”")]
     assert sort_apply.how_filed(conn, m, made.filed) == []  # filed by hand, before any sort
@@ -252,7 +252,7 @@ def test_a_file_found_while_the_sort_waits_joins_it(world):
     assert sort_apply.title_words(sort, 5) == "The sort of Thu 8 Oct, 07:42, and 4 more files"
     assert sort_apply.title_words(sort, 1) == "The sort of Thu 8 Oct, 07:42"
     c = sort_apply.counts(sort_apply.items_of(conn, sort.id))
-    assert sort_apply.header_words(sort, c, 2) == "3 emails sorted. When they came in, DocRepo filed the 1 sure one and put aside 1 sure as not work."
+    assert sort_apply.header_words(sort, c, 2) == "3 emails sorted. When they came in, Libra filed the 1 sure one and put aside 1 sure as not work."
 
 
 def test_a_joining_file_goes_after_the_sort_and_replaces_the_same_email_whole(world):
@@ -328,7 +328,7 @@ def test_the_batch_undo_covers_every_file_of_the_joined_sort(world):
 
 def test_the_unfiled_list_is_written_once_a_file_is_found(world):
     """The emails a file named leave the batches before the sorter reads its next one."""
-    from docrepo import unfiled_page
+    from libra import unfiled_page
 
     conn, root, fs, settings, folder, made = world
     found(world, apply=False)
@@ -366,7 +366,7 @@ def test_an_email_two_files_name_is_proposed_once(world):
 def test_a_list_that_cant_be_written_loses_no_step(world, monkeypatch):
     """Release 5.281's fixes: anything that goes wrong writing the list after a file is found is logged, and the file's
     sure emails are still returned as its steps and applied."""
-    from docrepo import unfiled_page
+    from libra import unfiled_page
 
     conn, root, fs, settings, folder, made = world
 
@@ -388,7 +388,7 @@ def test_a_ticks_files_of_one_sort_run_as_one():
 
 # ---- the batches keep their numbers through a run (release 5.281's fixes) ----
 def batch_ids(root, n: int) -> list[str]:
-    from docrepo import unfiled_page
+    from libra import unfiled_page
 
     text = root.joinpath(*unfiled_page.BATCH_DIR, unfiled_page.BATCH_NAME.format(n=n)).read_text(encoding="utf-8")
     return [line.split(". ", 1)[1] for line in text.split("\n") if line.startswith("## ")]
@@ -399,8 +399,8 @@ def test_a_run_keeps_each_batch_and_new_email_goes_after_the_last(world, monkeyp
     emails, each save writing the pages: Batch 02 and 03 still hold their own emails, the new ones are in batches after
     the last, and the count line names the batches there are. A second file, for Batch 02, joins the sort and moves
     nothing. A write more than an hour after the last file numbers them again from Batch 01, newest first."""
-    from docrepo import unfiled_page
-    from docrepo.pages import Pages
+    from libra import unfiled_page
+    from libra.pages import Pages
 
     conn, root, fs, settings, folder, made = world
     monkeypatch.setattr(unfiled_page, "BATCH_SIZE", 2)
@@ -517,7 +517,7 @@ def test_a_decision_on_a_closed_task_is_made_there_and_the_task_stays_closed(wor
 # ---- the batch Undo (decisions 1218 and 1219) ----
 def attachment_email(sample_root) -> str:
     """An unfiled email with an attachment, saved as a capture: its attachment kept in the capture's folder."""
-    from docrepo import msg
+    from libra import msg
 
     e = msg.read(build(FakeEmail(subject="RE: Crane booking", sender="Sam Example", to="Me", sent=datetime(2026, 10, 7, 11, 0).astimezone(),
                                  body="The crane is booked for Tuesday.\r\nThe lift plan is attached.",
@@ -554,7 +554,7 @@ def test_the_batch_undo_puts_them_back_with_a_saved_file_moved_back(world, sampl
     assert states(conn, f.sort) == {("email", 0): "waiting", ("email", 1): "waiting"}
     assert sort_apply.get_sort(conn, f.sort).undone == "2026-10-08 09:00:00"
     c = sort_apply.counts(sort_apply.items_of(conn, f.sort))
-    assert sort_apply.header_words(sort_apply.get_sort(conn, f.sort), c) == "2 emails sorted. What DocRepo did when it came in was undone; those wait below."
+    assert sort_apply.header_words(sort_apply.get_sort(conn, f.sort), c) == "2 emails sorted. What Libra did when it came in was undone; those wait below."
     # Filed again in the review, it moves again, and Undo moves it back again.
     sort_apply.accept(conn, root, fs, settings, f.sort, 0, LATER)
     assert not held.exists() and sort_apply.get_item(conn, f.sort, "email", 0).moved
@@ -808,7 +808,7 @@ def test_nothing_done_and_nothing_waiting_says_nothing():
 def test_schema_32_comes_up_to_33_after_a_copy_to_the_backup_folder(tmp_path):
     import zipfile
 
-    root = tmp_path / "DocRepoData-v32"
+    root = tmp_path / "LibraData-v32"
     with zipfile.ZipFile(ROOTS / "v32.zip") as z:
         z.extractall(root)
     fs = SafeFS([root])
@@ -839,7 +839,7 @@ def test_schema_36_comes_up_to_37_with_each_sort_as_its_files_first_row(tmp_path
     sort_batches is there, empty, so the first write numbers the batches from Batch 01."""
     import zipfile
 
-    root = tmp_path / "DocRepoData-v36"
+    root = tmp_path / "LibraData-v36"
     with zipfile.ZipFile(ROOTS / "v36.zip") as z:
         z.extractall(root)
     old = sqlite3.connect(root / "System" / "docs.db")

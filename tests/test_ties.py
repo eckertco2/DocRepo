@@ -11,16 +11,16 @@ from datetime import date, datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import activity, bulk, capacity, edits, save, tasks, ties  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model, Tie, load_tasks  # noqa: E402
-from docrepo.stories import Stories  # noqa: E402
-from docrepo.tasks import KeyDateRow, TaskError  # noqa: E402
-from docrepo.detail import Pages as DetailPages  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_edit import QuickEdit  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra import activity, bulk, capacity, edits, save, tasks, ties  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model, Tie, load_tasks  # noqa: E402
+from libra.stories import Stories  # noqa: E402
+from libra.tasks import KeyDateRow, TaskError  # noqa: E402
+from libra.detail import Pages as DetailPages  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_edit import QuickEdit  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()

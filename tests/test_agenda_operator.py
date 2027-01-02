@@ -7,10 +7,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import items
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model
-from docrepo.save import CaptureDraft, item_names, save_capture
+from libra import items
+from libra.config import Settings
+from libra.model import TODAY, Model
+from libra.save import CaptureDraft, item_names, save_capture
 
 DAY = date(2026, 10, 8)
 AT = datetime(2026, 10, 8, 9, 0)

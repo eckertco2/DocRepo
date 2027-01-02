@@ -10,16 +10,16 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import activity, db, edits, items, kinds, preview, project_edits, quick, summary, task_commands, tasks, topics, views
-from docrepo import workspace as ws
-from docrepo.config import Settings
-from docrepo.model import Model, Task
-from docrepo.pages import Pages
-from docrepo.parse import ParsePerson
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import SAMPLE_AS_OF
-from docrepo.save import CaptureDraft, save_capture
-from docrepo.stories import Stories
+from libra import activity, db, edits, items, kinds, preview, project_edits, quick, summary, task_commands, tasks, topics, views
+from libra import workspace as ws
+from libra.config import Settings
+from libra.model import Model, Task
+from libra.pages import Pages
+from libra.parse import ParsePerson
+from libra.safe_fs import SafeFS
+from libra.sample import SAMPLE_AS_OF
+from libra.save import CaptureDraft, save_capture
+from libra.stories import Stories
 from tests.test_migrations import unzip_root
 
 SETTINGS = Settings(me="P001")
@@ -148,7 +148,7 @@ def test_a_collection_cant_be_marked_and_a_plant_event_can(sample_conn):
 
 
 def test_a_mark_is_kept_unseen_by_a_collection_and_counts_again_as_a_task(sample_conn, data_root, fs):
-    from docrepo import collection_edits
+    from libra import collection_edits
 
     collection_edits.make_collection(sample_conn, data_root, fs, SETTINGS, HOLIDAY, AT)
     m = Model(sample_conn)

@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import foreground, outlook
+from libra import foreground, outlook
 from test_outlook_front import INSPECTOR, LEFT, MAIN, OUTLOOK_PID, FakeDesktop, Window
 
-ROOT = Path(__file__).resolve().parent.parent / "docrepo"
+ROOT = Path(__file__).resolve().parent.parent / "libra"
 
 
 class Invite:
@@ -36,14 +36,14 @@ class Invite:
     def __setattr__(self, name: str, value) -> None:
         if name not in Invite.WRITABLE:
             self.refused.append(("write", name))
-            raise AssertionError(f"DocRepo wrote {name}")
+            raise AssertionError(f"Libra wrote {name}")
         self.written[name] = value
         self.calls.append(("field", name))
 
     def __getattribute__(self, name: str):
         if not name.startswith("__") and name not in Invite.OWN:
             object.__getattribute__(self, "refused").append(("read", name))
-            raise AssertionError(f"DocRepo read {name}")
+            raise AssertionError(f"Libra read {name}")
         return object.__getattribute__(self, name)
 
     def Display(self):  # noqa: N802 - COM's names
@@ -185,7 +185,7 @@ def test_a_plain_email_outlook_wont_show_is_closed_unsaved(world):
     assert item.closed == [outlook.OL_DISCARD]
 
 
-# ================= in front (decisions 875 and 876, as every window DocRepo opens in Outlook) =================
+# ================= in front (decisions 875 and 876, as every window Libra opens in Outlook) =================
 @pytest.mark.parametrize("which", ["invite", "email"])
 def test_outlook_comes_forward_before_display_and_is_brought_forward_after(monkeypatch, which):
     calls: list = []
@@ -214,7 +214,7 @@ def _function(name: str) -> str:
 
 def test_neither_saves_sends_or_reads_anything_back():
     """Decisions 1148 and 1151, in the source: no Save, Send, PropertyAccessor or field read in either function; and the
-    one Send in DocRepo is still Log progress's (``test_ask_update``'s scan)."""
+    one Send in Libra is still Log progress's (``test_ask_update``'s scan)."""
     for name in ("plain_email", "new_invite"):
         body = _function(name)
         assert body, name

@@ -12,13 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import hotkey, usage, usage_count, usage_names, views
-from docrepo.cli import main
-from docrepo.config import Settings
-from docrepo.usage_names import CLASSES, FEATURES, HOWS, OTHER, WINDOWS
+from libra import hotkey, usage, usage_count, usage_names, views
+from libra.cli import main
+from libra.config import Settings
+from libra.usage_names import CLASSES, FEATURES, HOWS, OTHER, WINDOWS
 
 DAY = date(2026, 12, 28)
-SOURCE = Path(__file__).resolve().parent.parent / "docrepo"
+SOURCE = Path(__file__).resolve().parent.parent / "libra"
 #: What must never be in the file: words as an owner writes them, a path, an address, a tag, and CSV of their own.
 CONTENT = ["Rigging plan for P-204A", "Call Dana about the V-110 inspection", "C:\\Work\\Quotes\\pump, final.xlsx", "dana@example.com",
            "https://intranet.example/sites/line2?item=7", "Morning meeting", "\\\\server\\share\\drawings", "2026-12-28,browse,=cmd(),key,1,0",
@@ -52,7 +52,7 @@ def lines(root: Path) -> list[dict[str, str]]:
 
 # ---- 1587: never content ----
 def test_no_content_reaches_the_file_by_any_way_in(counter, clock, data_root, fs):
-    """Every function the rest of DocRepo calls, fed the owner's words in every place: the file has only the lists' names."""
+    """Every function the rest of Libra calls, fed the owner's words in every place: the file has only the lists' names."""
     for words in CONTENT:
         usage_count.begin(words, words)
         usage_count.step(words)
@@ -388,13 +388,13 @@ def test_the_last_7_30_and_90_days(data_root):
 
 
 def test_the_usage_command_prints_it_with_the_wheels(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     seeded(root)
     before = (root / usage_count.FILE).read_bytes()
     assert main(["--data-root", str(root), "usage", "--as-of", "2026-12-28"]) == 0
     out = capsys.readouterr().out
-    assert "# What I use in DocRepo, as of 2026-12-28" in out and "| Edit task |" in out and "## The wheels' commands" in out
+    assert "# What I use in Libra, as of 2026-12-28" in out and "| Edit task |" in out and "## The wheels' commands" in out
     assert (root / usage_count.FILE).read_bytes() == before
 
 

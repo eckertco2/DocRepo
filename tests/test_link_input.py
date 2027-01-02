@@ -13,16 +13,16 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QMimeData, QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, diagnose, opener, overview, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import Pages  # noqa: E402
-from docrepo.links import FOLDER_TEXT, file_url_path, folder_name, is_folder, link_of_line, read_address  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import held_text  # noqa: E402
-from docrepo.text import is_file_line, plain_text  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow, read_drop  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, diagnose, opener, overview, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import Pages  # noqa: E402
+from libra.links import FOLDER_TEXT, file_url_path, folder_name, is_folder, link_of_line, read_address  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import held_text  # noqa: E402
+from libra.text import is_file_line, plain_text  # noqa: E402
+from libra.ui.capture_window import CaptureWindow, read_drop  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SP = "https://example.sharepoint.com/:w:/r/sites/Plant/Shared%20Documents/Pump%20spec.docx?d=abc&csf=1&web=1"
@@ -52,7 +52,7 @@ def test_what_an_address_is(typed, kind, value):
 
 
 @pytest.mark.parametrize("typed, says", [
-    ("mailto:someone@example.com", "That's a mailto: link. DocRepo keeps web links (http or https), files and folders."),
+    ("mailto:someone@example.com", "That's a mailto: link. Libra keeps web links (http or https), files and folders."),
     ("msteams:/l/message/19:abc/123", "That's a msteams: link."),
     ("onenote:https://example.sharepoint.com/a.one", "That's a onenote: link."),
     ("example.com/a", "That isn't a link or a path"),
@@ -163,7 +163,7 @@ def test_a_folder_is_kept(window, tmp_path):
     d = next(d for d in m.documents.values() if d.original == str(folder) + "\\")
     assert (d.name, d.text_status, d.text_note, d.description) == ("Pump files", "none", FOLDER_TEXT, "The pump's drawings.")
     page = Pages(m, NOW.date(), lambda c: "").document_page(d.id)
-    assert "Folder " + d.id in page and "a folder: DocRepo keeps where it is, and reads nothing in it" in page
+    assert "Folder " + d.id in page and "a folder: Libra keeps where it is, and reads nothing in it" in page
     assert overview.file_type(d.name, d.original) == "folder"
     assert [f.kind for f in m.files_of("T000008") if f.document == d.id] == ["Folder"]
 

@@ -17,14 +17,14 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import drafts, file_notes, markup, opener  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
-from docrepo.ui import link_box, text_links  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import drafts, file_notes, markup, opener  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, FileRow, save_capture  # noqa: E402
+from libra.ui import link_box, text_links  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 9, 14, 10)
 RIGGING, INSTALLATION = "T000012", "T000008"
@@ -467,7 +467,7 @@ def test_a_pick_is_the_row_shown_though_the_files_changed(window, ctx, tmp_path)
     linker = box.file_links
     row = next(x for x in linker._rows.values() if x.name == "Bay two.txt")
     window.files.remove(first)  # as removing its row does, the list not drawn again yet
-    from docrepo.items import Option
+    from libra.items import Option
 
     linker.pick(Option(row.target, row.name, ""))
     assert second.row.link_key and markup.file_links(box.value()[0]) == [markup.held_link(second.row.link_key)]
@@ -475,7 +475,7 @@ def test_a_pick_is_the_row_shown_though_the_files_changed(window, ctx, tmp_path)
 
 
 def test_a_heading_picked_from_the_list_isnt_all_a_link(browse, study):
-    from docrepo.items import Option
+    from libra.items import Option
 
     notes = browse.task_pane.notes
     notes.set_page(f"# {link(f'document:{study}', 'the study')} Lo\nx")
@@ -488,7 +488,7 @@ def test_a_heading_picked_from_the_list_isnt_all_a_link(browse, study):
 
 
 def test_a_note_in_a_table_opens_on_its_own_line(browse, ctx, study):
-    from docrepo import edits
+    from libra import edits
 
     x = link(f"document:{study}", "Study")
     edits.save_page(ctx.conn, ctx.data_root, ctx.fs, INSTALLATION, f"| a | b |\n| --- | --- |\n| {x} one | {x} two |\n| c | {x} three |\n{x} after", NOW)

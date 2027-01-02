@@ -17,14 +17,14 @@ from PySide6.QtGui import QFont, QKeyEvent, QTextBlockFormat, QTextCharFormat, Q
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo import drawers, notes_page, task_tile  # noqa: E402
-from docrepo.drawers import NoteLine  # noqa: E402
-from docrepo.ui import topic_zoom  # noqa: E402
-from docrepo.ui.capture_window import ContentEdit  # noqa: E402
-from docrepo.ui.notes_edit import LEFT, NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import FOLDED, LEVEL_3_RETIRED, FormatBar  # noqa: E402
-from docrepo.ui.task_pane import TaskPane  # noqa: E402
-from docrepo.ui.tile_drawer import NOTES  # noqa: E402
+from libra import drawers, notes_page, task_tile  # noqa: E402
+from libra.drawers import NoteLine  # noqa: E402
+from libra.ui import topic_zoom  # noqa: E402
+from libra.ui.capture_window import ContentEdit  # noqa: E402
+from libra.ui.notes_edit import LEFT, NotesEdit  # noqa: E402
+from libra.ui.rich_edit import FOLDED, LEVEL_3_RETIRED, FormatBar  # noqa: E402
+from libra.ui.task_pane import TaskPane  # noqa: E402
+from libra.ui.tile_drawer import NOTES  # noqa: E402
 
 ALT_SHIFT = Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier
 CTRL = Qt.KeyboardModifier.ControlModifier
@@ -176,7 +176,7 @@ def test_a_day_with_nothing_that_shows_has_no_day_line(notes):
     assert "Mon 30 Nov 2026" in shown(notes)
 
 
-def test_with_show_what_docrepo_added_a_day_is_a_heading_as_before(notes):
+def test_with_show_what_libra_added_a_day_is_a_heading_as_before(notes):
     notes.set_show_added(True)
     day = block(notes, "Thu 3 Dec 2026")
     assert not notes.day_line(day) and notes.counted_level(day) == 1
@@ -490,7 +490,7 @@ def test_coming_back_out_keeps_the_caret_s_line_where_it_was(pane):
 
 
 def test_the_key_map_says_the_new_keys_and_level_3_retired(qapp):
-    from docrepo.ui import keymap
+    from libra.ui import keymap
 
     keys = dict(keymap.EDITOR_KEYS)
     assert "Ctrl+Alt+1, 2" in keys and "Ctrl+Alt+1, 2, 3" not in keys and "Level 3 is retired" in keys["Ctrl+Alt+1, 2"]

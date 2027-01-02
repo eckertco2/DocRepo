@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from docrepo import usage
-from docrepo.cli import main
+from libra import usage
+from libra.cli import main
 
 TODAY = date(2026, 10, 8)
 HEADER = "time,wheel,direction,command,how,drawn,appear_ms,pick_ms\r\n"
@@ -56,7 +56,7 @@ def test_the_activity_view_is_counted_by_kind(sample_root):
 
 
 def test_the_command_prints_and_writes_nothing(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "load-sample"]) == 0
     write_log(root, ["2026-10-07 10:00,capture,N,capture.new,key,1,40,300"])
@@ -66,4 +66,4 @@ def test_the_command_prints_and_writes_nothing(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "| capture.new | 1 | 1 |" in out
     after = {p: p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file() and "logs" not in p.parts}
-    assert after == before  # only the log (docrepo.log) may change: nothing else is written
+    assert after == before  # only the log (libra.log) may change: nothing else is written

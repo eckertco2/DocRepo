@@ -1,4 +1,4 @@
-"""Release 5.224, ``python -m docrepo calendar-try`` (the design workspace's calendar agendas plan, decisions 979 and 1000),
+"""Release 5.224, ``python -m libra calendar-try`` (the design workspace's calendar agendas plan, decisions 979 and 1000),
 without Qt: the range's filter across a month's end; ``read_range`` against a made-up calendar whose Restrict honours its
 dates, as Outlook's does (recurrences and private ones counted, a private one's subject never read, the limit); the try's
 report, counts and times only, with no made-up subject or place in it and nothing written to Outlook; the warm reads
@@ -11,8 +11,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import cli, outlook
-from docrepo.outlook import TriedRead
+from libra import cli, outlook
+from libra.outlook import TriedRead
 
 #: The week's real read (release 5.272), kept before the tests' own stand-in (conftest's ``no_outlook_calendar``) replaces it.
 REAL_WEEK = outlook.upcoming_appointments
@@ -227,7 +227,7 @@ def test_outlook_not_running_is_closed_and_pywin32_missing_is_said(monkeypatch):
     assert caught.value.kind == "closed" and "select the email" not in str(caught.value)
 
     def no_pywin32(quiet=False):
-        raise outlook.OutlookError("pywin32 isn't installed, so DocRepo can't talk to Outlook.", "loading pywin32", "ImportError")
+        raise outlook.OutlookError("pywin32 isn't installed, so Libra can't talk to Outlook.", "loading pywin32", "ImportError")
 
     monkeypatch.setattr(outlook, "connect", no_pywin32)
     with pytest.raises(outlook.CalendarProblem) as caught:
@@ -259,7 +259,7 @@ def test_a_failed_way_isnt_measured_against_decision_1000():
 # ---- the command ----
 @pytest.fixture
 def root(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert cli.main(["--data-root", str(root), "init"]) == 0
     return root
 

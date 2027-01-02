@@ -17,15 +17,15 @@ from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtGui import QContextMenuEvent, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-from docrepo import captures, notes_page, pins  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, NewTaskFields, save_capture  # noqa: E402
-from docrepo.ui import confirm, file_menu  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import captures, notes_page, pins  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, FileRow, NewTaskFields, save_capture  # noqa: E402
+from libra.ui import confirm, file_menu  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 BEFORE = datetime(2026, 11, 2, 9, 30)
 NOW = datetime(2026, 11, 9, 10, 0)

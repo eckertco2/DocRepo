@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import db, meeting_check, meeting_clean, meeting_file, meeting_pack, meeting_record, meeting_steps, tagged, transcripts
-from docrepo import vocabulary
-from docrepo.cli import main
-from docrepo.config import Settings, init_data_root
-from docrepo.meeting_clean import Named
-from docrepo.model import Model, Person
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, save_capture
+from libra import db, meeting_check, meeting_clean, meeting_file, meeting_pack, meeting_record, meeting_steps, tagged, transcripts
+from libra import vocabulary
+from libra.cli import main
+from libra.config import Settings, init_data_root
+from libra.meeting_clean import Named
+from libra.model import Model, Person
+from libra.sample import load_sample
+from libra.save import CaptureDraft, save_capture
 
 DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
 MEETING = "T000123"
@@ -142,12 +142,12 @@ def test_confirm_then_keep_then_nothing(w):
 def test_the_agents_last_words_name_process_with_copilot(w):
     """Release 5.297 (the guide plan's 4a): meeting-normalize's and meeting-reconcile's last words send the owner back to
     Process with Copilot, which moves on by itself, and name what's done there; neither names a terminal or a bar."""
-    from docrepo import meeting_agents
+    from libra import meeting_agents
 
     def last(text: str) -> str:
         return " ".join(text.rsplit("When you finish", 1)[1].split())
     for text in (meeting_agents.NORMALIZE, meeting_agents.RECONCILE):
-        assert "back in DocRepo, Process with Copilot sees" in last(text) and "or press F5 there" in last(text)
+        assert "back in Libra, Process with Copilot sees" in last(text) and "or press F5 there" in last(text)
     assert "Confirm the speaker map there" in last(meeting_agents.NORMALIZE)
     assert "Keep and settle them there" in last(meeting_agents.RECONCILE)
     assert "in a terminal" not in last(meeting_agents.NORMALIZE) + last(meeting_agents.RECONCILE)
@@ -294,7 +294,7 @@ def test_the_footer_says_what_confirm_makes():
 
 
 def test_the_degraded_band_says_from_where_and_under_which_label():
-    from docrepo import turns
+    from libra import turns
     said = turns.read(VTT).turns
     assert meeting_steps.degraded_words(said, "T037") == (
         "From T037 on, the speakers can't be told apart: the last 4 turns, all under Speaker 2, keep that label whatever "
@@ -483,10 +483,10 @@ BOTH = [{"label": "Speaker 1", "person": "P002", "name": "Priya Shah", "basis": 
 
 def probe(words: str, corrected: str, basis: str = "notes", speakers=None, transcript: str | None = None) -> list[str]:
     """The gate on a made-up transcript of two made-up turns, the first holding ``words``, and one correction of them."""
-    from docrepo import turns
+    from libra import turns
 
     reading = turns.read(transcript if transcript is not None else PROBE_VTT.format(words))
-    data = {"format": "docrepo-meeting-normalize-1", "meeting": MEETING, "transcript": "transcript.md",
+    data = {"format": "libra-meeting-normalize-1", "meeting": MEETING, "transcript": "transcript.md",
             "speakers": BOTH if speakers is None else speakers,
             "corrections": [{"turn": "T001", "original": words, "corrected": corrected, "basis": basis}],
             "questions": [], "degraded_from": None}
@@ -517,7 +517,7 @@ def test_a_file_with_no_speakers_for_a_transcript_with_no_labels_clears_the_gate
     assert probe("pee two oh four", "P-204A", "vocabulary", speakers=[], transcript=plain) == []
 
 
-def test_confirm_by_docrepo_writes_what_confirm_as_proposed_writes_and_adds_no_spelling(w, capsys):
+def test_confirm_by_libra_writes_what_confirm_as_proposed_writes_and_adds_no_spelling(w, capsys):
     init_data_root(w.root)
     w.settings.save(w.fs, w.root)
     w.drop("normalize.json", clear())
@@ -527,21 +527,21 @@ def test_confirm_by_docrepo_writes_what_confirm_as_proposed_writes_and_adds_no_s
     before = vocabulary.read(w.root)
     run = w.run()
     assert meeting_steps.could_add(run, w.model(), tagged.read_labels(w.conn), before) >= 1  # a spelling waits for Review…
-    done = meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, run, WHEN)
+    done = meeting_steps.confirm_by_libra(w.conn, w.root, w.fs, w.settings, run, WHEN)
     assert done.problems == [] and done.spellings == 0 and done.pack is not None and done.pack.clean == "made"
-    by_docrepo = json.loads(meeting_clean.confirmed_path(w.root, w.meeting).read_text(encoding="utf-8"))
-    assert by_docrepo["how"] == meeting_clean.BY_DOCREPO and by_cli["how"] == meeting_clean.AS_PROPOSED
+    by_libra = json.loads(meeting_clean.confirmed_path(w.root, w.meeting).read_text(encoding="utf-8"))
+    assert by_libra["how"] == meeting_clean.BY_APP and by_cli["how"] == meeting_clean.AS_PROPOSED
     for k in ("confirmed_at", "how"):
-        by_cli.pop(k), by_docrepo.pop(k)
-    assert by_docrepo == by_cli
+        by_cli.pop(k), by_libra.pop(k)
+    assert by_libra == by_cli
     assert vocabulary.read(w.root).entries == before.entries  # nothing added: the spellings wait behind Review…
     assert w.run().confirmed and w.step() is None
 
 
-def test_confirm_by_docrepo_refuses_a_file_that_needs_the_owner(w):
+def test_confirm_by_libra_refuses_a_file_that_needs_the_owner(w):
     w.drop("normalize.json", NORMALIZE)
     with pytest.raises(ValueError, match="What needs you: 2 questions"):
-        meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, w.run(), WHEN)
+        meeting_steps.confirm_by_libra(w.conn, w.root, w.fs, w.settings, w.run(), WHEN)
     assert meeting_clean.read_confirmed(w.root, w.meeting) is None
 
 
@@ -570,7 +570,7 @@ def summary_meeting(w: World) -> str:
 
 
 def test_skip_normalize_makes_the_clean_transcript_the_numbered_ones_turns_and_extract_is_next(w):
-    from docrepo import cli, turns
+    from libra import cli, turns
 
     w.meeting = summary_meeting(w)
     pack = meeting_pack.build(w.conn, w.root, w.settings, w.fs, w.meeting)
@@ -646,7 +646,7 @@ def test_proposals_refused_whole_cant_be_used_and_say_why(w):
     (w.folder / f"{w.meeting}-proposals.json").write_text(PROPOSALS.replace(MEETING, "T000999"), encoding="utf-8")
     step = w.step()
     assert (step.kind, step.usable, step.title, step.codes) == ("settle", False, "The proposals can't be used", ("wrong-meeting",))
-    assert step.line.endswith("Have meeting-reconcile write it again; DocRepo checks the new one when it lands.")
+    assert step.line.endswith("Have meeting-reconcile write it again; Libra checks the new one when it lands.")
     data = json.loads(PROPOSALS.replace(MEETING, w.meeting))
     data["items"] = []
     (w.folder / f"{w.meeting}-proposals.json").write_text(json.dumps(data), encoding="utf-8")

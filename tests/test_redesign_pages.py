@@ -14,14 +14,14 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import detail, edits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_pane import PAGE_EDGE  # noqa: E402
+from libra import detail, edits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_pane import PAGE_EDGE  # noqa: E402
 from workspace_example import AT, make  # noqa: E402
 
 
@@ -176,9 +176,9 @@ def notes_y(pane) -> int:
 def test_the_format_bar_keeps_its_room(setup, narrow):
     from PySide6.QtTest import QTest
 
-    from docrepo.ui.task_pane import BAR_LINGER_MS
+    from libra.ui.task_pane import BAR_LINGER_MS
 
-    from docrepo.ui import selection_bar
+    from libra.ui import selection_bar
 
     w, _ = setup
     pane = task_page(w, "T000008")
@@ -206,7 +206,7 @@ def test_the_format_bar_keeps_its_room(setup, narrow):
 def test_without_the_format_bar_only_the_table_button_keeps_its_room(setup, narrow):
     """Release 5.282 (decision 1314): Show the format bar off, as it starts, the format bar never shows and keeps no room;
     the table button still comes with the caret, its room kept, so the notes don't move."""
-    from docrepo.ui import selection_bar
+    from libra.ui import selection_bar
 
     w, _ = setup
     pane = task_page(w, "T000008")
@@ -228,7 +228,7 @@ def test_clicking_the_bar_keeps_the_caret_in_the_notes(setup):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QToolButton
 
-    from docrepo.ui import selection_bar
+    from libra.ui import selection_bar
 
     w, _ = setup
     pane = task_page(w, "T000008")
@@ -267,7 +267,7 @@ def test_the_notes_words_start_on_the_pages_left_edge(setup):
 def test_a_day_is_a_small_grey_label(setup):
     from PySide6.QtGui import QFont
 
-    from docrepo import notes_page
+    from libra import notes_page
 
     w, _ = setup
     notes = task_page(w, "T000008").notes
@@ -308,7 +308,7 @@ def test_the_outline_is_a_gutter(setup):
 
 
 def Qt_NUMBER():  # noqa: N802 - the outline's role for an entry's number
-    from docrepo.ui.notes_outline import NUMBER
+    from libra.ui.notes_outline import NUMBER
 
     return NUMBER
 

@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import ask_update, capacity, captures, conversations, db, mail_words, outlook, people, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample
+from libra import ask_update, capacity, captures, conversations, db, mail_words, outlook, people, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 10, 8, 9, 0)
@@ -124,8 +124,8 @@ def ask_kept(conn, task_id: str, opened: str, index: str = "") -> int | None:
 
 
 def test_an_ask_waits_on_the_people_asked_until_one_answers(conn, data_root, fs):
-    from docrepo import msg, waits
-    from docrepo.save import CaptureDraft, email_rows, save_capture
+    from libra import msg, waits
+    from libra.save import CaptureDraft, email_rows, save_capture
     from msg_builder import FakeEmail, build
 
     t_mail = ask_kept(conn, RIGGING, "2026-10-08 09:00:00", conversations.new_index(AT, GUID))
@@ -246,7 +246,7 @@ class Item:
 
     @property
     def To(self):  # noqa: N802
-        raise AssertionError("DocRepo never reads To: Outlook's guard asks about that")
+        raise AssertionError("Libra never reads To: Outlook's guard asks about that")
 
     @To.setter
     def To(self, value):  # noqa: N802
@@ -257,7 +257,7 @@ class Item:
 
     @property
     def CC(self):  # noqa: N802
-        raise AssertionError("DocRepo never reads Cc: Outlook's guard asks about that")
+        raise AssertionError("Libra never reads Cc: Outlook's guard asks about that")
 
     @CC.setter
     def CC(self, value):  # noqa: N802
@@ -337,7 +337,7 @@ def test_cc_is_filled_with_to_when_given_and_never_written_when_not(made, caplog
     """Release 5.299 (JE6): the meeting email's Cc, People's addresses, in the same try as To; no Cc, never written.
     ``what`` names the email in the log, as it does for Ask for an update."""
     item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
-    with caplog.at_level("INFO", logger="docrepo.outlook"):
+    with caplog.at_level("INFO", logger="libra.outlook"):
         asked = outlook.ask_t_mail(NOW, ["priya.shah@example.com"], "Pump trip debrief", WORDS, what="Meeting email",
                                    cc=["mike.ortiz@example.com", "tom.becker@example.com"])
     assert item.events == ["to", "cc", "display", "words", "save"]
@@ -362,7 +362,7 @@ def test_without_the_editor_the_words_go_into_the_html_inside_words_section(made
     assert item._html.startswith("<html><body lang=EN-GB><div class=WordSection1><p class=MsoNormal>Hi Mike,</p><p class=MsoNormal>&nbsp;</p>"
                                  "<p class=MsoNormal>Where does the rigging plan stand?</p>")
     assert item._html.endswith("<p class=MsoNormal>Thanks,</p><p class=MsoNormal>&nbsp;</p><p class=MsoNormal>Me<br>Lead engineer</p></div></body></html>")
-    # With no index from Outlook even once saved, DocRepo writes one.
+    # With no index from Outlook even once saved, Libra writes one.
     assert asked.opened.how == "written" and conversations.well_formed(asked.opened.index)
 
 
@@ -405,7 +405,7 @@ class Attachments:
 
 
 def test_files_ticked_are_attached_before_the_email_is_shown_and_one_refused_is_named(made, tmp_path):
-    """Release 5.300 (decision 1469, RQ9 (a), the owner's "DocRepo may attach the files I tick"): each path is attached by
+    """Release 5.300 (decision 1469, RQ9 (a), the owner's "Libra may attach the files I tick"): each path is attached by
     value, before Display; one Outlook refuses is named in ``not_attached`` and the email still opens."""
     item = made["item"] = Item(on_save=conversations.new_index(NOW, GUID))
     item.Attachments = Attachments(item, refuse="blocked")  # noqa: N815
@@ -429,13 +429,13 @@ def test_words_first_html_without_words_section_or_body():
 
 
 def test_only_log_progress_sends_and_only_the_owners_draft():
-    """DocRepo never sends an email of its own (decision 486, as release 5.139's decision 590 A changed it): the one Send in
+    """Libra never sends an email of its own (decision 486, as release 5.139's decision 590 A changed it): the one Send in
     the code is ``outlook.send_draft``'s, and only the Log progress window calls it, on the owner's Enter there; inside
     ``outlook.py`` only ``try_out`` does (release 5.198, decision 879: ``outlook-try``, run by hand on the corporate
     computer, on its own yes on the command line)."""
     import ast
 
-    root = Path(__file__).resolve().parent.parent / "docrepo"
+    root = Path(__file__).resolve().parent.parent / "libra"
     sends = {str(p.relative_to(root)): p.read_text(encoding="utf-8").count(".Send(") for p in root.rglob("*.py")}
     assert {k: v for k, v in sends.items() if v} == {"outlook.py": 1}
     outlook_text = (root / "outlook.py").read_text(encoding="utf-8")

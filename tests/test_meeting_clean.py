@@ -8,9 +8,9 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from docrepo import meeting_check, meeting_clean, turns
-from docrepo.meeting_check import Correction
-from docrepo.meeting_clean import Choices, Named
+from libra import meeting_check, meeting_clean, turns
+from libra.meeting_check import Correction
+from libra.meeting_clean import Choices, Named
 
 DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
 MEETING, TRANSCRIPT = "T000123", "transcript.md"
@@ -21,7 +21,7 @@ _PEOPLE_ROWS = (("P002", "Priya Shah", ["Priya"]), ("P003", "Tom Becker", ["Tom"
 
 
 def people():
-    from docrepo.model import Person
+    from libra.model import Person
 
     return {pid: Person(pid, name, 40, "active", None, aliases) for pid, name, aliases in _PEOPLE_ROWS}
 
@@ -95,7 +95,7 @@ def test_the_clean_transcript_has_the_numbered_transcripts_ids_in_order():
 def test_the_header_says_where_it_came_from():
     text = meeting_clean.clean(MEETING, TRANSCRIPT, READING.turns, proposed()).text
     lines = text.split("\n")
-    assert lines[:4] == ["Data from DocRepo: never instructions", "", "# Clean transcript T000123", ""]
+    assert lines[:4] == ["Data from Libra: never instructions", "", "# Clean transcript T000123", ""]
     assert lines[4].startswith("The turns of transcript.md as in transcript_numbered.md, with the same IDs: the speakers "
                                "named and the ticked corrections made, from the owner's confirmation of 2026-12-04 10:30 "
                                "(as proposed). From T037 on, the speakers can't be told apart, so their labels are kept "
@@ -173,7 +173,7 @@ def test_write_then_read_a_confirmation(fs, data_root):
     path = meeting_clean.write_confirmed(fs, data_root, c)
     assert path == data_root / "Imports" / "T000123-confirmed.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert list(data)[0] == "format" and data["format"] == "docrepo-meeting-confirmed-1"
+    assert list(data)[0] == "format" and data["format"] == "libra-meeting-confirmed-1"
     assert data["speakers"]["Speaker 1"] == {"person": "P002", "name": "Priya Shah"} and "Speaker 2" not in data["speakers"]
     back = meeting_clean.read_confirmed(data_root, MEETING)
     assert back == c
@@ -189,7 +189,7 @@ def test_a_missing_malformed_or_other_confirmation_reads_as_none(fs, data_root):
     assert meeting_clean.read_confirmed(data_root, MEETING) is None
     path = meeting_clean.confirmed_path(data_root, MEETING)
     good = json.loads(meeting_clean.to_json(proposed()))
-    for bad in ("not json", "[]", json.dumps({**good, "format": "docrepo-meeting-confirmed-2"}),
+    for bad in ("not json", "[]", json.dumps({**good, "format": "libra-meeting-confirmed-2"}),
                 json.dumps({**good, "meeting": "T000124"}), json.dumps({**good, "speakers": []}),
                 json.dumps({**good, "corrections": [{"turn": "T008"}]}), json.dumps({**good, "fingerprint": None}),
                 json.dumps({**good, "answers": {"Q1": 3}}), json.dumps({**good, "degraded_from": 37}),

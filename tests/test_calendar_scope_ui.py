@@ -18,15 +18,15 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import meetings  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.meetings import FREE, Appointment, DayCalendars, UpcomingCalendar  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import calendar_scope  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_list import Words  # noqa: E402
-from docrepo.ui.widgets import EDIT_LEAST, Chip  # noqa: E402
+from libra import meetings  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.meetings import FREE, Appointment, DayCalendars, UpcomingCalendar  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import calendar_scope  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_list import Words  # noqa: E402
+from libra.ui.widgets import EDIT_LEAST, Chip  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 10, 40)  # a Thursday
 TOM, RIGGING, BUSINESS, INSTALLATION = "P003", "T000012", "T000010", "T000008"
@@ -267,7 +267,7 @@ def test_with_todays_meetings_off_nothing_is_read(window, ctx):
 
 def test_outlook_closed_says_so_in_the_lists_own_line(window, ctx):
     def closed(day):
-        from docrepo import outlook
+        from libra import outlook
 
         raise outlook.CalendarProblem("closed", "Outlook isn't open.", "finding Outlook", "")
 

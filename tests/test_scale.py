@@ -1,5 +1,5 @@
 """The timing budgets at scale (release 5.126, the cold-eyes plan's decisions 469 to 473): three years of a lead engineer's
-made-up work (``docrepo.sample_scale``), and each everyday operation timed on it against its budget (``docrepo.timings``).
+made-up work (``libra.sample_scale``), and each everyday operation timed on it against its budget (``libra.timings``).
 
 They take minutes, so they never run in the default or the fast run (decision 471): run them before each train with
 ``.venv\\Scripts\\python.exe -m pytest -m scale``. The data root is built once by ``load-sample --years 3`` and kept in
@@ -23,9 +23,9 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import cli, db, sample_scale, timings
-from docrepo.config import Settings
-from docrepo.sample import SAMPLE_AS_OF
+from libra import cli, db, sample_scale, timings
+from libra.config import Settings
+from libra.sample import SAMPLE_AS_OF
 
 from conftest import TEMP_ROOT
 
@@ -51,7 +51,7 @@ def built_root(years: int = YEARS) -> Path:
     """The scale data root, built once per generator version and schema version and kept in .pytest_tmp. Two runs at once
     each build their own and the second keeps the first's."""
     folder = TEMP_ROOT / f"scale-v{sample_scale.VERSION}-s{db.SCHEMA_VERSION}-{years}y"
-    root = folder / "DocRepoData"
+    root = folder / "LibraData"
     if (folder / "built.txt").exists():
         return root
     building = TEMP_ROOT / f"scale-building-{os.getpid()}"
@@ -59,9 +59,9 @@ def built_root(years: int = YEARS) -> Path:
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("LOCALAPPDATA", str(building / "localappdata"))
         for args in (["init"], ["load-sample", "--years", str(years)]):
-            assert cli.main(["--data-root", str(building / "DocRepoData"), *args]) == 0
+            assert cli.main(["--data-root", str(building / "LibraData"), *args]) == 0
     (building / "built.txt").write_text(f"load-sample --years {years}, generator version {sample_scale.VERSION}\n", encoding="utf-8")
-    _close_log_file()  # Windows won't move a folder with DocRepo's log open in it
+    _close_log_file()  # Windows won't move a folder with Libra's log open in it
     try:
         building.rename(folder)
     except OSError:  # another run built it first
@@ -71,9 +71,9 @@ def built_root(years: int = YEARS) -> Path:
 
 
 def _close_log_file() -> None:
-    """Detach DocRepo's log file, as conftest's close_log_file does after each test."""
+    """Detach Libra's log file, as conftest's close_log_file does after each test."""
     root = logging.getLogger()
-    for handler in [h for h in root.handlers if h.get_name() == "docrepo-file"]:
+    for handler in [h for h in root.handlers if h.get_name() == "libra-file"]:
         root.removeHandler(handler)
         handler.close()
 
@@ -123,7 +123,7 @@ def test_day_one_marks_release_5_219s_projects_over_three_years(scale_root: Path
     """Release 5.220 (decision 973): schema 32's upgrade, run on a copy of the scale root's docs.db with its mark taken
     away and set back to 31, marks exactly the tasks release 5.219's rule took as projects (a copy of the rule in
     ``test_projects``), open and closed."""
-    from docrepo.model import Model
+    from libra.model import Model
     from tests.test_projects import marked, rule_5_219
 
     copy = tmp_path / "docs.db"
@@ -188,10 +188,10 @@ def test_the_side_panels_task_page_within_its_budget(scale_root: Path):
     width (the facts in one column), its folds kept in docs.db and its notes page's lines. Qt's drawing isn't timed, as no
     budget times it. Expected to fail (``SIDE_PANEL_MISSED``): the parts cost what the browse window's page costs, at any
     width; their fix is a release of its own, which takes the mark off."""
-    from docrepo import notes_page
-    from docrepo.captures import read_content
-    from docrepo.detail import SIDE_BY_SIDE, PageState, Pages
-    from docrepo.model import Model
+    from libra import notes_page
+    from libra.captures import read_content
+    from libra.detail import SIDE_BY_SIDE, PageState, Pages
+    from libra.model import Model
 
     settings = Settings.load(scale_root)
     conn = timings.open_read_only(scale_root)
@@ -226,11 +226,11 @@ def test_a_years_meeting_states_within_their_budget(scale_root: Path, tmp_path: 
     files by name: a quarter packed out, processed, in progress and ready. The states, then the whole of the lines."""
     import meetings_root
 
-    from docrepo import agent_pack, meeting_pack, meeting_state, transcripts, tree_files
-    from docrepo.model import Model
-    from docrepo.safe_fs import SafeFS
+    from libra import agent_pack, meeting_pack, meeting_state, transcripts, tree_files
+    from libra.model import Model
+    from libra.safe_fs import SafeFS
 
-    root, copilot = tmp_path / "DocRepoData", tmp_path / "Copilot"
+    root, copilot = tmp_path / "LibraData", tmp_path / "Copilot"
     db.db_path(root).parent.mkdir(parents=True)
     copilot.mkdir()
     shutil.copyfile(db.db_path(scale_root), db.db_path(root))
@@ -288,11 +288,11 @@ def test_sixty_overdue_onto_today_within_a_state_changes_budget(scale_root: Path
     a state change's budget (their own pages are the day's work's); the minute's question, most minutes the whole of it, in 20
     ms; and every task's open agenda items in 100 ms. On the first day, and with the 15,000 closed Today items that 60 tasks
     taken off each day leave in a year. On a copy of docs.db, timed alone (``-k sixty_overdue``)."""
-    from docrepo import edits, lists
-    from docrepo.model import Model
-    from docrepo.safe_fs import SafeFS
+    from libra import edits, lists
+    from libra.model import Model
+    from libra.safe_fs import SafeFS
 
-    root, day = tmp_path / "DocRepoData", SAMPLE_AS_OF.date()
+    root, day = tmp_path / "LibraData", SAMPLE_AS_OF.date()
     db.db_path(root).parent.mkdir(parents=True)
     shutil.copyfile(db.db_path(scale_root), db.db_path(root))
     fs, settings = SafeFS([root]), Settings.load(scale_root)
@@ -358,18 +358,18 @@ def test_taking_a_project_off_today_within_its_budgets(scale_root: Path, tmp_pat
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
 
-    from docrepo import current, edits, off_today, today_bulk
-    from docrepo.db import transaction
-    from docrepo.model import Model
-    from docrepo.safe_fs import SafeFS
-    from docrepo.tasks import create_task
-    from docrepo.ui.browse_window import BrowseWindow
-    from docrepo.ui.capture_window import CaptureWindow
-    from docrepo.ui.context import AppContext
-    from docrepo.ui.off_today import OffTodayDialog
+    from libra import current, edits, off_today, today_bulk
+    from libra.db import transaction
+    from libra.model import Model
+    from libra.safe_fs import SafeFS
+    from libra.tasks import create_task
+    from libra.ui.browse_window import BrowseWindow
+    from libra.ui.capture_window import CaptureWindow
+    from libra.ui.context import AppContext
+    from libra.ui.off_today import OffTodayDialog
 
     app = QApplication.instance() or QApplication([])
-    root, day = tmp_path / "DocRepoData", SAMPLE_AS_OF.date()
+    root, day = tmp_path / "LibraData", SAMPLE_AS_OF.date()
     db.db_path(root).parent.mkdir(parents=True)
     shutil.copyfile(db.db_path(scale_root), db.db_path(root))
     fs, settings = SafeFS([root]), Settings.load(scale_root)
@@ -438,14 +438,14 @@ def test_the_meeting_workspace_with_70_follow_ups_within_its_budgets(scale_root:
 
     from PySide6.QtWidgets import QApplication
 
-    from docrepo.safe_fs import SafeFS
-    from docrepo.ui import meeting_workspace
-    from docrepo.ui.browse_window import BrowseWindow
-    from docrepo.ui.capture_window import CaptureWindow
-    from docrepo.ui.context import AppContext
+    from libra.safe_fs import SafeFS
+    from libra.ui import meeting_workspace
+    from libra.ui.browse_window import BrowseWindow
+    from libra.ui.capture_window import CaptureWindow
+    from libra.ui.context import AppContext
 
     app = QApplication.instance() or QApplication([])
-    root, copilot = tmp_path / "DocRepoData", tmp_path / "Copilot"
+    root, copilot = tmp_path / "LibraData", tmp_path / "Copilot"
     shutil.copytree(scale_root, root)
     copilot.mkdir()
     fs = SafeFS([root])

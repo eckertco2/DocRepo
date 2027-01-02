@@ -16,16 +16,16 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402,F401
 
-from docrepo import meetings, outlook  # noqa: E402
-from docrepo import wheels_config as wc  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.meetings import FREE, Appointment, TodayCalendar  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import today_meetings, today_panel  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE, MENU_ROLE  # noqa: E402
+from libra import meetings, outlook  # noqa: E402
+from libra import wheels_config as wc  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.meetings import FREE, Appointment, TodayCalendar  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import today_meetings, today_panel  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE, MENU_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 10, 40)
 BUSINESS, TOM = "T000010", "P003"

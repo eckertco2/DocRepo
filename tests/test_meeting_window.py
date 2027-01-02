@@ -13,13 +13,13 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QShortcut  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import capacity, db, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo import drafts  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra import drafts  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -209,7 +209,7 @@ def test_the_draft_keeps_itself(window, ctx):
 
 
 def test_the_browse_tool_opens_meeting_notes(ctx, monkeypatch):
-    from docrepo.ui.browse_window import BrowseWindow
+    from libra.ui.browse_window import BrowseWindow
 
     capture = CaptureWindow(ctx)
     browse = BrowseWindow(ctx, capture)
@@ -263,8 +263,8 @@ def test_meeting_notes_take_files_as_any_capture_does(window, ctx, tmp_path, mon
     meeting, with a saved file in the meeting's Files folder."""
     from PySide6.QtWidgets import QFileDialog
 
-    from docrepo import captures, outlook
-    from docrepo.save import EmailItem
+    from libra import captures, outlook
+    from libra.save import EmailItem
 
     report, sketch, drawings = tmp_path / "Pump curve.txt", tmp_path / "Seal sketch.txt", tmp_path / "Drawings"
     report.write_text("Design point 38 kW", encoding="utf-8")

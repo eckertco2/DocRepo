@@ -1,5 +1,5 @@
-"""The design tokens' colours and their themes (release 5.180, the redesign's decision 841), without Qt: ``docrepo.colours``
-is read by the pages made outside ``docrepo.ui`` too, so it imports no Qt, and nor do they."""
+"""The design tokens' colours and their themes (release 5.180, the redesign's decision 841), without Qt: ``libra.colours``
+is read by the pages made outside ``libra.ui`` too, so it imports no Qt, and nor do they."""
 from __future__ import annotations
 
 import itertools
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import colours, detail, markup
+from libra import colours, detail, markup
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -70,8 +70,8 @@ def test_the_pages_made_without_qt_follow_the_theme(keep_theme):
 
 def test_the_colours_and_the_pages_import_no_qt():
     """The fast run imports no Qt (release 5.88), so the colours' home can't."""
-    done = subprocess.run([sys.executable, "-c", "import sys, docrepo.colours, docrepo.markup, docrepo.detail\n"  # noqa: S603 - this repo's own Python, with a fixed script
-                           "print(sorted(m for m in sys.modules if m.startswith(('PySide6', 'docrepo.ui'))))"],
+    done = subprocess.run([sys.executable, "-c", "import sys, libra.colours, libra.markup, libra.detail\n"  # noqa: S603 - this repo's own Python, with a fixed script
+                           "print(sorted(m for m in sys.modules if m.startswith(('PySide6', 'libra.ui'))))"],
                           cwd=REPO, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"

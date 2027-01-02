@@ -15,16 +15,16 @@ from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, drafts, meetings, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo import tile_fields as tf  # noqa: E402
-from docrepo.agenda import TODAY  # noqa: E402
-from docrepo.tile_fields import Fields, Pick  # noqa: E402
-from docrepo.ui import calendar_scope  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, drafts, meetings, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra import tile_fields as tf  # noqa: E402
+from libra.agenda import TODAY  # noqa: E402
+from libra.tile_fields import Fields, Pick  # noqa: E402
+from libra.ui import calendar_scope  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 REACTOR = "T000001"

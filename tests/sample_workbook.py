@@ -1,4 +1,4 @@
-"""A made-up project list workbook, for testing the Excel import. Test code makes it; DocRepo itself never writes Excel files.
+"""A made-up project list workbook, for testing the Excel import. Test code makes it; Libra itself never writes Excel files.
 
 Run it on its own to make one for trying the import by hand:
 ``.venv\\Scripts\\python.exe tests\\sample_workbook.py C:\\somewhere\\sample-projects.xlsx``
@@ -22,7 +22,7 @@ ROWS = [
     ["Compressed air leak survey", "Find and tag leaks on both lines.", "On hold until the budget is approved.", "TBD", None, "Mike Ortiz",
      "Rob", "Line 1; Line 2", None, "Low", "BC-301"],
     [None, None, None, None, None, None, None, None, None, None, None],
-    [None, "Made-up sample rows for testing DocRepo's import.", None, None, None, None, None, None, None, None, None],
+    [None, "Made-up sample rows for testing Libra's import.", None, None, None, None, None, None, None, None, None],
 ]
 
 

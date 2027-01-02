@@ -1,14 +1,14 @@
 """Release 5.201's example (the design workspace's notes history plan, decisions 890 to 896): ``notes_example``'s made-up
-project with what DocRepo adds to a page besides the notes, saved through DocRepo's own save: an update and nothing else,
-a note that's an update too, a note with two links (one described, one with the description DocRepo makes up), and a
+project with what Libra adds to a page besides the notes, saved through Libra's own save: an update and nothing else,
+a note that's an update too, a note with two links (one described, one with the description Libra makes up), and a
 picture put on the page. Every name and line here is made up."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
 
-from docrepo import edits, notes_page
-from docrepo.save import CaptureDraft, FileRow, save_capture
+from libra import edits, notes_page
+from libra.save import CaptureDraft, FileRow, save_capture
 from notes_example import SETTINGS, Example, build
 
 #: A one-pixel PNG, for the picture put on the page.

@@ -18,16 +18,16 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from win32com.server.exception import COMException  # noqa: E402
 from win32com.server.util import NewEnum, wrap  # noqa: E402
 
-from docrepo import capacity, captures, db, diagnose, layer0, msg, outlook, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.safe_fs import SafeFS, WriteRefused  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture  # noqa: E402
-from docrepo.ui import drop_target  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.drop_target import DropRead, Dropped  # noqa: E402
+from libra import capacity, captures, db, diagnose, layer0, msg, outlook, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.safe_fs import SafeFS, WriteRefused  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture  # noqa: E402
+from libra.ui import drop_target  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.drop_target import DropRead, Dropped  # noqa: E402
 from msg_builder import FakeAttachment, FakeEmail, build  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
@@ -153,7 +153,7 @@ def test_the_drop_target_takes_the_drop_after_it(qapp):
     note = diagnose.DROPS[-1]
     assert note.outlook and note.forms == ("storage",) and note.sizes == (len(crane_email()),)
     report = diagnose.build_report(None, AT, [], check_outlook=lambda: ([], ""), drops=list(diagnose.DROPS))
-    assert "## Drops on DocRepo's own drop target" in report and "| yes | storage " in report and "Crane" not in report
+    assert "## Drops on Libra's own drop target" in report and "| yes | storage " in report and "Crane" not in report
 
 
 
@@ -317,7 +317,7 @@ def test_filed_emails_are_marked_with_their_task(env, monkeypatch):
     count, problems = outlook.mark_filed([(e1, INSTALLATION), (e2, "T000012"), (gone, INSTALLATION), (unplaced, INSTALLATION)], m)
     assert count == 2 and (marked.Categories, marked.saved) == ("Red, Installation", 1) and other.Categories == "Rigging plan"
     assert session.asked[0] == ("E1", "S1")
-    assert problems[0] == "1 email couldn't be marked in Outlook: DocRepo didn't find it there."
+    assert problems[0] == "1 email couldn't be marked in Outlook: Libra didn't find it there."
     assert problems[1].startswith("An email wasn't marked in Outlook (RuntimeError")
     count, _ = outlook.mark_filed([(e1, INSTALLATION)], m)  # marked already: nothing changes, nothing is saved
     assert count == 1 and marked.saved == 1
@@ -493,7 +493,7 @@ def test_the_test_category_goes_on_the_list_and_off_again():
 
 
 def test_the_outlook_hotkey_adds_the_selected_email(window, monkeypatch):
-    from docrepo import hotkey
+    from libra import hotkey
     assert ("outlook_hotkey", "Add the email selected in Outlook") in hotkey.HOTKEYS and hotkey.SUGGESTED["outlook_hotkey"] == "Ctrl+Shift+E"
     asked = []
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: asked.append(scratch) or [msg.read(crane_email())])

@@ -1,4 +1,4 @@
-"""A file dragged out of DocRepo (release 5.243, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decision
+"""A file dragged out of Libra (release 5.243, the design workspace's ``docs/mods/group-b-2026-12-03-plan.md``, decision
 1081), driven offscreen over the sample data: a press on a file's link on a task's page or in a work window's Files or At hand, or on
 a file's row in Find files and file search, and a move past the drag distance, start one drag offering the copy action
 only, carrying the file (a local URL), the folder or the link's address; a click still shows, a short move doesn't drag,
@@ -21,26 +21,26 @@ from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QUrl 
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QMouseEvent, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import captures, edits, pins  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.overview import Record  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
-from docrepo.ui import file_drag  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.file_search import FileSearch  # noqa: E402
-from docrepo.ui.result_list import ResultList, Row  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE  # noqa: E402
+from libra import captures, edits, pins  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.overview import Record  # noqa: E402
+from libra.save import CaptureDraft, FileRow, save_capture  # noqa: E402
+from libra.ui import file_drag  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.file_search import FileSearch  # noqa: E402
+from libra.ui.result_list import ResultList, Row  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE  # noqa: E402
 
 BEFORE = datetime(2026, 11, 2, 9, 30)
 NOW = datetime(2026, 11, 9, 10, 0)
 PROJECT, INSTALLATION, RIGGING = "T000001", "T000008", "T000012"
 BOOKING = "https://crane.example.com/booking"
 LEFT, NONE = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
-DROP_ACTIONS = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction  # what File Explorer offers; DocRepo offers less
+DROP_ACTIONS = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction  # what File Explorer offers; Libra offers less
 
 
 @pytest.fixture(scope="module")
@@ -452,7 +452,7 @@ def test_at_hand_drags_a_pinned_file(browse, ctx, tmp_path, dragged):
     assert the_file(mime) == saved_path(ctx, f) and file_drag.came_from(mime) == f"workspace:{RIGGING}"
 
 
-# ---- DocRepo's own targets ----
+# ---- Libra's own targets ----
 def send_drag(widget, mime: QMimeData, at: QPoint, drop: bool = True) -> tuple[QDragEnterEvent, QDropEvent | None]:
     """A drag coming onto ``widget`` at ``at``, moved there, and dropped when ``drop``."""
     keys = Qt.KeyboardModifier.NoModifier
@@ -468,7 +468,7 @@ def send_drag(widget, mime: QMimeData, at: QPoint, drop: bool = True) -> tuple[Q
 
 
 def elsewhere(mime: QMimeData, key: str) -> QMimeData:
-    """The same file, dragged out of another DocRepo window."""
+    """The same file, dragged out of another Libra window."""
     return file_drag.mark(file_drag.file_mime(str(the_file(mime))), key)
 
 
@@ -503,7 +503,7 @@ def test_the_drop_box_ignores_its_own_files(browse, ctx, tmp_path, dragged):
     enter, _none = send_drag(box, other, box.rect().center(), drop=False)
     assert enter.isAccepted() and box.zones.isVisible()
     zones = box.zones
-    send_drag(zones, other, QPoint(zones.width() // 4, zones.height() // 2))  # the left half: Save in DocRepo
+    send_drag(zones, other, QPoint(zones.width() // 4, zones.height() // 2))  # the left half: Save in Libra
     settle()
     assert capture.pinned and capture.pin_window is not None and capture.pin_window.isVisible()
     assert capture.task == RIGGING and capture.types == {"note"}

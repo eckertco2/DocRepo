@@ -13,12 +13,12 @@ from urllib.parse import unquote
 
 import pytest
 
-from docrepo import agent_pack, edits, notes_months, notes_page, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.notes_months import NOTES_LIMIT, is_long, runs
-from docrepo.pages import write_pages
-from docrepo.save import CaptureDraft, save_capture
+from libra import agent_pack, edits, notes_months, notes_page, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.notes_months import NOTES_LIMIT, is_long, runs
+from libra.pages import write_pages
+from libra.save import CaptureDraft, save_capture
 
 SETTINGS = Settings(me="P001")
 TODAY = datetime(2026, 11, 26, 9, 0)

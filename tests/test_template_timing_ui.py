@@ -12,18 +12,18 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import tasks, template_pages, templates, timing  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Tie, load_tasks  # noqa: E402
-from docrepo.templates import Library, RowTiming  # noqa: E402
-from docrepo.timing import RowTie  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.page_view import picture  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
-from docrepo.ui.templates_view import MakeTasksDialog, PreviewDialog, RowDialog  # noqa: E402
-from docrepo.ui.timing_view import TieLine, TimingDialog, source_options  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE  # noqa: E402
+from libra import tasks, template_pages, templates, timing  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Tie, load_tasks  # noqa: E402
+from libra.templates import Library, RowTiming  # noqa: E402
+from libra.timing import RowTie  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.page_view import picture  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra.ui.templates_view import MakeTasksDialog, PreviewDialog, RowDialog  # noqa: E402
+from libra.ui.timing_view import TieLine, TimingDialog, source_options  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 MON_16, FRI_20, MON_23, FRI_27 = "2026-11-16", "2026-11-20", "2026-11-23", "2026-11-27"

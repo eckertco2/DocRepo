@@ -13,15 +13,15 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-from docrepo import collection_edits, task_tile, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import collections_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.state_menu import MAKE_TASK, state_menu  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
-from docrepo.ui.timeline_view import TimelineView  # noqa: E402
+from libra import collection_edits, task_tile, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import collections_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.state_menu import MAKE_TASK, state_menu  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra.ui.timeline_view import TimelineView  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 HOLIDAY = "T000016"  # a single task with no subtasks
@@ -49,7 +49,7 @@ def labels(menu: QMenu) -> list[str]:
 
 
 def test_a_rows_kind_lines(browse):
-    from docrepo import project_edits
+    from libra import project_edits
 
     # Both are projects in the sample (release 5.220, decision 973), so Not a project comes first (decision 971), then
     # Split off the doing… (release 5.240, decision 1063).

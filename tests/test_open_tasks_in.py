@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 
-from docrepo.config import OPEN_TASKS_IN, Settings, make_safe_fs
+from libra.config import OPEN_TASKS_IN, Settings, make_safe_fs
 
 
 def test_it_starts_on_the_workspace_and_isnt_written_until_changed(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     Settings().save(make_safe_fs(root, Settings()), root)
     assert Settings().open_tasks_in == "workspace" and set(OPEN_TASKS_IN) == {"workspace", "page"}
     assert "open_tasks_in" not in json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))
@@ -18,7 +18,7 @@ def test_it_starts_on_the_workspace_and_isnt_written_until_changed(tmp_path):
 
 
 def test_a_value_it_cant_take_is_ignored(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     Settings().save(make_safe_fs(root, Settings()), root)
     (root / "Config" / "settings.json").write_text('{"open_tasks_in": "somewhere"}', encoding="utf-8")
     assert Settings.load(root).open_tasks_in == "workspace"

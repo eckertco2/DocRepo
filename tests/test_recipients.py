@@ -1,12 +1,12 @@
-"""Release 5.325, who an email goes to as Log progress shows it (``docrepo.recipients``, decisions 1591 and 1592): every name,
+"""Release 5.325, who an email goes to as Log progress shows it (``libra.recipients``, decisions 1591 and 1592): every name,
 an address in place of a missing one and beside two alike, what couldn't be read always said, and what counts as changed.
 Made-up people only."""
 from __future__ import annotations
 
 import types
 
-from docrepo import recipients
-from docrepo.save import Recipient
+from libra import recipients
+from libra.save import Recipient
 
 
 def copy(*rows: tuple[str, str, str], unread: int = 0, to: str = ""):
@@ -50,7 +50,7 @@ def test_a_name_cant_hide_another_with_line_breaks_or_marks():
 def test_what_couldnt_be_read_is_never_hidden():
     assert recipients.of(None) == recipients.UNREAD and not recipients.UNREAD.whole and not recipients.UNREAD.nobody
     part = recipients.of(copy(TOM, unread=2))
-    assert not part.whole and "2 more DocRepo couldn't read" in recipients.unread_words(part)
+    assert not part.whole and "2 more Libra couldn't read" in recipients.unread_words(part)
     blank = recipients.of(copy(TOM, ("", "to", "")))  # a row with neither a name nor an address
     assert not blank.whole and blank.unread == 1
     table = recipients.of(copy(to="Tom Becker"))  # no rows, beside a To line with words

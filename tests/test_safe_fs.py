@@ -1,4 +1,4 @@
-"""The guarded write module: everything stays inside DocRepo's folders."""
+"""The guarded write module: everything stays inside Libra's folders."""
 from __future__ import annotations
 
 import hashlib
@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import safe_fs
-from docrepo.safe_fs import SafeFS, WriteRefused, path_problem
+from libra import safe_fs
+from libra.safe_fs import SafeFS, WriteRefused, path_problem
 
 
 def make_junction(link: Path, target: Path) -> None:
@@ -35,7 +35,7 @@ def test_writes_utf8_and_keeps_line_endings(fs, data_root):
     assert note.read_bytes() == "café\nline\r\n".encode("utf-8")
 
 
-@pytest.mark.parametrize("name", ["outside.md", "DocRepoData2/note.md"])
+@pytest.mark.parametrize("name", ["outside.md", "LibraData2/note.md"])
 def test_refuses_paths_outside_the_root(fs, data_root, name):
     with pytest.raises(WriteRefused):
         fs.write_text(data_root.parent / name, "x")
@@ -68,13 +68,13 @@ def test_spots_paths_windows_treats_specially(raw, fragment):
 
 
 def test_ordinary_paths_are_fine():
-    assert path_problem("C:\\Users\\someone\\DocRepoData\\Tasks\\T000001\\Task.md") is None
+    assert path_problem("C:\\Users\\someone\\LibraData\\Tasks\\T000001\\Task.md") is None
     assert path_problem("\\\\server\\share\\folder\\file.md") is None
-    assert path_problem("C:/Users/someone/DocRepoData/Contents.md") is None
+    assert path_problem("C:/Users/someone/LibraData/Contents.md") is None
 
 
 @pytest.mark.parametrize("name", ["tool.exe", "script.py", "report.docx", "no-extension"])
-def test_refuses_kinds_of_file_docrepo_never_writes(fs, data_root, name):
+def test_refuses_kinds_of_file_libra_never_writes(fs, data_root, name):
     with pytest.raises(WriteRefused):
         fs.write_text(data_root / name, "x")
 
@@ -199,7 +199,7 @@ def test_has_no_way_to_delete():
 
 
 def test_logs_refusals(fs, data_root, caplog):
-    with caplog.at_level(logging.WARNING, logger="docrepo.safe_fs"), pytest.raises(WriteRefused):
+    with caplog.at_level(logging.WARNING, logger="libra.safe_fs"), pytest.raises(WriteRefused):
         fs.write_text(data_root.parent / "outside.md", "x")
     assert "Write refused" in caplog.text
 

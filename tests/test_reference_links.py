@@ -7,12 +7,12 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo.config import Settings
-from docrepo.links import check_link_template, full_template, reference_link
-from docrepo.model import Model
-from docrepo.opener import start_link
-from docrepo.pages import Pages
-from docrepo.task_links import links_of
+from libra.config import Settings
+from libra.links import check_link_template, full_template, reference_link
+from libra.model import Model
+from libra.opener import start_link
+from libra.pages import Pages
+from libra.task_links import links_of
 
 INSTALLATION = "T000008"
 REFUSED = "starts with http://, https:// or a server's name and a /"

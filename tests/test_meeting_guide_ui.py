@@ -4,7 +4,7 @@ detail and on another meeting; Copy and Copied, Enter copying, Copy T000123; the
 file still growing not read, coming back checking at once, F5, the timer stopped on close); Confirm… and the guide moving
 on when the Confirm window confirms; Keep and settle… with Keep's Summary question; Read the record saying in the guide
 what went wrong; a run that can't be read, and the next check trying again; Copilot's folder unset; and no meeting's bar
-on any page. Since release 5.298 fewer stops (MG2, MG3, MG17): a file in which nothing needs the owner confirmed by DocRepo
+on any page. Since release 5.298 fewer stops (MG2, MG3, MG17): a file in which nothing needs the owner confirmed by Libra
 on the guide's read, with Review…; what needs the owner said before Confirm…; and a transcript with no speaker labels used
 as written, Use it as written first for a summary. The made-up debrief and a made-up summary only."""
 from __future__ import annotations
@@ -21,18 +21,18 @@ from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSystemTrayIcon, QWidget  # noqa: E402
 
-from docrepo import capacity, edits, hotkey, meeting_clean, meeting_file, meeting_record, meeting_steps, prompts, tagged  # noqa: E402
-from docrepo import tasks, transcripts  # noqa: E402
-from docrepo import meeting_guide as mg  # noqa: E402
-from docrepo import meeting_prepare as mp  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import confirm, meeting_confirm, meeting_guide, meeting_workspace, task_open, today_panel, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, edits, hotkey, meeting_clean, meeting_file, meeting_record, meeting_steps, prompts, tagged  # noqa: E402
+from libra import tasks, transcripts  # noqa: E402
+from libra import meeting_guide as mg  # noqa: E402
+from libra import meeting_prepare as mp  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui import confirm, meeting_confirm, meeting_guide, meeting_workspace, task_open, today_panel, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from test_meeting_steps import AT, NORMALIZE, NOTES, PROPOSALS, RECORD, ZOOM_SUMMARY, World, clear, debrief  # noqa: E402
 
 NOW = datetime(2026, 12, 15, 10, 0)
@@ -159,8 +159,8 @@ def test_open_in_vs_code_starts_the_workspace_only_on_the_click(w):
     guide = opened(w)
     assert w.started == []
     button(guide, "Open in VS Code").click()
-    assert len(w.started) == 1 and w.started[0].endswith("DocRepo.code-workspace")
-    assert guide.said.text() == "Opening DocRepo.code-workspace."
+    assert len(w.started) == 1 and w.started[0].endswith("Libra.code-workspace")
+    assert guide.said.text() == "Opening Libra.code-workspace."
 
 
 # ---- the check (MG10) ----
@@ -425,21 +425,21 @@ def test_the_side_panels_detail_opens_the_guide_and_draws_no_bar(app):
 
 
 # ---- fewer stops (release 5.298; MG2, MG3 and MG17) ----
-def test_nothing_needing_you_is_confirmed_by_docrepo_on_the_guides_read_and_review_opens_confirm(w):
+def test_nothing_needing_you_is_confirmed_by_libra_on_the_guides_read_and_review_opens_confirm(w):
     prepared(w)
     guide = opened(w)
     assert kind(guide) == mg.NORMALIZE
     w.drop("normalize.json", clear())
     guide.tick()
-    guide.tick()  # two ticks alike: read, the gate clears, DocRepo confirms, read again
+    guide.tick()  # two ticks alike: read, the gate clears, Libra confirms, read again
     assert kind(guide) == mg.EXTRACT
-    assert meeting_clean.read_confirmed(w.root, w.meeting).how == meeting_clean.BY_DOCREPO
+    assert meeting_clean.read_confirmed(w.root, w.meeting).how == meeting_clean.BY_APP
     done = guide.progress.step(mg.SPEAKERS).done
-    assert done.startswith("Confirmed by DocRepo as proposed: 5 speakers named, 2 corrections. Nothing needed you.")
+    assert done.startswith("Confirmed by Libra as proposed: 5 speakers named, 2 corrections. Nothing needed you.")
     assert done in texts(guide) and guide.default_button is guide.copy_button  # extract's Copy
     again(guide, mg.SPEAKERS).click()
     win = meeting_confirm.confirm_of(w.browse)
-    assert win is not None and win.isVisible() and win.started == "It starts on what was confirmed by DocRepo last."
+    assert win is not None and win.isVisible() and win.started == "It starts on what was confirmed by Libra last."
     assert win.do_confirm() is not None  # confirming again in the window: the owner's
     assert guide.progress.step(mg.SPEAKERS).done.startswith("Confirmed in the Confirm window, ")
 
@@ -454,7 +454,7 @@ def test_a_file_that_needs_you_says_what_before_confirm_and_isnt_confirmed(w):
     assert meeting_clean.read_confirmed(w.root, w.meeting) is None
 
 
-def test_a_confirmation_docrepo_cant_write_is_said_and_not_tried_at_every_check(w, monkeypatch):
+def test_a_confirmation_libra_cant_write_is_said_and_not_tried_at_every_check(w, monkeypatch):
     prepared(w)
     w.drop("normalize.json", clear())
     tried: list[str] = []
@@ -463,10 +463,10 @@ def test_a_confirmation_docrepo_cant_write_is_said_and_not_tried_at_every_check(
         tried.append("confirm")
         raise PermissionError("made up")
 
-    monkeypatch.setattr(meeting_steps, "confirm_by_docrepo", refused)
+    monkeypatch.setattr(meeting_steps, "confirm_by_libra", refused)
     guide = opened(w)
     assert kind(guide) == mg.SPEAKERS and tried == ["confirm"]
-    assert guide.said.text() == ("DocRepo couldn't confirm the speaker map: the confirmation couldn't be written "
+    assert guide.said.text() == ("Libra couldn't confirm the speaker map: the confirmation couldn't be written "
                                  "(PermissionError). Confirm… opens it.")
     assert guide.said.property("error") is True and guide.default_button.text() == "Confirm…"
     QTest.keyClick(guide, Qt.Key.Key_F5)
@@ -474,7 +474,7 @@ def test_a_confirmation_docrepo_cant_write_is_said_and_not_tried_at_every_check(
 
 
 def test_failed_tries_are_forgotten_when_the_guide_closes_or_moves_to_another_meeting(w, monkeypatch):
-    """After a separate review of 5.298: a file DocRepo couldn't confirm is tried again once the guide's opened again."""
+    """After a separate review of 5.298: a file Libra couldn't confirm is tried again once the guide's opened again."""
     prepared(w)
     w.drop("normalize.json", clear())
     tried: list[str] = []
@@ -483,7 +483,7 @@ def test_failed_tries_are_forgotten_when_the_guide_closes_or_moves_to_another_me
         tried.append("confirm")
         raise PermissionError("made up")
 
-    monkeypatch.setattr(meeting_steps, "confirm_by_docrepo", refused)
+    monkeypatch.setattr(meeting_steps, "confirm_by_libra", refused)
     guide = opened(w)
     assert tried == ["confirm"] and guide.not_confirmed
     guide.close()
@@ -495,7 +495,7 @@ def test_failed_tries_are_forgotten_when_the_guide_closes_or_moves_to_another_me
     assert guide.meeting == other and not guide.not_confirmed
 
 
-def test_docrepo_confirms_nothing_after_one_tick_nor_while_the_guide_is_hidden(w):
+def test_libra_confirms_nothing_after_one_tick_nor_while_the_guide_is_hidden(w):
     """After a separate review of 5.298: a stamp read once waits a tick, and a hidden guide reads nothing; read while hidden
     (as it's opened), it confirms only once it's on the screen."""
     prepared(w)
@@ -511,9 +511,9 @@ def test_docrepo_confirms_nothing_after_one_tick_nor_while_the_guide_is_hidden(w
     guide.load(w.meeting)  # as open_guide reads before showing it
     assert kind(guide) == mg.SPEAKERS and guide.progress.clears
     assert meeting_clean.read_confirmed(w.root, w.meeting) is None
-    opened(w)  # on the screen: DocRepo confirms
+    opened(w)  # on the screen: Libra confirms
     assert kind(guide) == mg.EXTRACT
-    assert meeting_clean.read_confirmed(w.root, w.meeting).how == meeting_clean.BY_DOCREPO
+    assert meeting_clean.read_confirmed(w.root, w.meeting).how == meeting_clean.BY_APP
 
 
 def test_the_owners_tier_pick_is_kept_when_the_guide_is_drawn_again(w):

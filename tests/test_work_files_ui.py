@@ -18,14 +18,14 @@ from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, edits, file_list, opener, pins  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import file_drag, work_files, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import HEAD_ROLE, HTML_ROLE, LINE_ROLE  # noqa: E402
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
+from libra import db, edits, file_list, opener, pins  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import file_drag, work_files, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import HEAD_ROLE, HTML_ROLE, LINE_ROLE  # noqa: E402
+from libra.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
 from files_example import make_files  # noqa: E402
 from notes_example import SETTINGS  # noqa: E402
 from workspace_example import AT  # noqa: E402

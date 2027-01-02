@@ -1,4 +1,4 @@
-"""Quick edit (mods log round 4, M0067, item 55; release 5.30): its rules in ``docrepo.planning`` and its window."""
+"""Quick edit (mods log round 4, M0067, item 55; release 5.30): its rules in ``libra.planning`` and its window."""
 from __future__ import annotations
 
 import os
@@ -12,12 +12,12 @@ from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QToolButton  # noqa: E402
 
-from docrepo import planning, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.parse import Who  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_edit import QuickEdit  # noqa: E402
+from libra import planning, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.parse import Who  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_edit import QuickEdit  # noqa: E402
 
 TODAY = date(2026, 10, 8)
 NOW = datetime(2026, 10, 8, 14, 0)

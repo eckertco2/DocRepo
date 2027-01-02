@@ -6,15 +6,15 @@ import re
 import pytest
 from conftest import example_block, table_lines, vector_lines
 
-from docrepo import config
-from docrepo.cli import main
+from libra import config
+from libra.cli import main
 
 
 def test_init_then_where(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert (root / "Config" / "settings.json").exists()
-    assert (root / "System" / "logs" / "docrepo.log").exists()
+    assert (root / "System" / "logs" / "libra.log").exists()
     assert main(["--data-root", str(root), "where"]) == 0
     out = capsys.readouterr().out
     assert str(root) in out and "Status: ready" in out
@@ -22,7 +22,7 @@ def test_init_then_where(tmp_path, capsys):
 
 def test_set_data_root_is_remembered(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(config, "CODE_DIR", tmp_path / "code")
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["set-data-root", str(root)]) == 0
     assert config.read_location() == root
     assert main(["init"]) == 0
@@ -48,13 +48,13 @@ def test_commands_explain_a_missing_data_root(capsys):
 
 
 def test_init_creates_the_database(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert (root / "System" / "docs.db").exists()
 
 
 def test_load_sample_then_rebuild_and_report(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "load-sample"]) == 0
     contents = (root / "Contents.md").read_text(encoding="utf-8")
@@ -70,12 +70,12 @@ def test_load_sample_then_rebuild_and_report(tmp_path, capsys):
     assert main(["--data-root", str(root), "report", "--as-of", "2026-10-08", "--week", "2026-10-21"]) == 0
     out = capsys.readouterr().out
     assert table_lines(out) == vector_lines("Capacity: scheduled hours per person and week", "Paths")
-    log_text = (root / "System" / "logs" / "docrepo.log").read_text(encoding="utf-8")
+    log_text = (root / "System" / "logs" / "libra.log").read_text(encoding="utf-8")
     assert "load-sample" in log_text and "Reactor" not in log_text  # IDs and counts only, no content
 
 
 def test_load_sample_refuses_a_data_root_with_data(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "load-sample"]) == 0
     assert main(["--data-root", str(root), "load-sample"]) == 1
@@ -84,17 +84,17 @@ def test_load_sample_refuses_a_data_root_with_data(tmp_path, capsys):
 
 def test_commands_need_init_first(tmp_path, capsys):
     assert main(["--data-root", str(tmp_path / "Nothing"), "report"]) == 1
-    assert "Run: python -m docrepo init" in capsys.readouterr().err
+    assert "Run: python -m libra init" in capsys.readouterr().err
     assert not (tmp_path / "Nothing").exists()
 
 
 def test_try_write_allows_inside_and_refuses_outside(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "try-write", str(root / "test.txt")]) == 0
     assert main(["--data-root", str(root), "try-write", str(tmp_path / "outside.txt")]) == 1
     assert not (tmp_path / "outside.txt").exists()
-    log_text = (root / "System" / "logs" / "docrepo.log").read_text(encoding="utf-8")
+    log_text = (root / "System" / "logs" / "libra.log").read_text(encoding="utf-8")
     assert "Write refused" in log_text
 
 
@@ -151,9 +151,9 @@ def _files(root):
 def test_email_intake_try_reports_numbers_and_labels_only(tmp_path, monkeypatch, capsys):
     import sqlite3
 
-    from docrepo import outlook
+    from libra import outlook
 
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "load-sample"]) == 0
     captures = sqlite3.connect(root / "System" / "docs.db").execute("SELECT COUNT(*) FROM captures").fetchone()[0]
@@ -185,7 +185,7 @@ def test_email_intake_try_reports_numbers_and_labels_only(tmp_path, monkeypatch,
     assert sqlite3.connect(root / "System" / "docs.db").execute("SELECT COUNT(*) FROM captures").fetchone()[0] == captures
     assert _files(root) - before == {"System/outlook-email.msg", kept.relative_to(root).as_posix()}
     # Nothing of an email, nor a folder's name, nor Outlook's own words, in what's printed, kept or logged.
-    log_text = (root / "System" / "logs" / "docrepo.log").read_text(encoding="utf-8")
+    log_text = (root / "System" / "logs" / "libra.log").read_text(encoding="utf-8")
     for said in (out + err, text, log_text):
         for word in (*SUBJECTS, *SENDERS, *ADDRESSES, *FOLDER_NAMES, "Outlook might say", "Lift plan"):
             assert word not in said, word
@@ -195,9 +195,9 @@ def test_email_intake_try_reports_numbers_and_labels_only(tmp_path, monkeypatch,
 
 
 def test_email_intake_try_with_no_task_times_the_unfiled_save_only(tmp_path, monkeypatch, capsys):
-    from docrepo import outlook
+    from libra import outlook
 
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     monkeypatch.setattr(outlook, "connect", lambda quiet=False: (_mailbox(), "Dispatch"))
     assert main(["--data-root", str(root), "email-intake", "--try", "--count", "1"]) == 0
@@ -210,9 +210,9 @@ def test_email_intake_try_with_no_task_times_the_unfiled_save_only(tmp_path, mon
 
 
 def test_email_intake_try_without_outlook_says_so_and_ends(tmp_path, monkeypatch, capsys):
-    from docrepo import outlook
+    from libra import outlook
 
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
 
     def closed(quiet=False):
@@ -227,10 +227,10 @@ def test_email_intake_try_without_outlook_says_so_and_ends(tmp_path, monkeypatch
 
 
 def test_email_intake_try_never_starts_outlook(tmp_path, monkeypatch, capsys):
-    from docrepo import outlook
+    from libra import outlook
 
     client = pytest.importorskip("win32com.client")
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     started = []
     monkeypatch.setattr(client, "GetActiveObject", lambda name: (_ for _ in ()).throw(OSError(-2147221021, "Operation unavailable")))
@@ -253,7 +253,7 @@ def test_email_intake_takes_try_and_a_count_of_one_to_a_hundred(argv, said, caps
 def test_a_refusal_is_its_code_never_outlooks_words():
     from intake_fakes import com_error
 
-    from docrepo import intake_try, msg
+    from libra import intake_try, msg
 
     said = intake_try.code_of(com_error(-2147352567, inner=-2147467260))
     assert said == ("0x80020009 (Outlook raised an error), inner 0x80004004 (operation aborted (often Outlook's security "

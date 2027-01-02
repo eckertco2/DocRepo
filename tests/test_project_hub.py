@@ -11,13 +11,13 @@ from datetime import timedelta
 
 import pytest
 
-from docrepo import all_notes, detail, edits, meeting_rows, project_notes, tasks, topics
-from docrepo import workspace as ws
-from docrepo.captures import read_content
-from docrepo.detail import PageState, Pages
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, save_capture
-from docrepo.stories import Stories, history
+from libra import all_notes, detail, edits, meeting_rows, project_notes, tasks, topics
+from libra import workspace as ws
+from libra.captures import read_content
+from libra.detail import PageState, Pages
+from libra.model import Model
+from libra.save import CaptureDraft, save_capture
+from libra.stories import Stories, history
 from hub_example import SETTINGS, TODAY, Outage, make
 
 OFF, ON = PageState(), PageState(inner_projects=True)

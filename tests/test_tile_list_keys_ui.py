@@ -17,16 +17,16 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import notes_page, task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import item_names  # noqa: E402
-from docrepo.tile_fields import Fields, Pick, line_words  # noqa: E402
-from docrepo.ui import tile_edit  # noqa: E402
-from docrepo.ui.due_edit import DueEdit  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.page_tasks import WhoEdit  # noqa: E402
-from docrepo.ui.tile_bubbles import DUE, MORE, NAME, WHO, MoreEdit  # noqa: E402
+from libra import notes_page, task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import item_names  # noqa: E402
+from libra.tile_fields import Fields, Pick, line_words  # noqa: E402
+from libra.ui import tile_edit  # noqa: E402
+from libra.ui.due_edit import DueEdit  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.page_tasks import WhoEdit  # noqa: E402
+from libra.ui.tile_bubbles import DUE, MORE, NAME, WHO, MoreEdit  # noqa: E402
 
 DAY = datetime(2026, 12, 7, 9, 30).date()  # a Monday
 SETTINGS = Settings(me="P001")

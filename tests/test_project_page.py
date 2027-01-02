@@ -11,10 +11,10 @@ from urllib.parse import unquote
 
 import pytest
 
-from docrepo import agent_pack, project_page, tasks, waits
-from docrepo.model import Model
-from docrepo.pages import write_pages
-from docrepo.save import CaptureDraft, email_rows, save_capture
+from libra import agent_pack, project_page, tasks, waits
+from libra.model import Model
+from libra.pages import write_pages
+from libra.save import CaptureDraft, email_rows, save_capture
 from hub_example import SETTINGS, TODAY, email, make
 
 #: Each section's heading in 1182's order; those always printed, saying "None" or the like when empty.
@@ -313,7 +313,7 @@ def test_views_projects_closed_limit(env):
 # ---- links (1182, 1184) ----
 def place_saved_files(conn, root: Path) -> None:
     """The sample's saved files, which its records name and ``write_sample_files`` doesn't write, made up: by the test
-    itself, as DocRepo writes no .pdf or .docx."""
+    itself, as Libra writes no .pdf or .docx."""
     for f in Model(conn).copies:
         path = root.joinpath("Tasks", f.task, "Files", *(["_old versions"] if f.old else []), f.name)
         path.parent.mkdir(parents=True, exist_ok=True)

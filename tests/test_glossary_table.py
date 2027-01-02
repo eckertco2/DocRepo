@@ -12,10 +12,10 @@ import time  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import glossaries  # noqa: E402
-from docrepo.glossaries import Glossary  # noqa: E402
-from docrepo.ui import glossary_table  # noqa: E402
-from docrepo.ui.glossary_table import KEPT_LETTERS, GlossaryTable, Words, fit, longest, wrap  # noqa: E402
+from libra import glossaries  # noqa: E402
+from libra.glossaries import Glossary  # noqa: E402
+from libra.ui import glossary_table  # noqa: E402
+from libra.ui.glossary_table import KEPT_LETTERS, GlossaryTable, Words, fit, longest, wrap  # noqa: E402
 
 
 class Ten:

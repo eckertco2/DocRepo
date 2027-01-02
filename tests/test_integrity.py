@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import backup, captures, check, db, drafts, search
-from docrepo.cli import main
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import write_pages
-from docrepo.safe_fs import SafeFS
-from docrepo.save import CaptureDraft, SaveError, save_capture
+from libra import backup, captures, check, db, drafts, search
+from libra.cli import main
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import write_pages
+from libra.safe_fs import SafeFS
+from libra.save import CaptureDraft, SaveError, save_capture
 
 AT = datetime(2026, 10, 18, 9, 0)
 INSTALLATION = "T000008"
@@ -39,7 +39,7 @@ def test_a_missing_capture_md_is_named_with_its_draft(sample_root):
     conn, root, fs = sample_root
     c = Model(conn).captures["C000024"]
     gone = captures.capture_md_path(root, c)
-    gone.rename(gone.with_name("moved-away.md"))  # a test may move a file; DocRepo never does
+    gone.rename(gone.with_name("moved-away.md"))  # a test may move a file; Libra never does
     when = datetime.fromisoformat(c.saved.replace("T", " ")[:16])
     drafts.write(fs, root, "kept", {"content": "Its words", "saved": when.replace(minute=max(0, when.minute - 3)).isoformat()})
     fs.move(root / drafts.DRAFTS_DIR / "kept", root / drafts.DONE_DIR / "2026-10-08 093000")
@@ -68,7 +68,7 @@ def test_a_missing_extracted_text_and_search_entry_are_found(sample_root):
 
 
 def test_the_check_command_keeps_its_list(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "load-sample"]) == 0
     capsys.readouterr()

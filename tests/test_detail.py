@@ -6,12 +6,12 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import people, prompts, search, tasks
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.detail import PageState, Pages
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, FileRow, save_capture
+from libra import people, prompts, search, tasks
+from libra.captures import read_content
+from libra.config import Settings
+from libra.detail import PageState, Pages
+from libra.model import Model
+from libra.save import CaptureDraft, FileRow, save_capture
 
 TODAY = date(2026, 10, 8)
 
@@ -127,7 +127,7 @@ def test_tabs_scopes_and_chapters(pages):
 
 
 def test_dates_in_words():
-    from docrepo.dates import ago, days_words
+    from libra.dates import ago, days_words
 
     assert [days_words(date(2026, 10, d), TODAY) for d in (5, 7, 8, 9, 30)] == ["3 days overdue", "1 day overdue", "today", "tomorrow", "in 22 days"]
     assert [ago(date(2026, m, d), TODAY) for m, d in ((10, 8), (10, 7), (10, 5), (9, 1), (6, 1))] == [
@@ -189,7 +189,7 @@ def test_document_person_and_label_pages(pages):
 
 
 def test_capacity_detail(pages, sample_root):
-    from docrepo import views
+    from libra import views
 
     conn, _, _ = sample_root
     weeks = views.capacity_weeks(TODAY)
@@ -236,7 +236,7 @@ def test_the_page_in_parts(pages):
     facts grid in place of the chips and the fact line, each section's summary (its count, its command at the right),
     its few words when closed and its body, the history with Captures and Summaries only, the Files section, and no
     rail on a wide page."""
-    from docrepo.detail import split_section
+    from libra.detail import split_section
 
     assert split_section('<p class="sec">Subtasks<span class="secx"> <span class="rel">3 of 4</span></span></p><table>x</table>') ==         ('<span class="rel">3 of 4</span>', "<table>x</table>")
     parts = pages.task_parts("T000008", PageState())
@@ -284,7 +284,7 @@ def test_status_actions(pages, sample_root):
     discarded one or a collection. The card's words end with them as links, or leave them out for the buttons."""
     from dataclasses import replace
 
-    from docrepo import waits
+    from libra import waits
 
     m = pages.m
     t = m.task("T000008")

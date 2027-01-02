@@ -14,14 +14,14 @@ from PySide6.QtCore import Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QComboBox, QInputDialog, QLabel, QPushButton  # noqa: E402
 
-from docrepo import captures, edits, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import today as today_list  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra import captures, edits, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import today as today_list  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -71,7 +71,7 @@ def test_it_opens_on_the_task_tree(browse):
 
 def test_the_views_pane_hides_and_stays_hidden(browse, ctx):
     """Mods log round 1 (M0012): Ctrl+B or ≡ Views, remembered in docs.db's app_state."""
-    from docrepo import db
+    from libra import db
 
     assert browse.nav.isVisible() and browse.views_button.isChecked()
     browse.views_button.click()
@@ -90,7 +90,7 @@ def test_filter_by_several_people_and_sort(browse):
     """Mods log round 1 (M0018, M0015)."""
     from PySide6.QtWidgets import QComboBox
 
-    from docrepo.ui.widgets import CheckMenuButton
+    from libra.ui.widgets import CheckMenuButton
 
     people = next(w for w in browse.filters.findChildren(CheckMenuButton) if w.noun == "People")
     assert people.text() == "People: anyone"
@@ -130,9 +130,9 @@ def test_each_view_selects_its_first_item(browse):
     assert browse.view == "timeline" and not browse.detail.isVisible() and len(browse.timeline.cap_rows.lines) == 6
     browse.set_view("settings")
     assert browse.middle.currentWidget() is browse.settings_view and browse.settings_view.hotkey.text() == "Ctrl+Shift+Space"
-    from docrepo import __version__
+    from libra import __version__
 
-    assert browse.settings_view.findChild(QLabel, "version").text() == f"DocRepo {__version__}"  # release 5.87
+    assert browse.settings_view.findChild(QLabel, "version").text() == f"Libra {__version__}"  # release 5.87
 
 
 def test_opening_a_hidden_task_turns_its_filter_on(browse):
@@ -380,8 +380,8 @@ def test_people_and_labels(browse, ctx):
 
 def test_task_edits(browse, monkeypatch):
     """The Edit task form (mods log round 1, M0008, M0011), and moves in the tree."""
-    from docrepo.ui.task_forms import TaskEditDialog
-    from docrepo.ui.widgets import Chip
+    from libra.ui.task_forms import TaskEditDialog
+    from libra.ui.widgets import Chip
 
     browse.go_task("T000012")
     edit_menu = next(b for b in browse.actions.findChildren(QPushButton) if b.accessibleName() == "More ways to edit").menu()
@@ -516,7 +516,7 @@ def test_discard_and_bring_back(browse):
 
 def test_the_today_list(browse, monkeypatch):
     """Mods log round 1 (M0016): T puts the selected task on Today; Done asks whether to update it too."""
-    from docrepo.model import TODAY
+    from libra.model import TODAY
 
     browse.go_task("T000012")
     browse.task_pane.top.setFocus()
@@ -537,7 +537,7 @@ def test_the_today_list(browse, monkeypatch):
     # Release 5.166 (decision 755): a tick on a task opens Log progress on Closed, and changes nothing until its Enter.
     assert opened == [("T000012", "Closed")] and any(a.id == item.id for a in Model(browse.conn).today_items())
     assert "Log progress is open" in browse.status.text()
-    from docrepo import edits
+    from libra import edits
 
     edits.close_today_item(browse.conn, browse.ctx.data_root, browse.ctx.fs, item.id, "Done", browse._now())  # as its Enter does
     browse.refresh()
@@ -580,10 +580,10 @@ def test_settings(browse, ctx):
 
 
 def test_setting_up_another_data_root(tmp_path, monkeypatch):
-    from docrepo.config import read_location
-    from docrepo.ui import settings_view
+    from libra.config import read_location
+    from libra.ui import settings_view
 
-    monkeypatch.setattr("docrepo.config.CODE_DIR", tmp_path / "code")  # pytest's folder is inside the code folder
+    monkeypatch.setattr("libra.config.CODE_DIR", tmp_path / "code")  # pytest's folder is inside the code folder
     target = tmp_path / "NewData"
     message = settings_view.set_up_data_root(target)
     assert "from its next start" in message and read_location() == target
@@ -605,7 +605,7 @@ def test_the_windows_stay_light_in_dark_mode(qapp):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QPalette
 
-    from docrepo.ui import tokens
+    from libra.ui import tokens
 
     palette = tokens.palette()
     assert palette.color(QPalette.ColorRole.Base).name() == tokens.colour("content") and palette.color(QPalette.ColorRole.Text).name() == tokens.colour("text")
@@ -629,7 +629,7 @@ def test_back_up_now_from_settings(browse, ctx, tmp_path):
 
 def test_a_backup_problem_shows_in_settings(browse, ctx, tmp_path, monkeypatch):
     """Release 5.89: a copy that fails its check is kept as the last try's problem, on the backup card, until a good one."""
-    from docrepo import backup
+    from libra import backup
 
     view = browse.settings_view
     browse.set_view("settings")
@@ -657,12 +657,12 @@ def test_check_the_data_root_from_settings(browse, ctx):
 
 
 def test_the_startup_shortcut_button(browse, ctx, tmp_path, monkeypatch):
-    from docrepo import startup
+    from libra import startup
 
-    from docrepo.config import make_safe_fs
+    from libra.config import make_safe_fs
 
     monkeypatch.setattr(startup, "startup_folder", lambda: tmp_path / "Startup")
-    ctx.fs = make_safe_fs(ctx.data_root, ctx.settings)  # the app's guard, which includes DocRepo's own folder
+    ctx.fs = make_safe_fs(ctx.data_root, ctx.settings)  # the app's guard, which includes Libra's own folder
     browse.set_view("settings")
     browse.settings_view.make_shortcut()
     assert browse.revealed == [startup.shortcut_path(), tmp_path / "Startup"]
@@ -672,7 +672,7 @@ def test_the_startup_shortcut_button(browse, ctx, tmp_path, monkeypatch):
 def test_the_import_form(browse, ctx, tmp_path):
     from sample_workbook import make_workbook
 
-    from docrepo.ui.import_dialog import ImportDialog
+    from libra.ui.import_dialog import ImportDialog
 
     dialog = ImportDialog(browse, ctx)
     dialog.set_workbook(make_workbook(tmp_path / "projects.xlsx"))
@@ -694,13 +694,13 @@ def test_the_import_form(browse, ctx, tmp_path):
 
 
 def test_the_app_backs_up_on_its_own_thread(ctx, tmp_path, monkeypatch):
-    from docrepo import app as app_module
-    from docrepo import hotkey
+    from libra import app as app_module
+    from libra import hotkey
 
     monkeypatch.setattr(hotkey, "register", lambda *a: True)
     monkeypatch.setattr(hotkey, "unregister", lambda *a: None)
     ctx.settings.backup_dir = str(tmp_path / "Backups")
-    from docrepo.config import make_safe_fs
+    from libra.config import make_safe_fs
 
     ctx.fs = make_safe_fs(ctx.data_root, ctx.settings)
     capture_app = app_module.CaptureApp(QApplication.instance(), ctx)
@@ -714,7 +714,7 @@ def test_the_app_backs_up_on_its_own_thread(ctx, tmp_path, monkeypatch):
             if notes:
                 break
         assert notes and notes[-1][0] == "Backup" and notes[-1][1].startswith("Backed up the database")
-        from docrepo import backup
+        from libra import backup
 
         assert backup.last_backup(ctx.conn) and not backup.is_due(ctx.conn, ctx.settings, ctx.now())
     finally:
@@ -729,7 +729,7 @@ def test_today_shows_what_is_due_this_week(browse):
     """Mods log round 2 (M0050): Due in the next 7 days, under Today's items, each with Add to Today; Mine only is remembered."""
     from PySide6.QtWidgets import QCheckBox
 
-    from docrepo import db
+    from libra import db
 
     browse.set_view("today")
     # T000019's reminder is tomorrow, so it waits off the list until then (release 5.116, decision 418).
@@ -782,8 +782,8 @@ def _shortcut(widget, keys: str):
 
 def test_ctrl_enter_saves_the_forms_and_esc_asks_first(browse):
     """Mods log round 2 (M0035): Ctrl+Enter saves and closes the browse tool's forms; Esc closes, asking first when something changed."""
-    from docrepo.ui.dialogs import LabelDialog, PersonDialog
-    from docrepo.ui.task_forms import BulkEditDialog, TaskEditDialog
+    from libra.ui.dialogs import LabelDialog, PersonDialog
+    from libra.ui.task_forms import BulkEditDialog, TaskEditDialog
 
     dialog = TaskEditDialog(browse, browse.model(), "T000012", browse._label_options, browse._people_options)
     closed: list[int] = []
@@ -917,7 +917,7 @@ def test_the_task_page_bar_and_its_links(browse, monkeypatch):
 
 def test_find_in_this_view(browse):
     """Mods log round 2 (M0026): Ctrl+F narrows the view you're in; a tree keeps its parents, faded, and opens closed branches."""
-    from docrepo.ui.tree_view import DIM_ROLE
+    from libra.ui.tree_view import DIM_ROLE
 
     browse.set_view("tasks")
     browse.open_find()
@@ -946,8 +946,8 @@ def rows_after(w) -> dict:
 def test_quick_tasks_on_today(browse):
     """Mods log round 2 (M0039, M0040): Today's box makes a quick task, or a note; a note can be edited or made a task, and
     Edit task's Parents files a quick task under its real task."""
-    from docrepo import quick
-    from docrepo.ui.task_forms import TaskEditDialog
+    from libra import quick
+    from libra.ui.task_forms import TaskEditDialog
 
     browse.set_view("today")
     browse.today_note.setText("Call the vendor about seals by Fri")
@@ -996,7 +996,7 @@ def test_the_suggested_hotkeys(browse):
 
 def test_a_capture_s_edit_shows_its_text_and_goes_to_its_block(browse, ctx):
     """Release 5.25 (decision 112): the text shows with its formatting, read-only; Go to it on the page opens its block."""
-    from docrepo.save import CaptureDraft, FileRow, save_capture
+    from libra.save import CaptureDraft, FileRow, save_capture
 
     r = save_capture(browse.conn, ctx.data_root, ctx.fs, Settings(me="P001"),  # a capture, with a link (release 5.69)
                      CaptureDraft(content="Guard **fitted**.\n- rails next", formatted=True, task="T000012", files=[FileRow("Spec sheet", "https://example.com/spec", "the spec")]), NOW)
@@ -1016,8 +1016,8 @@ def test_a_capture_s_edit_shows_its_text_and_goes_to_its_block(browse, ctx):
 def test_release_59_people_labels_reference_fields_and_capacity(browse, ctx):
     """Release 5.9: people's email, group and role, Copy emails, nested labels in the Labels view, pickers and filters,
     reference fields named in Settings, and the capacity view grouped by group with plant event weeks named."""
-    from docrepo import tasks
-    from docrepo.ui.widgets import CheckMenuButton, label_filter, label_options, people_filter
+    from libra import tasks
+    from libra.ui.widgets import CheckMenuButton, label_filter, label_options, people_filter
 
     browse.set_view("people")
     browse.save_person(None, "Dana Kim", ["Dana"], 36, email="dana.kim@example.com", group="Quality", role="Inspector")
@@ -1067,8 +1067,8 @@ def test_release_59_people_labels_reference_fields_and_capacity(browse, ctx):
 def test_edit_task_and_edit_selected_have_plant_event_and_reference_fields(browse, ctx):
     """Release 5.9: Edit task's Plant event tick box and a box per reference field, with the line naming a plant event
     its dates fall in; Edit selected ticks or unticks Plant event."""
-    from docrepo import tasks
-    from docrepo.ui.task_forms import BulkEditDialog, TaskEditDialog
+    from libra import tasks
+    from libra.ui.task_forms import BulkEditDialog, TaskEditDialog
 
     tasks.create_task(browse.conn, ctx.settings, title="Spring outage", at=NOW, created_by="Excel import", start="2026-10-12",
                       due="2026-10-16", plant_event=True)
@@ -1105,7 +1105,7 @@ def test_a_list_grouped_by_a_parent_label(browse):
 
 def test_the_page_view_draws_the_pages_pictures(qapp):
     """Release 5.21: initials, the owner's figure, state marks and the progress bar, drawn for the task page; nothing else."""
-    from docrepo.ui.page_view import PageView, picture
+    from libra.ui.page_view import PageView, picture
 
     assert picture(QUrl("avatar:TB"), 2.0).size().width() == 40 and picture(QUrl("avatar:me"), 1.0).width() == 20
     assert picture(QUrl("mark:ip"), 1.0).width() == 14 and picture(QUrl("mark:zz"), 1.0) is None
@@ -1121,7 +1121,7 @@ def test_the_header_s_groups_open_fold_and_are_remembered(browse):
     """Release 5.84 (the task pane review's T2): an open group has its body, the status log is behind the status card,
     the history folds after the notes, and what's open is kept per task. Since release 5.113 every group is a row of its
     own in the page's order, open or closed, a closed one with its count, and When and who is the facts grid."""
-    from docrepo import db
+    from libra import db
 
     browse.go_task("T000001")
     pane = browse.task_pane

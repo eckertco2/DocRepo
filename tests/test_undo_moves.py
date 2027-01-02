@@ -7,10 +7,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import edits, quick, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import add_quick_task
+from libra import edits, quick, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.save import add_quick_task
 
 AT = datetime(2026, 10, 8, 15, 20)
 LATER = datetime(2026, 10, 8, 15, 21)

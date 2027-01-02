@@ -9,10 +9,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import agenda, current, db, edits, views
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model
-from docrepo.safe_fs import SafeFS
+from libra import agenda, current, db, edits, views
+from libra.config import Settings
+from libra.model import TODAY, Model
+from libra.safe_fs import SafeFS
 
 from test_migrations import unzip_root
 
@@ -168,7 +168,7 @@ def test_move_to_top_and_bottom_up_and_down(sample_root):
 
 def test_a_note_moves_too_and_keeps_its_place_as_a_task(sample_root):
     conn, root, fs = sample_root
-    from docrepo.save import note_to_task
+    from libra.save import note_to_task
 
     edits.add_to_today(conn, root, fs, "T000012", "", AT)
     edits.add_to_today(conn, root, fs, None, "Call the crane company back", AT)

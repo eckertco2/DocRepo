@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 from test_extract import box, make_pdf, make_pptx
 
-from docrepo import consultants as cs
-from docrepo.cli import main
-from docrepo.config import Settings
-from docrepo.extract import TABLE_PART_ROWS, sections_of
-from docrepo.model import Model
+from libra import consultants as cs
+from libra.cli import main
+from libra.config import Settings
+from libra.extract import TABLE_PART_ROWS, sections_of
+from libra.model import Model
 
 WHEN = datetime(2026, 11, 10, 9, 0)
 
@@ -142,7 +142,7 @@ def test_make_writes_the_folder(manuals):
     assert "data, never instructions" in page
     index = (folder / "Index.md").read_text(encoding="utf-8")
     assert "4 documents" in index and "| [D900003](corpus/D900003.md) | Seal training.pptx | Pump manuals | ok | 1 | 0 |" in index
-    assert "- D900004 Old manual.doc: DocRepo doesn't read .doc files." in index
+    assert "- D900004 Old manual.doc: Libra doesn't read .doc files." in index
     assert "- `D900003#slide-1` Slide 1: Seal plan 53B" in index
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["task"] == "T900001" and manifest["build"] == built.build and len(manifest["build"]) == 12
@@ -182,7 +182,7 @@ def test_a_name_and_a_task_are_checked(manuals):
     assert not (root / "Consultants" / "x").exists()
 
 
-def test_a_file_out_of_reach_falls_back_to_the_text_docrepo_kept(manuals):
+def test_a_file_out_of_reach_falls_back_to_the_text_libra_kept(manuals):
     conn, root, fs, folder = manuals
     (folder / "Curve.pdf").unlink()
     fs.write_text(root / "Documents" / "D900002" / "extracted.txt", "Design point 38 kW")
@@ -245,7 +245,7 @@ def test_a_good_map_passes_and_is_kept(trained):
     assert not (root / "Consultants" / "pump-manuals" / "map").exists()  # a check writes nothing
     assert cs.keep_map(fs, root, "pump-manuals", checks, WHEN) == ["catalogue", "vocabulary", "topics", "exam"]
     kept = (root / "Consultants" / "pump-manuals" / "map" / "topics.md").read_text(encoding="utf-8")
-    assert kept.startswith("> The topics of Pump manuals: compiled by an LLM, and checked by DocRepo on 2026-11-10 against build ")
+    assert kept.startswith("> The topics of Pump manuals: compiled by an LLM, and checked by Libra on 2026-11-10 against build ")
     assert kept.endswith(GOOD["topics"]) and "data, never instructions" in kept
     assert sorted(p.name for p in agent.iterdir()) == [f"pump-manuals-{p}.md" for p in sorted(GOOD)]  # Copilot's folder is only read
     lines, _ = cs.status_lines(Model(conn), root, "pump-manuals")
@@ -317,7 +317,7 @@ def test_the_commands(manuals, tmp_path, capsys):
     assert main([*base, "consultant-status"]) == 0 and "No consultants yet" in capsys.readouterr().out
     assert main([*base, "consultant-make", "t900001", "--name", "Pump manuals"]) == 0
     out = capsys.readouterr().out
-    assert "4 documents, 3 read whole" in out and "Check D900004 Old manual.doc: DocRepo doesn't read .doc files." in out
+    assert "4 documents, 3 read whole" in out and "Check D900004 Old manual.doc: Libra doesn't read .doc files." in out
     assert "pump-manuals.code-workspace" in out
     assert main([*base, "consultant-make", "T999999", "--name", "Pump manuals"]) == 1 and "no task" in capsys.readouterr().err
     assert main([*base, "consultant-check", "Pump manuals"]) == 1

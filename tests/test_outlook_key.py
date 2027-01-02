@@ -17,14 +17,14 @@ from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, front_watch, hotkey, outlook, prompts, selection, usage_count, wheels_config  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import SETTINGS_FILE, Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import outlook_key, today_panel  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.settings_view import SettingsProblem, check_values  # noqa: E402
-from docrepo.ui.wheel_commands import REGISTRY  # noqa: E402
+from libra import capacity, db, front_watch, hotkey, outlook, prompts, selection, usage_count, wheels_config  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import SETTINGS_FILE, Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import outlook_key, today_panel  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.settings_view import SettingsProblem, check_values  # noqa: E402
+from libra.ui.wheel_commands import REGISTRY  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 KEYS = "Ctrl+Shift+Enter"
@@ -93,7 +93,7 @@ def windows(monkeypatch):
 
 @pytest.fixture
 def start(qapp, windows, data_root, fs, monkeypatch):
-    """DocRepo started with these settings; its notices in ``said``."""
+    """Libra started with these settings; its notices in ``said``."""
     conn = db.connect(fs, data_root)
     load_sample(conn)
     capacity.rebuild_all(conn, NOW.date(), Settings(me="P001"))

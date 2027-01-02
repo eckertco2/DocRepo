@@ -17,16 +17,16 @@ from PySide6.QtGui import QColor, QContextMenuEvent, QImage, QTextCursor, QTextD
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import captures, edits, file_cards, markup, notes_page  # noqa: E402
-from docrepo.colours import MARKS  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import picture_marks, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import ORIGINAL_NOTE, CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import page_commands  # noqa: E402
-from docrepo.ui.picture_marks import MarkupWindow  # noqa: E402
+from libra import captures, edits, file_cards, markup, notes_page  # noqa: E402
+from libra.colours import MARKS  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import picture_marks, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import ORIGINAL_NOTE, CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import page_commands  # noqa: E402
+from libra.ui.picture_marks import MarkupWindow  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")
@@ -407,7 +407,7 @@ def test_a_work_window_s_picture_is_marked_up_in_its_own_page(browse):
 
 
 def test_set_picture_ref_keeps_the_line_s_description_and_is_one_undo(qapp, tmp_path):
-    from docrepo.ui.notes_edit import NotesEdit
+    from libra.ui.notes_edit import NotesEdit
 
     one, two = tmp_path / "one.png", tmp_path / "two.png"
     picture(w=300, h=120).save(str(one))

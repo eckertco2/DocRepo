@@ -21,12 +21,12 @@ import test_meeting_guide_ui as gu  # noqa: E402
 from test_meeting_guide_ui import NOW, button, close_windows, kind, opened, prepared, settle, texts  # noqa: E402
 from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD  # noqa: E402
 
-from docrepo import conversations, mail_words, meeting_email, meeting_file, meeting_runs, meeting_steps, outlook, people  # noqa: E402
-from docrepo import meeting_guide as mg  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import meeting_open, meeting_workspace  # noqa: E402
-from docrepo.ui import meeting_email as email_ui  # noqa: E402
-from docrepo.ui.run_card import SUMMARY  # noqa: E402
+from libra import conversations, mail_words, meeting_email, meeting_file, meeting_runs, meeting_steps, outlook, people  # noqa: E402
+from libra import meeting_guide as mg  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import meeting_open, meeting_workspace  # noqa: E402
+from libra.ui import meeting_email as email_ui  # noqa: E402
+from libra.ui.run_card import SUMMARY  # noqa: E402
 
 qapp, w = gu.qapp, gu.w  # the guide's fixtures: the debrief on the sample root, the browse window, Copilot's folder
 GUID = bytes(range(16))

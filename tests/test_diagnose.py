@@ -7,10 +7,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import diagnose, outlook
-from docrepo.cli import main
-from docrepo.diagnose import DragNote, Step
-from docrepo.log_setup import setup_logging
+from libra import diagnose, outlook
+from libra.cli import main
+from libra.diagnose import DragNote, Step
+from libra.log_setup import setup_logging
 
 NOW = datetime(2026, 10, 19, 15, 40)
 
@@ -33,7 +33,7 @@ def test_the_report_names_steps_drags_and_problems(data_root):
     outlook.PROBLEMS.append(outlook.Problem("2026-10-19 15:30:00", "reading the email's To", "com_error: 0x80004004"))
     drags = [DragNote("2026-10-19 15:31:00", "drop", ('application/x-qt-windows-mime;value="RenPrivateMessages"', "text/plain"), 0, 0, "outlook")]
     text = diagnose.build_report(data_root, NOW, drags, check_outlook=fake_check)
-    assert text.startswith("# DocRepo troubleshooting report\n\nMade 2026-10-19 15:40.")
+    assert text.startswith("# Libra troubleshooting report\n\nMade 2026-10-19 15:40.")
     assert "| Find Outlook (GetActiveObject) | ok: ok |" in text
     assert "| Read the email's Body | FAILED: com_error: 0x80004004 (operation aborted) |" in text
     assert "| 2026-10-19 15:31:00 | drop | outlook | 0 (0) | RenPrivateMessages (Windows), text/plain |" in text
@@ -41,7 +41,7 @@ def test_the_report_names_steps_drags_and_problems(data_root):
 
 
 def test_the_report_says_when_there_were_no_drags(data_root):
-    assert "None yet since DocRepo started." in diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
+    assert "None yet since Libra started." in diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
     assert "Not available from the command line." in diagnose.build_report(data_root, NOW, None, check_outlook=fake_check)
 
 
@@ -49,12 +49,12 @@ def test_the_report_carries_log_warnings_but_not_paths_or_addresses(data_root, f
     import logging
 
     setup_logging(fs, data_root)
-    logging.getLogger("docrepo.test").info("an everyday line")
-    logging.getLogger("docrepo.test").warning("couldn't copy %s for tom@example.com", data_root / "Tasks" / "T000001" / "a.txt")
+    logging.getLogger("libra.test").info("an everyday line")
+    logging.getLogger("libra.test").warning("couldn't copy %s for tom@example.com", data_root / "Tasks" / "T000001" / "a.txt")
     try:
         raise ValueError("boom")
     except ValueError:
-        logging.getLogger("docrepo.test").exception("save failed")
+        logging.getLogger("libra.test").exception("save failed")
     for h in logging.getLogger().handlers:
         h.flush()
     text = diagnose.build_report(data_root, datetime.now(), [], check_outlook=fake_check)
@@ -68,11 +68,11 @@ def test_the_report_has_the_last_log_progress_attempts(data_root, monkeypatch):
     """Release 5.325 (decision 1593): codes and times; from the command line, that they're the running app's."""
     monkeypatch.setattr(diagnose, "PROGRESS_TRIES", type(diagnose.PROGRESS_TRIES)(maxlen=10))
     text = diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
-    assert "## Log progress: the last attempts" in text and "None since DocRepo started" in text
-    tried = diagnose.note_progress("own window", "DocRepo's", "read")
+    assert "## Log progress: the last attempts" in text and "None since Libra started" in text
+    tried = diagnose.note_progress("own window", "Libra's", "read")
     diagnose.note_enter(tried, "logged and sent")
     text = diagnose.build_report(data_root, NOW, [], check_outlook=fake_check)
-    assert "| own window | DocRepo's | read | " in text and "logged and sent |" in text
+    assert "| own window | Libra's | read | " in text and "logged and sent |" in text
 
 
 def test_scrub_shortens_servers_and_the_users_folder():
@@ -98,7 +98,7 @@ def test_uncaught_errors_are_logged_kept_and_told_once(monkeypatch):
         except TypeError:
             sys.excepthook(*sys.exc_info())
     assert len(diagnose.UNCAUGHT) == 2 and diagnose.UNCAUGHT[0][1].startswith("TypeError in test_diagnose.py, line")
-    assert told == ["DocRepo hit a problem"]
+    assert told == ["Libra hit a problem"]
 
 
 def test_outlook_check_on_the_command_line(tmp_path, capsys, monkeypatch):
@@ -255,7 +255,7 @@ def test_the_filled_reply_says_how_the_words_went_in_and_closes_it_unsaved(edito
     assert step.name == diagnose.FILLED_REPLY and step.ok is ok and step.result.startswith(said)
     assert reply.closed == [outlook.OL_DISCARD] and not reply.shown
     if editor:
-        assert reply.doc.text.startswith("DocRepo try-out: a reply filled with words.\r")
+        assert reply.doc.text.startswith("Libra try-out: a reply filled with words.\r")
     if not ok:
         assert "putting the words in the body (HTMLBody)" in step.result
 

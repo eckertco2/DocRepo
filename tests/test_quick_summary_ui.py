@@ -17,17 +17,17 @@ from PySide6.QtCore import QEvent, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, hotkey, prompts  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import SETTINGS_FILE, Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import page_view  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_summary import QuickSummary  # noqa: E402
-from docrepo.ui.wheel_commands import REGISTRY  # noqa: E402
+from libra import capacity, db, hotkey, prompts  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import SETTINGS_FILE, Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import page_view  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_summary import QuickSummary  # noqa: E402
+from libra.ui.wheel_commands import REGISTRY  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TOM, MIKE, MEETING, MONITORING, RIGGING = "P003", "P004", "T000010", "T000011", "T000012"
@@ -318,7 +318,7 @@ def test_pin_keeps_it_first_in_the_box(window, ctx):
 
 
 def test_links_open_in_the_browse_tool(window, monkeypatch):
-    from docrepo.ui import task_open
+    from libra.ui import task_open
 
     opened: list[str] = []  # a task's link opens it as Settings' Open a task in says (release 5.174, decision 815)
     monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False, **_: opened.append(task_id))

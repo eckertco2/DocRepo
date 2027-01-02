@@ -12,12 +12,12 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget  # noqa: E402
 
-from docrepo import capacity, db, hotkey, prompts  # noqa: E402
-from docrepo.app import FOUND_BY, CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.front import bring_to_front, restored_state  # noqa: E402
+from libra import capacity, db, hotkey, prompts  # noqa: E402
+from libra.app import FOUND_BY, CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.front import bring_to_front, restored_state  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 MIN, MAX = Qt.WindowState.WindowMinimized, Qt.WindowState.WindowMaximized
@@ -88,7 +88,7 @@ def test_a_second_copy_finds_a_window_made_for_that_and_nothing_else_has_its_tit
     """Capture window 1 was found by its title until it became "Capture" (release 5.323, decision 1595), which any program
     might have. The window found now is never shown, and has a handle from the start."""
     assert app.window.windowTitle() == "Capture"
-    assert app.found_by.windowTitle() == FOUND_BY == "DocRepo Capture" and app.found_by.internalWinId()
+    assert app.found_by.windowTitle() == FOUND_BY == "Libra Capture" and app.found_by.internalWinId()
     assert not app.found_by.isVisible()
     assert [w for w in qapp.topLevelWidgets() if w.windowTitle() == FOUND_BY and w is not app.found_by and w.isVisible()] == []
 
@@ -125,7 +125,7 @@ def test_a_capture_hotkey_restores_the_capture_window(app):
 
 # ---- when Windows refuses the foreground (release 5.165, decision 771) ----
 def test_the_fallback_runs_for_every_caller_and_a_refusal_is_logged_not_raised(qapp, monkeypatch, caplog):
-    from docrepo.ui import front
+    from libra.ui import front
 
     handles: list[int] = []
     monkeypatch.setattr(front, "FOREGROUND", lambda hwnd: handles.append(hwnd) or True)
@@ -146,7 +146,7 @@ def test_the_fallback_runs_for_every_caller_and_a_refusal_is_logged_not_raised(q
 
 
 def test_offscreen_there_is_no_fallback(qapp):
-    from docrepo.ui import front
+    from libra.ui import front
 
     assert front.FOREGROUND is None and not front._on_windows()  # the tests never touch the desktop's foreground
     assert front.take_foreground(QWidget()) is True

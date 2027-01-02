@@ -8,11 +8,11 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import agenda, capacity, db, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, meeting_agenda, save_capture
+from libra import agenda, capacity, db, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, meeting_agenda, save_capture
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")

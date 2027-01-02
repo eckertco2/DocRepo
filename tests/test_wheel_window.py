@@ -14,15 +14,15 @@ from PySide6.QtCore import QEvent, QPointF, Qt, QVariantAnimation  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, hotkey, prompts, wheels_config as wc  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.settings_view import SettingsProblem, check_values  # noqa: E402
-from docrepo.ui.wheel_commands import SPECS, icon_names  # noqa: E402
-from docrepo.ui.wheel_window import WheelWindow  # noqa: E402
-from docrepo.ui.wheels import USAGE_HEADER, USAGE_LOG  # noqa: E402
+from libra import capacity, db, hotkey, prompts, wheels_config as wc  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.settings_view import SettingsProblem, check_values  # noqa: E402
+from libra.ui.wheel_commands import SPECS, icon_names  # noqa: E402
+from libra.ui.wheel_window import WheelWindow  # noqa: E402
+from libra.ui.wheels import USAGE_HEADER, USAGE_LOG  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 CONFIG = wc.parse(wc.DEFAULT_TEXT, SPECS, icon_names())
@@ -564,7 +564,7 @@ def test_a_command_that_fails_says_so_and_doesnt_stop_the_app(app, monkeypatch):
 
 
 def test_the_config_opener_starts_only_that_file(tmp_path):
-    from docrepo.opener import start_own_file
+    from libra.opener import start_own_file
 
     started = []
     config = tmp_path / "Config" / "wheels.jsonc"
@@ -585,7 +585,7 @@ def capture(app):
 
 
 def test_the_blank_capture_puts_an_open_capture_in_drafts(capture, data_root):
-    from docrepo import drafts
+    from libra import drafts
 
     capture.show_capture()
     capture._set_plain(capture.content, "A draft about the pump")
@@ -600,7 +600,7 @@ def test_the_blank_capture_puts_an_open_capture_in_drafts(capture, data_root):
 def test_the_wheels_blank_capture_opens_another_window_while_one_holds_words(app, data_root):
     """Release 5.253 (decision 1155): the wheel's blank capture comes through the host, so below four windows the words
     typed stay where they are and the blank capture is window 2."""
-    from docrepo import drafts
+    from libra import drafts
 
     app.window.show_capture()
     app.window._set_plain(app.window.content, "A draft about the pump")
@@ -612,7 +612,7 @@ def test_the_wheels_blank_capture_opens_another_window_while_one_holds_words(app
 
 
 def test_the_blank_capture_with_nothing_in_the_window_just_opens(capture, data_root):
-    from docrepo import drafts
+    from libra import drafts
 
     capture.show_capture()
     capture.set_task("T000008")
@@ -629,8 +629,8 @@ def _picture(w):
 
 
 def test_one_disc_on_a_shadow_with_a_clear_corner(wheel_window):
-    from docrepo.ui import tokens
-    from docrepo.ui import wheel_window as ww
+    from libra.ui import tokens
+    from libra.ui import wheel_window as ww
 
     w = wheel_window
     open_tapped(w, "capture")

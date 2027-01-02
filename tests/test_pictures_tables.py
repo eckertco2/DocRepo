@@ -15,15 +15,15 @@ from PySide6.QtGui import QColor, QImage, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, edits, notes_page  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.safe_fs import WriteRefused  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import png_bytes  # noqa: E402
+from libra import db, edits, notes_page  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.safe_fs import WriteRefused  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.rich_edit import png_bytes  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")
@@ -126,7 +126,7 @@ def test_a_capture_window_picture_reaches_its_capture_s_folder_and_the_page(root
     cw.content.insertFromMimeData(md)  # decision 129: a file of the capture's; since release 5.255 (decision 1108) in the text
     assert cw.files == [] and list(cw.in_text) == ["Picture 2026-10-08 1410.png"]
     assert cw.content.plain().strip() == "Photo of the lug"
-    from docrepo.save import save_capture
+    from libra.save import save_capture
 
     draft = cw.draft()
     assert [r.name for r in draft.files] == ["Picture 2026-10-08 1410.png"]
@@ -325,7 +325,7 @@ def test_a_click_on_a_picture_puts_the_cursor_there_and_ctrl_click_opens_it(qapp
 def test_open_picture_starts_its_file_and_the_menu_has_its_two_choices(browse, monkeypatch):
     from PySide6.QtCore import QUrl
 
-    from docrepo.ui.lists import page_commands
+    from libra.ui.lists import page_commands
 
     browse.go_task("T000012")
     notes = browse.task_pane.notes

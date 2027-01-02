@@ -14,12 +14,12 @@ from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.items_panel import _HEAD, _OPTION, task_colour  # noqa: E402
+from libra import capacity, db, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.items_panel import _HEAD, _OPTION, task_colour  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 REACTOR, INSTALLATION, OVERTIME = "T000001", "T000008", "T000015"  # Q4 overtime budget is under Installation and Q4 cost reduction

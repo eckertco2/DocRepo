@@ -1,4 +1,4 @@
-"""Release 5.214 (the design workspace's docs/mods/paths-glossaries-meetings-plan.md, decisions 923 to 927): a path DocRepo
+"""Release 5.214 (the design workspace's docs/mods/paths-glossaries-meetings-plan.md, decisions 923 to 927): a path Libra
 can't reach when it's added is kept as a linked file, driven offscreen over the sample data. Every path is made up; none
 is looked for on a network (a share's path is answered "not there" by a stand-in), and nothing opens on the desktop."""
 from __future__ import annotations
@@ -12,16 +12,16 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, captures, db, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import UNFOUND_TEXT  # noqa: E402
-from docrepo.ui import capture_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import UNFOUND_NOTE, UNFOUND_TIP, CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.save_link import UNFOUND_SWITCH_TIP  # noqa: E402
+from libra import capacity, captures, db, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import UNFOUND_TEXT  # noqa: E402
+from libra.ui import capture_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import UNFOUND_NOTE, UNFOUND_TIP, CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.save_link import UNFOUND_SWITCH_TIP  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SHARE = "\\\\server\\share\\P-204A\\Seal kit list.xlsx"
@@ -137,17 +137,17 @@ def test_add_link_with_a_path_without_a_type_keeps_a_folder(window, tmp_path):
 
 
 def test_a_dropped_file_that_isnt_there_is_kept_linked_even_on_save(window, tmp_path):
-    from docrepo.ui.save_link import SAVE
+    from libra.ui.save_link import SAVE
 
     gone = tmp_path / "Rigging plan.docx"
-    window.dropped("files", [str(gone)], SAVE)  # dropped on Save in DocRepo: nothing to copy, so linked
+    window.dropped("files", [str(gone)], SAVE)  # dropped on Save in Libra: nothing to copy, so linked
     [entry] = window.files
     kept(entry, "Rigging plan.docx", str(gone))
     assert entry.src == "dropped" and window.error.isHidden()
 
 
 def test_a_draft_keeps_an_unfound_row(window, ctx, offline):
-    from docrepo.ui import drafts as drafts_ui
+    from libra.ui import drafts as drafts_ui
 
     window.content.setPlainText(SHARE)
     window._sync_paths()
@@ -176,9 +176,9 @@ def test_the_pinned_window_says_it_once(window, offline):
 
 
 def test_the_workspace_drop_box_keeps_the_path(qapp, sample_root, tmp_path):
-    from docrepo.ui import workspace as workspace_ui
-    from docrepo.ui import workspace_drop
-    from docrepo.ui.save_link import LINK
+    from libra.ui import workspace as workspace_ui
+    from libra.ui import workspace_drop
+    from libra.ui.save_link import LINK
     from workspace_example import AT, make
 
     conn, root, fs = sample_root

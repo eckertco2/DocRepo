@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import conversations, db, intake, outlook, sent_watch, views
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.detail import Pages
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample
+from libra import conversations, db, intake, outlook, sent_watch, views
+from libra.captures import read_content
+from libra.config import Settings
+from libra.detail import Pages
+from libra.model import Model
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample
 from intake_fakes import FolderItem, MailApp, MailFolder, com_error
 from msg_builder import FakeEmail, FakeRecipient, build
 
@@ -195,8 +195,8 @@ def test_a_slice_waits_for_the_owner(env, monkeypatch):
 # ---- what's skipped (decision 1193) ----
 def test_what_isnt_an_email_was_pulled_or_captured_or_is_too_old_is_skipped(env, monkeypatch, data_root, fs):
     conn = env[0]
-    from docrepo import msg as msg_module
-    from docrepo.save import CaptureDraft, email_rows, save_capture
+    from libra import msg as msg_module
+    from libra.save import CaptureDraft, email_rows, save_capture
 
     by_hand = msg_module.read(msg(2))  # captured by hand before the intake was turned on
     save_capture(conn, data_root, fs, Settings(me="P001"), CaptureDraft(types={"note"}, files=email_rows(by_hand)), NOW)
@@ -219,9 +219,9 @@ def test_what_isnt_an_email_was_pulled_or_captured_or_is_too_old_is_skipped(env,
 
 def test_a_discarded_capture_of_the_email_counts_too(env, monkeypatch, data_root, fs):
     conn = env[0]
-    from docrepo import edits
-    from docrepo import msg as msg_module
-    from docrepo.save import CaptureDraft, email_rows, save_capture
+    from libra import edits
+    from libra import msg as msg_module
+    from libra.save import CaptureDraft, email_rows, save_capture
 
     r = save_capture(conn, data_root, fs, Settings(me="P001"), CaptureDraft(types={"note"}, files=email_rows(msg_module.read(msg(1)))), NOW)
     edits.discard_capture(conn, data_root, fs, r.capture_id, "Not work", NOW)
@@ -255,7 +255,7 @@ def test_a_conversation_on_one_open_task_is_filed_there_and_marked(env, monkeypa
     assert it.counts["filed by its conversation"] == 1
 
 
-def test_an_email_docrepo_knows_nothing_of_is_saved_without_building_the_model(env, monkeypatch):
+def test_an_email_libra_knows_nothing_of_is_saved_without_building_the_model(env, monkeypatch):
     conn = env[0]
     conversations.record_t_mail(conn, "T000012", "new", OLD, INDEX)
     it = make(env, monkeypatch, mailbox(email(1, 1, OTHER), email(2, 2, in_reply_to="<99@example.com>"), email(3, 3, REPLY)))
@@ -268,7 +268,7 @@ def test_an_email_docrepo_knows_nothing_of_is_saved_without_building_the_model(e
 
 
 def outlook_email(index: str, **kw):
-    from docrepo.save import EmailItem
+    from libra.save import EmailItem
 
     return EmailItem("Crane", "Ann Example", "2026-12-10 09:00", "Me", "", conversation_index=index, **kw)
 
@@ -314,8 +314,8 @@ def test_a_closed_task_takes_an_email_sent_on_or_before_the_day_it_closed(env, m
 
 def test_a_reply_finds_its_task_by_the_email_it_answers(env, monkeypatch, data_root, fs):
     conn = env[0]
-    from docrepo import msg as msg_module
-    from docrepo.save import CaptureDraft, email_rows, save_capture
+    from libra import msg as msg_module
+    from libra.save import CaptureDraft, email_rows, save_capture
 
     first = msg_module.read(msg(7, OTHER))
     save_capture(conn, data_root, fs, Settings(me="P001"), CaptureDraft(task="T000012", types={"note"}, files=email_rows(first)), NOW)
@@ -334,7 +334,7 @@ def test_a_crash_between_the_save_and_the_row_leaves_one_capture(env, monkeypatc
 
     def crash(*args, **kw):
         if kw.get("capture"):
-            raise KeyboardInterrupt  # DocRepo stopped just after the save
+            raise KeyboardInterrupt  # Libra stopped just after the save
         return real(*args, **kw)
 
     monkeypatch.setattr(intake, "_record", crash)
@@ -349,7 +349,7 @@ def test_a_crash_between_the_save_and_the_row_leaves_one_capture(env, monkeypatc
 
 def test_a_save_that_fails_waits_for_the_next_sweep_then_is_skipped(env, monkeypatch):
     conn = env[0]
-    from docrepo import save
+    from libra import save
 
     def refuse(*args, **kw):
         raise save.SaveError("capture.md couldn't be written", "content")
@@ -380,7 +380,7 @@ def test_an_email_a_t_mail_waits_for_is_left_to_the_watch(env, monkeypatch, data
     assert got["E1"] == (None, intake.HELD) and got["E2"][0] and got["E3"][0]
     # The watch saves its copy, as it does now.
     t = next(x for x in Model(conn).t_mails if x.id == t_id)
-    from docrepo import msg as msg_module
+    from libra import msg as msg_module
 
     copy = msg_module.read(sent.data)
     assert sent_watch.save_sent(conn, data_root, fs, Settings(me="P001"), t, copy, NOW) is not None
@@ -470,7 +470,7 @@ def test_settings_line_report_unfiled_view_and_capture_page(env, monkeypatch, da
     assert intake.status(conn, Settings(), NOW).startswith("Off.")
     report = intake.report(conn, it.settings, NOW, it)
     assert any(x.startswith("In the record: 2 pulled, 1 of them filed by their conversation; 0 held") and "1 refused" in x for x in report)
-    assert any(x.startswith("Since DocRepo started: ") for x in report)
+    assert any(x.startswith("Since Libra started: ") for x in report)
     assert not any("Crane" in x or "example.com" in x for x in report)
     got = {r["entry_id"]: r["capture"] for r in rows(conn)}
     m = Model(conn)
@@ -510,7 +510,7 @@ def test_folders_of_leaves_out_the_two_it_always_reads(data_root):
 
 # ---- schema 34 (decision 1196) ----
 def test_schema_33_comes_up_to_34_with_the_intakes_record(tmp_path):
-    root = tmp_path / "DocRepoData-v33"
+    root = tmp_path / "LibraData-v33"
     with zipfile.ZipFile(ROOTS / "v33.zip") as z:
         z.extractall(root)
     conn = db.connect(SafeFS([root]), root)

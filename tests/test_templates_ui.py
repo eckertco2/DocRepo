@@ -12,16 +12,16 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import tasks, templates  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model, load_tasks  # noqa: E402
-from docrepo.templates import Library  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
-from docrepo.ui.templates_view import MakeTasksDialog, PreviewDialog, RowDialog, SaveAsDialog  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE  # noqa: E402
-from docrepo.ui.widgets import Chip  # noqa: E402
+from libra import tasks, templates  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model, load_tasks  # noqa: E402
+from libra.templates import Library  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra.ui.templates_view import MakeTasksDialog, PreviewDialog, RowDialog, SaveAsDialog  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE  # noqa: E402
+from libra.ui.widgets import Chip  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 

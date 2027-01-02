@@ -14,15 +14,15 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import db, edits, search
-from docrepo.config import Settings
-from docrepo.file_cards import card_parts
-from docrepo.links import (APP_TAILS, NAME_CHARS, app_of, display_name, document_lines, kept_title, link_lines, link_name, link_type, named_in,
+from libra import db, edits, search
+from libra.config import Settings
+from libra.file_cards import card_parts
+from libra.links import (APP_TAILS, NAME_CHARS, app_of, display_name, document_lines, kept_title, link_lines, link_name, link_type, named_in,
                            own_words, place_of, trim_title)
-from docrepo.model import Document, Model
-from docrepo.safe_fs import SafeFS
-from docrepo.save import CaptureDraft, FileRow, save_capture
-from docrepo.task_links import links_of
+from libra.model import Document, Model
+from libra.safe_fs import SafeFS
+from libra.save import CaptureDraft, FileRow, save_capture
+from libra.task_links import links_of
 
 AT = datetime(2026, 12, 16, 9, 30)
 TODAY = AT.date()
@@ -107,7 +107,7 @@ def test_a_web_page_is_named_by_its_title_not_its_last_part(address, title, titl
     assert named_in(address) == ""
     assert link_lines(address, title, "") == titled
     assert link_lines(address, "", "") == untitled
-    assert link_lines(address, link_name(address), "") == untitled  # DocRepo's own reading (before 5.204) is no title
+    assert link_lines(address, link_name(address), "") == untitled  # Libra's own reading (before 5.204) is no title
     assert link_type(address) == mark
     d = Document("D000009", title, None, address, "C000001", "Current", None)
     assert document_lines(d) == titled
@@ -143,7 +143,7 @@ def test_rule_2_the_owners_words():
 
 def test_rule_3_the_title_it_came_with_less_its_apps_tail():
     assert link_lines(SHARE, "Crane budget - Excel", "")[0] == "Crane budget"
-    assert link_lines(SHARE, link_name(SHARE), "")[0] == "example.sharepoint.com"  # DocRepo's own reading is no title
+    assert link_lines(SHARE, link_name(SHARE), "")[0] == "example.sharepoint.com"  # Libra's own reading is no title
     assert link_lines(SHARE, "https://example.sharepoint.com/:x:/g/x", "")[0] == "example.sharepoint.com"  # nor an address
     assert link_lines(SHARE, "Microsoft Excel", "")[0] == "example.sharepoint.com"  # nor a title that's only a tail
 
@@ -276,7 +276,7 @@ def test_case_5_the_app_and_what_it_is():
     assert link_lines("https://example.com/pumps/portal", "Vendor portal", "") == ("Vendor portal", "example.com")  # the host
 
 
-def test_words_docrepo_made_up_arent_the_owners():
+def test_words_libra_made_up_arent_the_owners():
     made_up = "Installation – Attached link – OneNote"
     assert own_words(made_up, "OneNote") == ""
     assert link_lines(PAGE, "OneNote", made_up) == ("Seal flush plan", "OneNote · Seal flush")
@@ -322,7 +322,7 @@ def test_an_empty_name_takes_it_off(linked):
     doc = ids[PAGE]
     edits.rename_link(conn, root, fs, doc, "Flush plan", AT)
     out = edits.rename_link(conn, root, fs, doc, "   ", AT)
-    assert out.message == "Back to Seal flush plan, the name DocRepo reads." and out.undo == "Flush plan"
+    assert out.message == "Back to Seal flush plan, the name Libra reads." and out.undo == "Flush plan"
     assert conn.execute("SELECT own_name FROM documents WHERE id = ?", (doc,)).fetchone()[0] is None
     assert Model(conn).documents[doc].own_name == ""
 
@@ -364,7 +364,7 @@ def test_search_finds_the_new_name_and_the_card_says_it(linked):
 def test_the_notes_files_a_labels_page_and_find_files_name_a_link_as_the_lists_do(linked):
     """Found in checking release 5.270: the notes page's paperclip and All notes (``run_files``), a tagged label's page and
     an email's record in Find files read a link by the name the lists give it, not the title it was kept with."""
-    from docrepo import detail, notes_page, overview, tagged
+    from libra import detail, notes_page, overview, tagged
 
     conn, root, fs, ids = linked
     edits.rename_link(conn, root, fs, ids[REPORT], "Outage scorecard", AT)
@@ -382,7 +382,7 @@ def test_the_notes_files_a_labels_page_and_find_files_name_a_link_as_the_lists_d
 
 def test_a_card_says_its_title_only_when_it_came_with_one(sample_root):
     """The card's "Its title" row (found in checking release 5.270): only for a title the link came with, never for
-    DocRepo's own reading of its address (``link_name``: "AllItems.aspx", a host) or the address itself."""
+    Libra's own reading of its address (``link_name``: "AllItems.aspx", a host) or the address itself."""
     _conn, root, _fs = sample_root
     ids = _save_links(sample_root, [FileRow("AllItems.aspx", FOLDER, ""), FileRow(link_name(SHARE), SHARE, ""),
                                     FileRow(SHEET, SHEET, ""), FileRow("OneNote", PAGE, "")])
@@ -396,7 +396,7 @@ def test_a_card_says_its_title_only_when_it_came_with_one(sample_root):
 
 def test_the_index_check_agrees_with_a_renamed_link(linked):
     """``check``'s search index check compares each document's indexed body with ``document_body``: own_name is in both."""
-    from docrepo import overview
+    from libra import overview
 
     conn, root, fs, ids = linked
     doc = ids[PAGE]
@@ -409,7 +409,7 @@ def test_the_index_check_agrees_with_a_renamed_link(linked):
 
 # ---- schema 35, from the schema 34 root ----
 def test_schema_34_comes_up_to_35_with_its_links_named_anew(tmp_path):
-    root = tmp_path / "DocRepoData-v34"
+    root = tmp_path / "LibraData-v34"
     with zipfile.ZipFile(ROOTS / "v34.zip") as z:
         z.extractall(root)
     old = sqlite3.connect(root / "System" / "docs.db")

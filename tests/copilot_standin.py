@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import copilot_cli
+from libra import copilot_cli
 
 FAKE = Path(__file__).resolve().parent / "fake_copilot.py"
 

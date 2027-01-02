@@ -10,16 +10,16 @@ from datetime import date, datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import db, notes_page, people, tasks, templates, timing  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model, Tie  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.tasks import TaskError  # noqa: E402
-from docrepo.templates import Choice, Library, RowTiming  # noqa: E402
-from docrepo.timing import RowTie  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.templates_view import ApplyTemplateDialog, MakeTasksDialog  # noqa: E402
+from libra import db, notes_page, people, tasks, templates, timing  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model, Tie  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.tasks import TaskError  # noqa: E402
+from libra.templates import Choice, Library, RowTiming  # noqa: E402
+from libra.timing import RowTie  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.templates_view import ApplyTemplateDialog, MakeTasksDialog  # noqa: E402
 
 AT = datetime(2026, 11, 2, 9, 0)
 TODAY = AT.date()

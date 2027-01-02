@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import db
-from docrepo.config import Settings
-from docrepo.safe_fs import SafeFS
+from libra import db
+from libra.config import Settings
+from libra.safe_fs import SafeFS
 
 ROOTS = Path(__file__).resolve().parent / "fixtures" / "roots"
 MADE = json.loads((ROOTS / "roots.json").read_text(encoding="utf-8"))
@@ -26,7 +26,7 @@ COUNTED = ("tasks", "captures", "task_pages", "task_dates")
 
 
 def unzip_root(name: str, into: Path) -> Path:
-    root = into / f"DocRepoData-{name}"
+    root = into / f"LibraData-{name}"
     with zipfile.ZipFile(ROOTS / f"{name}.zip") as z:
         z.extractall(root)
     return root
@@ -126,7 +126,7 @@ def test_an_older_database_is_copied_to_the_backup_folder_first(tmp_path):
 
 def test_with_no_backup_folder_the_upgrade_goes_on(tmp_path, caplog):
     root = unzip_root("v12", tmp_path)
-    with caplog.at_level("INFO", logger="docrepo.db"):
+    with caplog.at_level("INFO", logger="libra.db"):
         db.connect(SafeFS([root]), root).close()
     assert counts(root / "System" / "docs.db")[0] == db.SCHEMA_VERSION
     assert "no backup folder is set" in caplog.text
@@ -138,7 +138,7 @@ def test_a_backup_folder_that_cant_be_used_doesnt_stop_the_upgrade(tmp_path, cap
     settings = Settings.load(root)
     settings.backup_dir = str(root / "Inside")  # inside the data root: refused by the backup, and the upgrade goes on
     settings.save(fs, root)
-    with caplog.at_level("WARNING", logger="docrepo.db"):
+    with caplog.at_level("WARNING", logger="libra.db"):
         db.connect(fs, root).close()
     assert counts(root / "System" / "docs.db")[0] == db.SCHEMA_VERSION and "no copy of docs.db" in caplog.text
     assert not (root / "Inside").exists()

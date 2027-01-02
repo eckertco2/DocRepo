@@ -9,12 +9,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from datetime import datetime  # noqa: E402
 
-from docrepo import file_cards  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.pages import write_pages  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.settings_view import rebuild_everything  # noqa: E402
+from libra import file_cards  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.pages import write_pages  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.settings_view import rebuild_everything  # noqa: E402
 
 AT = datetime(2026, 10, 9, 9, 0)
 

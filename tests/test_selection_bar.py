@@ -19,15 +19,15 @@ from PySide6.QtGui import QFocusEvent, QFont, QMouseEvent, QTextCursor  # noqa: 
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo import capacity, db, prompts  # noqa: E402
-from docrepo.config import SETTINGS_FILE, Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import selection_bar, text_links, tokens  # noqa: E402
-from docrepo.ui.capture_window import CONTENT_PLACEHOLDER, CaptureWindow, ContentEdit  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import RichEdit  # noqa: E402
-from docrepo.ui.selection_bar import GAP, HEIGHT, STILL_MS, SelectionBar  # noqa: E402
+from libra import capacity, db, prompts  # noqa: E402
+from libra.config import SETTINGS_FILE, Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import selection_bar, text_links, tokens  # noqa: E402
+from libra.ui.capture_window import CONTENT_PLACEHOLDER, CaptureWindow, ContentEdit  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.rich_edit import RichEdit  # noqa: E402
+from libra.ui.selection_bar import GAP, HEIGHT, STILL_MS, SelectionBar  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TEXT = "First line of the notes\nThe seal on pump three is weeping\nA third line\nThe guard on pump four is loose"
@@ -269,7 +269,7 @@ def test_each_button_runs_its_command(qapp, monkeypatch):
     assert fmt().fontItalic()
     next(a for a in bar.mark_menu.actions() if a.text().startswith("Yellow")).trigger()
     assert box.current_highlight() == "yellow"
-    monkeypatch.setattr("docrepo.ui.link_box.ask", lambda parent, words, address="": "https://example.com/pump")
+    monkeypatch.setattr("libra.ui.link_box.ask", lambda parent, words, address="": "https://example.com/pump")
     select(box, 1, 4, 8)
     bar.buttons["link"].click()
     run = text_links.run_at(box.document(), box.document().findBlockByNumber(1).position() + 5)
@@ -294,7 +294,7 @@ def test_make_it_a_task_makes_a_tile(qapp):
     box, bar = box_with(ContentEdit)
     select(box, 1, 0, 8)
     next(a for a in bar.more_menu.actions() if a.text().startswith("Make it a task")).trigger()
-    from docrepo.ui import tile_edit
+    from libra.ui import tile_edit
 
     assert tile_edit.is_tile(box.document().findBlockByNumber(1))
 

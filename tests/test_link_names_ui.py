@@ -14,12 +14,12 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QMimeData, QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow, link_labels, read_drop  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow, link_labels, read_drop  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 11, 20, 9, 30)
 PAGE = ("https://contoso.sharepoint.com/sites/Pumps/_layouts/15/Doc.aspx?sourcedoc=%7B5a1b%7D"
@@ -54,7 +54,7 @@ def test_a_browsers_drag_is_a_link_with_its_title():
     bare.setHtml(f'<a href="{BOOKING}">{BOOKING}</a>')
     assert link_labels(bare) == {}  # only its address: no title
     zipped = QMimeData()
-    zipped.setData(DESCRIPTOR, b"\x01\x00\x00\x00")  # a zip folder's file: still one DocRepo can't read
+    zipped.setData(DESCRIPTOR, b"\x01\x00\x00\x00")  # a zip folder's file: still one Libra can't read
     assert read_drop(zipped, links=True) == ("virtual", [])
 
 

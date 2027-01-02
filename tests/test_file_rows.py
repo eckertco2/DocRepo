@@ -1,14 +1,14 @@
-"""How a file is listed (release 5.114, the file rows review's decisions 427 to 434): ``docrepo.file_rows`` and the tidy
-snippets of ``docrepo.text.snip``, without Qt. The lists that draw them are tested in ``test_file_rows_ui.py``."""
+"""How a file is listed (release 5.114, the file rows review's decisions 427 to 434): ``libra.file_rows`` and the tidy
+snippets of ``libra.text.snip``, without Qt. The lists that draw them are tested in ``test_file_rows_ui.py``."""
 from __future__ import annotations
 
 from datetime import date
 
-from docrepo import detail, finder, search
-from docrepo.file_rows import (GROUP_NAMES, dated_name, doc_places, folder_of, place_words, type_colour, type_icon, type_name,
+from libra import detail, finder, search
+from libra.file_rows import (GROUP_NAMES, dated_name, doc_places, folder_of, place_words, type_colour, type_icon, type_name,
                                without_title)
-from docrepo.model import Model
-from docrepo.text import snip
+from libra.model import Model
+from libra.text import snip
 
 
 def test_each_type_has_one_icon_and_colour():

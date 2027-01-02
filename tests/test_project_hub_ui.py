@@ -13,12 +13,12 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, detail  # noqa: E402
-from docrepo import workspace as ws  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import db, detail  # noqa: E402
+from libra import workspace as ws  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from hub_example import SETTINGS, TODAY, make  # noqa: E402
 
 
@@ -208,7 +208,7 @@ def test_the_fold_words_shorten_on_a_narrow_card(qapp):
     narrow for them, the whole in the tip, so the narrowest task pane holds the card as it did (``FoldButton``)."""
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-    from docrepo.ui.status_block import FoldButton
+    from libra.ui.status_block import FoldButton
 
     box = QWidget()
     row = QHBoxLayout(box)
@@ -285,7 +285,7 @@ def test_copy_in_the_workspace_copies_the_decisions_it_lists(setup):
 def _fold_in_a_box(width: int):
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-    from docrepo.ui.status_block import FoldButton
+    from libra.ui.status_block import FoldButton
 
     box = QWidget()
     row = QHBoxLayout(box)

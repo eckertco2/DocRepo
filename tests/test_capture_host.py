@@ -16,14 +16,14 @@ import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import drafts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import capture_host  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_host import CaptureHost, on_screen  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow, is_command  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.pin_window import HEIGHT, STACK_GAP  # noqa: E402
+from libra import drafts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import capture_host  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_host import CaptureHost, on_screen  # noqa: E402
+from libra.ui.capture_window import CaptureWindow, is_command  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.pin_window import HEIGHT, STACK_GAP  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 10, 40)
 INSTALLATION, BUSINESS, RIGGING = "T000008", "T000010", "T000012"

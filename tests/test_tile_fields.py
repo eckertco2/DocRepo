@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from docrepo import edits, notes_page
-from docrepo.model import TODAY, Model
-from docrepo.save import CaptureDraft, save_capture
-from docrepo.tile_fields import Fields, Pick, details, field_people, line_fields, line_words, made, made_people, making, pick_words, read_more, split
+from libra import edits, notes_page
+from libra.model import TODAY, Model
+from libra.save import CaptureDraft, save_capture
+from libra.tile_fields import Fields, Pick, details, field_people, line_fields, line_words, made, made_people, making, pick_words, read_more, split
 from notes_example import SETTINGS
 
 AT = datetime(2026, 12, 7, 10, 0)  # a Monday

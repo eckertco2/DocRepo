@@ -1,4 +1,4 @@
-"""DocRepo's own confirmation (release 5.187, the redesign's decision 863): a title, a sentence, an optional box and two
+"""Libra's own confirmation (release 5.187, the redesign's decision 863): a title, a sentence, an optional box and two
 buttons named by what they do, with the safe answer on Enter and Esc. Driven offscreen; ``confirm.run`` is replaced, so no
 window waits."""
 from __future__ import annotations
@@ -14,9 +14,9 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
-from docrepo.ui import confirm  # noqa: E402
+from libra.ui import confirm  # noqa: E402
 
-UI = Path(__file__).resolve().parent.parent / "docrepo" / "ui"
+UI = Path(__file__).resolve().parent.parent / "libra" / "ui"
 
 
 @pytest.fixture(scope="module")
@@ -51,10 +51,10 @@ def pressing(key=None, button: str = "", words: str = ""):
 def test_enter_and_esc_give_the_safe_answer(qapp, monkeypatch, key):
     run, seen = pressing(key)
     monkeypatch.setattr(confirm, "run", run)
-    assert confirm.ask(None, "Remove this glossary?", "It leaves DocRepo.", "Remove glossary", "Keep it", danger=True) is False
+    assert confirm.ask(None, "Remove this glossary?", "It leaves Libra.", "Remove glossary", "Keep it", danger=True) is False
     box = seen[0]
     assert box.stay.isDefault() and not box.go.isDefault()
-    assert (box.title_label.text(), box.text_label.text()) == ("Remove this glossary?", "It leaves DocRepo.")
+    assert (box.title_label.text(), box.text_label.text()) == ("Remove this glossary?", "It leaves Libra.")
 
 
 def test_only_the_doing_button_does_it(qapp, monkeypatch):
@@ -120,7 +120,7 @@ def test_ask_for_takes_the_tables_words(qapp, monkeypatch):
 
 
 def test_no_stock_message_box_is_left_in_the_windows():
-    """No module in ``docrepo/ui`` builds Qt's stock message box, and its text box only where a pick from a list needs one
+    """No module in ``libra/ui`` builds Qt's stock message box, and its text box only where a pick from a list needs one
     (Later's day, the tagged labels' two picks, Suggested people's Same as), which ``Confirm`` can't be. ``tokens.py`` names the class once, for its font."""
     for path in UI.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
@@ -163,18 +163,18 @@ def test_three_answers_with_the_default_on_enter_and_none_on_esc(qapp, monkeypat
 def test_each_of_three_buttons_gives_its_answer(qapp, monkeypatch, button, answer):
     run, _seen = pressing(button=button)
     monkeypatch.setattr(confirm, "run", run)
-    assert confirm.choose(None, "DocRepo has Pump curve.pdf already", "It's the same file.", THREE, confirm.YES) == answer
+    assert confirm.choose(None, "Libra has Pump curve.pdf already", "It's the same file.", THREE, confirm.YES) == answer
 
 
 def test_a_run_that_answers_without_a_button_gives_yes(qapp, monkeypatch):
     monkeypatch.setattr(confirm, "run", lambda box: True)
-    assert confirm.choose(None, "DocRepo has Pump curve.pdf already", "It's the same file.", THREE, confirm.OTHER) == confirm.YES
+    assert confirm.choose(None, "Libra has Pump curve.pdf already", "It's the same file.", THREE, confirm.OTHER) == confirm.YES
     monkeypatch.setattr(confirm, "run", lambda box: False)
-    assert confirm.choose(None, "DocRepo has Pump curve.pdf already", "It's the same file.", THREE, confirm.OTHER) == ""
+    assert confirm.choose(None, "Libra has Pump curve.pdf already", "It's the same file.", THREE, confirm.OTHER) == ""
 
 
 def test_two_buttons_take_a_default_too_and_keep_theirs_without_one(qapp):
-    two = confirm.Confirm(None, "DocRepo has Pump curve.pdf already", "Linked there.", confirm.Verbs("Use the one there", "Keep both"),
+    two = confirm.Confirm(None, "Libra has Pump curve.pdf already", "Linked there.", confirm.Verbs("Use the one there", "Keep both"),
                           default=confirm.YES)
     assert two.other is None and two.go.isDefault() and not two.stay.isDefault() and two.go.objectName() == "primary"
     plain = confirm.Confirm(None, "Detach from its template?", "Its values stay.", confirm.Verbs("Detach", "Keep it attached"))

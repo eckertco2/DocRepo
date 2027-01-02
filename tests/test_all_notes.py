@@ -7,11 +7,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import all_notes, edits, notes_page
-from docrepo.captures import read_content
-from docrepo.detail import Pages, PageState
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, save_capture
+from libra import all_notes, edits, notes_page
+from libra.captures import read_content
+from libra.detail import Pages, PageState
+from libra.model import Model
+from libra.save import CaptureDraft, save_capture
 from notes_example import SETTINGS, build
 
 TODAY = date(2026, 11, 12)

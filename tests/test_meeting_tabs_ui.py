@@ -12,13 +12,13 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, drafts, prompts, transcripts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import meeting_tabs  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, drafts, prompts, transcripts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import meeting_tabs  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SAID = "So the plan is the seal kit Friday.\n@Tom will check the coupling, he said.\n"
@@ -121,7 +121,7 @@ def test_a_draft_keeps_its_transcript_as_a_file_and_brings_it_back(window, ctx):
 
 @pytest.fixture
 def browse(ctx):
-    from docrepo.ui.browse_window import BrowseWindow
+    from libra.ui.browse_window import BrowseWindow
 
     capture = CaptureWindow(ctx)
     w = BrowseWindow(ctx, capture)
@@ -137,7 +137,7 @@ def test_add_summary_and_add_transcript_on_a_meetings_page(browse, ctx, monkeypa
     """Decision 798: on the meeting's page, each a box to paste into; a second transcript is transcript-2.md."""
     from PySide6.QtCore import QUrl
 
-    from docrepo.ui import meeting_add
+    from libra.ui import meeting_add
 
     meet = next(t.id for t in Model(ctx.conn).open_meetings())
     browse.go_task(meet)

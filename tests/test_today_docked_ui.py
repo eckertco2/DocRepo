@@ -12,9 +12,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from docrepo import db  # noqa: E402
-from docrepo.appbar import ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS  # noqa: E402
-from docrepo.ui import today_dock  # noqa: E402
+from libra import db  # noqa: E402
+from libra.appbar import ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS  # noqa: E402
+from libra.ui import today_dock  # noqa: E402
 
 import test_today_priority_ui as shared  # noqa: E402
 from test_appbar import StandIn  # noqa: E402
@@ -158,7 +158,7 @@ def test_docked_to_stay_wide_it_never_narrows(app, panel, windows):
 
 
 def test_docked_to_stay_wide_the_grip_sets_the_width_widened_and_moves_the_strip(app, panel, windows):
-    from docrepo.panel_rules import WIDE_WIDTH_KEY
+    from libra.panel_rules import WIDE_WIDTH_KEY
 
     panel.dock.set_wide(True)
     panel.dock.set_wanted(True)

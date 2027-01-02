@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from docrepo import wheels_config as wc
-from docrepo.safe_fs import SafeFS, WriteRefused
-from docrepo.ui.wheel_commands import REGISTRY, SPECS, icon_names
+from libra import wheels_config as wc
+from libra.safe_fs import SafeFS, WriteRefused
+from libra.ui.wheel_commands import REGISTRY, SPECS, icon_names
 
 ICONS = icon_names()
 
@@ -141,7 +141,7 @@ def test_a_misspelt_slot_field_suggests():
 
 
 def test_an_unknown_icon():
-    assert "isn't one of DocRepo's icons" in problems(wheel({"N": {"label": "A", "icon": "nope", "command": "capture.pin"}}))[0]
+    assert "isn't one of Libra's icons" in problems(wheel({"N": {"label": "A", "icon": "nope", "command": "capture.pin"}}))[0]
 
 
 def test_a_bad_argument_value_lists_the_choices():
@@ -387,7 +387,7 @@ def test_a_place_taken_or_a_command_named_is_left_and_the_other_still_comes(data
     up = wc.mail_invite_slots(named)
     slots = wc.parse(up, SPECS, ICONS).wheel("execution").slots
     assert "SW" not in slots and slots["NW"].command == "meeting.invite" and wc._CURRENT_COMMENT in up
-    # A wheel you changed stays yours: its end relabelled, or both places taken, or a file DocRepo can't read.
+    # A wheel you changed stays yours: its end relabelled, or both places taken, or a file Libra can't read.
     relabelled = BEFORE_5_252.replace('"label": "Log progress"', '"label": "Progress"')
     both = taken.replace('"E": { "label": "Today panel"', '"SW": { "label": "Mine", "command": "capture.pin" },\n        "E": { "label": "Today panel"')
     assert wc.parse(both, SPECS, ICONS).wheel("execution").slots["SW"].label == "Mine"
@@ -437,7 +437,7 @@ def test_a_file_from_before_gets_review_the_sort_once(data_root, fs):
     wc.write_defaults(fs, data_root, SPECS, ICONS)
     assert path.read_bytes().decode("utf-8") == wc.DEFAULT_TEXT
     # SE taken (the agent window's, or the owner's own), sort.review named elsewhere, the wheel's end relabelled, or a file
-    # DocRepo can't read: left as it is.
+    # Libra can't read: left as it is.
     se_taken = BEFORE_5_264.replace('"N": { "label": "Today"', '"SE": { "label": "Mine", "command": "capture.pin" },\n        "N": { "label": "Today"')
     named = BEFORE_5_264.replace("// find_files.current:", "// sort.review is on my Capture wheel. find_files.current:")
     relabelled = BEFORE_5_264.replace('"label": "Meeting invite"', '"label": "Invite"')

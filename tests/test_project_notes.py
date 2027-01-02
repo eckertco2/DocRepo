@@ -2,7 +2,7 @@
 project in the workspace (``workspace.project_of``), the choices of the switch over its middle and the one kept, and All
 notes with the acting task's own blocks under a soft edge, By topic, By meeting and By day. ``test_project_notes_ui.py``
 has the workspace itself. Over the workspace's made-up work (``workspace_example``). Since release 5.266 (release K) also
-``docrepo.project_notes``, a project's notes: its missing stock headings and its Meetings heading's meetings. Made up."""
+``libra.project_notes``, a project's notes: its missing stock headings and its Meetings heading's meetings. Made up."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -10,13 +10,13 @@ from html.parser import HTMLParser
 
 import pytest
 
-from docrepo import colours, detail, meeting_rows, project_notes, tasks
-from docrepo import workspace as ws
-from docrepo.captures import read_content
-from docrepo.detail import PageState, Pages
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, NewTaskFields, add_quick_task, save_capture
-from docrepo.stock_headings import StockHeading
+from libra import colours, detail, meeting_rows, project_notes, tasks
+from libra import workspace as ws
+from libra.captures import read_content
+from libra.detail import PageState, Pages
+from libra.model import Model
+from libra.save import CaptureDraft, NewTaskFields, add_quick_task, save_capture
+from libra.stock_headings import StockHeading
 from notes_example import SETTINGS
 from notes_example import build as notes_build
 from workspace_example import AT, Work, make
@@ -147,7 +147,7 @@ def test_the_edge_doesnt_lose_a_blocks_anchor_or_show_without_an_acting_task(sam
         html = p.grouped_notes(work.project, state)[0] if state.notes_group != "day" else p.all_notes(work.project, state)[0]
         assert detail.OWN_EDGE not in html  # the task page's All notes marks nothing
     html, _g = pages_of(sample_root, quiet=False).grouped_notes(work.project, PageState(notes_acting=work.crane))
-    assert EdgeWords(html).edged("Crane vendor's booking page")  # with Show what DocRepo added on too
+    assert EdgeWords(html).edged("Crane vendor's booking page")  # with Show what Libra added on too
 
 
 def test_the_edge_is_a_token_in_both_themes():
@@ -156,7 +156,7 @@ def test_the_edge_is_a_token_in_both_themes():
 
 
 # ---- release 5.266 (the notes tasks plan's release K: decisions 1104 to 1107): a project's notes ----
-# ``docrepo.project_notes`` without Qt: the missing stock headings and where one is written, and the Meetings heading's
+# ``libra.project_notes`` without Qt: the missing stock headings and where one is written, and the Meetings heading's
 # meetings, over the notes example's project (``notes_example``). ``test_page_extras_ui.py`` has the editor. Made up.
 STOCK = [StockHeading("Background"), StockHeading("Path forward"), StockHeading("Decisions"), StockHeading("Open questions")]
 

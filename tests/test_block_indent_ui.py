@@ -13,10 +13,10 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo import notes_page, task_tile  # noqa: E402
-from docrepo.ui import tile_edit  # noqa: E402
-from docrepo.ui.capture_window import ContentEdit  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
+from libra import notes_page, task_tile  # noqa: E402
+from libra.ui import tile_edit  # noqa: E402
+from libra.ui.capture_window import ContentEdit  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
 
 SHIFT = Qt.KeyboardModifier.ShiftModifier
 ALT_SHIFT = Qt.KeyboardModifier.AltModifier | SHIFT

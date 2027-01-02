@@ -1,6 +1,6 @@
 """Full garbage collections kept out of the owner's actions (release 5.309, the design workspace's docs/mods/speed-plan.md,
 decision 1492): the real app's ``run`` freezes what start-up made, raises the oldest generation's threshold, and collects
-when DocRepo has been idle. Only ``run`` starts it, so no test's application gets it; these tests call its parts."""
+when Libra has been idle. Only ``run`` starts it, so no test's application gets it; these tests call its parts."""
 from __future__ import annotations
 
 import gc
@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import app  # noqa: E402
+from libra import app  # noqa: E402
 
 
 @pytest.fixture

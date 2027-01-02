@@ -14,16 +14,16 @@ from types import SimpleNamespace  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu, QPushButton  # noqa: E402
 
-from docrepo import current, edits  # noqa: E402
-from docrepo import wheels_config as wc  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import current_ui, task_open, today_panel  # noqa: E402
-from docrepo.ui import task_tile as tile_ui  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, NOW_ROLE  # noqa: E402
+from libra import current, edits  # noqa: E402
+from libra import wheels_config as wc  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import current_ui, task_open, today_panel  # noqa: E402
+from libra.ui import task_tile as tile_ui  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, NOW_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 RIGGING, HOLIDAY, INSTALL = "T000012", "T000016", "T000008"
@@ -192,8 +192,8 @@ def test_the_command_back_to_it(browse):
 
 
 def test_the_hotkey_keeps_its_place_and_the_command_is_registered():
-    from docrepo import hotkey
-    from docrepo.ui import wheel_commands
+    from libra import hotkey
+    from libra.ui import wheel_commands
 
     # Last when it came (release 5.177); since release 5.252 (decision 1153) the new email's and the invite's come after it,
     # as a hotkey's Windows ID is its place, so its own ID stays as it was.

@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, captures, db, msg
-from docrepo.config import Settings
-from docrepo.layer0 import Part
-from docrepo.model import Model
-from docrepo.save import Attachment, CaptureDraft, FileRow, email_rows, save_capture
+from libra import capacity, captures, db, msg
+from libra.config import Settings
+from libra.layer0 import Part
+from libra.model import Model
+from libra.save import Attachment, CaptureDraft, FileRow, email_rows, save_capture
 from msg_builder import FakeAttachment, FakeEmail, build
 
 AT = datetime(2026, 10, 8, 14, 10)
@@ -23,7 +23,7 @@ PNG = b"\x89PNG\r\n\x1a\n made-up picture"
 @pytest.fixture
 def env(data_root, fs):
     conn = db.connect(fs, data_root)
-    from docrepo.sample import load_sample
+    from libra.sample import load_sample
 
     load_sample(conn)
     capacity.rebuild_all(conn, AT.date(), SETTINGS)

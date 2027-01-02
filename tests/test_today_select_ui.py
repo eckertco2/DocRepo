@@ -19,13 +19,13 @@ from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import current, db, edits, selection  # noqa: E402
-from docrepo import wheels_config as wc  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import current_ui, keymap, panel_select, task_open, today_panel  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import current, db, edits, selection  # noqa: E402
+from libra import wheels_config as wc  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import current_ui, keymap, panel_select, task_open, today_panel  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 RIGGING, HOLIDAY, INSTALL, RAILS, MONITORING = "T000012", "T000016", "T000008", "T000017", "T000011"

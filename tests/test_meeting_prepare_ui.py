@@ -23,17 +23,17 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import agent_files, meeting_check, meeting_clean, meeting_pack, tasks, transcripts  # noqa: E402
-from docrepo import db  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import PageState  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo import meeting_guide as mg  # noqa: E402
-from docrepo.ui import meeting_guide, meeting_prepare, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import agent_files, meeting_check, meeting_clean, meeting_pack, tasks, transcripts  # noqa: E402
+from libra import db  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import PageState  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra import meeting_guide as mg  # noqa: E402
+from libra.ui import meeting_guide, meeting_prepare, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
 VTT = (DEBRIEF / "transcript.vtt").read_text(encoding="utf-8")
@@ -351,7 +351,7 @@ def test_open_in_vs_code_hands_the_workspace_to_windows_on_the_click(setup, monk
     assert browse.started == []  # nothing started before the click
     guide.open_in_code()
     assert browse.started == [str(agent_files.workspace_file(browse.ctx.data_root))]
-    assert guide.said.text() == "Opening DocRepo.code-workspace." and guide.said.property("error") is False
+    assert guide.said.text() == "Opening Libra.code-workspace." and guide.said.property("error") is False
 
     def refuse(path: str) -> None:
         raise OSError("no program")
@@ -359,7 +359,7 @@ def test_open_in_vs_code_hands_the_workspace_to_windows_on_the_click(setup, monk
     monkeypatch.setattr(meeting_guide, "STARTER", refuse)
     guide.open_in_code()
     assert guide.said.property("error") is True
-    assert guide.said.text().startswith("Windows has no program for DocRepo.code-workspace (OSError).")
+    assert guide.said.text().startswith("Windows has no program for Libra.code-workspace (OSError).")
 
 
 def test_the_meeting_is_unchanged_by_preparing(setup):

@@ -13,16 +13,16 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, captures, db, msg, outlook, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, EmailItem, FileRow, email_rows, save_capture  # noqa: E402
-from docrepo.ui import drop_target  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.drop_target import DropRead, Dropped  # noqa: E402
+from libra import capacity, captures, db, msg, outlook, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, EmailItem, FileRow, email_rows, save_capture  # noqa: E402
+from libra.ui import drop_target  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.drop_target import DropRead, Dropped  # noqa: E402
 from msg_builder import FakeEmail, build  # noqa: E402
 
 AT = datetime(2026, 10, 8, 9, 0)
@@ -74,7 +74,7 @@ def test_the_place_a_msg_carries_wins():
 
 
 def test_an_unmatched_reply_is_said_when_marking():
-    e = EmailItem("Re: crane", "", "", "", "", place_note="2 emails selected in Outlook have its subject, so DocRepo couldn't tell which it was, and didn't guess")
+    e = EmailItem("Re: crane", "", "", "", "", place_note="2 emails selected in Outlook have its subject, so Libra couldn't tell which it was, and didn't guess")
     count, problems = outlook.mark_filed([(e, RIGGING)], Model(sample()))
     assert count == 0 and problems == [f"An email (Re: crane) couldn't be marked in Outlook: {e.place_note}."]
 
@@ -199,14 +199,14 @@ class FakeDrag:
 
 def test_a_drop_over_200_mb_is_refused_unread():
     found = drop_target.read(FakeDrag(201_000_000))
-    assert found.items == [] and found.problems == ["Turnaround video.mp4 is 201 MB, over DocRepo's 200 MB for a dropped file, so it wasn't taken"]
+    assert found.items == [] and found.problems == ["Turnaround video.mp4 is 201 MB, over Libra's 200 MB for a dropped file, so it wasn't taken"]
 
 
 def test_a_msg_file_over_the_cap_is_refused_unread(ctx, tmp_path, monkeypatch):
     big = tmp_path / "Huge.msg"
     big.write_bytes(b"x")
     monkeypatch.setattr(drop_target, "MAX_DROP", 0)
-    from docrepo.ui import capture_window
+    from libra.ui import capture_window
 
     monkeypatch.setattr(capture_window, "MAX_DROP", 0)
     monkeypatch.setattr(capture_window, "read_msg_file", lambda path: (_ for _ in ()).throw(AssertionError("it was read")))
@@ -214,7 +214,7 @@ def test_a_msg_file_over_the_cap_is_refused_unread(ctx, tmp_path, monkeypatch):
     try:
         w.show_capture()
         w.add_paths([str(big)])
-        assert "over DocRepo's 200 MB" in w.error.text() and not w.files
+        assert "over Libra's 200 MB" in w.error.text() and not w.files
     finally:
         w.hide()
         w.deleteLater()

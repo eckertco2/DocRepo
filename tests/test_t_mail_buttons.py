@@ -13,13 +13,13 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import conversations, msg, outlook  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import conversations, msg, outlook  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from msg_builder import FakeEmail, build  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
@@ -212,7 +212,7 @@ def test_an_unfiled_captures_reply_is_opened_but_not_kept(browse, ctx, fake_outl
 def test_a_new_t_mail_outlook_wont_tag_is_kept_by_its_draft(browse, monkeypatch):
     """Release 5.141 (the owner's report of 2026-11-12): Outlook's guard refused the index, so the T-mail is kept with its
     draft's place and known when it's sent."""
-    from docrepo import sent_watch
+    from libra import sent_watch
 
     monkeypatch.setattr(outlook, "new_t_mail", lambda now: outlook.Opened("", "none", "D1", "S1"))
     opened: list[int] = []
@@ -222,7 +222,7 @@ def test_a_new_t_mail_outlook_wont_tag_is_kept_by_its_draft(browse, monkeypatch)
     t = Model(browse.conn).t_mails[-1]
     assert (t.task, t.kind, t.conversation) == (RIGGING, "new", "")
     assert sent_watch.drafts(browse.conn)[t.id] == sent_watch.Draft("D1", "S1") and opened == [1]
-    assert browse.status.text() == ("Opened a new T-mail from Rigging plan in Outlook. When you send it, DocRepo files it on "
+    assert browse.status.text() == ("Opened a new T-mail from Rigging plan in Outlook. When you send it, Libra files it on "
                                     "Rigging plan, and its replies follow.")
     assert not browse.status.property("error")
 

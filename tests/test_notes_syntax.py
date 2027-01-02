@@ -9,10 +9,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import captures, edits, markup, notes_page, page_lines, search
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, FileRow, save_capture
+from libra import captures, edits, markup, notes_page, page_lines, search
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, FileRow, save_capture
 
 AT = datetime(2026, 10, 16, 9, 30)
 SETTINGS = Settings(me="P001")
@@ -74,7 +74,7 @@ def test_change_and_set_lines_read_back_as_written():
 
 
 def test_the_words_without_the_operators():
-    from docrepo import items
+    from libra import items
 
     names = items.Names([], [items.RefTask(RIGGING, "Rigging plan")])
     for typed, words in (("#Rigging plan **due, 30 Nov **lead, Tom", "Rigging plan"),

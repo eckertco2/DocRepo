@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from docrepo import tasks, timeline
-from docrepo.config import Settings
-from docrepo.model import Model, Tie, load_tasks
-from docrepo.tasks import KeyDateRow
+from libra import tasks, timeline
+from libra.config import Settings
+from libra.model import Model, Tie, load_tasks
+from libra.tasks import KeyDateRow
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")

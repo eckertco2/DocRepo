@@ -1,14 +1,14 @@
 """The workspace's made-up work (release 5.152): the notes consolidation's project (``notes_example``) with a second parent
-for one task, dates, key dates, a link on a page and a wait, saved through DocRepo's own calls. For the workspace's tests.
+for one task, dates, key dates, a link on a page and a wait, saved through Libra's own calls. For the workspace's tests.
 Every name and line here is made up."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from docrepo import edits, progress, tasks
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra import edits, progress, tasks
+from libra.model import Model
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 from notes_example import SETTINGS, build
 
 AT = datetime(2026, 11, 12, 9, 0)  # a Thursday

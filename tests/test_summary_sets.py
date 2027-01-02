@@ -7,11 +7,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import summary as qs
-from docrepo import tagged
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
+from libra import summary as qs
+from libra import tagged
+from libra.config import Settings
+from libra.model import Model
+from libra.safe_fs import SafeFS
 
 TODAY = date(2026, 10, 8)
 TOM, MIKE, MEETING, RIGGING = "P003", "P004", "T000010", "T000012"

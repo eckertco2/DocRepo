@@ -12,14 +12,14 @@ import pytest  # noqa: E402
 from capture_kit import make_home  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, drafts, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import TODAY, Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import capture_window as cw  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, drafts, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import TODAY, Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import capture_window as cw  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -104,7 +104,7 @@ def test_undo_after_done_puts_it_back_on_today(windows, ctx):
     """Since release 5.166 (decision 755) a tick on an open task opens Log progress instead; a note ticks as before."""
     from datetime import datetime
 
-    from docrepo import edits
+    from libra import edits
 
     _, browse = windows
     edits.add_to_today(ctx.conn, ctx.data_root, ctx.fs, None, "Sign the overtime sheets", datetime(2026, 10, 8, 9, 0))

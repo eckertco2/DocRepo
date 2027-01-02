@@ -14,13 +14,13 @@ from PySide6.QtCore import QDate, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import people, tasks, timeline  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.timeline_view import TimelineView, week_from  # noqa: E402
+from libra import people, tasks, timeline  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.timeline_view import TimelineView, week_from  # noqa: E402
 
 TODAY = date(2026, 10, 8)  # a Thursday
 START = timeline.default_start(TODAY)
@@ -284,7 +284,7 @@ def test_a_range_typed_by_hand(browse):
     """Item 70, decision 225: From and To say what's in view; a typed day shows exactly those days, kept until a Show choice
     replaces them, and Earlier, Later and This week keep its length."""
     view, chart = browse.timeline, browse.timeline.chart
-    from docrepo.ui.widgets import parse_day
+    from libra.ui.widgets import parse_day
 
     def boxes() -> tuple[date | None, date | None]:
         return parse_day(view.range_from.line.text()), parse_day(view.range_to.line.text())
@@ -436,7 +436,7 @@ def test_q_opens_quick_edit_and_its_save_redraws_the_chart(browse):
 def test_a_plant_event_without_a_start_is_one_day(sample_root):
     """Release 5.30 (the owner's hand test): a plant event typed with only its date is that day, not a range from the day
     it was noted; one with a Start, even today's, is a range. Other tasks still start the day they were made."""
-    from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+    from libra.save import CaptureDraft, NewTaskFields, save_capture
 
     conn, root, fs = sample_root
     s = Settings(me="P001")
@@ -453,7 +453,7 @@ def test_a_plant_event_without_a_start_is_one_day(sample_root):
     assert [(b.title, b.start, b.end) for b in tl.events] == [("Fall turnaround", date(2026, 10, 8), date(2026, 10, 16)),
                                                               ("Boiler inspection", date(2026, 10, 30), date(2026, 10, 30))]
     assert timeline.during(m, date(2026, 10, 20)) is None and timeline.during(m, date(2026, 10, 30)).title == "Boiler inspection"
-    from docrepo.schedule import start_of, windows
+    from libra.schedule import start_of, windows
 
     assert start_of(m.task(work)) == date(2026, 10, 8) and windows(m.task(work), date(2027, 1, 1)) == [(date(2026, 10, 8), date(2026, 10, 16))]
 
@@ -484,7 +484,7 @@ def test_ordered_by_a_field_the_lane_column_names_it(browse):
 
 # ---- key dates on the timeline (release 5.31, the key dates plan, item 58 and decision 152) ----
 def _key_dates(conn, task_id: str, *rows) -> None:
-    from docrepo.tasks import set_key_dates
+    from libra.tasks import set_key_dates
 
     set_key_dates(conn, task_id, list(rows), at=datetime(2026, 10, 8, 9, 0), via="Browse tool")
 
@@ -492,7 +492,7 @@ def _key_dates(conn, task_id: str, *rows) -> None:
 def test_key_dates_are_marks_on_their_task_s_row(sample_conn):
     """A task whose only dates are key dates has a row of its own, with its marks; a parent's summary bar takes in its
     subtasks' key dates, their deadlines among its diamonds; the tooltip lists them."""
-    from docrepo.tasks import KeyDateRow
+    from libra.tasks import KeyDateRow
 
     _key_dates(sample_conn, "T000016",
                KeyDateRow("2026-10-01", None, "Planning period"),
@@ -552,8 +552,8 @@ def test_a_duration_with_only_a_deadline_gets_the_grip(sample_conn):
 def test_plant_activities_are_plant_events(sample_conn):
     """Decision 149: a key date ticked as a plant activity is a band, in the lane, and in the lines naming what falls in
     one; its own task doesn't count it."""
-    from docrepo.schedule import windows
-    from docrepo.tasks import KeyDateRow
+    from libra.schedule import windows
+    from libra.tasks import KeyDateRow
 
     _key_dates(sample_conn, "T000008", KeyDateRow("2026-10-20", "2026-10-22", "Crane lift", plant=True),
                KeyDateRow(None, "2026-10-26", plant=True))
@@ -575,7 +575,7 @@ def test_plant_activities_are_plant_events(sample_conn):
 def test_plan_mode_drags_a_key_date_and_undoes_it(browse):
     """Decision 152: in Plan mode a key date's window moves, or its ends stretch, and a start alone moves; each drop is
     sent as set_key_date and saved, and Ctrl+Z puts it back. A done key date doesn't drag."""
-    from docrepo.tasks import KeyDateRow
+    from libra.tasks import KeyDateRow
 
     w = browse
     _key_dates(w.ctx.conn, "T000008", KeyDateRow("2026-10-12", "2026-10-14", "Crane booked"), KeyDateRow("2026-10-05", None, "Planning"),

@@ -6,10 +6,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, db, edits, repeats, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
+from libra import capacity, db, edits, repeats, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
 
 WEEK = frozenset(range(5))
 TUE = date(2026, 11, 10)
@@ -155,7 +155,7 @@ def test_it_ends_at_its_until_and_waits_while_closed(env):
 def test_task_md_says_how_it_repeats(env, data_root, fs):
     conn, root, _ = env
     tasks.update_task(conn, SETTINGS, "T000012", at=AT, via="Browse tool", reminder_repeat="workday:3", reminder_until="2027-06-30")
-    from docrepo.pages import write_pages
+    from libra.pages import write_pages
 
     write_pages(Model(conn), root, fs, TUE, AT)
     page = next(root.rglob("T000012*/Task.md"), None) or next(p for p in root.rglob("Task.md") if "Rigging plan" in p.read_text(encoding="utf-8"))

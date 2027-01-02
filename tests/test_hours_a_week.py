@@ -11,19 +11,19 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, planning, schedule, tasks, template_pages, templates  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import Pages as DetailPages  # noqa: E402
-from docrepo.model import Model, load_tasks  # noqa: E402
-from docrepo.stories import Stories  # noqa: E402
-from docrepo.tasks import TaskError  # noqa: E402
-from docrepo.templates import Library  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_edit import QuickEdit  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
-from docrepo.ui.templates_view import MakeTasksDialog, RowDialog  # noqa: E402
+from libra import capacity, planning, schedule, tasks, template_pages, templates  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import Pages as DetailPages  # noqa: E402
+from libra.model import Model, load_tasks  # noqa: E402
+from libra.stories import Stories  # noqa: E402
+from libra.tasks import TaskError  # noqa: E402
+from libra.templates import Library  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_edit import QuickEdit  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra.ui.templates_view import MakeTasksDialog, RowDialog  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()
@@ -483,7 +483,7 @@ def test_the_capture_windows_week_follows_its_tick(capture):
 
 
 def test_a_draft_keeps_h_a_week(capture):
-    from docrepo.ui import drafts as draft_ui
+    from libra.ui import drafts as draft_ui
 
     capture.n_asg_row.set_unit_name("week")
     form = draft_ui.form_of(capture)
@@ -494,7 +494,7 @@ def test_a_draft_keeps_h_a_week(capture):
 
 
 def test_a_draft_saved_before_h_a_week_still_reads(capture):
-    from docrepo.ui import drafts as draft_ui
+    from libra.ui import drafts as draft_ui
 
     draft_ui.restore_form(capture, {"units": {"n_asg_row": True, "n_lead_row": False}})
     assert capture.n_asg_row.unit_name() == "day" and capture.n_lead_row.unit_name() == "all"

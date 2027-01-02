@@ -16,16 +16,16 @@ from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import glossaries  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.pages import CONTENTS_FILE, GLOSSARY_DIR  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.glossary_import_dialog import GlossaryImportDialog  # noqa: E402
-from docrepo.ui.lists import glossaries as glossary_list  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE  # noqa: E402
-from docrepo.views import VIEW_IDS  # noqa: E402
+from libra import glossaries  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.pages import CONTENTS_FILE, GLOSSARY_DIR  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.glossary_import_dialog import GlossaryImportDialog  # noqa: E402
+from libra.ui.lists import glossaries as glossary_list  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE, KEY_ROLE  # noqa: E402
+from libra.views import VIEW_IDS  # noqa: E402
 
 NOW = datetime(2026, 11, 18, 21, 30)
 SHEET = ("Line,Tag No.,Description,Service,Area\n"
@@ -78,7 +78,7 @@ def import_through_the_form(w, path, to_tags: bool = False):
 
 def test_the_view_is_beside_tagged_labels_and_starts_empty(browse):
     assert VIEW_IDS["glossaries"].section == "Manage"
-    ids = [v.id for v in __import__("docrepo.views", fromlist=["VIEWS"]).VIEWS]
+    ids = [v.id for v in __import__("libra.views", fromlist=["VIEWS"]).VIEWS]
     assert ids.index("glossaries") == ids.index("tagged") + 1
     browse.set_view("glossaries")
     QApplication.processEvents()

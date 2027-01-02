@@ -15,17 +15,17 @@ import pytest  # noqa: E402
 from capture_kit import make_home, type_update  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, outlook, progress, prompts, tasks, waits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import EmailItem  # noqa: E402
-from docrepo.ui import capture_waiting  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui import log_progress  # noqa: E402
-from docrepo.ui.log_progress import LogProgress  # noqa: E402
-from docrepo.ui.state_menu import WAITING, state_menu  # noqa: E402
+from libra import capacity, db, outlook, progress, prompts, tasks, waits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import EmailItem  # noqa: E402
+from libra.ui import capture_waiting  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui import log_progress  # noqa: E402
+from libra.ui.log_progress import LogProgress  # noqa: E402
+from libra.ui.state_menu import WAITING, state_menu  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
 RIGGING, MIKE = "T000012", "P004"

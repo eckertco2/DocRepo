@@ -12,19 +12,19 @@ import pytest  # noqa: E402
 from capture_kit import make_home  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, edits, planning, schedule, tasks, templates  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model, load_tasks  # noqa: E402
-from docrepo.pages import Pages  # noqa: E402
-from docrepo.stories import Stories  # noqa: E402
-from docrepo.tasks import TaskError  # noqa: E402
-from docrepo.templates import Choice, Library  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_edit import QuickEdit  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
-from docrepo.ui.templates_view import MakeTasksDialog, RowDialog  # noqa: E402
+from libra import capacity, edits, planning, schedule, tasks, templates  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model, load_tasks  # noqa: E402
+from libra.pages import Pages  # noqa: E402
+from libra.stories import Stories  # noqa: E402
+from libra.tasks import TaskError  # noqa: E402
+from libra.templates import Choice, Library  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_edit import QuickEdit  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra.ui.templates_view import MakeTasksDialog, RowDialog  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()
@@ -252,7 +252,7 @@ def test_a_routine_task_has_no_duration_or_rate(sample_conn):
 
 
 def test_the_task_page_and_task_md_say_so(sample_conn):
-    from docrepo.detail import Pages as DetailPages
+    from libra.detail import Pages as DetailPages
 
     t = task(sample_conn, start="2026-11-05", duration=5, assignees=["P002"], assignee_per_day=6)
     m = Model(sample_conn)
@@ -272,7 +272,7 @@ def test_a_task_with_no_length_says_the_same_as_ever(sample_conn):
     """The sample data's stories don't change."""
     m = Model(sample_conn)
     stories = Stories(m, TODAY, lambda _: "")
-    from docrepo.model import StatusEntry
+    from libra.model import StatusEntry
 
     entry = StatusEntry("T000001", "2026-10-01 09:00:00", "Assignee hours", "4", "6", "Browse tool")
     assert stories.field_sentence(entry) == "Assignee hours set to 6 h."
@@ -428,7 +428,7 @@ def test_save_as_template_takes_the_length_from_two_dates(sample_conn):
 
 
 def test_the_row_page_says_what_a_rate_comes_to(trial):
-    from docrepo import template_pages
+    from libra import template_pages
 
     conn, top, window, report = trial
     lib, m = Library(conn), Model(conn)

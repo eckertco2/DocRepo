@@ -1,4 +1,4 @@
-"""Release 5.198, decision 879: ``python -m docrepo outlook-try`` runs only on Windows' own desktop. Offscreen, as every
+"""Release 5.198, decision 879: ``python -m libra outlook-try`` runs only on Windows' own desktop. Offscreen, as every
 test runs, it opens nothing, asks Outlook nothing and says why."""
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import cli, outlook  # noqa: E402
+from libra import cli, outlook  # noqa: E402
 
 
 def test_offscreen_the_try_out_opens_nothing(monkeypatch, capsys):

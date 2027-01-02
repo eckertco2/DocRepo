@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo.ui import tokens
+from libra.ui import tokens
 
 REPO = Path(__file__).resolve().parent.parent
 windows_only = pytest.mark.skipif(os.name != "nt", reason="Windows' own Qt platform")
@@ -21,7 +21,7 @@ def run_look(script: str, platform: str) -> dict:
     """Run ``script`` with an application in the new look; it prints its results as JSON."""
     start = ("import json, sys\n"
              "from PySide6.QtWidgets import QApplication\n"
-             "from docrepo.ui.style import apply_look\n"
+             "from libra.ui.style import apply_look\n"
              "app = QApplication([])\n"
              "apply_look(app, 'new', False)\n")
     done = subprocess.run([sys.executable, "-c", start + script], cwd=REPO, env={**os.environ, "QT_QPA_PLATFORM": platform},  # noqa: S603 - this repo's own Python, with a fixed script
@@ -35,8 +35,8 @@ def test_a_saved_classic_look_starts_the_one_look():
     the same as "new": the style, the tokens' palette and font, and the style sheet on the application."""
     out = run_look("""
 from PySide6.QtGui import QPalette
-from docrepo.ui import tokens
-from docrepo.ui.look import LOOK
+from libra.ui import tokens
+from libra.ui.look import LOOK
 
 def state():
     return {"style": app.style().metaObject().className(), "base": app.palette().color(QPalette.ColorRole.Base).name(),
@@ -73,8 +73,8 @@ def test_controls_share_a_height():
     sizes = run_look("""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
-from docrepo.ui.tree_view import RowTree
-from docrepo.ui.widgets import ChipPicker, DateField
+from libra.ui.tree_view import RowTree
+from libra.ui.widgets import ChipPicker, DateField
 top = QWidget()
 top.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
 lay = QVBoxLayout(top)
@@ -136,7 +136,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QToolButton, QWidget
-from docrepo.ui.icons import icon
+from libra.ui.icons import icon
 
 def lum(c):
     r, g, b = ((v / 255) / 12.92 if v / 255 <= 0.03928 else (((v / 255) + 0.055) / 1.055) ** 2.4 for v in (c.red(), c.green(), c.blue()))
@@ -204,12 +204,12 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 from PySide6.QtCore import Qt
-from docrepo import db
-from docrepo.config import Settings, make_safe_fs
-from docrepo.sample import load_sample
-from docrepo.ui.browse_window import BrowseWindow
-from docrepo.ui.capture_window import CaptureWindow
-from docrepo.ui.context import AppContext
+from libra import db
+from libra.config import Settings, make_safe_fs
+from libra.sample import load_sample
+from libra.ui.browse_window import BrowseWindow
+from libra.ui.capture_window import CaptureWindow
+from libra.ui.context import AppContext
 root = Path(tempfile.mkdtemp())
 settings = Settings(me="P001")
 fs = make_safe_fs(root, settings)
@@ -231,7 +231,7 @@ def settle():
 def test_the_window_can_snap_to_half_a_1920_screen_on_every_view():
     """The review's stage V2: 1157 px wide at least, because the middle pane held its widest page's minimum. Each view now asks for its own."""
     widths = run_look(SAMPLE + """
-from docrepo.views import VIEWS
+from libra.views import VIEWS
 out = {}
 for v in VIEWS:
     browse.set_view(v.id)
@@ -248,9 +248,9 @@ def test_the_review_can_snap_too_at_every_step_with_a_task_or_a_meeting_open():
     it asked for up to 1265 px. It wraps now, all of it shown, and stays beside Next when there's room."""
     got = run_look(SAMPLE + """
 from PySide6.QtWidgets import QLabel
-from docrepo import review
-from docrepo.ui.lists import review as steps
-from docrepo import tasks
+from libra import review
+from libra.ui.lists import review as steps
+from libra import tasks
 tasks.create_task(conn, settings, title="Vendor call", at=datetime(2026, 10, 8, 9, 0), created_by="Test", meeting=True, due="2026-10-08")
 out = {"start": None, "steps": {}}
 browse.set_view("review")
@@ -319,7 +319,7 @@ browse.resize(1520, 900)
 settle()
 view = browse.timeline
 got = {"tools": view.tools.height(), "button": view.plan_button.height(), "dates": []}
-from docrepo.ui.widgets import DateField
+from libra.ui.widgets import DateField
 wide = DateField()  # a field as wide as any, to say where a date's first letter is when nothing is scrolled
 wide.setFixedWidth(DateField.WIDTH)
 wide.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
@@ -361,10 +361,10 @@ def test_the_notes_are_georgia_with_lines_one_and_a_half_times_the_type():
     Segoe UI; a wrapped line comes 1.45 times the type's pixel size under the one before, give or take a pixel."""
     got = run_look(SAMPLE + """
 from PySide6.QtGui import QFontInfo
-from docrepo.ui.notes_edit import NotesEdit
-from docrepo.ui.task_pane import AllNotesView
-from docrepo.ui import tokens
-from docrepo.ui.style import page_css
+from libra.ui.notes_edit import NotesEdit
+from libra.ui.task_pane import AllNotesView
+from libra.ui import tokens
+from libra.ui.style import page_css
 LONG = " ".join(["The seal on the second pump has been weeping since the walkdown on Monday."] * 4)
 notes = NotesEdit()
 notes.set_page(LONG)
@@ -421,13 +421,13 @@ print(json.dumps([edit, new]))
     assert max(got[1]) <= 12, got  # a few pixels at most, which depend on the computer's scaling
 
 
-def test_every_window_gets_docrepos_icon():
-    """A window icon and the taskbar's own name for DocRepo (release 5.57), at each size Windows asks for."""
+def test_every_window_gets_libras_icon():
+    """A window icon and the taskbar's own name for Libra (release 5.57), at each size Windows asks for."""
     got = run_look("""
 from PySide6.QtWidgets import QWidget
-from docrepo import app as docrepo_app
-docrepo_app.set_identity(app)
-sizes = sorted(s.width() for s in docrepo_app.make_icon().availableSizes())
+from libra import app as libra_app
+libra_app.set_identity(app)
+sizes = sorted(s.width() for s in libra_app.make_icon().availableSizes())
 print(json.dumps([QWidget().windowIcon().isNull(), sizes]))
 """, "offscreen")
     assert got[0] is False and got[1][0] == 16 and 32 in got[1] and got[1][-1] == 256
@@ -441,9 +441,9 @@ def test_every_wheel_label_fits_two_lines_whole():
     "Search everything" among them). On Windows' own platform, whose fonts are real; the metrics are in logical pixels, so
     one check holds at 100% and at 150%."""
     out = run_look("""
-from docrepo import wheels_config as wc
-from docrepo.ui import wheel_window as ww
-from docrepo.ui.wheel_commands import SPECS, icon_names
+from libra import wheels_config as wc
+from libra.ui import wheel_window as ww
+from libra.ui.wheel_commands import SPECS, icon_names
 config = wc.parse(wc.DEFAULT_TEXT, SPECS, icon_names())
 labels = sorted({s.label for w in config.wheels for s in w.slots.values()})
 bad = []

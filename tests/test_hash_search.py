@@ -13,13 +13,13 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, items, prompts, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.parse import ParsePerson  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.items_panel import _OPTION  # noqa: E402
+from libra import capacity, db, items, prompts, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.parse import ParsePerson  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.items_panel import _OPTION  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 

@@ -17,11 +17,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import test_log_progress_ui as lpu  # noqa: E402
 from test_log_progress_ui import MIKE, NOW, RIGGING  # noqa: E402
 
-from docrepo import conversations, diagnose, outlook, recipients, request_pass  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import EmailItem, Recipient  # noqa: E402
-from docrepo.ui import log_progress  # noqa: E402
-from docrepo.ui.wheels import Wheels  # noqa: E402
+from libra import conversations, diagnose, outlook, recipients, request_pass  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import EmailItem, Recipient  # noqa: E402
+from libra.ui import log_progress  # noqa: E402
+from libra.ui.wheels import Wheels  # noqa: E402
 
 qapp, window = lpu.qapp, lpu.window
 GUID = bytes(range(16))
@@ -79,8 +79,8 @@ def logs(window) -> int:
     return window.ctx.conn.execute("SELECT count(*) FROM captures").fetchone()[0]
 
 
-def docrepos(window, kind: str) -> tuple[str, dict]:
-    """An email DocRepo opened, as each opener keeps it: (its index, what ``open_for`` takes besides)."""
+def libras(window, kind: str) -> tuple[str, dict]:
+    """An email Libra opened, as each opener keeps it: (its index, what ``open_for`` takes besides)."""
     conn = window.ctx.conn
     index = conversations.new_index(NOW, GUID)
     if kind == "progress report on no task":  # nothing but its subject
@@ -102,7 +102,7 @@ KINDS = ["request", "meeting summary", "ask", "report", "agent action", "progres
 @pytest.mark.parametrize("inline", [False, True])
 def test_the_owners_draft_is_read_again_logged_then_sent(window, out, inline):
     open_on(window, copy_of(TO_MIKE), inline)
-    assert shown(window) == "To Mike Ortiz" and window.enter.text() == "Send and log" and not window.docrepos
+    assert shown(window) == "To Mike Ortiz" and window.enter.text() == "Send and log" and not window.libras
     before = logs(window)
     window.submit()
     assert did(out) == ["read", "send"] and logs(window) == before + 1
@@ -110,20 +110,20 @@ def test_the_owners_draft_is_read_again_logged_then_sent(window, out, inline):
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_every_kind_docrepo_opens_is_sent_too(window, out, kind):
-    index, kw = docrepos(window, kind)
+def test_every_kind_libra_opens_is_sent_too(window, out, kind):
+    index, kw = libras(window, kind)
     out.holds = copy_of(TO_PRIYA, CC_SAM)  # whoever it goes to, People or not, as the window shows
     open_on(window, copy_of(TO_PRIYA, CC_SAM), index=index, **kw)
-    assert window.docrepos and window.sends() and shown(window) == "To Priya Shah\nCc Sam Lee"
+    assert window.libras and window.sends() and shown(window) == "To Priya Shah\nCc Sam Lee"
     window.submit()
     assert did(out) == ["read", "send"] and window.said[-1][0].startswith("Sent, and logged")
-    assert diagnose.PROGRESS_TRIES[-1].whose == "DocRepo's"
+    assert diagnose.PROGRESS_TRIES[-1].whose == "Libra's"
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_one_docrepo_opened_is_never_sent_unread(window, out, kind):
+def test_one_libra_opened_is_never_sent_unread(window, out, kind):
     """Unread as it opened, or by Enter: logged, and it comes to the front."""
-    index, kw = docrepos(window, kind)
+    index, kw = libras(window, kind)
     open_on(window, None, index=index, **kw)
     assert not window.sends() and window.enter.text() == "Log" and "couldn't read who it goes to" in shown(window)
     window.hide()
@@ -142,7 +142,7 @@ def test_a_new_t_mail_and_a_reply_all_are_the_owners_own(window, out):
         index = conversations.new_index(NOW, bytes([n + 1] * 16))
         conversations.record_t_mail(conn, RIGGING, kind, "2026-10-08 14:00:00", index)
         open_on(window, None, index=index)
-        assert not window.docrepos and window.sends()
+        assert not window.libras and window.sends()
 
 
 # ---- who it goes to is shown (1591) ----
@@ -173,7 +173,7 @@ def test_a_short_list_needs_no_scrolling(window, out):
     copy_of(("Mike Ortiz", "to", "mike.ortiz@example.net")), copy_of(("Mike Ortiz", "bcc", "mike.ortiz@example.com"))])
 @pytest.mark.parametrize("own", [True, False])
 def test_changed_since_it_was_shown_logs_and_sends_nothing(window, out, held, own):
-    index = "" if own else docrepos(window, "request")[0]
+    index = "" if own else libras(window, "request")[0]
     open_on(window, copy_of(TO_MIKE), index=index)
     before, first = logs(window), shown(window)
     out.holds = held
@@ -214,7 +214,7 @@ def test_waiting_on_follows_to_while_the_owner_hasnt_touched_it(window, out):
 
 @pytest.mark.parametrize("own", [True, False])
 def test_nobody_in_to_cc_or_bcc_stops_it(window, out, own):
-    index = "" if own else docrepos(window, "agent action")[0]
+    index = "" if own else libras(window, "agent action")[0]
     open_on(window, copy_of(), index=index)
     assert "nobody yet" in shown(window) and "Nobody is in To, Cc or Bcc" in window.after.text()
     out.holds = copy_of()
@@ -234,7 +234,7 @@ def test_the_owners_own_draft_unread_sends_as_before_and_says_so(window, out):
 
 def test_the_owners_own_draft_partly_read_says_how_many_werent(window, out):
     open_on(window, copy_of(TO_MIKE, unread=2))
-    assert "Mike Ortiz" in shown(window) and "2 more DocRepo couldn't read" in shown(window)
+    assert "Mike Ortiz" in shown(window) and "2 more Libra couldn't read" in shown(window)
     out.holds = copy_of(TO_MIKE, unread=2)
     window.submit()
     assert did(out) == ["read", "send"]
@@ -309,9 +309,9 @@ def test_log_then_next_stops_the_same_way_then_sends_and_opens_the_next_step(win
 
 
 def test_a_save_that_fails_sends_nothing_and_the_next_enter_reads_again(window, out, monkeypatch):
-    from docrepo import progress
+    from libra import progress
 
-    index, _ = docrepos(window, "ask")
+    index, _ = libras(window, "ask")
     open_on(window, copy_of(TO_MIKE), index=index)
     window.line.setText("")
     window.submit()
@@ -340,7 +340,7 @@ def test_the_switch_off_logs_and_says_why(window, out):
     finally:
         window.ctx.settings.progress_sends = True
     assert did(out) == ["show"]
-    assert window.said[-1][0].endswith("DocRepo didn't send it: Log progress sends is off in Settings. Press Send in Outlook.")
+    assert window.said[-1][0].endswith("Libra didn't send it: Log progress sends is off in Settings. Press Send in Outlook.")
     assert diagnose.PROGRESS_TRIES[-1].came[-1].endswith("logged only: sending is off")
 
 
@@ -374,12 +374,12 @@ def test_the_report_tells_each_attempt_apart(window, out):
     t = diagnose.PROGRESS_TRIES[-1]
     assert (t.draft, t.whose, t.recipients) == ("reading pane", "yours", "read")
     assert [c.split(" ", 1)[1] for c in t.came] == ["stopped: who it goes to changed", "logged and sent"]
-    assert "None since DocRepo started" not in "\n".join(diagnose.progress_lines(True))
+    assert "None since Libra started" not in "\n".join(diagnose.progress_lines(True))
     assert "command line" in diagnose.progress_lines(False)[-1]
 
 
 @pytest.mark.parametrize("found, words, code", [
-    ("nothing", "DocRepo saw no draft in front in Outlook, so nothing was sent.", "none in front"),
+    ("nothing", "Libra saw no draft in front in Outlook, so nothing was sent.", "none in front"),
     ("closed", "Outlook wasn't open, so nothing was sent.", "Outlook not open"),
     ("refused", "so nothing was sent.", "not seen: ")])
 def test_the_hotkey_with_no_draft_seen_says_nothing_was_sent(window, out, monkeypatch, found, words, code):
@@ -400,14 +400,14 @@ def test_the_hotkey_with_no_draft_seen_says_nothing_was_sent(window, out, monkey
 
 # ---- the sent copy is known by the email as it was at Enter (1593) ----
 def test_a_subject_typed_since_the_window_opened_is_the_one_kept(window, out):
-    from docrepo import sent_watch
+    from libra import sent_watch
 
     open_on(window, copy_of(TO_MIKE), subject="")
     window.draft.item.Subject = "Crane quote, Friday"
     window.submit()
     [t] = [t for t in Model(window.ctx.conn).t_mails if t.kind == "progress" and t.capture is None]
     kept = sent_watch.drafts(window.ctx.conn)[t.id]
-    assert kept.subject == "Crane quote, Friday" and kept.how == sent_watch.BY_DOCREPO
+    assert kept.subject == "Crane quote, Friday" and kept.how == sent_watch.BY_APP
 
 
 # ---- after a separate review: an Enter carried over, held down, names alike, and the item itself ----
@@ -463,18 +463,18 @@ def test_names_with_commas_are_told_apart(window, out):
     assert shown(window) == "To Becker, Tom; Shah, Priya"
 
 
-def test_one_with_no_address_is_said_and_docrepos_own_isnt_sent(window, out):
+def test_one_with_no_address_is_said_and_libras_own_isnt_sent(window, out):
     group = ("Site leads", "to", "")
     open_on(window, copy_of(TO_MIKE, group))
     out.holds = copy_of(TO_MIKE, group)
     assert shown(window) == "To Mike Ortiz; Site leads (no address)" and window.sends()  # the owner's own
     window.hide()
-    index = docrepos(window, "agent action")[0]
+    index = libras(window, "agent action")[0]
     open_on(window, copy_of(TO_MIKE, group), index=index)
     assert not window.sends() and "couldn't read an address for everyone" in window.after.text()
     window.submit()
     text, trouble = window.said[-1]
-    assert did(out) == ["show"] and trouble and "DocRepo didn't send it: it couldn't read an address for everyone it goes to." in text
+    assert did(out) == ["show"] and trouble and "Libra didn't send it: it couldn't read an address for everyone it goes to." in text
 
 
 def test_what_was_shown_goes_with_the_draft_and_a_late_change_is_said(window, out, monkeypatch):
@@ -485,7 +485,7 @@ def test_what_was_shown_goes_with_the_draft_and_a_late_change_is_said(window, ou
 
     def stop(draft):
         assert draft.shown.same(recipients.of(copy_of(TO_MIKE))) and draft.scratch is not None
-        raise outlook.NotChecked("DocRepo didn't send it: who it goes to wasn't what the window showed just before sending.",
+        raise outlook.NotChecked("Libra didn't send it: who it goes to wasn't what the window showed just before sending.",
                                  "checking who it goes to", "changed")
 
     monkeypatch.setattr(outlook, "send_draft", stop)
@@ -495,7 +495,7 @@ def test_what_was_shown_goes_with_the_draft_and_a_late_change_is_said(window, ou
     text, trouble = window.said[-1]
     assert did(out) == ["read", "show"] and logs(window) == before + 1 and trouble and refused == ["D1"]
     assert text.startswith("Logged on Rigging plan") and "Outlook didn't" not in text
-    assert text.endswith("DocRepo didn't send it: who it goes to wasn't what the window showed just before sending. Check it and press Send in Outlook.")
+    assert text.endswith("Libra didn't send it: who it goes to wasn't what the window showed just before sending. Check it and press Send in Outlook.")
     assert diagnose.PROGRESS_TRIES[-1].came[-1].endswith("logged, stopped at checking who it goes to: changed")
 
 

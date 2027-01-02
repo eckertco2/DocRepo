@@ -13,16 +13,16 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-from docrepo import edits, preview, project_edits, quick  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import save_capture  # noqa: E402
-from docrepo.ui import collections_ui, task_menus, task_preview  # noqa: E402
-from docrepo.ui import task_tile as tile_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra import edits, preview, project_edits, quick  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import save_capture  # noqa: E402
+from libra.ui import collections_ui, task_menus, task_preview  # noqa: E402
+from libra.ui import task_tile as tile_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")

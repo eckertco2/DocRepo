@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from docrepo import outlook
+from libra import outlook
 
 #: What an Inbox email may be asked for: its kind, and ``outlook.INBOX_FIELDS`` (StoreID through its Parent).
 ALLOWED = {"Class", "ConversationIndex", "ReceivedTime", "EntryID", "Parent"}

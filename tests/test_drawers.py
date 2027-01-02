@@ -1,13 +1,13 @@
 """A made tile's drawers' contents (release 5.259, the design workspace's ``docs/mods/notes-tasks-plan.md``, release C:
-decision 1092), without Qt: ``docrepo.drawers``. ``test_tile_drawer_ui.py`` has the drawers on a notes page. Every name
+decision 1092), without Qt: ``libra.drawers``. ``test_tile_drawer_ui.py`` has the drawers on a notes page. Every name
 here is made up."""
 from __future__ import annotations
 
 from datetime import date
 
-from docrepo import drawers, notes_page
-from docrepo.drawers import NoteLine, Said
-from docrepo.stories import Event
+from libra import drawers, notes_page
+from libra.drawers import NoteLine, Said
+from libra.stories import Event
 
 TODAY = date(2026, 12, 9)
 
@@ -68,19 +68,19 @@ def test_a_file_placed_among_words_and_one_dropped_on_the_page_are_drawn_on_the_
     assert drawers.file_name("File: Vendor page, vendor B's page") == "Vendor page"
 
 
-def test_with_show_what_docrepo_added_on_the_days_and_files_show():
+def test_with_show_what_libra_added_on_the_days_and_files_show():
     body = "# Mon 7 Dec 2026\n[File: Lift plan.pdf](document:D000001)\nWords."
     lines, _more = drawers.note_lines(body, quiet=False)
     assert [(x.kind, x.words) for x in lines] == [("day", "Mon 7 Dec 2026"), ("quiet", "File: Lift plan.pdf"), ("text", "Words.")]
 
 
-def test_a_caption_and_docrepo_s_update_block_are_left_out_on_the_quiet_page():
+def test_a_caption_and_libra_s_update_block_are_left_out_on_the_quiet_page():
     body = "\n".join(["[Update · 10:42](capture:C000101)", "Crane booked.", "Typed after it.", "Mine."])
     asked = []
 
     def own(capture_id, after):
         asked.append((capture_id, [x.text for x in after]))
-        return 1  # the line after the caption is the capture's block as DocRepo added it
+        return 1  # the line after the caption is the capture's block as Libra added it
 
     lines, _more = drawers.note_lines(body, quiet=True, own=own)
     assert [x.words for x in lines] == ["Typed after it.", "Mine."]

@@ -7,12 +7,12 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from docrepo import clip_html, drafts, edits, items, markup, notes_page, paste
-from docrepo.captures import capture_folder
-from docrepo.config import Settings
-from docrepo.layer0 import Part
-from docrepo.model import Model
-from docrepo.save import Attachment, CaptureDraft, FileRow, save_capture
+from libra import clip_html, drafts, edits, items, markup, notes_page, paste
+from libra.captures import capture_folder
+from libra.config import Settings
+from libra.layer0 import Part
+from libra.model import Model
+from libra.save import Attachment, CaptureDraft, FileRow, save_capture
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")

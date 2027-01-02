@@ -14,15 +14,15 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from docrepo import waits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.browse_cards import BrowseCards  # noqa: E402
-from docrepo.ui.work_host import WorkHost  # noqa: E402
-from docrepo.ui.work_window import WindowHost  # noqa: E402
+from libra import waits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.browse_cards import BrowseCards  # noqa: E402
+from libra.ui.work_host import WorkHost  # noqa: E402
+from libra.ui.work_window import WindowHost  # noqa: E402
 from workspace_example import AT, make  # noqa: E402
 
 

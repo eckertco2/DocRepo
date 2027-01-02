@@ -12,14 +12,14 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QComboBox  # noqa: E402
 
-from docrepo import capacity, db, prompts, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import TODAY, Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.items_panel import _OPTION  # noqa: E402
-from docrepo.ui.widgets import Chip  # noqa: E402
+from libra import capacity, db, prompts, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import TODAY, Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.items_panel import _OPTION  # noqa: E402
+from libra.ui.widgets import Chip  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
 SETTINGS = Settings(me="P001")
@@ -126,7 +126,7 @@ def test_the_agenda_box_tooltip_says_typing_finds_them(env):
 
 @pytest.fixture
 def browse(qapp, sample_root):
-    from docrepo.ui.browse_window import BrowseWindow
+    from libra.ui.browse_window import BrowseWindow
 
     conn, root, fs = sample_root
     ids = make_meetings(conn)

@@ -6,12 +6,12 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import capacity, current, db, edits, lists, model as model_module, report, review, tasks, today_bulk, views
-from docrepo.config import Settings
-from docrepo.later import later_day
-from docrepo.model import Model, Tie
-from docrepo.today_bulk import Edit
-from docrepo.tasks import KeyDateRow
+from libra import capacity, current, db, edits, lists, model as model_module, report, review, tasks, today_bulk, views
+from libra.config import Settings
+from libra.later import later_day
+from libra.model import Model, Tie
+from libra.today_bulk import Edit
+from libra.tasks import KeyDateRow
 
 NOW = datetime(2026, 10, 8, 9, 0)  # a Thursday
 DAY = NOW.date()
@@ -123,7 +123,7 @@ def test_a_date_set_to_today_at_noon_comes_at_once_and_a_new_date_ends_it(env):
     assert put(env, NOW + timedelta(days=1)) == []
 
 
-def test_three_days_with_docrepo_closed(env):
+def test_three_days_with_libra_closed(env):
     a, b = make(env, "A", due="2026-10-09"), make(env, "B", due="2026-10-10")
     assert put(env) == []
     assert put(env, NOW + timedelta(days=3)) == [a, b]
@@ -179,7 +179,7 @@ def test_a_start_alone_brings_it_from_its_day_until_its_done_or_moved(env):
     kid = key_date(env, t, "2026-10-08", None, "Site access")
     assert put(env, NOW - timedelta(days=1)) == [] and put(env) == [t]
     edits.close_today_item(*env, item(env, t), "Removed", NOW)
-    sunday = NOW + timedelta(days=3)  # DocRepo closed on the days between
+    sunday = NOW + timedelta(days=3)  # Libra closed on the days between
     assert put(env, sunday) == [t]
     m = Model(env[0])
     assert views.come_words(lists.key_dates_come(m, sunday.date())[t], sunday.date()) == "Key date: Site access, started 3 d ago"
@@ -435,7 +435,7 @@ def test_the_task_page_has_the_new_date(env):
 
 
 def test_a_key_dates_words_lose_their_first_two_before_its_name_is_cut():
-    from docrepo.task_tile import fit_named
+    from libra.task_tile import fit_named
 
     def fit(room):
         return fit_named("Key date: Vendor test, today", room, len, lambda s, w: s[:int(w) - 1] + "…")
@@ -582,7 +582,7 @@ def test_a_day_picked_with_later_is_kept_when_a_second_later_is_undone(env):
 
 
 def test_log_progresss_day_and_a_waits_follow_up_hold_a_repeating_task(env):
-    from docrepo import progress, waits
+    from libra import progress, waits
 
     a, b = repeating(env, "2026-10-12"), repeating(env, "2026-10-19")
     env[0].execute("INSERT INTO people (id, name) VALUES ('P002', 'Dana')")
@@ -635,7 +635,7 @@ def test_dated_back_or_unparked_the_same_day_it_comes_again(env):
     edits.change_task(*env, SETTINGS, t, NOW, state="Parked")
     put(env)
     edits.change_task(*env, SETTINGS, t, NOW, state="In progress")
-    assert put(env) == [t] and on_today(env) == [t]  # DocRepo took it off, not the owner
+    assert put(env) == [t] and on_today(env) == [t]  # Libra took it off, not the owner
 
 
 def test_a_key_date_done_or_a_tie_moved_takes_it_off_too(env):
@@ -666,8 +666,8 @@ def test_it_stays_while_a_date_has_come_on_now_or_once_the_owner_added_it(env):
 
 
 def test_every_way_of_adding_it_makes_it_the_owners(env):
-    from docrepo import agenda
-    from docrepo.model import TODAY
+    from libra import agenda
+    from libra.model import TODAY
 
     a, b, c, d = (make(env, x, due="2026-10-01") for x in "ABCD")
     put(env)
@@ -684,7 +684,7 @@ def test_every_way_of_adding_it_makes_it_the_owners(env):
 
 
 def test_split_off_without_its_dates_the_new_tasks_place_on_today_is_the_owners(env):
-    from docrepo import split
+    from libra import split
 
     for moves in (False, True):
         t = make(env, f"Pump swap {moves}", due="2026-10-01")

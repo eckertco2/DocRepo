@@ -15,12 +15,12 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import hotkey, intake, outlook, selection  # noqa: E402
-from docrepo.app import CaptureApp, IdleWatch  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.settings_view import SettingsProblem, SettingsView, update_settings  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE  # noqa: E402
+from libra import hotkey, intake, outlook, selection  # noqa: E402
+from libra.app import CaptureApp, IdleWatch  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.settings_view import SettingsProblem, SettingsView, update_settings  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE  # noqa: E402
 from intake_fakes import FolderItem, MailApp, MailFolder  # noqa: E402
 from msg_builder import FakeEmail, FakeRecipient, build  # noqa: E402
 
@@ -82,7 +82,7 @@ def test_what_to_pull_is_picked_and_kept(ctx):
 
 
 # ---- the idle measure (decision 1229) ----
-def test_a_key_or_a_click_in_docrepo_resets_the_idle_measure_and_nothing_else_does(qapp):
+def test_a_key_or_a_click_in_libra_resets_the_idle_measure_and_nothing_else_does(qapp):
     now = [100.0]
     idle = IdleWatch(clock=lambda: now[0])
     now[0] = 130.0

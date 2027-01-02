@@ -17,12 +17,12 @@ Its own options, before those, say how it behaves:
 - ``--fake-hang``: a prompt isn't answered until ``session/cancel``, then ends ``cancelled``.
 - ``--fake-crash``: a prompt gets one chunk, then the program exits with code 1.
 - ``--fake-no-reject``: a permission offers only allow options.
-- ``--fake-writes``: "Create a file…" writes ``try/docrepo-try.txt`` without asking.
+- ``--fake-writes``: "Create a file…" writes ``try/libra-try.txt`` without asking.
 
 A prompt is answered by its words: "Create a file…" asks a permission (``perm-1``) and reports the answer in a chunk,
-"answered <option id>" or "answered cancelled"; "Ask for a file" sends DocRepo an ``fs/read_text_file`` request and
+"answered <option id>" or "answered cancelled"; "Ask for a file" sends Libra an ``fs/read_text_file`` request and
 reports the error code it got back; anything else streams a tool call and its update, a plan, a thought, two updates of
-kinds DocRepo doesn't draw, and the reply "Ready." in three chunks.
+kinds Libra doesn't draw, and the reply "Ready." in three chunks.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def answer(request_id, result=None, error=None) -> None:
 
 
 def try_file() -> Path:
-    return Path.cwd() / "try" / "docrepo-try.txt"
+    return Path.cwd() / "try" / "libra-try.txt"
 
 
 def write_try_file() -> None:
@@ -148,13 +148,13 @@ class Agent:
     def ask_to_write(self, session: str) -> None:
         if "--fake-writes" in OPTIONS:
             write_try_file()
-            update(session, {"sessionUpdate": "tool_call", "toolCallId": "call-2", "title": "Create docrepo-try.txt",
+            update(session, {"sessionUpdate": "tool_call", "toolCallId": "call-2", "title": "Create libra-try.txt",
                              "kind": "edit", "status": "completed"})
             chunk(session, "Done.")
             self.end_turn("end_turn")
             return
-        call = {"toolCallId": "call-2", "title": "Create docrepo-try.txt", "kind": "edit", "status": "pending",
-                "locations": [{"path": str(try_file())}], "rawInput": {"path": "try/docrepo-try.txt", "content": "test"}}
+        call = {"toolCallId": "call-2", "title": "Create libra-try.txt", "kind": "edit", "status": "pending",
+                "locations": [{"path": str(try_file())}], "rawInput": {"path": "try/libra-try.txt", "content": "test"}}
         update(session, {"sessionUpdate": "tool_call", **call})
         options = [{"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
                    {"optionId": "allow-always", "name": "Always allow", "kind": "allow_always"}]

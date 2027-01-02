@@ -14,17 +14,17 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import tagged  # noqa: E402
-from docrepo import tagged_masks as tm  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import tagged as tagged_list  # noqa: E402
-from docrepo.ui.settings_view import SettingsProblem, SettingsView, check_tagged, update_settings  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE  # noqa: E402
+from libra import tagged  # noqa: E402
+from libra import tagged_masks as tm  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import tagged as tagged_list  # noqa: E402
+from libra.ui.settings_view import SettingsProblem, SettingsView, check_tagged, update_settings  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 INSTRUMENT = {"name": "Instrument tag", "mask": "XX[X][X]-####", "space": False}
@@ -69,7 +69,7 @@ def test_the_section_says_what_each_mask_means_and_marks_the_tester_as_typed(ctx
     view = SettingsView(ctx, lambda text: None, lambda title, text: True)
     view.load()
     s = view.tagged
-    assert s.rows == [] and not s.none.isHidden()  # DocRepo ships no patterns
+    assert s.rows == [] and not s.none.isHidden()  # Libra ships no patterns
     s.example_buttons[2].click()  # XX[X][X]-####, made up
     s.rows[0][0].setText("Instrument tag")
     assert s.rows[0][3].text() == "Such as FT-2041 to FTIC-2041"
@@ -162,7 +162,7 @@ def test_suggested_comes_first_most_mentioned_with_where_its_seen(browse, ctx):
 
 
 def test_add_to_glossary_through_its_dialog(browse, ctx):
-    from docrepo.ui.dialogs import TaggedLabelDialog
+    from libra.ui.dialogs import TaggedLabelDialog
 
     with_patterns(ctx)
     save(ctx, "PDT-4410 reads high.")

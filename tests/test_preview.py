@@ -1,5 +1,5 @@
 """A task's preview on hover, without Qt (release 5.200, the design workspace's ``docs/mods/today-work-preview-plan.md``,
-decision 885, with 922 of the memos of 2026-12-01): level A's facts from ``docrepo.preview``, the task's state and its
+decision 885, with 922 of the memos of 2026-12-01): level A's facts from ``libra.preview``, the task's state and its
 last three updates among them, and the workspace's per-task dates they share with Dates, a routine
 task's next occurrence among them. Over the workspace's made-up project (``workspace_example``); every name here is made up."""
 from __future__ import annotations
@@ -8,9 +8,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from docrepo import preview, tasks
-from docrepo import workspace as ws
-from docrepo.model import Model
+from libra import preview, tasks
+from libra import workspace as ws
+from libra.model import Model
 from notes_example import SETTINGS
 from workspace_example import AT, Work, make
 

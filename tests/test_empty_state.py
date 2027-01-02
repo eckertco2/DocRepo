@@ -1,4 +1,4 @@
-"""The icon and the empty states (release 5.196, the redesign's decision 871): DocRepo's own icon, drawn in the accent and
+"""The icon and the empty states (release 5.196, the redesign's decision 871): Libra's own icon, drawn in the accent and
 set on the application at every size; and each list view's three empty cases, first use, nothing matching and nothing
 left, each with its words and its one button doing its one thing, in light and in dark."""
 from __future__ import annotations
@@ -13,11 +13,11 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from docrepo import db, edits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import app_icon, empty_state, tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import db, edits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import app_icon, empty_state, tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 #: Every list view drawn in the browse tool's list (Priorities, the Timeline and Settings draw their own).
@@ -69,14 +69,14 @@ def state(w: BrowseWindow):
 
 # ---- the icon ----
 def test_the_icon_is_drawn_at_every_size_and_set_on_the_application(qapp, theme):
-    from docrepo import app as docrepo_app
+    from libra import app as libra_app
 
     icon = app_icon.make_icon()
     sizes = sorted(s.width() for s in icon.availableSizes())
     assert {16, 32, 48} <= set(sizes) and sizes[0] == 16
     for size in (16, 32, 48):
         assert not icon.pixmap(size, size).isNull()
-    docrepo_app.set_identity(qapp)
+    libra_app.set_identity(qapp)
     assert not qapp.windowIcon().isNull() and not QWidget().windowIcon().isNull()
 
 
@@ -210,7 +210,7 @@ def test_today_says_everything_is_done_once_it_is(sample):
 
 
 def test_a_list_emptied_by_the_work_says_so_in_its_own_words(sample, monkeypatch):
-    from docrepo.ui.lists import tasks as task_lists
+    from libra.ui.lists import tasks as task_lists
 
     w = sample
     monkeypatch.setattr(task_lists, "list_tree", lambda *a, **k: [])

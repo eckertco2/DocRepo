@@ -8,11 +8,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, db, meeting_topics
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra import capacity, db, meeting_topics
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 
 SETTINGS = Settings(me="P001")
 TODAY = date(2026, 10, 8)

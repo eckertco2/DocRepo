@@ -13,19 +13,19 @@ from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl  # noqa:
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QEnterEvent, QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, current, db, edits, hotkey, panel_rules, prompts, wheels_config as wc  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.lists import reminders_due  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.panel_rules import Hover, Monitor, Place, Rect  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import today_panel  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import today as today_list  # noqa: E402
-from docrepo.ui.drop_target import DropRead, Dropped  # noqa: E402
-from docrepo.views import due_cell, today_due_entries, today_groups  # noqa: E402
+from libra import capacity, current, db, edits, hotkey, panel_rules, prompts, wheels_config as wc  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.lists import reminders_due  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.panel_rules import Hover, Monitor, Place, Rect  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui import today_panel  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import today as today_list  # noqa: E402
+from libra.ui.drop_target import DropRead, Dropped  # noqa: E402
+from libra.views import due_cell, today_due_entries, today_groups  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -257,9 +257,9 @@ def test_the_row_source_is_the_today_views(app, panel):
 
 def test_the_today_view_draws_the_same_due_rows_as_before(app):
     """The row source moved behind one function: the Today view shows what it showed."""
-    from docrepo.lists import key_dates_due
-    from docrepo.schedule import due_of
-    from docrepo.views import due_this_week
+    from libra.lists import key_dates_due
+    from libra.schedule import due_of
+    from libra.views import due_this_week
     from datetime import date
 
     m, today = Model(app.ctx.conn), NOW.date()
@@ -418,7 +418,7 @@ def test_clicking_an_item_shows_its_page_to_read(app, panel):
 def test_a_task_s_page_shows_its_change_lines(app, panel):
     """Release 5.150 (decision 654): a line whose operators did their work reads as its words and what it did, with 5.148's
     one list. Since release 5.230 (decision 1015) the detail is the task page, its notes as the page draws them: the words
-    alone while it shows only the notes (release 5.201, decision 894), what it did too with Show what DocRepo added."""
+    alone while it shows only the notes (release 5.201, decision 894), what it did too with Show what Libra added."""
     save_capture(app.ctx.conn, app.ctx.data_root, app.ctx.fs, app.ctx.settings,
                  CaptureDraft(content="Ask about the hire rate **agenda, Tom", task="T000008"), NOW)
     put_on_today(app)
@@ -441,7 +441,7 @@ def test_a_note_shows_its_text_with_make_it_a_task(app, panel):
 
 
 def test_open_in_the_browse_tool(app, panel, monkeypatch):
-    from docrepo.ui import task_open
+    from libra.ui import task_open
 
     put_on_today(app)
     monkeypatch.setattr(task_open, "shift_held", lambda: False)
@@ -563,7 +563,7 @@ def test_hiding_for_full_screen_can_be_turned_off(app, panel, monkeypatch, data_
 
 def test_a_click_only_takes_the_keyboard_on_the_box():
     """Checked by name here; that Windows honours it is for the hand test."""
-    from docrepo.ui import today_panel
+    from libra.ui import today_panel
 
     assert today_panel.MA_NOACTIVATE == 3 and today_panel.WM_MOUSEACTIVATE == 0x21 and today_panel.WS_EX_NOACTIVATE == 0x08000000
 
@@ -690,7 +690,7 @@ def test_a_band_head_is_a_dot_a_name_and_a_count_at_rest(app, panel):
 def test_the_state_is_the_tiles_circle_and_the_date_its_number(app, panel):
     """Decision 441 kept, 442 changed by 5.138's 568: the state is the tile's circle, the date its number of days, its whole
     dates in its tooltip; the hover's links come over the row's right-hand end (release 5.165, decision 772)."""
-    from docrepo import task_tile
+    from libra import task_tile
 
     task = _with_a_due(app)
     _wide(panel)
@@ -1050,14 +1050,14 @@ def _double_click(row) -> None:
 
 
 def _ws_open(app, task) -> bool:
-    from docrepo.ui import workspace as workspace_ui
+    from libra.ui import workspace as workspace_ui
 
     w = workspace_ui.opened(app.browse, task)
     return w is not None and w.window().isVisible()
 
 
 def test_a_double_click_opens_its_work_window_and_leaves_the_browse_window_hidden(app, panel):
-    from docrepo.ui import workspace as workspace_ui
+    from libra.ui import workspace as workspace_ui
 
     put_on_today(app)
     panel.refresh()
@@ -1134,7 +1134,7 @@ def test_add_a_task_becomes_the_box(app, panel):
 # ---- Work on it on Today's rows (release 5.199, the design workspace's docs/mods/today-work-preview-plan.md, 880 to 884) ----
 def _opened(monkeypatch) -> list:
     """The work window's opening, faked: what it was asked to open."""
-    from docrepo.ui import workspace as workspace_ui
+    from libra.ui import workspace as workspace_ui
 
     opened: list = []
     monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id: opened.append(task_id))
@@ -1238,7 +1238,7 @@ def test_space_and_delete_still_do_done_and_remove(app, panel):
 
 def test_dones_words_say_what_it_does_now(app, panel, monkeypatch):
     """Decision 884: the menu's Done and the key map say Log progress on Closed, as Done has done since release 5.166."""
-    from docrepo.ui import keymap
+    from libra.ui import keymap
 
     put_on_today(app)
     shown = []
@@ -1351,7 +1351,7 @@ def test_a_click_on_nows_row_does_nothing(app, panel):
 
 
 def test_a_double_click_opens_the_task_with_no_detail_behind_it(app, panel, monkeypatch):
-    from docrepo.ui import task_open
+    from libra.ui import task_open
 
     opened = []
     monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False: opened.append(task_id))
@@ -1457,7 +1457,7 @@ def test_with_hover_on_a_second_click_leaves_it_wide(app, panel):
 
 
 def test_the_panels_keys_list_m():
-    from docrepo.ui import keymap
+    from libra.ui import keymap
 
     keys = dict(keymap.PANEL_KEYS)
     assert keys["M"].startswith("Discussion or meeting") and "docked to stay wide" in keys["Esc"]

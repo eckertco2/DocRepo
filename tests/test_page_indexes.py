@@ -9,9 +9,9 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from docrepo import decisions, edits, meeting_rows, notes_page, pages, project_page, tagged, unfiled_page
-from docrepo.model import Model
-from docrepo.tagged import natural, task_text
+from libra import decisions, edits, meeting_rows, notes_page, pages, project_page, tagged, unfiled_page
+from libra.model import Model
+from libra.tagged import natural, task_text
 from notes_example import SETTINGS, build
 
 AT = datetime(2026, 11, 13, 9, 15)
@@ -199,7 +199,7 @@ def built(sample_root, ex, monkeypatch):
                       (pages, "write_stock_page")):
         real = getattr(mod, name)
         monkeypatch.setattr(mod, name, lambda *a, _real=real, _name=name, **k: made.update([_name]) or _real(*a, **k))
-    from docrepo import file_cards, meeting_page
+    from libra import file_cards, meeting_page
     for mod, name in ((meeting_page, "write_more"), (file_cards, "write_cards")):
         real = getattr(mod, name)
         monkeypatch.setattr(mod, name, lambda *a, _real=real, _name=name, **k: made.update([_name]) or _real(*a, **k))
@@ -287,7 +287,7 @@ def _count_calls(monkeypatch) -> Counter:
 
 
 def test_a_page_rewritten_costs_four_calls_to_the_file_system(data_root, monkeypatch):
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
 
     fs = SafeFS([data_root])
     target = data_root / "Tasks" / "T000001" / "Task.md"
@@ -300,10 +300,10 @@ def test_a_page_rewritten_costs_four_calls_to_the_file_system(data_root, monkeyp
     assert target.read_text(encoding="utf-8") == "second"
 
 
-def test_a_folder_taken_away_outside_docrepo_is_made_again(data_root):
+def test_a_folder_taken_away_outside_libra_is_made_again(data_root):
     import shutil
 
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
 
     fs = SafeFS([data_root])
     fs.write_text(data_root / "Views" / "a.md", "x")
@@ -319,7 +319,7 @@ def test_a_folder_taken_away_outside_docrepo_is_made_again(data_root):
 def test_a_folder_made_before_and_swapped_for_a_junction_outside_is_still_refused(data_root, tmp_path):
     import os
 
-    from docrepo.safe_fs import SafeFS, WriteRefused
+    from libra.safe_fs import SafeFS, WriteRefused
 
     winapi = pytest.importorskip("_winapi")
     fs = SafeFS([data_root])
@@ -337,7 +337,7 @@ def test_a_folder_made_before_and_swapped_for_a_junction_outside_is_still_refuse
 
 
 def test_a_root_made_after_its_safe_fs_is_resolved_once_it_s_there(tmp_path):
-    from docrepo.safe_fs import SafeFS, WriteRefused
+    from libra.safe_fs import SafeFS, WriteRefused
 
     root = tmp_path / "Later"
     fs = SafeFS([root])

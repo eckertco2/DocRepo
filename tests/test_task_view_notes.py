@@ -15,12 +15,12 @@ from PySide6.QtGui import QShortcut, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, quiet_notes  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui import task_view  # noqa: E402
+from libra import db, quiet_notes  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui import task_view  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TOP, SUB, LEAF = "T000001", "T000008", "T000012"  # Reactor impeller upgrade, its Installation, and that one's Rigging plan
@@ -34,7 +34,7 @@ def qapp():
 @pytest.fixture
 def browse(qapp, sample_root):
     conn, root, fs = sample_root
-    # As drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    # As drawn before release 5.201: Show what Libra added on (``test_quiet_notes_ui.py`` has it off).
     db.set_state(conn, quiet_notes.SETTING, "1")
     capture = CaptureWindow(AppContext(conn, root, fs, Settings(me="P001"), now=lambda: NOW))
     w = BrowseWindow(capture.ctx, capture)

@@ -14,9 +14,9 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QComboBox  # noqa: E402
 
-from docrepo import activity  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra import activity  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
 INSTALLATION, RIGGING = "T000008", "T000012"
@@ -30,8 +30,8 @@ def qapp():
 
 @pytest.fixture
 def browse(qapp, sample_root):
-    from docrepo.ui.browse_window import BrowseWindow
-    from docrepo.ui.context import AppContext
+    from libra.ui.browse_window import BrowseWindow
+    from libra.ui.context import AppContext
 
     conn, root, fs = sample_root
     conn.execute("UPDATE captures SET task = ?, filed_to = ?, filed = '2026-10-08 12:00:00' WHERE id = 'C000022'", (INSTALLATION, RIGGING))

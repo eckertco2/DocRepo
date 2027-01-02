@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from docrepo import kinds, task_tile, tasks, views
-from docrepo.config import Settings
-from docrepo.model import Model
+from libra import kinds, task_tile, tasks, views
+from libra.config import Settings
+from libra.model import Model
 
 TODAY = date(2026, 10, 8)
 AT = datetime(2026, 10, 8, 9, 0)

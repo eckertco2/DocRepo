@@ -17,14 +17,14 @@ from PySide6.QtGui import QAction, QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-from docrepo import edits, wheels_config  # noqa: E402
-from docrepo.activity import Activity, window  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.state_menu import UNDO_MS, open_below, state_menu  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE, ROW_ICON, STATE_ICONS, STATE_ROLE  # noqa: E402
+from libra import edits, wheels_config  # noqa: E402
+from libra.activity import Activity, window  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.state_menu import UNDO_MS, open_below, state_menu  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE, ROW_ICON, STATE_ICONS, STATE_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 INSTALLATION = "T000008"
@@ -234,7 +234,7 @@ def test_every_task_rows_right_click_menu_has_state(browse):
 
 def test_a_key_dates_row_isnt_a_state_button(browse):
     """Only a row whose icon is its task's own state is a button: a key date's, a reminder's or a note's icon isn't."""
-    from docrepo import tasks
+    from libra import tasks
 
     tasks.add_key_dates(browse.conn, INSTALLATION, [tasks.KeyDateRow("2026-10-09", None, "Crane on site")], at=NOW, via="Browse tool")
     browse.refresh(render=False)
@@ -291,8 +291,8 @@ def test_the_task_views_task_rows(browse):
 
 
 def test_the_today_side_panels_rows(browse):
-    from docrepo.ui.today_panel import TodayPanel
-    from docrepo.ui.wheel_commands import SPECS, icon_names
+    from libra.ui.today_panel import TodayPanel
+    from libra.ui.wheel_commands import SPECS, icon_names
 
     edits.add_to_today(browse.conn, browse.ctx.data_root, browse.ctx.fs, INSTALLATION, "", NOW)
     browse.refresh(render=False)

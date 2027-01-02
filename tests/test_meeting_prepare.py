@@ -14,14 +14,14 @@ from pathlib import Path
 import pytest
 import test_meeting_steps as steps
 
-from docrepo import agent_files, cli, db, meeting_check, meeting_clean, meeting_guide, meeting_pack, meeting_record, opener, tagged, tasks, transcripts
-from docrepo.captures import read_content
-from docrepo.detail import PageState, Pages
-from docrepo import meeting_prepare as mp
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, save_capture
+from libra import agent_files, cli, db, meeting_check, meeting_clean, meeting_guide, meeting_pack, meeting_record, opener, tagged, tasks, transcripts
+from libra.captures import read_content
+from libra.detail import PageState, Pages
+from libra import meeting_prepare as mp
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, save_capture
 
 DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
 VTT = (DEBRIEF / "transcript.vtt").read_text(encoding="utf-8")
@@ -305,7 +305,7 @@ def test_the_workspace_is_named_in_one_place(env, monkeypatch):
     """5.288 moves the agents to the data root's workspace (decision 1406): ``agent_files.workspace_file`` names it for
     the command's next step and Open in VS Code alike, and Prepare writes it, as ``kb meeting`` does."""
     _, root, fs = env
-    assert agent_files.workspace_file(root) == root / "DocRepo.code-workspace"
+    assert agent_files.workspace_file(root) == root / "Libra.code-workspace"
     done = mp.prepare(root, SETTINGS, fs, debrief(env), None, None, WHEN)
     monkeypatch.setattr(agent_files, "workspace_file", lambda data_root: data_root / "Elsewhere.code-workspace")
     assert f"open {root / 'Elsewhere.code-workspace'}," in mp.next_step(done.pack, SETTINGS)
@@ -370,14 +370,14 @@ def test_a_speaker_map_for_another_transcript_gives_the_transcript_reads_step_wh
 
 # ---- Open in VS Code ----
 def test_open_in_vs_code_hands_windows_the_workspace_and_only_that(env):
-    """Decision 1261, through ``opener.start_workspace``: DocRepo's own generated file, when it's there."""
+    """Decision 1261, through ``opener.start_workspace``: Libra's own generated file, when it's there."""
     _, root, fs = env
     started: list[str] = []
-    assert opener.start_workspace(root, started.append) == f"DocRepo.code-workspace isn't in {root}: prepare the meeting first."
+    assert opener.start_workspace(root, started.append) == f"Libra.code-workspace isn't in {root}: prepare the meeting first."
     assert started == []
     mp.prepare(root, SETTINGS, fs, debrief(env), None, None, WHEN)
     assert opener.start_workspace(root, started.append) is None
-    assert started == [str(root / "DocRepo.code-workspace")]
+    assert started == [str(root / "Libra.code-workspace")]
 
 
 def test_open_in_vs_code_says_what_windows_refused(env):
@@ -387,7 +387,7 @@ def test_open_in_vs_code_says_what_windows_refused(env):
     def refuse(path: str) -> None:
         raise OSError("no association")
 
-    assert opener.start_workspace(root, refuse) == ("Windows has no program for DocRepo.code-workspace (OSError). Open it "
+    assert opener.start_workspace(root, refuse) == ("Windows has no program for Libra.code-workspace (OSError). Open it "
                                                     "from VS Code: File, Open Workspace from File….")
 
 

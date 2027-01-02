@@ -23,9 +23,9 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from test_work_files_ui import choose, files_page, item_of, key, qapp, settle, setup  # noqa: E402, F401 - fixtures
 
-from docrepo import file_list  # noqa: E402
-from docrepo.ui import picture_panel as pp  # noqa: E402
-from docrepo.ui import picture_read as pr  # noqa: E402
+from libra import file_list  # noqa: E402
+from libra.ui import picture_panel as pp  # noqa: E402
+from libra.ui import picture_read as pr  # noqa: E402
 from files_example import doc, note  # noqa: E402
 
 WIDE = 1700
@@ -351,7 +351,7 @@ time.sleep(3)
 @pytest.mark.skipif(sys.platform != "win32", reason="a named pipe stands in for a share that stalls")
 def test_a_file_that_stalls_partway_holds_its_own_thread_only():
     """The stall is in the file itself: its first bytes come, then nothing for three seconds. The window's thread goes on."""
-    name = rf"\\.\pipe\docrepo-test-{os.getpid()}"
+    name = rf"\\.\pipe\libra-test-{os.getpid()}"
     server = subprocess.Popen([sys.executable, "-c", STALL, name], stdout=subprocess.PIPE)  # noqa: S603 - this test's own
 
     class Stalls(type(Path())):

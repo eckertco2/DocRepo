@@ -13,11 +13,11 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from test_meeting_steps import WHEN  # noqa: E402
 
-from docrepo import meeting_state as ms  # noqa: E402
-from docrepo.detail import PREPARE  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
-from docrepo.ui.widgets import CheckMenuButton  # noqa: E402
+from libra import meeting_state as ms  # noqa: E402
+from libra.detail import PREPARE  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra.ui.widgets import CheckMenuButton  # noqa: E402
 
 w = g.w
 
@@ -29,8 +29,8 @@ def qapp():
 
 @pytest.fixture
 def browse(qapp, w):
-    from docrepo.ui.browse_window import BrowseWindow
-    from docrepo.ui.context import AppContext
+    from libra.ui.browse_window import BrowseWindow
+    from libra.ui.context import AppContext
 
     w.notes_only = save_capture(w.conn, w.root, w.fs, w.settings, CaptureDraft(
         content="The seal kit is on site.", meeting=True, meeting_name="2026-12-14 Seal kit check"), WHEN).meeting
@@ -58,7 +58,7 @@ def menus(b) -> list[str]:
 
 def what(b, values) -> None:
     """What's choices, as its chips send them."""
-    from docrepo.ui import meeting_activity
+    from libra.ui import meeting_activity
 
     meeting_activity.set_kinds(b, values)
 
@@ -121,7 +121,7 @@ def test_beside_other_kinds_with_no_grouping_the_days_stay_newest_first(browse):
 
 
 def test_a_click_opens_the_meeting_and_the_menu_has_process_with_copilot(browse, monkeypatch):
-    from docrepo.ui import meeting_prepare
+    from libra.ui import meeting_prepare
 
     w = browse.w
     what(browse, ["meeting"])

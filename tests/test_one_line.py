@@ -8,9 +8,9 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import markup, notes_page, parse, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
+from libra import markup, notes_page, parse, tasks
+from libra.config import Settings
+from libra.model import Model
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 10, 5, 10, 0)

@@ -8,11 +8,11 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from docrepo import ask_update, capacity, conversations, db, edits, lists, msg, progress, tasks, waits, wheels_config
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, SaveError, email_rows, save_capture
+from libra import ask_update, capacity, conversations, db, edits, lists, msg, progress, tasks, waits, wheels_config
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, SaveError, email_rows, save_capture
 from msg_builder import FakeEmail, build
 
 SETTINGS = Settings(me="P001")
@@ -305,7 +305,7 @@ class SimpleNamespaceLike:
 
 
 def _outlook_with(monkeypatch, window_class: int, current=None, inline=None):
-    from docrepo import outlook
+    from libra import outlook
 
     explorer = SimpleNamespaceLike(ActiveInlineResponse=inline, Activate=lambda: None)
     window = SimpleNamespaceLike(Class=window_class, CurrentItem=current)
@@ -450,7 +450,7 @@ class _App:
 
 
 def _inline_outlook(monkeypatch, **kw):
-    from docrepo import outlook
+    from libra import outlook
 
     app = _App()
     reply = _Inline(app.explorer, app, **kw)
@@ -501,7 +501,7 @@ def test_a_refused_fresh_send_comes_back_in_its_new_window(monkeypatch):
 
 # ---- the item about to be sent, read once more (release 5.325, decision 1592, after a separate review) ----
 def _to(*names: str):
-    from docrepo.save import EmailItem, Recipient
+    from libra.save import EmailItem, Recipient
 
     email = EmailItem(subject="RE: Crane quote", sender="", sent="", to="; ".join(names), body="")
     email.recipients = [Recipient(n, "to", f"{n.lower()}@example.com", "smtp") for n in names]
@@ -515,7 +515,7 @@ def _holding(monkeypatch, outlook, held: dict):
 
 
 def _shown(outlook, found, *names: str):
-    from docrepo import recipients
+    from libra import recipients
 
     found.shown = recipients.of(_to(*names)) if names else recipients.UNREAD
     return found

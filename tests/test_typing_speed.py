@@ -16,14 +16,14 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, notes_page, prompts, topics  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.notes_page import Landing, heading_line, read_line  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.markup import esc  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow, and_list  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
+from libra import capacity, db, notes_page, prompts, topics  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.notes_page import Landing, heading_line, read_line  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.markup import esc  # noqa: E402
+from libra.ui.capture_window import CaptureWindow, and_list  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -158,7 +158,7 @@ def window(ctx):
 
 def old_lands(window, name: str) -> str:
     """``_lands_where`` with the plain placing functions."""
-    from docrepo import items
+    from libra import items
     content, formatted = window.content.value()
     typed = items.store(content.strip(), window.names(), formatted)
     lines = notes_page.note_markup(typed, formatted, own=window.task)

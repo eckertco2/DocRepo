@@ -10,10 +10,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from docrepo import capacity, db, edits, progress, sent_watch, waits
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
+from libra import capacity, db, edits, progress, sent_watch, waits
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 10, 8, 9, 0)  # a Thursday
@@ -87,12 +87,12 @@ def test_a_failure_at_the_update_keeps_nothing(env, monkeypatch):
     assert updates(conn) == 0 and waits.current(Model(conn), RIGGING) is None
 
 
-def test_the_draft_sent_by_docrepo_is_let_go_and_kept_again_if_outlook_refuses(env):
+def test_the_draft_sent_by_libra_is_let_go_and_kept_again_if_outlook_refuses(env):
     conn = env[0]
     done = log(env, email=progress.Email("Crane quote", "", "D1", "S1"))
     assert sent_watch.drafts(conn)[done.t_mail].gone == ""
     progress.sending(conn, done, "Crane quote", AT)
-    assert sent_watch.drafts(conn)[done.t_mail].how == sent_watch.BY_DOCREPO
+    assert sent_watch.drafts(conn)[done.t_mail].how == sent_watch.BY_APP
     progress.not_sent(conn, done)
     assert sent_watch.drafts(conn)[done.t_mail].how == ""
     progress.sending(conn, progress.Logged(RIGGING, "", None, None, "In progress", None, None), "x", AT)  # no T-mail: nothing
@@ -101,7 +101,7 @@ def test_the_draft_sent_by_docrepo_is_let_go_and_kept_again_if_outlook_refuses(e
 def test_a_replys_draft_kept_since_5_237_rolls_back_with_the_rest(env, monkeypatch):
     """Release 5.237 (decision 1042): a reply's draft is kept too, with its subject; still all or nothing (decision 754)."""
     conn = env[0]
-    from docrepo import conversations
+    from libra import conversations
 
     reply = progress.Email("RE: Crane quote", conversations.new_index(AT) + "8000000001", "D1", "S1")
     monkeypatch.setattr(waits, "start", busy)

@@ -14,13 +14,13 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import captures, conversations, outlook  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra import captures, conversations, outlook  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")
@@ -166,8 +166,8 @@ def test_it_says_why_when_outlook_isnt_there(browse, monkeypatch):
 
 
 def test_an_ask_outlook_wont_tag_is_known_by_its_draft(browse, monkeypatch):
-    """Release 5.141: where Outlook's guard refuses DocRepo's index, the ask is kept with its draft, for its send."""
-    from docrepo import sent_watch
+    """Release 5.141: where Outlook's guard refuses Libra's index, the ask is kept with its draft, for its send."""
+    from libra import sent_watch
 
     monkeypatch.setattr(outlook, "ask_t_mail", lambda now, to, subject, words: outlook.AskOpened(outlook.Opened("", "none", "D7", "S1"), True, "html"))
     opened: list[int] = []
@@ -177,5 +177,5 @@ def test_an_ask_outlook_wont_tag_is_known_by_its_draft(browse, monkeypatch):
     t = Model(browse.conn).t_mails[-1]
     assert (t.task, t.kind, t.conversation) == (RIGGING, "ask", "")
     assert sent_watch.drafts(browse.conn)[t.id].entry_id == "D7" and opened == [1]
-    assert browse.status.text().endswith("When you send it, DocRepo files it on Rigging plan, and its reply follows.")
+    assert browse.status.text().endswith("When you send it, Libra files it on Rigging plan, and its reply follows.")
     assert not browse.status.property("error")

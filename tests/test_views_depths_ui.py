@@ -21,21 +21,21 @@ from PySide6.QtGui import QContextMenuEvent, QKeyEvent, QMouseEvent, QTextCursor
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, current, db, edits, hotkey, prompts, search, tasks  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.tasks import KeyDateRow  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import task_open, task_preview, today_panel  # noqa: E402
-from docrepo.ui import task_tile as tile_ui  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import page_commands  # noqa: E402
-from docrepo.ui.quick_summary import QuickSummary  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, NOTE_ROLE, OPENS_ROLE  # noqa: E402
+from libra import capacity, current, db, edits, hotkey, prompts, search, tasks  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.tasks import KeyDateRow  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import task_open, task_preview, today_panel  # noqa: E402
+from libra.ui import task_tile as tile_ui  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import page_commands  # noqa: E402
+from libra.ui.quick_summary import QuickSummary  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, NOTE_ROLE, OPENS_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 REACTOR, IMPELLER, INSTALL, RIGGING, HOLIDAY = "T000001", "T000002", "T000008", "T000012", "T000016"
@@ -281,7 +281,7 @@ def run_search(browse, text: str) -> None:
 def test_a_saved_files_result_opens_its_file_on_a_double_click_and_enter(browse, ctx, monkeypatch):
     """Decision 1012: a Saved file result opens the file, as File search's Enter does (through ``opener.start``, which
     the tests' stand-in takes); its click is still its task's page, and its tooltip says both."""
-    from docrepo import opener
+    from libra import opener
 
     started = []
     monkeypatch.setattr(page_commands, "PICTURE_STARTER", started.append)
@@ -320,7 +320,7 @@ def test_a_notes_result_goes_to_its_words(browse, ctx):
 
 
 def test_a_saved_file_and_a_notes_result_say_so_in_their_tooltips(browse):
-    from docrepo.ui.lists.documents import FOUND_TIPS
+    from libra.ui.lists.documents import FOUND_TIPS
 
     assert "Double-click or Enter: the file" in FOUND_TIPS["Saved file"]
     assert "Double-click or Enter: where the words are" in FOUND_TIPS["Notes"]

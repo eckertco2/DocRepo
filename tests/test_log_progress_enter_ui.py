@@ -18,13 +18,13 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import outlook, progress, sent_watch, tasks, waits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import EmailItem  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui import log_progress  # noqa: E402
-from docrepo.ui.log_progress import LogProgress  # noqa: E402
+from libra import outlook, progress, sent_watch, tasks, waits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import EmailItem  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui import log_progress  # noqa: E402
+from libra.ui.log_progress import LogProgress  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
 RIGGING, MIKE = "T000012", "P004"
@@ -133,7 +133,7 @@ def test_each_stop_is_said_by_its_row_in_the_caution_colour(window, what):
 
 
 def test_the_caution_style_is_on_the_problem_line():
-    from docrepo.ui import tokens
+    from libra.ui import tokens
 
     assert "QLabel#progressProblem { color: $caution" in tokens._QSS.template
 
@@ -209,8 +209,8 @@ def test_the_window_goes_before_outlook_is_asked_and_the_draft_is_let_go(window)
     window.submit()
     (what, subject, visible, kept), = window.calls
     assert (what, subject, visible) == ("send", "Crane quote", False)  # hidden first
-    # The kept draft was marked as sent by DocRepo before Send, so the minute's look never fetches it on its way out.
-    assert [d.how for d in kept.values()] == [sent_watch.BY_DOCREPO]
+    # The kept draft was marked as sent by Libra before Send, so the minute's look never fetches it on its way out.
+    assert [d.how for d in kept.values()] == [sent_watch.BY_APP]
     assert window.draft is None and window.email is None  # the window holds nothing of Outlook's
     assert window.said[-1][0].startswith("Sent, and logged on Rigging plan")
 

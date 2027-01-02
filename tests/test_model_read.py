@@ -10,17 +10,17 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import db, pages, search, summary, tagged
-from docrepo import tagged_import as ti
-from docrepo.config import Settings
-from docrepo.detail import PageState
-from docrepo.detail import Pages as BrowsePages
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample, read_sample, write_sample_files
-from docrepo.sample_scale import add_scale_extras, add_years
-from docrepo.save import CaptureDraft, save_capture
-from docrepo.tagged import Mention, Tagged
+from libra import db, pages, search, summary, tagged
+from libra import tagged_import as ti
+from libra.config import Settings
+from libra.detail import PageState
+from libra.detail import Pages as BrowsePages
+from libra.model import Model
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample, read_sample, write_sample_files
+from libra.sample_scale import add_scale_extras, add_years
+from libra.save import CaptureDraft, save_capture
+from libra.tagged import Mention, Tagged
 
 AT = datetime(2026, 10, 8, 9, 0)
 TODAY = AT.date()
@@ -82,7 +82,7 @@ def small_scale(tmp_path_factory) -> sqlite3.Connection:
     """A fiftieth of a year of the scale generator's made-up work (``sample_scale``), with its glossary and the mentions
     the search index's rebuild finds: many items, many tags."""
     folder = tmp_path_factory.mktemp("small-scale")
-    root = folder / "DocRepoData"
+    root = folder / "LibraData"
     root.mkdir()
     fs = SafeFS([root])
     data = add_years(read_sample(), 1, scale=0.02)

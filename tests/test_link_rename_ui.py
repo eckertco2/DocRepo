@@ -16,15 +16,15 @@ from PySide6.QtGui import QContextMenuEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import PageState  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
-from docrepo.ui import rename_link  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import PageState  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, FileRow, save_capture  # noqa: E402
+from libra.ui import rename_link  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 BEFORE = datetime(2026, 12, 9, 9, 30)
 NOW = datetime(2026, 12, 16, 10, 0)
@@ -123,7 +123,7 @@ def test_a_links_row_on_the_task_page_has_rename_first(browse, ctx, monkeypatch)
     page = browse.pages().task_page(RIGGING, PageState(), 900, "top")
     assert ">Seal flush notes</a>" in page and '<img src="ft:onenote"' in page  # its app's mark (decision 1322)
     browse._status_link("undo")
-    assert own_name(ctx, doc) == "" and browse.said[-1] == "Back to Seal flush plan, the name DocRepo reads."
+    assert own_name(ctx, doc) == "" and browse.said[-1] == "Back to Seal flush plan, the name Libra reads."
     browse._status_link("undo")  # once only
     assert own_name(ctx, doc) == ""
 
@@ -210,7 +210,7 @@ def test_the_dialog_its_box_address_and_keys(qapp):
         assert len(address) == rename_link.ADDRESS_CHARS and "…" in address
         head, tail = address.split("…")  # cut in the middle: its start and its end both show
         assert PAGE.startswith(head) and PAGE.endswith(tail) and head.startswith("https://example.") and tail.endswith("wdorigin=703")
-        assert d.address.toolTip() == PAGE and d.leave.text() == "Leave it empty to go back to the name DocRepo reads."
+        assert d.address.toolTip() == PAGE and d.leave.text() == "Leave it empty to go back to the name Libra reads."
         QTest.keyClick(d, Qt.Key.Key_Escape)  # Esc leaves
         assert d.result() == QDialog.DialogCode.Rejected and not d.isVisible()
         d.show()

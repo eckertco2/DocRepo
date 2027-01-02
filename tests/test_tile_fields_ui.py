@@ -18,19 +18,19 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, notes_page, task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import TODAY, Model  # noqa: E402
-from docrepo.save import item_names  # noqa: E402
-from docrepo.tile_fields import Fields, Pick, line_words  # noqa: E402
-from docrepo.ui import tile_edit  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.due_edit import DueEdit  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.page_tasks import WhoEdit  # noqa: E402
-from docrepo.ui.tile_bubbles import DUE, MORE, NAME, WHO, MoreEdit  # noqa: E402
+from libra import db, notes_page, task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import TODAY, Model  # noqa: E402
+from libra.save import item_names  # noqa: E402
+from libra.tile_fields import Fields, Pick, line_words  # noqa: E402
+from libra.ui import tile_edit  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.due_edit import DueEdit  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.page_tasks import WhoEdit  # noqa: E402
+from libra.ui.tile_bubbles import DUE, MORE, NAME, WHO, MoreEdit  # noqa: E402
 
 NOW = datetime(2026, 12, 7, 9, 30)  # a Monday
 DAY = NOW.date()
@@ -454,7 +454,7 @@ def test_a_made_tile_s_fields_change_its_task(window):
 
 
 def test_tasks_shows_a_tile_to_make_s_fields(window):
-    from docrepo.ui.page_tasks import page_rows
+    from libra.ui.page_tasks import page_rows
 
     w = window
     notes = w.task_pane.notes

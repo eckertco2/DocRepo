@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from docrepo import __version__
+from libra import __version__
 
 REPO = Path(__file__).resolve().parent.parent
 RELEASE = re.compile(r"^\| (\d+\.\d+(?:\.\d+)?) \| \d{4}-\d\d-\d\d \| ", re.M)

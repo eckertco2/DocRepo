@@ -13,12 +13,12 @@ from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, items, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.items_panel import _HEAD, _OPTION, REF_MAX_W, REF_MIN_W, REF_ROWS  # noqa: E402
+from libra import capacity, db, items, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.items_panel import _HEAD, _OPTION, REF_MAX_W, REF_MIN_W, REF_ROWS  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -96,8 +96,8 @@ def test_hash_alone_lists_the_projects_then_the_other_top_level_tasks(window):
     """Decision 313: so the tree can be walked from the top with Right. Closed ones are left out. Since release 5.221
     (decision 992) the open projects first, at any depth in the tree's order, under Projects, then the other top-level
     tasks under Other top-level tasks."""
-    from docrepo.project_lists import projects_then_tops
-    from docrepo.ui.task_list import OTHER_TOPS, PROJECTS
+    from libra.project_lists import projects_then_tops
+    from libra.ui.task_list import OTHER_TOPS, PROJECTS
 
     box, popup = typed(window, "#")
     m = window.ctx.model()

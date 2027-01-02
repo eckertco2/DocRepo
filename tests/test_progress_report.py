@@ -11,13 +11,13 @@ from html import unescape
 
 import pytest
 
-from docrepo import activity, tasks, waits
-from docrepo import progress_report as pr
-from docrepo.activity import Filter
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, save_capture
+from libra import activity, tasks, waits
+from libra import progress_report as pr
+from libra.activity import Filter
+from libra.captures import read_content
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, save_capture
 
 TODAY = date(2026, 10, 8)
 WEEK = activity.window("week", TODAY)  # Mon 5 Oct to Thu 8 Oct

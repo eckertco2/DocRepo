@@ -10,7 +10,7 @@ import threading
 import pytest
 from copilot_standin import standin
 
-from docrepo import acp, copilot_cli
+from libra import acp, copilot_cli
 
 WAIT = 30  # seconds: generous, so a slow machine doesn't fail a test; a working one answers in well under one
 
@@ -112,7 +112,7 @@ def test_initialize_offers_no_files_and_no_terminal_and_reads_the_answer(pipes):
     [sent] = pipes.sent()
     assert sent["params"] == {"protocolVersion": 1,
                               "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
-                              "clientInfo": {"name": "docrepo", "title": "DocRepo", "version": "5.250"}}
+                              "clientInfo": {"name": "libra", "title": "Libra", "version": "5.250"}}
     assert (init.protocol_version, init.agent_name, init.agent_version, len(init.auth_methods)) == (1, "stand-in", "9.9", 1)
     assert init.capabilities["loadSession"] is True
 
@@ -274,14 +274,14 @@ def test_a_permission_reaches_the_stand_in(started, tmp_path):
 
     client, seen = started(on_permission=reject)
     session = session_of(client, tmp_path)
-    stop = client.prompt(session.id, [acp.text_block("Create a file named docrepo-try.txt in the folder try, containing the word test.")])
+    stop = client.prompt(session.id, [acp.text_block("Create a file named libra-try.txt in the folder try, containing the word test.")])
     assert stop.result(WAIT) == "end_turn"
     [request] = seen.permissions
     assert [o.kind for o in request.options] == ["allow_once", "allow_always", "reject_once"]
     assert [o.name for o in request.options] == ["Allow once", "Always allow", "Reject"]
-    assert request.tool_call.title == "Create docrepo-try.txt" and request.tool_call.raw_input["path"] == "try/docrepo-try.txt"
+    assert request.tool_call.title == "Create libra-try.txt" and request.tool_call.raw_input["path"] == "try/libra-try.txt"
     assert [u.text for u in seen.updates if isinstance(u, acp.MessageChunk)] == ["answered reject-once"]
-    assert not (tmp_path / "try" / "docrepo-try.txt").exists()
+    assert not (tmp_path / "try" / "libra-try.txt").exists()
 
 
 def test_an_allowed_write_is_the_stand_ins_own(started, tmp_path):
@@ -290,8 +290,8 @@ def test_an_allowed_write_is_the_stand_ins_own(started, tmp_path):
 
     client, seen = started(on_permission=allow)
     session = session_of(client, tmp_path)
-    stop = client.prompt(session.id, [acp.text_block("Create a file named docrepo-try.txt in the folder try, containing the word test.")])
-    assert stop.result(WAIT) == "end_turn" and (tmp_path / "try" / "docrepo-try.txt").exists()
+    stop = client.prompt(session.id, [acp.text_block("Create a file named libra-try.txt in the folder try, containing the word test.")])
+    assert stop.result(WAIT) == "end_turn" and (tmp_path / "try" / "libra-try.txt").exists()
 
 
 def test_cancel_ends_a_turn_with_cancelled(started, tmp_path):
@@ -307,7 +307,7 @@ def test_cancel_ends_a_turn_with_cancelled(started, tmp_path):
 def test_cancel_answers_an_open_permission_as_cancelled_first(started, tmp_path):
     client, seen = started()
     session = session_of(client, tmp_path)
-    stop = client.prompt(session.id, [acp.text_block("Create a file named docrepo-try.txt in the folder try, containing the word test.")])
+    stop = client.prompt(session.id, [acp.text_block("Create a file named libra-try.txt in the folder try, containing the word test.")])
     for _ in range(200):
         if client.open_permissions():
             break
@@ -362,7 +362,7 @@ def test_not_signed_in_shows_as_an_auth_method_and_a_refused_session(started, tm
 def test_close_cancels_open_permissions_and_ends_the_cli(started, tmp_path):
     client, seen = started()
     session = session_of(client, tmp_path)
-    client.prompt(session.id, [acp.text_block("Create a file named docrepo-try.txt in the folder try, containing the word test.")])
+    client.prompt(session.id, [acp.text_block("Create a file named libra-try.txt in the folder try, containing the word test.")])
     for _ in range(200):
         if client.open_permissions():
             break
@@ -372,7 +372,7 @@ def test_close_cancels_open_permissions_and_ends_the_cli(started, tmp_path):
 
 
 def test_an_unknown_agent_ends_before_initialize_answers(started, tmp_path):
-    client, seen = started(agent="docrepo-no-such-agent")
+    client, seen = started(agent="libra-no-such-agent")
     with pytest.raises(acp.AcpError) as e:
         client.initialize("5.250", timeout=WAIT)
     assert e.value.code == acp.CLOSED and seen.closed_event.wait(WAIT) and seen.closed == [1]

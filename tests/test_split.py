@@ -10,10 +10,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agenda, current, people, priorities, split, tasks, templates, waits
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model, Tie
-from docrepo.save import CaptureDraft, save_capture
+from libra import agenda, current, people, priorities, split, tasks, templates, waits
+from libra.config import Settings
+from libra.model import TODAY, Model, Tie
+from libra.save import CaptureDraft, save_capture
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 12, 4, 9, 0)

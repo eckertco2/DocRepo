@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, captures, db, duplicates, safe_fs, save
-from docrepo.config import Settings
-from docrepo.duplicates import BOTH, REPLACE, SAME, USE, VERSION, Held, Incoming
-from docrepo.model import Model
-from docrepo.sample import load_sample, write_sample_files
-from docrepo.save import Attachment, CaptureDraft, EmailItem, FileRow, SaveError, email_rows, save_capture
-from docrepo.stories import Stories
+from libra import capacity, captures, db, duplicates, safe_fs, save
+from libra.config import Settings
+from libra.duplicates import BOTH, REPLACE, SAME, USE, VERSION, Held, Incoming
+from libra.model import Model
+from libra.sample import load_sample, write_sample_files
+from libra.save import Attachment, CaptureDraft, EmailItem, FileRow, SaveError, email_rows, save_capture
+from libra.stories import Stories
 
 FIRST = datetime(2026, 11, 2, 9, 30)
 LATER = datetime(2026, 11, 9, 10, 0)
@@ -81,7 +81,7 @@ def test_a_date_in_a_name_and_another_type_arent_versions():
     assert k("2026-11-03 FEED review minutes 2026-11-03.docx") == k("FEED review minutes 2026-11-03.docx")
     assert k("Rigging plan.pdf") != k("Rigging plan.xlsx")
     assert k("Design review.docx") == ("design review", "doc")  # a word that starts with "rev" isn't a mark
-    assert k("Notes.xyz") == ("notes", ".xyz") and k("Notes v2.xyz") == k("Notes.xyz")  # a type DocRepo has no kind for, by its extension
+    assert k("Notes.xyz") == ("notes", ".xyz") and k("Notes v2.xyz") == k("Notes.xyz")  # a type Libra has no kind for, by its extension
     assert k("v2.xlsx") == ("v2", "sheet")  # a mark is only ever taken off after a name
 
 
@@ -162,7 +162,7 @@ def test_a_linked_file_isnt_asked_about_against_its_own_document(env, tmp_path):
     new = duplicates.incoming(FileRow(curve.name, str(curve), save_a_copy=True), env[1])
     assert found.kind == SAME and found.held.kind == "Linked file" and not duplicates.offers_replace(found, new)
     assert duplicates.default_answer(found, env[1]) == BOTH  # ruling 4: the same bytes, but no saved file there
-    # A likely version of a file DocRepo only links can't be replaced: Keep both is the default.
+    # A likely version of a file Libra only links can't be replaced: Keep both is the default.
     v2 = share(tmp_path, "Pump curve v2.txt", "Design point 41 kW")
     found = found_for(env, FileRow(v2.name, str(v2), save_a_copy=True))
     assert found.kind == VERSION and duplicates.default_answer(found, env[1]) == BOTH
@@ -172,7 +172,7 @@ def test_an_attachment_is_hashed_from_its_bytes_else_by_name_and_size(env):
     email = EmailItem("Seal drawing", "Norvane Pumps (vendor)", "2026-11-01 16:02", "Me", "Attached.",
                       attachments=[Attachment("Seal drawing.txt", data=b"Seal: 4 x M12")], msg_bytes=b"MSG")
     saved(env, CaptureDraft(task=INSTALLATION, types={"note"}, files=email_rows(email)))
-    from docrepo.layer0 import Part
+    from libra.layer0 import Part
     in_hand = Attachment("Seal drawing.txt", data=b"Seal: 4 x M12")
     row = FileRow("Seal drawing.txt", part=Part("attachment", "Seal drawing.txt", attachment=in_hand, size=13))
     assert duplicates.incoming(row) == Incoming("Seal drawing.txt", duplicates.bytes_sha256(b"Seal: 4 x M12"), 13)
@@ -193,7 +193,7 @@ def test_a_big_linked_file_on_the_lan_isnt_read_whole(env, tmp_path, monkeypatch
 
 
 def test_what_isnt_compared():
-    from docrepo.layer0 import Part
+    from libra.layer0 import Part
     assert duplicates.incoming(FileRow("Pump datasheet", "https://example.com/pump.pdf")) is None
     assert duplicates.incoming(FileRow("Picture.png", part=Part("picture", "Picture.png", attachment=Attachment("Picture.png", data=b"png")))) is None
     assert duplicates.incoming(FileRow("Seal", part=Part("attachment", "Seal"), keep=False)) is None
@@ -503,7 +503,7 @@ def test_any_failure_after_the_moves_puts_the_old_file_back(env, tmp_path, monke
 # ---- fixed after the second review of 2026-11-30 ----
 def test_a_keep_both_row_on_a_replaced_documents_original_is_a_document_of_its_own(env, tmp_path):
     """Second review, 1: a row answered Keep both that reaches the document another row replaces (its original, edited
-    since) is a real Keep both: a document of its own, saved as the row says, so its content is in DocRepo."""
+    since) is a real Keep both: a document of its own, saved as the row says, so its content is in Libra."""
     conn, root, _ = env
     doc, first = rigging_plan(env, tmp_path)
     first.write_text("EDITED ORIGINAL: crane 3", encoding="utf-8")

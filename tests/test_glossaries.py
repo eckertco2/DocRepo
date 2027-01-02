@@ -12,16 +12,16 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import glossaries, tagged
-from docrepo import glossary_import as gi
-from docrepo import tagged_import as ti
-from docrepo.detail import Pages
-from docrepo.model import Model
-from docrepo.pages import CONTENTS_FILE, GLOSSARY_DIR, page_file, page_names, write_glossary_page, write_gone_page, write_pages
+from libra import glossaries, tagged
+from libra import glossary_import as gi
+from libra import tagged_import as ti
+from libra.detail import Pages
+from libra.model import Model
+from libra.pages import CONTENTS_FILE, GLOSSARY_DIR, page_file, page_names, write_glossary_page, write_gone_page, write_pages
 
 AT = datetime(2026, 11, 18, 21, 0)
 EQUIPMENT = [
-    ["Equipment list, made up for DocRepo's tests"],
+    ["Equipment list, made up for Libra's tests"],
     [],
     ["Line", "Tag No.", "Description", "Service", "Area"],
     ["Line 2", "P-204A", "Reactor feed pump A", "Feed | recycle", "North"],

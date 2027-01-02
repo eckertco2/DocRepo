@@ -15,15 +15,15 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit, QPushButton, QWidget  # noqa: E402
 
-from docrepo import db  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import filed_itself  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.filter_chips import FilterChips  # noqa: E402
-from docrepo.ui.lists.common import TODAY_MINE_KEY  # noqa: E402
-from docrepo.ui.view_options import PLACES, ROW_HEIGHT  # noqa: E402
+from libra import db  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import filed_itself  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.filter_chips import FilterChips  # noqa: E402
+from libra.ui.lists.common import TODAY_MINE_KEY  # noqa: E402
+from libra.ui.view_options import PLACES, ROW_HEIGHT  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -409,7 +409,7 @@ def test_wide_then_narrow_the_header_holds_nothing(browse, how):
 def test_a_window_narrower_than_the_workspace_keeps_its_size(browse):
     """The work window is a window of its own (release 5.227, decision 965): the browse window, 950 px wide, is neither
     maximised nor widened to the work's least width when it opens, nor when it closes (decision 771 retires)."""
-    from docrepo.ui import workspace as workspace_ui
+    from libra.ui import workspace as workspace_ui
 
     browse.set_view("tasks")
     browse.setGeometry(100, 100, 950, 650)

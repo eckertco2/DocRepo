@@ -12,11 +12,11 @@ from urllib.parse import unquote
 
 import pytest
 
-from docrepo import agent_pack, captures, edits, file_cards, meeting_page, msg, pins, project_page, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import capture_dir, write_pages
-from docrepo.save import CaptureDraft, FileRow, email_rows, save_capture
+from libra import agent_pack, captures, edits, file_cards, meeting_page, msg, pins, project_page, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import capture_dir, write_pages
+from libra.save import CaptureDraft, FileRow, email_rows, save_capture
 from hub_example import make
 from msg_builder import FakeAttachment, FakeEmail, build
 
@@ -173,7 +173,7 @@ def test_a_linked_file_a_folder_and_a_link_as_code(env):
     assert link.startswith("# The vendor's portal.\n") and field(link, "Its title") == "Vendor portal"  # release 5.270
     assert "](https://" not in link  # never a link to follow
     assert re.fullmatch(r"a Note capture, 2026-10-09 \(\[C\d{6}\]\(\.\./\.\./Captures/2026/10/C\d{6}/capture\.md\)\)", field(linked, "Came from"))
-    assert field(folder, "Description") == "None"  # made up by DocRepo: "Rigging plan – Attached folder – Drawings"
+    assert field(folder, "Description") == "None"  # made up by Libra: "Rigging plan – Attached folder – Drawings"
     assert field(link, "Text").startswith("none: ")
 
 
@@ -262,7 +262,7 @@ def test_the_daily_work_writes_only_the_cards_not_there_yet_and_retires_none(env
 
 
 def test_rebuild_writes_every_card(env):
-    from docrepo import cli
+    from libra import cli
 
     conn, root, fs, made = env
     write_all(conn, root, fs, all_cards=False)
@@ -288,7 +288,7 @@ def test_a_saves_card_says_its_text_was_read(env):
 def test_pages_saved_together_write_cards_with_the_words_just_typed(env):
     """``edits._save_pages`` (Move to task's two pages) keeps the pages' file words (``sync_descriptions``) before it reads
     docs.db for the pages, so a card written with them says the words just typed, not those before."""
-    from docrepo import notes_page
+    from libra import notes_page
 
     conn, root, fs, made = env
     write_all(conn, root, fs)

@@ -6,12 +6,12 @@ from datetime import date, datetime
 import pytest
 from conftest import example_block
 
-from docrepo import tasks
-from docrepo.captures import capture_md
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import Pages, rel_link, write_pages
-from docrepo.sample import SAMPLE_AS_OF, read_sample
+from libra import tasks
+from libra.captures import capture_md
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import Pages, rel_link, write_pages
+from libra.sample import SAMPLE_AS_OF, read_sample
 
 TODAY = SAMPLE_AS_OF.date()
 
@@ -24,7 +24,7 @@ def test_task_page(sample_conn, task_id):
 
 
 def test_contents_page(sample_conn):
-    from docrepo import stock_headings
+    from libra import stock_headings
 
     # With Settings' stock headings as they ship, whose line examples.md has since release 5.167 (release 5.169's).
     assert Pages(Model(sample_conn), TODAY, SAMPLE_AS_OF, stock=stock_headings.DEFAULTS).contents_page() == example_block("Contents.md")
@@ -94,7 +94,7 @@ def test_a_whole_write_writes_the_agents_files_and_a_write_with_ids_doesnt(sampl
     since release 5.263 the sorter agent and its skill too, eight files; since release 5.285 the sorter's prompt file, nine;
     since release 5.288 the meeting agents' files and prompt files, sixteen; since release 5.299 the email agent's prompt
     file, seventeen; since release 5.310 the meeting agents' four skills, twenty-one."""
-    from docrepo import agent_files
+    from libra import agent_files
 
     files = [data_root / name for name in agent_files.templates()]
     write_pages(Model(sample_conn), data_root, fs, TODAY, SAMPLE_AS_OF, ["T000012", "T000008"])

@@ -1,11 +1,11 @@
 """Make the demo plant's Word and Excel files (release 5.317, the design workspace's ``docs/mods/demo-sandbox-plan.md``,
-decision 1542): every ``.docx`` and ``.xlsx`` in ``docrepo/sample/demo/plant/files``. All of it is made up.
+decision 1542): every ``.docx`` and ``.xlsx`` in ``libra/sample/demo/plant/files``. All of it is made up.
 
-Run by hand, never by DocRepo or its tests, after changing what a file says:
+Run by hand, never by Libra or its tests, after changing what a file says:
 
     .venv\\Scripts\\python.exe tests\\make_demo_files.py
 
-Each file's author and last-modified-by are "DocRepo sample", and nobody else is named in its properties. openpyxl writes the
+Each file's author and last-modified-by are "Libra sample", and nobody else is named in its properties. openpyxl writes the
 day an Excel file was made as its modified date, so a run changes those files even when their words stay the same.
 """
 from __future__ import annotations
@@ -20,8 +20,8 @@ from openpyxl.chart import LineChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-FILES = Path(__file__).resolve().parent.parent / "docrepo" / "sample" / "demo" / "plant" / "files"
-WHO = "DocRepo sample"
+FILES = Path(__file__).resolve().parent.parent / "libra" / "sample" / "demo" / "plant" / "files"
+WHO = "Libra sample"
 WHEN = datetime(2026, 12, 1, 8, 0)
 
 

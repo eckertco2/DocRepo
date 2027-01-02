@@ -14,14 +14,14 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, captures, db, items, notes_page, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import TODAY, Model  # noqa: E402
-from docrepo.parse import ParsePerson  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, EmailItem, FileRow, email_rows, save_capture  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, captures, db, items, notes_page, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import TODAY, Model  # noqa: E402
+from libra.parse import ParsePerson  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, EmailItem, FileRow, email_rows, save_capture  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")

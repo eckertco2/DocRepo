@@ -13,14 +13,14 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits, task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists.common import HEADINGS  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, HEAD_ROLE, KEY_ROLE, ROW_END, ROW_INSET, head_of  # noqa: E402
+from libra import edits, task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists.common import HEADINGS  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, HEAD_ROLE, KEY_ROLE, ROW_END, ROW_INSET, head_of  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 RIGGING = "T000012"  # Rigging plan, a subtask two levels down: no branch arrow of its own
