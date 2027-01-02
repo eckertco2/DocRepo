@@ -561,3 +561,12 @@ def test_a_meeting_picked_from_a_day_to_come_is_made_today(window, ctx):
     assert "starting" not in window.does.text()
     window.save()
     assert starts(ctx, "2027-01-14 Seal vendor visit")[0] == "2026-10-08"
+
+
+def test_a_subject_and_a_place_with_markup_are_words_in_the_tooltip(window, ctx):
+    ctx.upcoming = UpcomingCalendar(read=lambda day: [Appointment("<img src='file://server/share/x.png'>", NOW, NOW + timedelta(hours=1), "<b>Gate</b>")])
+    window.toggle_meeting()
+    alt(window)
+    popup = window.meet_pick.popup
+    said = "".join(popup.item(n).toolTip() for n in range(popup.count()))
+    assert "&lt;img" in said and "&lt;b&gt;Gate" in said and "<img" not in said and "<b>" not in said

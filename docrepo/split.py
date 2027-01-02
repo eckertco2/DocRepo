@@ -91,7 +91,7 @@ class Moves:
     state: str                  # "In progress, High, Urgent"
     today: str                  # "On Today and Now", "On Today", "On Now" or ""
     agenda: tuple[str, ...]     # Model.target_name of each open item's agenda
-    wait: str                   # who the open wait is on, "" for none
+    wait: str                   # who the open wait is on ("the meeting" for a meeting), "" for none
     #: For the State tick's tooltip: the task's own state, and its priority's name ("" for Not ranked).
     own_state: str = ""
     bucket: str = ""
@@ -148,9 +148,8 @@ def can_split(t: Task | None) -> bool:
 
 
 def _wait_reminder(m: Model, task_id: str) -> bool:
-    """Whether the task's Reminder is its open wait's follow-up, which stays with the wait (Departure 2)."""
-    t, w = m.task(task_id), waits.current(m, task_id)
-    return w is not None and bool(w.follow_up) and t.reminder == w.follow_up
+    """Whether the task's Reminder is one its open wait set, which stays with the wait (Departure 2)."""
+    return waits.reminder_is_the_waits(m, task_id)
 
 
 def _date_words(t: Task, today: date) -> str:

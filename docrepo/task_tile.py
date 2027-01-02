@@ -29,6 +29,7 @@ from docrepo import kinds
 from docrepo import waits as wait_records
 from docrepo.colours import colour
 from docrepo.dates import day_diff, days_words, long_date, to_date
+from docrepo.markup import plain_tip
 from docrepo.model import TODAY, Model, Task
 from docrepo.schedule import due_of
 
@@ -445,7 +446,7 @@ PROJECT_KEYS = {False: "pr", True: "prc"}
 
 
 def _img(src: str, size: int, tip: str) -> str:
-    return f'<img src="{escape(src)}" width="{size}" height="{size}" style="vertical-align: middle" title="{escape(tip)}">'
+    return f'<img src="{escape(src)}" width="{size}" height="{size}" style="vertical-align: middle" title="{escape(plain_tip(tip))}">'
 
 
 def days_html(d: Days | None, align: str = "right", block: bool = True) -> str:

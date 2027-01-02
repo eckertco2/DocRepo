@@ -143,6 +143,8 @@ def test_day_one_marks_release_5_219s_projects_over_three_years(scale_root: Path
         conn.execute("DROP TABLE email_reads")  # and schema 38's (release 5.320)
         conn.execute("DROP TABLE email_people")
         conn.execute("DROP TABLE email_people_answers")
+        for column in ("meeting", "meeting_at", "remind"):  # and schema 39's (release 5.345)
+            conn.execute(f"ALTER TABLE waits DROP COLUMN {column}")
         conn.execute("PRAGMA user_version = 31")
         db._ensure_schema(conn)
         m = Model(conn)

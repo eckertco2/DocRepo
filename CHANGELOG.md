@@ -4,6 +4,14 @@ One line per release, newest first: its number, the date it was built, and what 
 
 A release goes to GitHub as soon as it's finished, tested, committed and merged (since 2026-12-03: the design workspace's `docs/mods/group-b-2026-12-03-plan.md`, decision 1041; it ends the weekly trains and the settling train after a large stream, decisions 464 to 468 in `docs/mods/cold-eyes-plan.md`, which shipped from 2026-11-12). Each push has a heading with the day it was pushed to GitHub, over its releases: several merged together go out in one push. Releases keep their own numbers and tags.
 
+## Train of 2027-01-02
+
+Release 5.345, pushed to GitHub on Saturday 2027-01-02, alone, at the owner's word ("Ship it"): Log progress on a meeting, an invite being written, one received or one dropped on Today. Schema 39, no new setting or package.
+
+| Release | Date | What |
+|---|---|---|
+| 5.345 | 2026-12-31 | Log progress on a meeting. Its hotkey (Ctrl+Shift+Enter) over an invite you're writing, or a meeting you received and opened, logs it and waits on the meeting: the task leaves Today and comes back on the meeting's day, or some days before it (T-1, T-2, T-3, T-7 or a number you type). The meeting's subject is linked to the task, and **+ Make** at the end of the task list makes one. A meeting dragged onto a task in the Today side panel opens it too. DocRepo never sends or answers a meeting, and never reads its people or text (the design workspace's `docs/mods/log-invite-plan.md`, decisions 1755 to 1779). Schema 39, no new setting or package. |
+
 ## Third train of 2026-12-31
 
 Releases 5.342 and 5.343, pushed to GitHub on Thursday 2026-12-31, together, at the owner's word ("yes", to committing, merging and pushing both once each was reviewed and had passed a clean full round): taking a project off Today says what will bring it back, and every meeting has a place. No schema change (38), no new setting or package.

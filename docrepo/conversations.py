@@ -526,7 +526,7 @@ class Holdings:
 def holdings(conn: sqlite3.Connection, data_root: Path) -> Holdings:
     """Read every saved email's .msg, without Outlook, and count what it holds (KB decision 78). Every row of
     ``capture_emails``, and the saved .msg files of emails captured before release 5.74, which have no rows. Reads only."""
-    from docrepo import msg
+    from docrepo import msg, msg_meeting
     from docrepo.captures import capture_folder
 
     out = Holdings()
@@ -550,6 +550,8 @@ def holdings(conn: sqlite3.Connection, data_root: Path) -> Holdings:
                 continue
             except OSError:
                 out.unreadable += 1
+                continue
+            if msg_meeting.holds_meeting(data):  # not an email: nothing of it is read (release 5.345)
                 continue
             try:
                 out.count(msg.read(data))
@@ -586,7 +588,7 @@ def saved_msg_files(folder: Path) -> list[Path]:
 def backfill(conn: sqlite3.Connection, data_root: Path, dry_run: bool = False) -> Backfill:
     """Read the Outlook identifiers of every saved email that has none from its .msg file, and record them; make the rows
     of emails captured before release 5.74. Only reads .msg files, never writes one (KB decisions 27 and 34)."""
-    from docrepo import msg
+    from docrepo import msg, msg_meeting
     from docrepo.captures import capture_folder
 
     out = Backfill()
@@ -614,6 +616,8 @@ def backfill(conn: sqlite3.Connection, data_root: Path, dry_run: bool = False) -
                 continue
             except OSError:
                 out.unreadable.append(c["id"])
+                continue
+            if msg_meeting.holds_meeting(data):  # not an email: nothing of it is read (release 5.345)
                 continue
             try:
                 email = msg.read(data)

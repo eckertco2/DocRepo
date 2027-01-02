@@ -42,7 +42,8 @@ def test_a_version_1_database_is_brought_up_to_date(data_root, fs):
     old.close()
     conn = db.connect(fs, data_root)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 38
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 39
+        assert {"meeting", "meeting_at", "remind"} <= {r[1] for r in conn.execute("PRAGMA table_info(waits)")}  # version 39 (release 5.345)
         assert conn.execute("SELECT count(*) FROM email_reads").fetchone()[0] == 0  # version 38 (release 5.320): no email read for its people yet
         assert conn.execute("SELECT count(*) FROM email_people_answers").fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM sort_files").fetchone()[0] == 0  # version 37 (release 5.281): no sort file yet

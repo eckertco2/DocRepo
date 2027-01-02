@@ -95,6 +95,7 @@ from PySide6.QtWidgets import QMenu, QSizePolicy, QTextEdit, QWidget
 
 from docrepo import markup, nesting, notes_page, quiet_notes, tile_fields
 from docrepo.links import ADDRESS, read_address
+from docrepo.markup import plain_tip
 from docrepo.notes_page import Line
 from docrepo import task_tile
 from docrepo.task_tile import page_title
@@ -2965,7 +2966,7 @@ class NotesEdit(RichEdit):
         self.viewport().setToolTip(drawer_tip if drawer_tip
                                    else said_tip if said_tip
                                    else f"{mark.text()}. Click to open the capture." if mark is not None
-                                   else tile[2] if tile is not None
+                                   else plain_tip(tile[2]) if tile is not None
                                    else tile_edit.TO_MAKE_TIP if to_make
                                    else link_tip if link_tip
                                    else f"Ctrl+click opens it in your browser: {address}" if address

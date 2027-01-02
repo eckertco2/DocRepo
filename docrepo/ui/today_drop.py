@@ -6,6 +6,12 @@ Update on the task, as since decisions 407 and 419.
 The side panel's drop brings the email's own .msg (``drop_target.DropRead``). The Today view's says only that an email came
 from Outlook, so the selected one is read, once the drag is over, as the capture window reads it; when it's for the
 capture window it's handed over as read, so Outlook is asked once.
+
+Since release 5.345 (the design workspace's ``docs/mods/log-invite-plan.md``, decisions 1766 to 1769) one meeting, a request or
+one from the calendar, opens it too, read from its own .msg (``msg_meeting``) and never its people or text. An answer, a
+cancellation, several at once and one that can't be read file as before. Only the side panel's drop brings a .msg: the browse
+window has no drop target of DocRepo's own (decision 910), so the Today view's drop of a meeting is
+as it was: refused, in the capture window's words, as Outlook's selection there takes emails only.
 """
 from __future__ import annotations
 
@@ -14,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QTimer
 
-from docrepo import email_drop, msg, outlook
+from docrepo import email_drop, msg, msg_meeting, outlook
 from docrepo.save import EmailItem
 
 if TYPE_CHECKING:
@@ -28,6 +34,9 @@ def taken(browse: Any, task_id: str, kind: str, found: DropRead | None) -> bool:
     if t is None or t.discarded or t.collection or t.state == "Closed":
         return False
     if found is not None:
+        if (data := _one_meeting(found)) is not None and (meeting := msg_meeting.read(data)) is not None:
+            browse.ctx.log_progress(task_id, dropped=msg_meeting.as_kept(meeting, data), meeting=meeting)
+            return True
         email = _one_email(browse, found)
         if email is None:
             return False
@@ -37,6 +46,13 @@ def taken(browse: Any, task_id: str, kind: str, found: DropRead | None) -> bool:
         return False
     QTimer.singleShot(0, lambda: _selected(browse, task_id))  # asking Outlook during its drag can hang it (release 5.33)
     return True
+
+
+def _one_meeting(found: DropRead) -> bytes | None:
+    """The one Outlook item a drop on the side panel held, which may be a meeting (release 5.345, decision 1766)."""
+    if len(found.items) != 1 or found.problems or not found.items[0].email:
+        return None
+    return found.items[0].data
 
 
 def _one_email(browse: Any, found: DropRead) -> EmailItem | None:

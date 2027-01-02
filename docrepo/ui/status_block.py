@@ -29,6 +29,7 @@ from PySide6.QtGui import QIcon, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QStyle, QStyleOptionButton,
                                QStylePainter, QToolButton, QVBoxLayout, QWidget)
 
+from docrepo.markup import plain_tip
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon
 from docrepo.ui.page_view import FitPageView
@@ -414,7 +415,7 @@ class StatusBlock(QFrame):
         self.when.setText(f"· {f.when}" if f.when else "")
         self.when.setToolTip(f.when_tip)
         self.wait.setText(f"· {f.wait}" if f.wait else "")
-        self.wait.setToolTip(f.wait_tip)
+        self.wait.setToolTip(plain_tip(f.wait_tip))
         set_late(self.wait, f.late)  # from the follow-up day, in the caution colour
         self.wait.setVisible(bool(f.wait))
         self.body.setHtml(f.body)

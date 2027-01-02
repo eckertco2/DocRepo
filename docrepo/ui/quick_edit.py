@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from docrepo import edits, planning, ties
 from docrepo.dates import workday_numbers
 from docrepo.db import RECURRENCES
+from docrepo.markup import plain_tip
 from docrepo.model import Model
 from docrepo.schedule import placed
 from docrepo.tasks import unit_span
@@ -157,7 +158,7 @@ class QuickEdit(QWidget):
         hl.setSpacing(6)
         hl.addWidget(QLabel("Quick edit", objectName="qeKind"))
         self.title = QLabel(objectName="qeTitle")
-        self.title.setToolTip(self.task.title)
+        self.title.setToolTip(plain_tip(self.task.title))
         hl.addWidget(self.title, 1)
         open_button = QPushButton("Open task", objectName="link")
         open_button.setCursor(Qt.CursorShape.PointingHandCursor)

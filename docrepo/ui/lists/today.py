@@ -257,8 +257,7 @@ class TodayList:
                 # Thu" in place of "reminder" once its follow-up day has come. While it's waiting, the tile's hourglass says so
                 # (release 5.138, decision 567).
                 wait = waits.current(m, t.id) if t else None
-                if wait is not None and wait.late(today):
-                    reminder = f"Follow up: {waits.words(m, wait, today)}"
+                reminder = waits.today_words(m, wait, today, bool(reminder)) or reminder
                 dates = come.get(t.id, []) if t else []
                 context = " · ".join(x for x in (project_text(m, t.id) if t else "", a.note if t else "", reminder, since) if x)
                 icon, colour = state_icon(t.state) if t else ("note", "text2")
@@ -665,16 +664,17 @@ class TodayList:
 
             links = (*links, (workspace_ui.WORK_ON_IT, lambda: current_ui.work_on(self, task_id),
                               "It becomes the task you're working on, first on Today under Now, and its work window opens (W)"))
-        if task_id and waits.current(self.model(), task_id) is not None:  # a wait's row (release 5.139, decision 595)
+        wait = waits.current(self.model(), task_id) if task_id else None
+        if task_id and wait is not None:  # a wait's row (release 5.139, decision 595)
             from docrepo import conversations
             from docrepo.ui import t_mails
 
-            found = conversations.latest_email(self.model(), task_id)
+            found = conversations.latest_email(self.model(), task_id) if not wait.on_meeting else None  # a meeting has no reply
             if found is not None:
                 c, e = found
                 links = (("Reply all", lambda: t_mails.reply_all(self, c.id, e.pos, task_id), "Reply all to the newest email on the task, "
                           "to follow up; then Log progress on it"), *links)
-            links = (("Got it", lambda: self.got_it(task_id), "The answer came: stop waiting, and take away the follow-up"), *links)
+            links = (("Got it", lambda: self.got_it(task_id), waits.got_it_tip(wait)), *links)
         return list(links)
 
     def _today_closers(self, item_id: int, task_id: str | None) -> list[tuple[str, Callable[[], None], str]]:

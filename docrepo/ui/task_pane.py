@@ -30,6 +30,7 @@ from shiboken6 import isValid
 
 from docrepo import nesting, topics
 from docrepo.detail import esc
+from docrepo.markup import plain_tip
 from docrepo.ui import page_extras, selection_bar, tokens, topic_zoom
 from docrepo.ui.icons import icon
 from docrepo.ui.checklist_summary import ChecklistSummary
@@ -813,7 +814,7 @@ class TaskPane(QScrollArea):
                 parts.append(f'<span style="color: {grey if zoomed else tokens.colour("text")}">{esc(topic)}</span>')
         sep = f'<span style="color: {grey}">{esc(nesting.SEPARATOR)}</span>'
         self.sticky_name.setText(sep.join([head, *parts]))
-        self.sticky_name.setToolTip(self.sticky_words)
+        self.sticky_name.setToolTip(plain_tip(self.sticky_words))
         self.sticky_hint.setVisible(zoomed)
         for w in (self.sticky_jump, self.sticky_latest):
             w.setVisible(not zoomed)

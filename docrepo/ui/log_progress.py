@@ -82,6 +82,16 @@ has been sent, dropped on a task on Today, opens it too (``open_for``'s ``droppe
 (759), never as a draft, so nothing can be sent, whatever is in front in Outlook. The owner's own fills Waiting on from its
 To; one received opens on In progress. The window says when a capture has the email already, and one with something of
 the owner's in it is left as it is (``_in_use``).
+
+Since release 5.345 (the design workspace's ``docs/mods/log-invite-plan.md``, decisions 1761 to 1777 and 1779) it opens on **a
+meeting** too: the invite being written in front in Outlook, or a received meeting open in front (``open_for``'s ``invite``), or
+one dropped on a Today item (``meeting``). It's never an email or a draft here, so nothing is sent, watched or categorised.
+- The window says its subject, time and place, and that DocRepo sends or answers nothing; the task is the open one its subject
+  is linked to (1775), or one made here (**+ Make**, 1776, ``ui.make_row``), and whose link it stays when it's another's (1777).
+- Enter reads its subject and time again first (``_still_the_meeting``, 1764): changed, it shows them and logs nothing until
+  the next Enter; cancelled, it logs nothing; closed since, it logs what was shown and says so. The invite then comes back to the
+  front for the owner to send.
+- A draft, an invite or a drop that comes while the window has something of the owner's in it waits (1765, ``_come_first``).
 """
 from __future__ import annotations
 
@@ -105,13 +115,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from docrepo import current, diagnose, email_drop, outlook, progress, recipients, request_pass, usage_count, waits
+from docrepo import current, diagnose, email_drop, meetings, outlook, progress, recipients, request_pass, usage_count, waits
 from docrepo.dates import long_date
 from docrepo.detail import esc
+from docrepo.meeting_log import Meeting
 from docrepo.model import Model
 from docrepo.save import EmailItem
 from docrepo.ui import back_row, tokens
 from docrepo.ui.front import bring_to_front
+from docrepo.ui.make_row import MakeRow
 from docrepo.ui.progress_form import ProgressForm, guarded, said_after
 from docrepo.ui.style import style_sheet
 from docrepo.ui.window_kinds import dress
@@ -121,6 +133,15 @@ from docrepo.ui.task_picker import TaskPicker
 CURRENT_HOW = "current task"
 #: How it says its task came from the T-mail DocRepo opened the draft as (release 5.296, RQ7), before the current task.
 T_MAIL_HOW = "from its T-mail"
+#: How it says its task is the one the meeting's subject is linked to (release 5.345, decision 1775).
+LINK_HOW = "this meeting's"
+#: What the window says of a meeting (release 5.345): one being written (decision 1763), one received, and one received whose
+#: time Outlook didn't give (1779).
+INVITE_WORDS = "DocRepo doesn't send invites and can't show who it goes to. If it isn't sent yet, send it in Outlook."
+CANCELLED_WORDS = "The meeting has been cancelled in Outlook, so nothing is logged. Press Esc to close this."
+ENDED_WORDS = "The meeting has ended, so there's nothing to wait for. Check what this will log, then press Enter again."
+RECEIVED_WORDS = "Enter only logs this. DocRepo doesn't answer it."
+NO_TIME_WORDS = "Outlook didn't give this meeting's time, so no reminder is set on it. Drop it on its item in Today instead."
 
 if TYPE_CHECKING:
     from docrepo.app import CaptureApp
@@ -181,6 +202,10 @@ class LogProgress(QWidget):
         #: what's said of a capture that has it (release 5.334, decisions 1636 to 1639).
         self.dropped = self.own = self.on_task = False
         self.captured_note = ""
+        #: The meeting it's opened on, and, from the hotkey, the live one in Outlook (release 5.345); never an email.
+        self.meeting: Meeting | None = None
+        self.invite: outlook.Invite | None = None
+        self.meeting_after = ""  # what became of the invite by Enter, said after (decision 1764)
         self.filled: tuple = ()  # the fields as DocRepo opened them (``_fields``), so a drop knows what the owner changed
         self.task_how = ""
         self.next_parent: str | None = None
@@ -219,6 +244,7 @@ class LogProgress(QWidget):
 
         self.picker = TaskPicker(self, self.ctx.model, none_entry=None)
         self.picker.picked.connect(self._task_picked)
+        self.picker.making.connect(self._make_picked)
         self.parent_picker = TaskPicker(self, self.ctx.model, none_entry=TOP_LEVEL)  # the next step's (decision 761)
         self.parent_picker.picked.connect(self._parent_picked)
         QShortcut(QKeySequence("Escape"), self, self.hide)
@@ -319,7 +345,15 @@ class LogProgress(QWidget):
         name = QLabel("Task", objectName="fieldLabel")
         name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         grid.addWidget(name, 0, 0)
-        grid.addWidget(self.task_button, 0, 1)
+        box = QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        column.addWidget(self.task_button)
+        self.make_row = MakeRow()  # the task made for a meeting (release 5.345, decision 1776)
+        self.make_row.place.connect(self._pick_parent)
+        column.addWidget(self.make_row)
+        grid.addWidget(box, 0, 1)
         grid.addWidget(self._problem_label("task"), 1, 1)
 
     def _build_foot(self, lay: QVBoxLayout) -> None:
@@ -355,6 +389,7 @@ class LogProgress(QWidget):
         """A problem line of the window's own (decision 753): the Task row's, hidden until there's something to say, and
         the foot's (""), which stays, empty, so Cancel and Enter keep to the right."""
         label = QLabel(objectName="progressProblem")
+        label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
         label.setVisible(not key)
         self.own_problems[key] = label
@@ -379,7 +414,8 @@ class LogProgress(QWidget):
 
     # ---- opening ----
     def open_for(self, draft: outlook.FrontDraft | None, task: str | None = None, screen=None, state: str | None = None,
-                 looked: str = "", unseen: str = "", dropped: EmailItem | None = None) -> None:
+                 looked: str = "", unseen: str = "", dropped: EmailItem | None = None,
+                 invite: outlook.Invite | None = None, meeting: Meeting | None = None) -> None:
         """Open for the draft (or none, a call or a talk) on ``task``, or the task its email's conversation names, or since
         release 5.296 (RQ7) the task of the waiting T-mail that is this draft (``progress.draft_t_mail``), before the
         current task: a new T-mail Outlook wouldn't let DocRepo tag has only its draft to go by. ``state``
@@ -388,9 +424,13 @@ class LogProgress(QWidget):
         code for the troubleshooting report, and ``unseen`` the same in words, said after Enter.
         ``dropped`` (release 5.334, decision 1639) is a sent email dropped on ``task`` on Today, with no draft: the owner's own
         fills Waiting on from its To, one received opens on In progress. A window open with something of the owner's in it
-        isn't written over: it comes forward and says what to do with the email."""
-        if dropped is not None and self._in_use():
-            self._come_first(dropped)
+        isn't written over: it comes forward and says what to do with the email.
+        ``invite`` (release 5.345, decision 1761) is the meeting in front in Outlook, and ``meeting`` one dropped on ``task``,
+        ``dropped`` then its .msg as the Update keeps it (1768)."""
+        meeting = invite.meeting if invite is not None else meeting
+        if (dropped is not None or draft is not None or invite is not None) and self._in_use():
+            what = (meeting.subject or "the meeting") if meeting is not None else draft.subject if draft is not None else dropped.subject if dropped else ""
+            self._come_first(what, by_drop=dropped is not None)
             return
         m = self.model()
         request: request_pass.LogRequest | None = None
@@ -401,6 +441,9 @@ class LogProgress(QWidget):
         self.goes_to = recipients.of(getattr(draft, "copy", None))
         self.shown_before: recipients.Held | None = None
         self.unseen, self.over, self.hold_until = unseen, False, 0.0
+        self.meeting, self.invite, self.meeting_after = meeting, invite, ""
+        self.make_row.close_it()
+        self.picker.make = self._make_name if meeting is not None else None
         if self.email is not None:
             try:  # a request found from the hotkey: its line, state and T-mail (decision 1501)
                 request = self.request = request_pass.found_request(self.ctx.conn, m, draft, self.email)
@@ -421,15 +464,19 @@ class LogProgress(QWidget):
                     found, self.task_how = mine.task, T_MAIL_HOW
                 elif request is not None and (t := m.tasks.get(request.task)) is not None and not t.discarded and t.state != "Closed":
                     found, self.task_how = request.task, T_MAIL_HOW  # the request's own (release 5.311)
+        if found is None and meeting is not None and (mine := self._linked_task(m, meeting)):
+            found, self.task_how = mine, LINK_HOW
         if found is None:  # no conversation to go by: the task you're working on (release 5.177, decision 830)
             now = current.get(self.ctx.conn, m)
             if now is not None:
                 found, self.task_how = now, CURRENT_HOW
         to_people = self._to_people(m)
-        self.form.reset(found, to_people, state)
+        self.form.reset(found, to_people, state, meeting=meeting)
         self._look_for_copies()
         if request is not None and request.line:
             self.line.setText(request.line)
+        if meeting is not None:
+            self.line.setText(meeting.line(self.today()))
         self.filled = self._fields()
         self.clear_problems()
         self.kept, self.busy = None, False
@@ -438,6 +485,8 @@ class LogProgress(QWidget):
         if self.email is not None:
             self.tried = diagnose.note_progress("reading pane" if self.email.inline else "own window", "DocRepo's" if self.docrepos else "yours",
                                                 self._read_code())
+        elif invite is not None:
+            self.tried = diagnose.note_progress("a received meeting" if invite.received else "a meeting invite")
         elif looked:
             self.tried = diagnose.note_progress(looked)
         self.render()
@@ -445,13 +494,13 @@ class LogProgress(QWidget):
             area = screen.availableGeometry()
             self.move(area.x() + (area.width() - self.width()) // 2, area.y() + max(0, (area.height() - 420) // 3))
         bring_to_front(self)
-        if self.email is not None:  # an Enter meant for the window before this one never sends unseen (release 5.325)
+        if self.email is not None or meeting is not None:  # an Enter meant for the window before this one never sends unseen (release 5.325)
             self.hold_until = self.clock() + HOLD_SECONDS
         if not self.task:
             self.pick_task()
         else:
             self.line.setFocus()  # the line first, even waiting with nobody: Enter then asks who
-            if request is not None:
+            if request is not None or meeting is not None:
                 self.line.selectAll()  # meeting-email's line, ready to keep or type over (RQ6)
 
     def _opened_here(self, m: Model) -> bool:
@@ -487,13 +536,21 @@ class LogProgress(QWidget):
     def _fields(self) -> tuple:
         """What the owner may change and DocRepo may have filled in: the line, Waiting on, State, and the task (or where the
         next step goes)."""
-        return self.line.text().strip(), tuple(self.form.people), self.form.state_key, self.task, self.next_parent
+        return self.line.text().strip(), tuple(self.form.people), self.form.state_key, self.task, self.next_parent, self.make_row.value()
 
-    def _come_first(self, dropped: EmailItem) -> None:
-        """In use, so the dropped email waits (release 5.334): the window comes forward as it is, saying what Enter does here.
+    def _linked_task(self, m: Model, meeting: Meeting) -> str | None:
+        """The open item the meeting's subject is linked to (decision 1775); None for a person's, a closed one's or none."""
+        target = meetings.live_target(m, meetings.links(self.ctx.conn).get(meetings.subject_key(meeting.subject)))
+        t = m.tasks.get(target or "")
+        return t.id if t is not None and t.state != "Closed" and not t.collection else None
+
+    def _come_first(self, subject: str, by_drop: bool = True) -> None:
+        """In use, so the dropped email waits (release 5.334), and since release 5.345 (decision 1765) a draft or an invite the
+        hotkey found, and a meeting: the window comes forward as it is, saying what Enter does here.
         With a draft it would send, it says so, and Enter waits as when the window opens on one (decision 1592). Said under
         the email, the window's whole width: the foot's line is too narrow for it."""
-        again = f"drop “{dropped.subject[:60]}” again."
+        named = f"“{(subject or '(no subject)')[:60]}”"
+        again = f"drop {named} again." if by_drop else f"press the hotkey over {named} again."
         if self.email is not None and self.sends():
             self.say("to", f"The email “{(self.email.subject or '(no subject yet)')[:60]}” isn’t sent or logged yet. Enter sends and logs it; "
                            f"Esc leaves it. Then {again}")
@@ -501,7 +558,7 @@ class LogProgress(QWidget):
             self.say("to", f"This isn’t logged yet. Press Enter to log it, or Esc, then {again}")
         self.adjustSize()
         bring_to_front(self)
-        if self.email is not None:
+        if self.email is not None or self.meeting is not None:
             self.hold_until = self.clock() + HOLD_SECONDS
 
     def _look_for_copies(self) -> None:
@@ -526,6 +583,7 @@ class LogProgress(QWidget):
         self.next_parent = parents[0] if parents else None
         self.draft = self.email = self.attached = None
         self._not_dropped()
+        self._no_meeting()
         self.request, self.docrepos = None, False
         self.goes_to, self.shown_before, self.unseen, self.tried = recipients.UNREAD, None, "", None
         self.over, self.hold_until = False, 0.0
@@ -561,6 +619,8 @@ class LogProgress(QWidget):
             where = "a reply in the reading pane" if e.inline else "a draft in its own window"
             self.email_line.setText(f"<span style='{strong}'>{esc(e.subject or '(no subject yet)')}</span><br>"
                                     f"<span style='{soft}'>{where[0].upper()}{where[1:]}</span>")
+        elif self.meeting is not None:
+            self.email_line.setText(self._meeting_words(m, self.meeting, strong, soft))
         elif a is not None:
             sender = a.sender.split("<")[0].strip() or "an unknown sender"
             whose = "Sent by you" if self.own else f"From {esc(sender)}"
@@ -573,10 +633,29 @@ class LogProgress(QWidget):
             self.email_line.setText(f"<span style='{strong}'>No email in front</span><br>"
                                     f"<span style='{soft}'>A call, a talk or a message: logged the same way, with nothing to "
                                     "send.</span>")
-        free = e is None and not self.next_step
+        free = e is None and not self.next_step and self.meeting is None
         self.attach_button.setVisible(free and a is None)
         self.detach_button.setVisible(free and a is not None)
         self._render_to()
+
+    def _meeting_words(self, m: Model, meeting: Meeting, strong: str, soft: str) -> str:
+        """The meeting (release 5.345, decision 1763): its subject, its time and place, why no reminder is set when none is,
+        and whose link its subject stays (1777)."""
+        when = meeting.when(self.today())
+        rows = [f"<span style='{strong}'>{esc(breakable(meeting.subject or '(no subject)'))}</span>"]
+        if about := " · ".join(x for x in (when, meeting.place) if x):
+            rows.append(f"<span style='color:{tokens.colour('text')}'>{esc(breakable(about))}</span>")
+        caution = f"color:{tokens.colour('caution')}"
+        if meeting.start is None:
+            words = NO_TIME_WORDS if self.invite is not None and self.invite.received else "Its time couldn't be read, so no reminder is set on it."
+            rows.append(f"<span style='{caution}'>{esc(words)}</span>")
+        elif not meeting.can_wait(self.ctx.now()):
+            rows.append(f"<span style='{soft}'>It's over, so there's nothing to wait for.</span>")
+        if self.task or self.make_row.on:
+            found = meetings.linking(m, meetings.links(self.ctx.conn), meeting.subject, self.task or "", over_closed=True)
+            if found.how == meetings.KEPT:
+                rows.append(f"<span style='{caution}'>Its subject stays linked to {esc(meetings.target_name(m, found.other))}, where it shows on Today.</span>")
+        return "<br>".join(rows)
 
     def _render_to(self) -> None:
         """Who it goes to, as Outlook holds it (release 5.325, decision 1591): every name in To, Cc and Bcc, in the text
@@ -614,11 +693,16 @@ class LogProgress(QWidget):
 
     def _render_task(self, m: Model) -> None:
         if self.next_step:
+            self.make_row.hide()
             under = m.tasks[self.next_parent].title if self.next_parent in m.tasks else ""
             self.task_button.setText(f"New task under {under}" if under else "New top-level task")
             self.task_button.setToolTip("Where the next step goes (Ctrl+T): the # list, or Top level")
             return
         self.task_button.setToolTip("The task (Ctrl+T, or #): the # list")
+        self.make_row.render_it(m)
+        if self.make_row.on:
+            self.task_button.setText("+ Make a new task")
+            return
         if self.task and self.task in m.tasks:
             how = f"  ·  {self.task_how}" if self.task_how else ""
             self.task_button.setText(f"{m.tasks[self.task].title}{how}")
@@ -631,9 +715,12 @@ class LogProgress(QWidget):
         self.enter.setText("Make it" if nxt else "Send and log" if sends else "Log")
         self.enter.setToolTip("Enter")
         self.next_button.setVisible(not nxt)
-        self.dates_link.setVisible(not nxt)
+        self.dates_link.setVisible(not nxt and not self.make_row.on)  # one to make has no dates yet
         if nxt:
             self.after.setText("Nothing is logged on it: it's a task to do, with no update yet.")
+        elif self.meeting is not None:
+            self.after.setText("Nothing is sent: the line and the meeting are kept on the item." if self.invite is None
+                               else RECEIVED_WORDS if self.invite.received else INVITE_WORDS)
         elif self.email is None:
             self.after.setText("Nothing is sent: the email is on the task already, so only the line is kept." if self.on_task
                                else "Nothing is sent: the line and the email are kept on the task." if self.dropped and self.attached is not None
@@ -666,6 +753,7 @@ class LogProgress(QWidget):
 
     def _task_picked(self, task_id: str | None) -> None:
         if task_id:
+            self.make_row.close_it()
             if task_id != self.task:
                 self.kept = None  # an Update kept on the other task stays there; this one gets its own
                 self.clear_problems()
@@ -675,8 +763,33 @@ class LogProgress(QWidget):
             self.render()
             self.line.setFocus()
 
+    # ---- + Make, for a meeting (release 5.345, decision 1776) ----
+    def _make_name(self, typed: str) -> str:
+        """What the picker's last row makes: the words typed, or else the meeting's subject."""
+        return " ".join(typed.split()) or (self.meeting.words() if self.meeting is not None else "")
+
+    def _make_picked(self, name: str) -> None:
+        """+ Make picked: its title to change, and what it goes under, before Enter makes it."""
+        self.kept = None
+        self.clear_problems()
+        self.form.set_task(None)
+        self.task_how = ""
+        self.make_row.open(name)
+        self._look_for_copies()
+        self.render()
+        self.make_row.title.setFocus()
+        self.make_row.title.selectAll()
+
+    def _pick_parent(self) -> None:
+        self.parent_picker.popup(self.make_row.under.mapToGlobal(QPoint(0, self.make_row.under.height())))
+
     def _parent_picked(self, task_id: str | None) -> None:
-        """The next step's parent (decision 761): a task, or None for Top level."""
+        """The next step's parent (decision 761): a task, or None for Top level; or what the task to make goes under (1776)."""
+        if self.make_row.on:
+            self.make_row.parent_task = task_id
+            self.render()
+            self.make_row.title.setFocus()
+            return
         self.next_parent = task_id
         self.render()
         self.line.setFocus()
@@ -723,14 +836,14 @@ class LogProgress(QWidget):
             self.render()
             bring_to_front(self)
             self.line.setFocus()
-            if self.email is not None:  # an Enter meant for Edit task doesn't send the draft (release 5.334)
+            if self.email is not None or self.meeting is not None:  # an Enter meant for Edit task doesn't send the draft (release 5.334)
                 self.hold_until = self.clock() + HOLD_SECONDS
 
     def attach(self) -> None:
         """Attach the selected email (decision 759, Alt+E): the one email selected in Outlook, read as Add selected Outlook
         email reads it. Never without the key or a click; with several selected, it says to select one. Not over an email
         dropped here (release 5.334): its cross takes that off first."""
-        if self.email is not None or self.next_step or self.dropped:
+        if self.email is not None or self.next_step or self.dropped or self.meeting is not None:
             return
         try:
             found = outlook.selected_emails(outlook.copy_path(self.ctx.fs, self.ctx.data_root))
@@ -761,6 +874,11 @@ class LogProgress(QWidget):
         self.dropped = self.own = self.on_task = False
         self.captured_note = ""
 
+    def _no_meeting(self) -> None:
+        """Nothing of a meeting's left (release 5.345)."""
+        self.meeting, self.invite, self.meeting_after, self.picker.make = None, None, "", None
+        self.make_row.close_it()
+
     def detach(self) -> None:
         self.attached = None
         self._not_dropped()
@@ -788,10 +906,16 @@ class LogProgress(QWidget):
         if self.clock() < self.hold_until:
             self.hold_until = self.clock() + HOLD_SECONDS  # presses in a row never get through
             return
-        if not self.task and not self.next_step:
+        if not self.task and not self.next_step and not self.make_row.on:
             self.pick_task()
             return
-        stopped = self.form.check()
+        if self.form.meeting_ended():  # while the window was open: the ordinary form first (release 5.345)
+            self.render()
+            self.stop("content", ENDED_WORDS)
+            self.adjustSize()
+            self.hold_until = self.clock() + HOLD_SECONDS
+            return
+        stopped = ("task", "Name the task to make.") if self.make_row.on and not self.make_row.title.text().strip() else self.form.check()
         if stopped is not None:
             self.stop(*stopped)
             return
@@ -804,6 +928,7 @@ class LogProgress(QWidget):
         asks = ""
         try:
             asks = self._still_goes_to()  # before anything is kept (release 5.325, decision 1592)
+            asks = asks or self._still_the_meeting()  # the same for a meeting (release 5.345, decision 1764)
             done = None if asks else self._keep_next() if self.next_step else self._keep()
         finally:
             self.busy = False
@@ -856,6 +981,34 @@ class LogProgress(QWidget):
         self.email = email_of(self.draft)
         return asks
 
+    def _still_the_meeting(self) -> str:
+        """The meeting in Outlook read again at Enter, before anything is kept (release 5.345, decision 1764): "" to go on, else
+        what to say, with its new subject and time shown and nothing logged. One cancelled since
+        logs nothing. Closed since, or not readable now, what was shown is logged, and what's said after says so."""
+        invite, shown = self.invite, self.meeting
+        if invite is None or shown is None or self.next_step:
+            return ""
+        now, how = outlook.invite_now(invite)
+        self.meeting_after = ""
+        if how == "cancelled":
+            diagnose.note_enter(self.tried, "stopped: the meeting is cancelled")
+            return CANCELLED_WORDS
+        if now is None:
+            what = "The meeting was closed" if invite.received else "The invite was closed"  # sent or not isn't known
+            self.meeting_after = (f"{what} before Enter: what the window showed is logged." if how == "gone"
+                                  else "Outlook didn't give its time again: what the window showed is logged.")
+            return ""
+        if now.same_time(shown):
+            return ""
+        mine = self.line.text().strip() != shown.line(self.today())
+        invite.meeting = self.meeting = now
+        self.form.meet_again(now)
+        if not mine:
+            self.line.setText(now.line(self.today()))
+            self.filled = (now.line(self.today()), *self.filled[1:])
+        diagnose.note_enter(self.tried, "stopped: the meeting changed")
+        return "The meeting changed in Outlook since you looked, and nothing is logged yet. Check it, then press Enter again."
+
     def _shows(self, now: recipients.Held) -> None:
         """Show who it goes to now; Waiting on follows it while it's still who the email went to."""
         followed = self.form.people == self.form.to_people
@@ -872,7 +1025,7 @@ class LogProgress(QWidget):
         key = key if key in PROBLEM_ROWS else "content"
         self.say(key, words)
         if key == "task":
-            self.task_button.setFocus()
+            (self.make_row.title if self.make_row.on else self.task_button).setFocus()
         else:
             self.form.focus(key)
 
@@ -883,9 +1036,16 @@ class LogProgress(QWidget):
         t_mail = self.request.t_mail if self.request is not None and self.draft is self.request.draft else None
 
         def keep():
-            return progress.log_progress(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id=self.task or "",
-                                         at=self.ctx.now(), email=self.email, kept=self.kept, attached=self.attached,
-                                         t_mail=t_mail, dropped=self.dropped, own=self.own, **values)
+            try:
+                return progress.log_progress(self.ctx.conn, self.ctx.data_root, self.ctx.fs, self.ctx.settings, task_id=self.task or "",
+                                             at=self.ctx.now(), email=self.email, kept=self.kept, attached=self.attached,
+                                             t_mail=t_mail, dropped=self.dropped, own=self.own, make=self.make_row.value(), **values)
+            except progress.NotAllKept as e:
+                if self.make_row.on:  # made, with its Update: the next Enter goes on with it, and makes no second (decision 1776)
+                    self.make_row.close_it()
+                    self.form.set_task(e.task)
+                    self.render()
+                raise
 
         done = guarded(keep, self.task, self.stop, lambda capture: setattr(self, "kept", capture))
         if done is not None:
@@ -930,17 +1090,25 @@ class LogProgress(QWidget):
         self.draft = self.email = self.attached = None  # the window holds nothing of Outlook's (decision 751)
         self.request, self.docrepos, self.goes_to, self.tried = None, False, recipients.UNREAD, None
         self._not_dropped()
-        if draft is not None:  # while DocRepo is still in front, Outlook is let come forward (release 5.198, decision 875)
+        invite, meeting, meeting_after = self.invite, self.meeting, self.meeting_after
+        self._no_meeting()
+        writing = invite is not None and not invite.received and not meeting_after  # to bring back (release 5.345, decision 1764)
+        if draft is not None or writing:  # while DocRepo is still in front, Outlook is let come forward (release 5.198, decision 875)
             outlook.allow_outlook("Log progress")
         self.hide()  # before Outlook is asked, so no prompt of Outlook's sits under it (decision 752)
         said, trouble = said_after(self.model(), done, self.state_key, self.today()), False
-        if attached is not None:
+        if meeting is not None:
+            said += self._after_meeting(done, meeting, meeting_after)
+            if writing and invite is not None:
+                if outlook.show_invite(invite):  # whether it's sent isn't known, so it isn't said
+                    said += " The invite is in front in Outlook."
+        elif attached is not None:
             said = f"{said} {'The email was on the task already.' if done.already else 'The email is kept with it.'}"
             if dropped:
                 said += self._categorise(attached, done.task)
         elif draft is None and unseen:  # looked for, and none seen: nothing was sent (release 5.325, decision 1593)
             said = f"{said} {unseen}"
-        came = "logged, no draft to send"
+        came = "logged, a meeting" if meeting is not None else "logged, no draft to send"
         if draft is not None:
             sent = False
             if sends:
@@ -978,6 +1146,13 @@ class LogProgress(QWidget):
         if done.done_today and not done.back:  # decision 697: what Enter did says so, last
             said = f"{said} Done for today."
         self.app.progress_logged(done, said, trouble)
+
+    def _after_meeting(self, done: progress.Logged, meeting: Meeting, after: str) -> str:
+        """What's said of the meeting once it's logged (release 5.345), a space first: what became of it, and its link."""
+        said = f" {after}" if after else ""
+        if done.linking is not None and done.linking.how == meetings.KEPT:
+            said += f" “{meeting.subject}” stays linked to {meetings.target_name(self.model(), done.linking.other)}."
+        return said
 
     def _categorise(self, email: EmailItem, task: str) -> str:
         """With Settings' "Mark filed emails in Outlook" on, the dropped email gets its task's name as a category, as a dropped

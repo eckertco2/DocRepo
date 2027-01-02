@@ -57,7 +57,7 @@ class AppContext:
     #: Opens Log progress (release 5.139, decision 583) on a task, with no email: the status card's Log progress….
     #: Log progress on a task (release 5.139); since 5.166 with the state it opens on (a Today tick's Closed, decision 755;
     #: the state menu's Waiting on a reply, decision 762), and since 5.334 with an email dropped on the task (decision 1636).
-    log_progress: Callable[..., None] = lambda task=None, state=None, dropped=None: None
+    log_progress: Callable[..., None] = lambda task=None, state=None, dropped=None, meeting=None: None
     #: Opens Recent captures (release 5.158, decision 723) from a window's command palette.
     open_recent: Callable[[], None] = lambda: None
     #: Opens the glossary lookup (release 5.172, decision 808) from a window's command palette.

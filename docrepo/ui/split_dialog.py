@@ -10,9 +10,10 @@ was changed, as every form does (``widgets.FormDialog``). ``docrepo.split`` does
 """
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from docrepo import split
+from docrepo import split, waits
 from docrepo.ui.dialogs import _Form
 
 #: The form's title, and its commit button's words.
@@ -105,7 +106,9 @@ class SplitDialog(_Form):
             self.ticks["dates"].toggled.connect(hours.setChecked)
         self.wait_line: QLabel | None = None
         if moves.wait:
-            self.wait_line = QLabel(f"The wait on {moves.wait} stays with {title}: replies to its emails come to it.", objectName="hint")
+            replies = "" if moves.wait == waits.THE_MEETING else ": replies to its emails come to it"  # decision 1759
+            self.wait_line = QLabel(f"The wait on {moves.wait} stays with {title}{replies}.", objectName="hint")
+            self.wait_line.setTextFormat(Qt.TextFormat.PlainText)
             self.wait_line.setWordWrap(True)
             self.form.addRow(self.wait_line)
         self.check = lambda: None if self.name.text().strip() else split.NAME_IT

@@ -111,6 +111,7 @@ from docrepo.layer0 import Part
 from docrepo.save import Attachment, EmailItem, FileRow
 
 if TYPE_CHECKING:
+    from docrepo.meeting_log import Meeting
     from docrepo.meetings import Appointment
     from docrepo.model import Model
     from docrepo.safe_fs import SafeFS
@@ -1535,6 +1536,146 @@ def look_again(draft: FrontDraft) -> None:
         draft.entry_id, draft.store_id = entry_id, store_id or draft.store_id
 
 
+# ---- a meeting in front, for Log progress (release 5.345, the design workspace's docs/mods/log-invite-plan.md) ----
+OL_APPOINTMENT = 26  # olAppointment: an appointment, or a meeting being written or received
+OL_MEETING_REQUEST = 53  # olMeetingRequest: a received request, not yet the calendar's own item
+OL_NOT_A_MEETING, OL_MEETING_RECEIVED = 0, 3  # MeetingStatus olNonMeeting and olMeetingReceived
+REQUEST_CLASS = "ipm.schedule.meeting.request"  # an answer or a cancellation has another
+#: What DocRepo reads of a meeting (decisions 1761, 1778 and 1779), and nothing else: never who it's to or from, or its words.
+MEETING_FIELDS = ("Subject", "Start", "End", "AllDayEvent", "Location")
+NOBODY_INVITED = "Log progress didn't open: this appointment has nobody invited yet. Invite someone in it, then press the hotkey again."
+MEETING_CANCELLED = "Log progress didn't open: this meeting has been cancelled."
+
+
+class NotToLog(OutlookError):
+    """A meeting in front that Log progress doesn't open on (decision 1761): its words say why, on one line."""
+
+
+@dataclass
+class Invite:
+    """The meeting in its own window in front when Log progress's hotkey was pressed (decision 1761): what was read of it, the
+    item, and its window, kept to read it again at Enter and to bring it back to the front. It's never handed to
+    anything that takes an email (1762). ``received`` (1779) is one the owner was sent; ``request`` its request in the
+    Inbox, when that's what was open."""
+
+    meeting: Meeting
+    item: object | None
+    window: object
+    received: bool = False
+    request: object | None = None
+
+
+def _quiet(item: object, name: str) -> object:
+    """One of a meeting's fields, or None when Outlook won't give it."""
+    try:
+        return getattr(item, name)
+    except Exception:  # noqa: BLE001 - COM raises its own errors; the field is left out
+        return None
+
+
+def _meeting_of(item: object) -> Meeting:
+    """What's read of a meeting: ``MEETING_FIELDS``, each on its own. Its times are local, as Outlook gives them."""
+    from docrepo.meeting_log import Meeting
+
+    got = {name: _quiet(item, name) for name in MEETING_FIELDS}
+    return Meeting(" ".join(_text(got["Subject"]).split()), _minute(got["Start"]), _minute(got["End"]), bool(got["AllDayEvent"]),
+                   " ".join(_text(got["Location"]).split()))
+
+
+def front_invite() -> Invite | None:
+    """The meeting invite the owner is writing, or has sent, open in its own window in front (decision 1761), or one they received
+    (1779, ``_received_meeting``); None for anything else, the reading pane and a selection in a list among them. Reads its
+    subject, time, place and meeting status, and nothing else; saves, copies, sends and writes nothing. Raises ``NotToLog``
+    for an appointment with nobody invited, or a cancelled meeting."""
+    if not outlook_window_open():
+        return None
+    app, _how = connect()
+    try:
+        window = app.ActiveWindow()  # type: ignore[attr-defined]
+        if getattr(window, "Class", None) != OL_INSPECTOR_CLASS:
+            return None
+        item = window.CurrentItem
+        kind = getattr(item, "Class", None)
+    except Exception:  # noqa: BLE001 - no Outlook window has the focus, or no item in it
+        return None
+    if kind == OL_MEETING_REQUEST:
+        return _received_request(window, item)
+    if kind != OL_APPOINTMENT:
+        return None
+    status = _quiet(item, "MeetingStatus")
+    if status == OL_NOT_A_MEETING:
+        raise NotToLog(NOBODY_INVITED, "finding the invite", "nobody invited")
+    if status in (OL_MEETING_CANCELED, OL_MEETING_RECEIVED_AND_CANCELED):
+        raise NotToLog(MEETING_CANCELLED, "finding the invite", "cancelled")
+    if status == OL_MEETING_RECEIVED:
+        return _found(Invite(_meeting_of(item), item, window, received=True))
+    if status != OL_MEETING:
+        return None
+    return _found(Invite(_meeting_of(item), item, window))
+
+
+def _found(invite: Invite) -> Invite:
+    log.info("Outlook: a meeting for Log progress, %s, its time %s", "received" if invite.received else "being written",
+             "read" if invite.meeting.start is not None else "not read")
+    return invite
+
+
+def invite_now(invite: Invite) -> tuple[Meeting | None, str]:
+    """The meeting read again at Enter (decision 1764), and what became of it: ("open"); None and "gone" when its window has
+    been closed since, by the owner or by sending it, which Outlook doesn't tell; None and "cancelled" when it has been
+    cancelled; None and "unread" when Outlook won't give its subject or time now."""
+    try:
+        invite.window.CurrentItem  # type: ignore[attr-defined]  # noqa: B018 - a closed window refuses
+    except Exception:  # noqa: BLE001
+        return None, "gone"
+    item = invite.item
+    if invite.request is not None:
+        item = _appointment_in(invite.request)
+    if item is not None and _quiet(item, "MeetingStatus") in (OL_MEETING_CANCELED, OL_MEETING_RECEIVED_AND_CANCELED):
+        return None, "cancelled"
+    if item is None or _quiet(item, "Subject") is None or (invite.meeting.start is not None and _minute(_quiet(item, "Start")) is None):
+        return None, "unread"
+    return _meeting_of(item), "open"
+
+
+def show_invite(invite: Invite) -> bool:
+    """Bring the invite being written back to the front for the owner to send (decision 1764), as ``show_draft`` brings a
+    draft: its own window, never moved. False when Outlook won't. Nothing is saved or sent."""
+    try:
+        allow_outlook("bringing the invite back")
+        invite.window.Activate()  # type: ignore[attr-defined]
+        to_front(lambda: invite.window, "bringing the invite back", move=False)
+        return True
+    except Exception as e:  # noqa: BLE001
+        record_problem("bringing the invite to the front", e)
+        return False
+
+
+# ---- a meeting the owner received, as a request in the Inbox (decision 1779) ----
+def _appointment_in(request: object) -> object | None:
+    """A request's appointment, read without adding it to the calendar: ``GetAssociatedAppointment(False)``, never True."""
+    try:
+        return request.GetAssociatedAppointment(False)  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001 - its subject is still read, and the window says its time wasn't
+        record_problem("reading a meeting request's time (GetAssociatedAppointment)", e)
+        return None
+
+
+def _received_request(window: object, request: object) -> Invite | None:
+    """A request open in its own window (class 53): None for an answer, a cancellation or any other kind. With no appointment
+    to be had, only its subject is known."""
+    if _text(_quiet(request, "MessageClass")).strip().casefold() != REQUEST_CLASS:
+        return None
+    item = _appointment_in(request)
+    if item is None:
+        from docrepo.meeting_log import Meeting
+
+        return _found(Invite(Meeting(" ".join(_text(_quiet(request, "Subject")).split())), None, window, received=True, request=request))
+    if _quiet(item, "MeetingStatus") in (OL_MEETING_CANCELED, OL_MEETING_RECEIVED_AND_CANCELED):
+        raise NotToLog(MEETING_CANCELLED, "finding the invite", "cancelled")
+    return _found(Invite(_meeting_of(item), item, window, received=True, request=request))
+
+
 def error_codes(error: BaseException) -> str:
     """A failure in codes only (release 5.325, decision 1593), for the troubleshooting report: the COM codes of the error
     and of what it came from ("0x80004004"), else its kind. Never Outlook's words, which can name someone."""
@@ -1559,7 +1700,8 @@ def _check_recipients(draft: FrontDraft, item: object) -> None:
     raise NotChecked("DocRepo didn't send it: who it goes to wasn't what the window showed just before sending.", "checking who it goes to", "changed")
 
 
-def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Callable[[str], None] | None = None) -> None:
+def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Callable[[str], None] | None = None,
+               kind: int = OL_MAIL) -> None:
     """Send the draft the Log progress window named, on the owner's Enter there (decision 590 A): since release 5.325
     (decision 1583) whoever filled it in, once who it goes to is the same as the window showed (1592). Nothing
     is set on it first (release 5.164, decision 750): its deferred delivery, a local time pywin32 handed Outlook as UTC,
@@ -1570,7 +1712,8 @@ def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Ca
     sent (``_check_recipients``): a different answer raises ``NotChecked``, and nothing is sent. Since release 5.237 (the design workspace's
     ``docs/mods/group-b-2026-12-03-plan.md``, decision 1047) any failure on the way is an OutlookError, kept for the
     troubleshooting report, so the draft always comes back. ``wait`` and ``say`` are the pop-out's (its pause, and each
-    step in words, for ``try_out``)."""
+    step in words, for ``try_out``). Since release 5.345 (decision 1762) it refuses anything but an email; ``kind`` is
+    ``invite-try``'s alone, for its one made-up invite to the owner (decision 1633)."""
     if draft.inline:
         try:
             item = pop_out(draft, wait, say)
@@ -1581,6 +1724,8 @@ def send_draft(draft: FrontDraft, wait: Callable[[float], None] = sleep, say: Ca
             raise OutlookError(f"Outlook didn't pop the reply out of the reading pane ({detail}).", "popping the reply out", detail) from e
     else:
         item = draft.item
+    if getattr(item, "Class", None) != kind:  # an email, never a meeting or anything else (release 5.345, decision 1762)
+        raise OutlookError("DocRepo sends only emails, and this isn't one.", "sending the draft", "not an email")
     _check_recipients(draft, item)  # the last thing before the send, with nothing between
     try:
         item.Send()  # type: ignore[attr-defined]

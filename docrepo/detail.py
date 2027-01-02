@@ -26,7 +26,7 @@ from docrepo import (all_notes, capacity, decisions, email_conversations, items,
 from docrepo.colours import colour
 from docrepo.dates import ago, days_words, long_date, monday_of, short, to_date
 from docrepo.file_rows import type_name
-from docrepo.markup import esc, page_title
+from docrepo.markup import esc, page_title, plain_tip
 from docrepo.links import FOLDER_TEXT, NO_TEXT, document_lines, is_folder, is_link, link_type, listed_name, reference_link
 from docrepo.model import PRIORITY_NAMES, TODAY, TYPE_NAMES, Capture, Document, Model, Task, TMail, is_person
 from docrepo.overview import file_type, sender_of
@@ -140,7 +140,7 @@ PREPARE_TIP = ("Walk this meeting through Copilot's meeting agents, from its pac
 def link(href: str, text: str, title: str = "", quiet: str = "") -> str:
     """A link. ``quiet`` ("tl" for primary text, "tq" for secondary) colours it as text, for a title that's a link
     (release 5.21): blue stays for what reads as an action or a reference."""
-    tip = f' title="{esc(title)}"' if title else ""
+    tip = f' title="{esc(plain_tip(title))}"' if title else ""
     words = f'<span class="{quiet}">{esc(text)}</span>' if quiet else esc(text)
     return f'<a href="{esc(href)}"{tip}>{words}</a>'
 
@@ -893,7 +893,7 @@ class Pages:
             more = ""
             if len(chains) > 1:
                 others = "\n".join(" › ".join(m.task(x).title for x in c[:-1]) for c in chains[1:])
-                more = f' &nbsp;<span class="rel" title="{esc(others)}">+{len(chains) - 1} more path{"s" if len(chains) > 2 else ""}</span>'
+                more = f' &nbsp;<span class="rel" title="{esc(plain_tip(others))}">+{len(chains) - 1} more path{"s" if len(chains) > 2 else ""}</span>'
             crumbs = f'<p class="crumbs">{" › ".join(self.task_link(x, "tq") for x in chains[0][:-1])} ›{more}</p>'
         labels = "".join(f' <a href="{esc(label_href(name))}" title="{"Inherited from a parent task" if inherited else "Set on this task"}">'
                          f'{chip(name, "lbli" if inherited else "lbl")}</a>' for name, inherited in m.labels_of(t.id))
@@ -935,8 +935,9 @@ class Pages:
         if t.collection or t.state == "Closed" or t.discarded:
             return []
         acts = [(f"progress:{t.id}", "Log progress…", "A line of what you did, who you're waiting on and when to follow up")]
-        if waits.current(self.m, t.id) is not None:
-            acts.insert(0, (f"gotit:{t.id}", "Got it", "The answer came: stop waiting, and take away the follow-up"))
+        w = waits.current(self.m, t.id)
+        if w is not None:
+            acts.insert(0, (f"gotit:{t.id}", "Got it", waits.got_it_tip(w)))
         return acts
 
     def status_parts(self, t: Task, acts: bool = True) -> tuple[str, str, str, str]:
@@ -962,7 +963,7 @@ class Pages:
     def wait_parts(self, t: Task) -> tuple[str, str, str]:
         """The status card's waiting mark (release 5.139, decision 580): "waiting on Dana since Thu · follow up Tue", or "no
         reply from Dana since Thu" from the follow-up day (then "1" in the third, for the caution colour), and its tooltip;
-        empty strings when the task isn't waiting. It replaces 5.125's "asked Mon" (decision 593)."""
+        empty strings when the task isn't waiting. A wait on a meeting says its day (release 5.345, decision 1759). It replaces 5.125's "asked Mon" (decision 593)."""
         w = waits.current(self.m, t.id)
         if w is None:
             return "", "", ""
@@ -976,7 +977,7 @@ class Pages:
         when = f'<td align="right" class="rel" title="The latest update was written {age}">{esc(date)}</td>' if date else ""
         if wait:
             shown = f'<span class="over">{esc(wait)}</span>' if late else esc(wait)
-            when += f'<td align="right" class="rel" width="1" title="{esc(wait_tip)}">&nbsp;·&nbsp;{shown}</td>'
+            when += f'<td align="right" class="rel" width="1" title="{esc(plain_tip(wait_tip))}">&nbsp;·&nbsp;{shown}</td>'
         return (f'<table width="100%" cellspacing="0" cellpadding="12" style="margin-top: 12px"><tr><td class="stat">'
                 f'<table width="100%" cellspacing="0" cellpadding="0"><tr><td class="sk">{name}</td>{when}</tr></table>'
                 f'<p class="stext">{body}</p></td></tr></table>')
@@ -1092,7 +1093,7 @@ class Pages:
         Me, so "Me" isn't said twice."""
         name = self.m.person_name(person_id)
         key = "me" if person_id == self.me else initials(name)
-        return f'<img src="avatar:{quote(key, safe="")}" width="20" height="20" style="vertical-align: middle" title="{esc(name)}">'
+        return f'<img src="avatar:{quote(key, safe="")}" width="20" height="20" style="vertical-align: middle" title="{esc(plain_tip(name))}">'
 
     def who_rows(self, t: Task) -> list[tuple[str, str]]:
         """Faces first, then names and hours."""
@@ -1304,7 +1305,7 @@ class Pages:
         if not words:
             return ""
         shown = clip(words, min(limit, ROW_DESC_CHARS))
-        tip = f' title="{esc(words)}"' if shown != words else ""
+        tip = f' title="{esc(plain_tip(words))}"' if shown != words else ""
         return f'<span class="{cls}"{tip}>{esc(shown)}</span>'
 
     def details_rows(self, t: Task) -> list[tuple[str, str]]:
@@ -1446,7 +1447,7 @@ class Pages:
         older = ""
         if r.older:
             tip = "Older: " + "; ".join(file_list.older_words(o, self.today) for o in r.older) + ". Click to see them in Find files."
-            older = f' <a href="taskview:{esc(r.task)}" title="{esc(tip)}"><span class="sub">{len(r.older)} older</span></a>'
+            older = f' <a href="taskview:{esc(r.task)}" title="{esc(plain_tip(tip))}"><span class="sub">{len(r.older)} older</span></a>'
         arrow = self.arrow_chip(r.task, r.arrow)
         copy = f' &nbsp;{link(f"copylink:{r.document}", "Copy link", f"Copy {r.address}", "tq")}' if r.ring else ""
         # What the row holds besides its name and words, in characters, so the name is cut to the room that's left.
@@ -2488,7 +2489,7 @@ class Pages:
                 self._mails = progress_index(self.m)
             picture, said = brought(self.m, e.via or "", self._mails)
             if picture:
-                tip = esc(f"{said}\nOpen the capture, {e.via}").replace("\n", "&#10;")  # a line each, in Qt's tooltip too
+                tip = esc(plain_tip(f"{said}\nOpen the capture, {e.via}")).replace("\n", "&#10;")  # a line each, in Qt's tooltip too
                 src = f' <a href="capture:{esc(e.via)}" title="{tip}"><img src="{picture}" width="14" height="14"></a>'
         if e.kind == "sub":
             what = self.task_link(e.task) if e.task else esc(e.text)

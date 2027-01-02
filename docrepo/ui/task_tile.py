@@ -18,6 +18,7 @@ from PySide6.QtGui import QAction, QColor, QCursor, QFont, QFontMetrics, QGuiApp
 from PySide6.QtWidgets import QMenu, QSizePolicy, QToolTip, QWidget
 
 from docrepo import task_tile, usage_count
+from docrepo.markup import plain_tip
 from docrepo.model import PRIORITY_NAMES
 from docrepo.ui import tokens
 from docrepo.ui.icons import icon, tinted
@@ -364,9 +365,10 @@ def add_wait_lines(browse: BrowseWindow, task_id: str, menu: QMenu) -> None:
     menu.setToolTipsVisible(True)
     logged = menu.addAction(icon("waiting"), "Log progress…", lambda: browse.ctx.log_progress(task_id))
     logged.setToolTip("A line of what you did, who you're waiting on and when to follow up")
-    if wait_records.current(m, task_id) is not None:
+    wait = wait_records.current(m, task_id)
+    if wait is not None:
         got = menu.addAction(icon("state-cl"), "Got it", lambda: browse.got_it(task_id))
-        got.setToolTip("The answer came: stop waiting, and take away the follow-up")
+        got.setToolTip(wait_records.got_it_tip(wait))
 
 
 def tile_menu(browse: BrowseWindow, task_id: str, parent: QWidget | None, own: Iterable[Own] = (), **options) -> QMenu | None:
@@ -411,7 +413,7 @@ class MarksDays(QWidget):
         if e.type() == e.Type.ToolTip:
             for box, tip in self._hits:
                 if box.contains(e.pos()):
-                    QToolTip.showText(e.globalPos(), tip, self)
+                    QToolTip.showText(e.globalPos(), plain_tip(tip), self)
                     return True
         return super().event(e)
 
@@ -488,7 +490,7 @@ class TileWidget(QWidget):
             self.setToolTip("")
             return
         own = task_tile.tooltip(self.tile, PRIORITY_NAMES)
-        self.setToolTip(chr(10).join(x for x in (own, self.more_tip) if x))
+        self.setToolTip(plain_tip(chr(10).join(x for x in (own, self.more_tip) if x)))
 
     def set_compact(self, on: bool) -> None:
         if on != self.compact:
@@ -573,7 +575,7 @@ class TileWidget(QWidget):
         if e.type() == e.Type.ToolTip:
             for box, tip in self._hits:
                 if box.contains(e.pos()):
-                    QToolTip.showText(e.globalPos(), tip, self)
+                    QToolTip.showText(e.globalPos(), plain_tip(tip), self)
                     return True
             if self.circle and self._circle_rect.contains(e.pos()):
                 QToolTip.showText(e.globalPos(), task_tile.state_words(self.tile), self)

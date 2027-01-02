@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 
 from docrepo import priorities, task_tile
 from docrepo.detail import esc
+from docrepo.markup import plain_tip, tip_with
 from docrepo.model import Model, Task
 from docrepo.stories import clip
 from docrepo.ui import tokens
@@ -252,7 +253,7 @@ class Card(_Picked, QFrame):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setAccessibleName(f"{t.title}, {priorities.name(t.priority)}")
         if not view.cards_on():
-            self.setToolTip(f"{t.title}\n{path}" if path else t.title)
+            self.setToolTip(plain_tip(f"{t.title}\n{path}" if path else t.title))
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(16, 8, 10, 8)
         self.lay.setSpacing(2)
@@ -349,7 +350,7 @@ class Row(_Picked, QFrame):
         #: Its bucket, in words, for its card's note: the column it's in is its parent's.
         self.priority_words = f"Priority: {priorities.name(t.priority)}"
         if not view.cards_on():
-            self.setToolTip(f"{t.title}: {priorities.name(t.priority)}")
+            self.setToolTip(plain_tip(f"{t.title}: {priorities.name(t.priority)}"))
         for w in self.findChildren(QWidget):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._press: QPoint | None = None
@@ -821,7 +822,7 @@ class PrioritiesView(QWidget):
         self._family(card, t)
         if task_id in self.context:  # shown only for the subtasks folded into it: dimmed, as the task tree's parents are
             card.setProperty("context", True)
-            card.setToolTip(f"{card.toolTip()}\nShown for the subtasks inside it; it doesn't match the filters itself")
+            card.setToolTip(tip_with(card.toolTip(), "Shown for the subtasks inside it; it doesn't match the filters itself"))
             card.setAccessibleName(f"{card.accessibleName()}, shown for the subtasks inside it")
         self.cards[task_id] = card
         return card
