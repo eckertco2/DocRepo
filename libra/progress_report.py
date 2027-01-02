@@ -240,11 +240,17 @@ class _Maker:
 
     def waiting(self, tasks: list[Task]) -> list[str]:
         """Each open wait on these, in its own words, with since when: "Installation: Asked Tom Becker for an update, since
-        Mon 5 Oct"; once its follow-up day has come, "no reply since"."""
+        Mon 5 Oct"; once its follow-up day has come, "no reply since". One on a meeting says its day, and nothing of a reply
+        (release 5.345, decision 1759)."""
         out = []
         for t in tasks:
             w = waits.current(self.m, t.id)
             if w is None:
+                continue
+            if w.on_meeting:
+                typed = waits.typed_line(w)
+                named = waits.words(self.m, w, self.today)
+                out.append((w.since, f"{t.title}: {f'{typed}, ' if typed else ''}{named}"))
                 continue
             words = w.line.strip().rstrip(".") if w.line.strip() else f"Waiting on {waits.who(self.m, w, full=True)}"
             since = long_date(to_date(w.since[:10]), self.today)

@@ -112,6 +112,8 @@ def test_day_one_over_the_sample_as_an_upgrade(sample_conn):
     sample_conn.execute("DROP TABLE email_reads")  # and schema 38's (release 5.320)
     sample_conn.execute("DROP TABLE email_people")
     sample_conn.execute("DROP TABLE email_people_answers")
+    for column in ("meeting", "meeting_at", "remind"):  # and schema 39's (release 5.345)
+        sample_conn.execute(f"ALTER TABLE waits DROP COLUMN {column}")
     sample_conn.execute("PRAGMA user_version = 31")
     db._ensure_schema(sample_conn)
     assert marked(sample_conn) == SAMPLE_PROJECTS

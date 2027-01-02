@@ -1083,8 +1083,8 @@ def _take_wait_back(conn: sqlite3.Connection, settings: Settings, wait_id: int, 
         conn.execute("DELETE FROM waits WHERE id = ?", (wait_id,))
         current.restore(conn, now, [w.task])
         conn.execute("INSERT INTO status_log (task, at, field, from_value, to_value, via) VALUES (?, ?, ?, ?, ?, ?)",
-                     (w.task, waits.stamp_of(at), waits.FIELD, ", ".join(m.person_name(p) for p in w.on), None, VIA))
-    if t is not None and w.follow_up and t.reminder == w.follow_up:
+                     (w.task, waits.stamp_of(at), waits.FIELD, waits.on_words(m, w), None, VIA))
+    if t is not None and waits.is_its_reminder(w, t.reminder):
         back = w.reminder_before if w.reminder_before and w.reminder_before > waits.stamp_of(at)[:10] else None
         tasks.update_task(conn, settings, w.task, at=at, via=VIA, reminder=back)
 

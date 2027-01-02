@@ -26,7 +26,7 @@ from libra.safe_fs import SafeFS
 log = logging.getLogger(__name__)
 
 DB_FILE = Path("System") / "docs.db"
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 #: How long, in seconds, a statement waits for docs.db while another connection holds it (SQLite's busy timeout, release
 #: 5.102) before it gives up with "database is locked". A backup's copy holds it for as long as the copy takes. Python's
 #: own default is 5 seconds.
@@ -926,6 +926,15 @@ CREATE TABLE email_people_answers (
     at     TEXT NOT NULL,
     line   TEXT NOT NULL
 );
+""",
+    39: """
+-- A wait on a meeting (release 5.345, the design workspace's docs/mods/log-invite-plan.md, decision 1755): meeting is its
+-- subject, meeting_at its start, YYYY-MM-DD HH:MM or YYYY-MM-DD for all day, and remind the earlier day picked for its
+-- reminder, NULL when that is the meeting's own day, which follow_up holds. All three are NULL for a wait on people. A wait
+-- is on people or on a meeting, never both.
+ALTER TABLE waits ADD COLUMN meeting TEXT;
+ALTER TABLE waits ADD COLUMN meeting_at TEXT;
+ALTER TABLE waits ADD COLUMN remind TEXT;
 """,
 }
 

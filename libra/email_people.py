@@ -25,7 +25,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from libra import msg, people
+from libra import msg, msg_meeting, people
 from libra.captures import capture_folder
 from libra.dates import long_date, stamp
 from libra.db import transaction
@@ -133,7 +133,10 @@ def _people_of(w: _Waiting, data_root: Path) -> tuple[str, list[tuple[str, str, 
     if not w.file:
         return fallback
     try:
-        email = msg.read((capture_folder(data_root, w.capture, w.saved) / w.file).read_bytes())
+        data = (capture_folder(data_root, w.capture, w.saved) / w.file).read_bytes()
+        if msg_meeting.holds_meeting(data):  # nobody is read from a meeting, its sender neither (release 5.345)
+            return "read", []
+        email = msg.read(data)
     except OSError as e:
         if not isinstance(e, FileNotFoundError):
             raise

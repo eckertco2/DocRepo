@@ -214,7 +214,8 @@ class _Try:
         began = self.tools.clock()
         before, self.any_sent = self.any_sent, True
         try:
-            outlook.send_draft(outlook.FrontDraft(item, False, subject, "", "", "", copy, shown=held, scratch=self.tools.scratch))
+            outlook.send_draft(outlook.FrontDraft(item, False, subject, "", "", "", copy, shown=held, scratch=self.tools.scratch),
+                               kind=outlook.OL_APPOINTMENT)
         except outlook.OutlookError as e:
             self.say(f"Sending it: {_code(e)}{' (who it goes to changed, or was not read)' if isinstance(e, outlook.NotChecked) else ''}")
             self.any_sent = before

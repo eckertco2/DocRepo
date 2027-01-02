@@ -16,6 +16,9 @@ ID, leaves out what it can't take, everywhere in the list.
 the tasks listed first, under **Now**, before anything is typed: Now's tasks in the owner's order, the first of them
 current, so Enter takes the current task; Recent then leaves them out. Without it, nothing changes.
 
+``make`` (release 5.345, the log-invite plan's decision 1776; Log progress on a meeting) adds a last row, **+ Make "the words
+typed"**, the name it gives for them; picked, ``making`` sends that name, and the caller makes the task when it keeps the rest.
+
 It replaces phase 3's cascading menus, where hovering a task showed its subtasks. What its callers use is as it was: the
 constructor, ``picked``, ``aboutToShow`` and ``aboutToHide``, ``popup``, ``pick``, ``closed_too``, ``hint`` and ``no_match``.
 """
@@ -123,6 +126,7 @@ class TaskPicker(QFrame):
     Enter, for a caller that does something else on Ctrl+Enter (Task search)."""
 
     picked = Signal(object)
+    making = Signal(str)  # the + Make row picked (release 5.345): the name to make
     aboutToShow = Signal()  # as a menu's, which the picker was
     aboutToHide = Signal()
 
@@ -139,6 +143,8 @@ class TaskPicker(QFrame):
         self.closed_too = False
         self.hint = ""
         self.no_match: Callable[[str], None] | None = None
+        self.make: Callable[[str], str] | None = None  # the name + Make offers for what's typed, "" for none (release 5.345)
+        self._make_row: items.Option | None = None
         self.modifiers = Qt.KeyboardModifier.NoModifier
         # The Model it lists from: read as it opens and let go as it hides (release 5.309, decision 1492), so a picker
         # neither reads every table when it's made nor keeps an old Model alive while it waits (``model``).
@@ -243,7 +249,9 @@ class TaskPicker(QFrame):
         if query and self.no_match is not None and rows == [Words(NO_MATCH, heading=False)]:
             self._everything = items.Option(query, f"No task matches. Search everything for “{query}”")
             rows = [self._everything]
-        return rows
+        name = self.make(query) if self.make is not None else ""
+        self._make_row = items.Option(name, f"+ Make “{name}”", "A new task", add=True) if name else None
+        return [*rows, self._make_row] if self._make_row is not None else rows
 
     def _refill(self) -> None:
         self.ensurePolished()  # the style sheet's border is in frameWidth only once it's polished
@@ -285,6 +293,9 @@ class TaskPicker(QFrame):
             self.pick(o.ref)
         elif self._everything is not None and o == self._everything:
             self._search_everything()
+        elif self._make_row is not None and o == self._make_row:
+            self.close()
+            self.making.emit(o.value)
         elif self._none is not None and o == self._none:
             self.pick(None)
 

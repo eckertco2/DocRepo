@@ -186,6 +186,43 @@ def live_target(model: Model, link: Link | None) -> str | None:
     return t.id if t is not None and not t.discarded else None
 
 
+#: What ``link_subject`` did, or found: no words to link by, already the target's, linked now, or left with another's.
+NO_WORDS, ALREADY, LINKED, KEPT = "no words", "already", "linked", "kept"
+
+
+@dataclass(frozen=True)
+class Linking:
+    """How a subject stands to an item or a person: one of the four above, and for ``KEPT`` whose link it stays."""
+
+    how: str
+    other: str = ""
+
+
+def linking(model: Model, held: dict[str, Link], subject: str, target: str, over_closed: bool = False) -> Linking:
+    """What linking ``subject`` to ``target`` would do (decision 1150, and since release 5.345 decision 1777): nothing without
+    words to link by; nothing when it's linked there already; and a link to another task or person still there is kept. A
+    discarded task's link doesn't count, nor, with ``over_closed``, a closed one's."""
+    key = subject_key(subject)
+    if not key:
+        return Linking(NO_WORDS)
+    other = live_target(model, held.get(key))
+    if other == target:
+        return Linking(ALREADY)
+    if other is not None and over_closed and other in model.tasks and model.tasks[other].state == "Closed":
+        other = None
+    return Linking(KEPT, other) if other is not None else Linking(LINKED)
+
+
+def link_subject(conn: sqlite3.Connection, model: Model, subject: str, target: str, at: datetime, over_closed: bool = False) -> Linking:
+    """Link a meeting's subject to an item or a person unless it's another's (``linking``): a meeting invite's from the
+    Execution wheel (``ui.compose``, decision 1150) and a meeting Log progress logs (``progress``, decision 1777). Raises
+    LinkError or sqlite3.Error when the link can't be kept."""
+    found = linking(model, links(conn), subject, target, over_closed)
+    if found.how == LINKED:
+        set_link(conn, subject, target, at)
+    return found
+
+
 def target_name(model: Model, target: str) -> str:
     """A link's task's title or person's name, as Settings and the rows name it."""
     if is_person(target):

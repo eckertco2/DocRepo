@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 from libra import db, edits, items, page_tasks as pt, task_tile, tile_fields
 from libra.dates import short
 from libra.due_words import shown_iso
+from libra.markup import plain_tip
 from libra.parse import Who
 from libra.ui import task_tile as tile_ui, tile_edit, tokens
 from libra.ui.due_edit import DueEdit, WordsEdit
@@ -400,7 +401,7 @@ class TaskTable(QTableWidget):
             return f"{row.state}. Click, or Space, to change the state."
         if name == "name":
             if row.tile is not None:
-                return task_tile.tooltip(row.tile)
+                return plain_tip(task_tile.tooltip(row.tile))
             return "\n".join(x for x in (row.name, row.facts, row.problem) if x)
         if name == "who":
             whole = f"{row.who}. " if self.narrow and row.who else ""  # the first names shown: the whole names here

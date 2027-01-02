@@ -30,6 +30,7 @@ from shiboken6 import isValid
 
 from libra import nesting, topics
 from libra.detail import esc
+from libra.markup import plain_tip
 from libra.ui import page_extras, selection_bar, tokens, topic_zoom
 from libra.ui.icons import icon
 from libra.ui.checklist_summary import ChecklistSummary
@@ -813,7 +814,7 @@ class TaskPane(QScrollArea):
                 parts.append(f'<span style="color: {grey if zoomed else tokens.colour("text")}">{esc(topic)}</span>')
         sep = f'<span style="color: {grey}">{esc(nesting.SEPARATOR)}</span>'
         self.sticky_name.setText(sep.join([head, *parts]))
-        self.sticky_name.setToolTip(self.sticky_words)
+        self.sticky_name.setToolTip(plain_tip(self.sticky_words))
         self.sticky_hint.setVisible(zoomed)
         for w in (self.sticky_jump, self.sticky_latest):
             w.setVisible(not zoomed)

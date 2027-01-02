@@ -30,6 +30,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPainter
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from libra import drawers as facts_of
+from libra.markup import plain_tip
 from libra.ui import task_tile as tile_ui
 from libra.ui import notes_look, tile_edit, tokens
 from libra.ui.icons import tinted
@@ -218,7 +219,7 @@ class DrawerBox(QWidget):
             n = self._row_at(pos)
             if n >= 0:
                 left, words = self.rows()[n][:2]
-                QToolTip.showText(event.globalPos(), f"{left}  {words}".strip() if self.kind == UPDATES else words, self)
+                QToolTip.showText(event.globalPos(), plain_tip(f"{left}  {words}".strip() if self.kind == UPDATES else words), self)
                 return True
             QToolTip.hideText()
             event.ignore()

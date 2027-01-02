@@ -62,15 +62,17 @@ conversation ends the wait. Nothing is sent.
 """
 from __future__ import annotations
 
+import copy
 import logging
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from libra import agenda, conversations, current, edits, email_drop, later, sent_watch, tasks, waits
+from libra import agenda, conversations, current, edits, email_drop, kinds, later, meetings, msg_meeting, sent_watch, tasks, waits
 from libra.db import set_state, transaction
 from libra.layer0 import LinkRules
 from libra.model import TODAY, Model, TMail
@@ -78,6 +80,7 @@ from libra.save import CaptureDraft, EmailItem, SaveError, email_rows, save_capt
 
 if TYPE_CHECKING:
     from libra.config import Settings
+    from libra.meeting_log import Meeting
     from libra.safe_fs import SafeFS
 
 log = logging.getLogger(__name__)
@@ -120,6 +123,8 @@ NEXT_STATES: tuple[tuple[str, str, str], ...] = (
 NEXT_STATE = {NOT_STARTED: "Not started", IN_PROGRESS: "In progress", WAITING: "In progress"}
 #: What Enter says to Waiting on a reply with nobody in Waiting on.
 NOBODY = "Who are you waiting on? Type a name from People, or pick another state."
+#: The same for a meeting that ended while the window was open, or whose time isn't known (release 5.345, decision 1772).
+MEETING_OVER = "The meeting is over, so there's nothing to wait for: pick another state, or name who you're waiting on."
 
 
 @dataclass(frozen=True)
@@ -265,9 +270,20 @@ class NotAllKept(SaveError):
     """The Update was kept and what comes after it wasn't (decision 754): ``capture`` is the Update, for ``kept`` on the
     next try."""
 
-    def __init__(self, message: str, capture: str) -> None:
+    def __init__(self, message: str, capture: str, task: str = "") -> None:
         super().__init__(message, "content")
         self.capture = capture
+        #: The task the Update is on: the one + Make made, for the next try (release 5.345, decision 1776).
+        self.task = task
+
+
+@dataclass(frozen=True)
+class MakeTask:
+    """The task to make and log on, a meeting's **+ Make** row (release 5.345, decision 1776): its title, and what it goes
+    under, None for the top level."""
+
+    title: str
+    parent: str | None = None
 
 
 @dataclass(frozen=True)
@@ -287,12 +303,31 @@ class Logged:
     back: str | None = None
     #: Whether a dropped email was on the task already, so only the line was kept (release 5.334, decision 1638).
     already: bool = False
+    #: Whether the wait is on a meeting (release 5.345, decision 1755), how its subject's link came out (``meetings.Linking``;
+    #: None for no meeting), and the title of the task made for it, "" when none was.
+    on_meeting: bool = False
+    linking: meetings.Linking | None = None
+    made: str = ""
+
+
+def _make(conn: sqlite3.Connection, settings: Settings, m: Model, make: MakeTask, at: datetime) -> str:
+    """The task a meeting is logged on, made as an item box's chain makes one (``save._save_chain``, decision 1305): a title
+    and what it goes under, nothing else."""
+    title = " ".join(make.title.split())
+    if not title:
+        raise SaveError("Name the task to make.", "task")
+    above = m.tasks.get(make.parent) if make.parent else None
+    if make.parent and (above is None or above.discarded):
+        raise SaveError("What it goes under is gone: pick another, or Top level.", "task")
+    return tasks.create_task(conn, settings, title=title, at=at, created_by=LABEL, parents=[above.id] if above else [],
+                             **kinds.making_values(kinds.TASK))
 
 
 def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Settings, *, task_id: str, line: str,
                  on: Sequence[str], follow_up: date | None, at: datetime, email: Email | None = None, choice: str = "",
                  state: str | None = None, done_today: bool = False, kept: str | None = None, back: date | None = None,
-                 attached: EmailItem | None = None, t_mail: int | None = None, dropped: bool = False, own: bool = False) -> Logged:
+                 attached: EmailItem | None = None, t_mail: int | None = None, dropped: bool = False, own: bool = False,
+                 meeting: Meeting | None = None, remind: date | None = None, make: MakeTask | None = None) -> Logged:
     """Keep one Log progress (decisions 586 to 592). Raises SaveError, keeping nothing, when the task is gone or closed,
     the line is empty, or it's to wait with nobody named.
 
@@ -321,49 +356,76 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
     as it was.
 
     ``dropped`` (release 5.334, decision 1638): ``attached`` was dropped on a task on Today, and isn't kept a second time
-    when a capture on the task holds it. ``own`` (1639): the owner sent it, so it's kept as a T-mail too (``_sent_t_mail``)."""
+    when a capture on the task holds it. ``own`` (1639): the owner sent it, so it's kept as a T-mail too (``_sent_t_mail``).
+
+    ``meeting`` (release 5.345, the design workspace's ``docs/mods/log-invite-plan.md``) is the invite, or the meeting dropped,
+    this logs. With ``state`` Waiting and nobody in ``on``, the wait is on it (decision 1755): its follow-up is the meeting's
+    day, and ``remind`` an earlier day for the task to come back first (1770). ``back`` then only takes it off Today now. One
+    today leaves it on Today (1772); one that's over, or with no time, can't be waited on. Its subject is linked to the task,
+    unless the link is another open item's or a person's (1777). ``make`` (1776) makes the task first, in the Update's own
+    transaction, so a failure there leaves neither."""
     line = " ".join(line.split())
-    m = Model(conn)
-    t = m.tasks.get(task_id)
-    if t is None or t.discarded:
-        raise SaveError("Pick a task first: type # or a few words.", "task")
-    if t.collection:  # release 5.167, decision 780: a collection isn't work, so there's no progress to log on it
-        raise SaveError(f"{t.title} is a collection, not a task: pick one of its tasks.", "task")
-    if t.state == "Closed" and not kept:  # on a second try, Closed may be the Update's own doing
-        raise SaveError(f"{t.title} is closed. Reopen it, or pick another task.", "task")
-    if not line:
-        raise SaveError("Say in a line what you sent or asked.", "content")
-    people = [p for p in dict.fromkeys(on) if p in m.people]
-    if state is None:
-        state = WAITING if people else IN_PROGRESS
-    if state not in TASK_STATE:
-        raise ValueError(f"Not a Log progress state: {state!r}.")
-    if state != WAITING:
-        people = []
-    elif not people:
-        raise SaveError(NOBODY, "who")
-    leaves = back is not None and state != CLOSED  # Back on Today (decision 757)
-    day = back if leaves else follow_up if people else None
-    update: dict[str, object] = {"current_status": line}
-    if t.state != TASK_STATE[state]:  # Not started or Parked made In progress (decision 589); or Parked, or Closed
-        update["state"] = TASK_STATE[state]
-    if day is not None:  # a wait's follow-up keeps an earlier reminder of the task's own (588); Back alone sets it (757)
-        reminder = waits.reminder_for(m, task_id, day) if people else day.isoformat()
-        if reminder != t.reminder:
-            update["reminder"] = reminder
-    # Since release 5.235 (decision 1038) the Update's own Closed takes the task off Today as it saves, so whether it was on
-    # Today is noted first: Closed then still says it closed its Today item (``Logged.done_today``, the workspace's words).
-    had_today = any(a.subject == task_id for a in m.today_items())
-    held = email_drop.held_on(conn, m, attached, task_id, besides=kept) if dropped and attached is not None else None
-    if kept:
-        capture = kept
-    else:
-        files = email_rows(attached, LinkRules.of(settings)) if attached is not None and held is None else []
-        result = save_capture(conn, data_root, fs, settings,
-                              CaptureDraft(content=line, task=task_id, types={"update"}, update=update, files=files), at)
-        capture = result.capture_id or ""
+    making = make is not None and not kept
+    with transaction(conn) if making else nullcontext():  # the Update's save joins it, as it joins a chain's: both kept, or neither
+        if making and make is not None:
+            task_id = _make(conn, settings, Model(conn), make, at)
+        m = Model(conn)
+        t = m.tasks.get(task_id)
+        if t is None or t.discarded:
+            raise SaveError("Pick a task first: type # or a few words.", "task")
+        if t.collection:  # release 5.167, decision 780: a collection isn't work, so there's no progress to log on it
+            raise SaveError(f"{t.title} is a collection, not a task: pick one of its tasks.", "task")
+        if t.state == "Closed" and not kept:  # on a second try, Closed may be the Update's own doing
+            raise SaveError(f"{t.title} is closed. Reopen it, or pick another task.", "task")
+        if not line:
+            raise SaveError("Say in a line what you sent or asked.", "content")
+        people = [p for p in dict.fromkeys(on) if p in m.people]
+        if state is None:
+            state = WAITING if people else IN_PROGRESS
+        if state not in TASK_STATE:
+            raise ValueError(f"Not a Log progress state: {state!r}.")
+        if state != WAITING:
+            people = []
+        # The wait is on the meeting (release 5.345, decision 1755) when nobody's named and it can still be waited on (1772).
+        meets = meeting if meeting is not None and state == WAITING and not people and meeting.can_wait(at) else None
+        if state == WAITING and not people and meets is None:
+            raise SaveError(NOBODY if meeting is None else MEETING_OVER, "who")
+        leaves = back is not None and state != CLOSED  # Back on Today (decision 757)
+        day = back if leaves else follow_up if people else None
+        if meets is not None:
+            day = remind or meets.day
+        update: dict[str, object] = {"current_status": line}
+        if t.state != TASK_STATE[state]:  # Not started or Parked made In progress (decision 589); or Parked, or Closed
+            update["state"] = TASK_STATE[state]
+        # Since release 5.235 (decision 1038) the Update's own Closed takes the task off Today as it saves, so whether it was on
+        # Today is noted first: Closed then still says it closed its Today item (``Logged.done_today``, the workspace's words).
+        had_today = any(a.subject == task_id for a in m.today_items())
+        stays = meets is not None and meets.day == at.date() and had_today  # a meeting today leaves it there (decision 1772)
+
+        if kept:  # the Reminder the first try's Update set isn't the task's own (release 5.345)
+            m = _before(m, task_id, kept)
+
+        def wanted(now: Model) -> str | None:
+            """The task's Reminder with this log's day."""
+            return waits.reminder_for(now, task_id, None if stays else day) if people or meets is not None else day.isoformat() if day else None
+
+        if day is not None:  # a wait's follow-up keeps an earlier reminder of the task's own (588); Back alone sets it (757)
+            reminder = wanted(m)
+            if reminder != t.reminder:
+                update["reminder"] = reminder
+        msg_file = attached.msg_bytes if meeting is not None and attached is not None else None  # a dropped meeting, never an email
+        held = email_drop.held_on(conn, m, attached, task_id, besides=kept) if dropped and attached is not None and not msg_file else None
+        if kept:
+            capture = kept
+        else:
+            files = ([msg_meeting.file_row(meeting, msg_file)] if meeting is not None and msg_file else
+                     email_rows(attached, LinkRules.of(settings)) if attached is not None and held is None else [])
+            result = save_capture(conn, data_root, fs, settings,
+                                  CaptureDraft(content=line, task=task_id, types={"update"}, update=update, files=files), at)
+            capture = result.capture_id or ""
     stamp = waits.stamp_of(at)
     given, t_mail, wait = t_mail, None, None
+    linked: meetings.Linking | None = None
     closed_today = False
     try:
         with transaction(conn):  # the rest, all or nothing (decision 754)
@@ -383,13 +445,18 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
             if people:
                 wait = waits.start(conn, m, task_id, at=stamp, line=line, on=people, follow_up=day, via=capture or LABEL, t_mail=t_mail,
                                    capture=capture or None)
+            elif meets is not None and meets.day is not None:  # on the meeting (release 5.345, decision 1755)
+                wait = waits.start(conn, m, task_id, at=stamp, line=line, on=[], follow_up=meets.day, via=capture or LABEL,
+                                   capture=capture or None, meeting=meets.subject, meeting_at=meets.at, remind=remind)
+            if meeting is not None:  # whatever the state: once it's on the calendar it shows as this task's (decision 1777)
+                linked = meetings.link_subject(conn, m, meeting.subject, task_id, at, over_closed=True)
             # Kept on the Update, the email may have ended the task's last wait as a reply, and with it a reminder on the very
-            # day picked here, a wait's follow-up or Back on Today: it's put back (release 5.334). Read as it stands now, as a
-            # second try keeps no Update to set it.
-            if attached is not None and day is not None:
-                wanted = waits.reminder_for(m, task_id, day) if people else day.isoformat()
-                if Model(conn).task(task_id).reminder != wanted:
-                    tasks.update_task(conn, settings, task_id, at=at, via=capture or LABEL, reminder=wanted)
+            # day picked here, a wait's follow-up or Back on Today: it's put back (release 5.334). Read as it stands now. A
+            # second try keeps no Update to set it, and may have another day than the first's, or none (release 5.345).
+            if kept or (attached is not None and day is not None):
+                first = wanted(m) if day is not None else m.task(task_id).reminder
+                if Model(conn).task(task_id).reminder != first:
+                    tasks.update_task(conn, settings, task_id, at=at, via=capture or LABEL, reminder=first)
             if choice in dict(FOLLOW_UPS) and people:
                 set_state(conn, LAST_KEY, choice)
             # The owner has put it down (release 5.327, decision 1610): waiting, parked, back on a later day, done for today
@@ -406,13 +473,28 @@ def log_progress(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings
                     closed_today = True
     except Exception as e:  # noqa: BLE001 - whatever it was, the Update is kept and the rest isn't: said, and tried again
         log.warning("Log progress on %s: capture %s kept, the rest rolled back (%s)", task_id, capture, type(e).__name__)
-        raise NotAllKept(f"The update was kept. {_missing(people, email, done_today or state == CLOSED or leaves)}: press Enter to try again.",
-                         capture) from e
+        raise NotAllKept(f"The update was kept. {_missing(people, email, done_today or state == CLOSED or leaves, meets is not None)}: press Enter to try again.",
+                         capture, task_id) from e
     after = Model(conn).task(task_id)
     log.info("Log progress on %s: %s, capture %s, T-mail %s, wait %s, Today item closed %s", task_id, state, capture, t_mail, wait,
              closed_today)
     return Logged(task_id, capture, t_mail, wait, after.state, after.reminder, day.isoformat() if day and people else None, closed_today,
-                  day.isoformat() if leaves and day else None, already=held is not None)
+                  day.isoformat() if leaves and day else None, already=held is not None, on_meeting=meets is not None, linking=linked,
+                  made=t.title if making else "")
+
+
+def _before(m: Model, task_id: str, kept: str) -> Model:
+    """The Model with the task's Reminder as it was before an earlier try's Update, ``kept``, set it (release 5.345), so this try
+    works its own day out, and its wait keeps the task's own later reminder. As it is when that Update set none (Closed ended
+    a wait and took its reminder away), or it has been changed since."""
+    t = m.task(task_id)
+    set_by = next((e for e in m.status_log_of(task_id) if e.via == kept and e.field == "Reminder"), None)
+    if set_by is None or not t.reminder or set_by.to_value != t.reminder:
+        return m
+    was = set_by.from_value if set_by.from_value not in ("", "None") else None
+    out = copy.copy(m)
+    out.tasks = {**m.tasks, task_id: replace(t, reminder=was)}
+    return out
 
 
 def back_day(choice: str, today: date, workdays: Collection[int]) -> date | None:
@@ -470,9 +552,9 @@ def log_next(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, settings: Se
     return Next(task, wait, put, reminder)
 
 
-def _missing(people: list[str], email: Email | None, today: bool) -> str:
+def _missing(people: list[str], email: Email | None, today: bool, meets: bool = False) -> str:
     """What ``NotAllKept`` says wasn't kept: the first of what there was to keep after the Update."""
-    if people:
+    if people or meets:
         return "The wait wasn't started"
     if email is not None:
         return "The email wasn't kept with it"

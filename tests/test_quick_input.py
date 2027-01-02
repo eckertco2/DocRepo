@@ -259,16 +259,13 @@ def window(qapp, sample_root):
     w.deleteLater()
 
 
-class SampleToday(date):
-    """A date whose today is the sample's: a card says a date's year only when it isn't this year's."""
-
-    @classmethod
-    def today(cls) -> date:
-        return AT.date()
-
-
 def test_the_cards_show_what_was_read(window, monkeypatch):
-    monkeypatch.setattr("libra.ui.items_panel.date", SampleToday)
+    class Day(date):
+        @classmethod
+        def today(cls):
+            return TODAY
+
+    monkeypatch.setattr("libra.ui.items_panel.date", Day)  # a day's year shows once it isn't this year's
     window.set_task("T000012")
     window.content.setPlainText("**reminder, 5 Nov.\n**due, 6 Nov.\n**vendor, Norvane.\n**work order, 48213.\n**key date, trial window from 1 Nov to 5 Nov 2027.")
     window.read_items()

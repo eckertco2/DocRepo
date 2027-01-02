@@ -262,6 +262,8 @@ def outline(m: Model, here: str, also: str | None = None, stop_at_projects: bool
 # ---- Dates (decisions 681, 698 and 699) ----
 #: The order of a day's dates. "Next" is a routine task's next occurrence (release 5.200, decision 885).
 KINDS = ("Deadline", "Due", "Next", "Meeting", "Key date", "Plant event", "Follow-up", "Reminder")
+#: The tooltip of the day of a meeting a wait is on (release 5.345, decision 1760): moving a meeting is Outlook's.
+MEETING_DAY_TIP = "Moved in Outlook? Log it again."
 #: How many earlier dates are folded behind Show earlier: every one before today.
 DAY_HINT = "A day in words: tomorrow, fri, 24 nov, or +3 for three workdays. Enter keeps it, Esc leaves it."
 
@@ -270,7 +272,8 @@ DAY_HINT = "A day in words: tomorrow, fri, 24 nov, or +3 for three workdays. Ent
 class DateRow:
     """A date in Dates: its day (a key date's first), its kind, the task it's on, its words, and what a change writes:
     "due", "deadline", "reminder" or "start" (the task's field), "key_date", "follow_up" (the wait's), or "" when it can't
-    be changed here (a repeating meeting's or routine task's next one)."""
+    be changed here (a repeating meeting's or routine task's next one; the day of a meeting a wait is on, which is Outlook's,
+    release 5.345's decision 1760)."""
 
     day: date
     kind: str
@@ -281,6 +284,7 @@ class DateRow:
     key_date: int | None = None
     deadline: bool = False
     wait: int | None = None
+    meeting: bool = False  # the day of the meeting a wait is on (release 5.345, decision 1760)
 
     @property
     def key(self) -> str:
@@ -324,8 +328,9 @@ def task_dates(m: Model, tid: str, today: date) -> list[DateRow]:
         rows.append(DateRow(to_date(t.deadline), "Deadline", tid, t.deadline_desc or t.title, "deadline", deadline=True))
     w = waits.current(m, tid)
     if w is not None and w.follow_up:
-        rows.append(DateRow(to_date(w.follow_up), "Follow-up", tid, f"Follow up with {waits.who(m, w)}", "follow_up", wait=w.id))
-    if t.reminder and not (w is not None and w.follow_up == t.reminder):
+        rows.append(DateRow(to_date(w.follow_up), "Follow-up", tid, "The meeting", "", wait=w.id, meeting=True) if w.on_meeting
+                    else DateRow(to_date(w.follow_up), "Follow-up", tid, f"Follow up with {waits.who(m, w)}", "follow_up", wait=w.id))
+    if t.reminder and not waits.reminder_is_the_waits(m, tid):
         rows.append(DateRow(to_date(t.reminder), "Reminder", tid, t.title, "reminder"))
     for kd in m.key_dates_of(tid):
         if kd.done or not (kd.start or kd.end):
@@ -414,11 +419,13 @@ def set_follow_up(conn: sqlite3.Connection, data_root: Path, fs: SafeFS, setting
     w = waits.current(before, task_id)
     if w is None:
         raise edits.EditError(f"{before.task(task_id).title} isn't waiting any more.")
+    if w.on_meeting:
+        raise edits.EditError(MEETING_DAY_TIP)
     new = day.isoformat()
     if w.follow_up == new:
         return edits.Outcome("Nothing changed.")
     t = before.task(task_id)
-    own = w.reminder_before if w.follow_up and t.reminder == w.follow_up else t.reminder
+    own = w.reminder_before if waits.is_its_reminder(w, t.reminder) else t.reminder
     reminder = own if own and own <= new else new
     kept = own if own and own > new else None
     with transaction(conn):

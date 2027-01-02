@@ -29,6 +29,7 @@ from libra import kinds
 from libra import waits as wait_records
 from libra.colours import colour
 from libra.dates import day_diff, days_words, long_date, to_date
+from libra.markup import plain_tip
 from libra.model import TODAY, Model, Task
 from libra.schedule import due_of
 
@@ -445,7 +446,7 @@ PROJECT_KEYS = {False: "pr", True: "prc"}
 
 
 def _img(src: str, size: int, tip: str) -> str:
-    return f'<img src="{escape(src)}" width="{size}" height="{size}" style="vertical-align: middle" title="{escape(tip)}">'
+    return f'<img src="{escape(src)}" width="{size}" height="{size}" style="vertical-align: middle" title="{escape(plain_tip(tip))}">'
 
 
 def days_html(d: Days | None, align: str = "right", block: bool = True) -> str:

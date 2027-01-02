@@ -180,6 +180,10 @@ def test_one_received_opens_in_progress_with_nobody_waited_on(app, monkeypatch, 
     ids=["draft", "flagged unsent, with a time", "no time, not flagged", "no flags", "invite", "answer", "cancellation", "appointment", "no class"])
 def test_what_isnt_a_sent_email_files_as_before(app, monkeypatch, drop, change):
     drop(app, monkeypatch, email(**change))
+    if drop is on_panel and change.get("message_class") in ("IPM.Schedule.Meeting.Request", "IPM.Appointment"):
+        w = window(app)  # a meeting, since release 5.345 (decision 1766); the Today view's drop brings no .msg to read (1769)
+        assert opened(app) and w.meeting.subject == "Crane quote" and w.people == [] and not w.sends() and not app.window.isVisible()
+        return
     is_an_update(app)
     assert [e.row.email.subject for e in app.window.files if e.row.email] == ["Crane quote"]
 

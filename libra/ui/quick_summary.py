@@ -56,7 +56,7 @@ from PySide6.QtWidgets import (
 
 from libra import edits, save, summary
 from libra.detail import esc, section_head
-from libra.markup import page_title
+from libra.markup import page_title, plain_tip
 from libra.summary import AgendaRow, Builder, Section, Subject, Summary
 from libra.ui import clip, confirm, conversation_page, tokens
 from libra.ui.front import bring_to_front
@@ -339,7 +339,7 @@ class AgendaBody(QWidget):
                 row.customContextMenuRequested.connect(lambda pos, row=row, task=a.task: self.menu.emit(f"task:{task}", row.mapToGlobal(pos)))
             words.setText(f'<span style="font-size: {tokens.BODY + 0.5}pt">{q}</span><br>'
                           f'<span style="color: {t["text2"]}; font-size: {tokens.CAPTION}pt">{esc(a.about)}</span>')
-            words.setToolTip(a.tip + ("\nClick to open the task; right-click for its menu" if a.task else ""))
+            words.setToolTip(plain_tip(a.tip + ("\nClick to open the task; right-click for its menu" if a.task else "")))
             side = QLabel(objectName="agendaWhen")
             side.setTextFormat(Qt.TextFormat.RichText)
             colour = {"over": t["critical"], "caution": t["caution"]}.get(a.when_class, t["text2"])

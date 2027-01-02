@@ -1425,7 +1425,7 @@ _COME = """((NOT t.project AND coalesce(nullif(t.due, ''), nullif(t.deadline, ''
   OR EXISTS (SELECT 1 FROM task_dates d WHERE d.task = t.id AND coalesce(d.done, '') = ''
              AND coalesce(nullif(d.end_day, ''), d.start_day) <= :day))"""
 #: ``lists.day_picked``: a repeating task's Reminder is a day the owner picked.
-_PICKED = """(EXISTS (SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended IS NULL AND w.follow_up = t.reminder)
+_PICKED = """(EXISTS (SELECT 1 FROM waits w WHERE w.task = t.id AND w.ended IS NULL AND t.reminder IN (w.follow_up, w.remind))
   OR EXISTS (SELECT 1 FROM agenda_items a WHERE a.subject = t.id AND a.target = :today AND a.closed_by = 'Later'
              AND a.closed >= coalesce((SELECT max(s.at) FROM status_log s WHERE s.task = t.id AND s.field = 'Reminder'), ''))
   OR coalesce((SELECT s.via IN ('Later', 'Log progress', 'Bulk today edit', 'Off Today') OR (s.via GLOB 'C[0-9]*' AND NOT EXISTS (

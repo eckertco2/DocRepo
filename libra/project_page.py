@@ -159,8 +159,14 @@ def _waiting(pages: Pages, here: list[str], ids: list[str]) -> list[str]:
         return []
     out = ["## Waiting", ""]
     for w in found:
-        parts = [pages._task_link(here, w.task), f"waiting on {waits.who(m, w, full=True)} since {w.since[:10]}"]
-        if w.follow_up:
+        on = waits.who(m, w, full=True)
+        if w.on_meeting:  # its name and its day, as the page stays as written (release 5.345, decision 1759)
+            on += (f" “{cut(w.meeting, 80)}”" if w.meeting else "") + f" on {w.meeting_at},"
+        parts = [pages._task_link(here, w.task), f"waiting on {on} since {w.since[:10]}"]
+        if w.on_meeting:
+            if w.remind:
+                parts.append(f"reminder {w.remind}")
+        elif w.follow_up:
             parts.append(f"follow up {str(w.follow_up)[:10]}")
         if w.line.strip():
             parts.append(cut(w.line, 160))

@@ -254,7 +254,7 @@ class RowLine(QWidget):
         """Whom it waits on, or its state when it's under way (Not started goes unsaid, as the circle has it); and when it's
         back, where the date shown isn't what says so."""
         wait = self.dialog.waits.get(self.row.task)
-        out = [f"Waiting on {waits.who(self.dialog.model, wait)}" if wait is not None and wait.on and self.state == self.row.state
+        out = [f"Waiting on {waits.who(self.dialog.model, wait)}" if wait is not None and (wait.on or wait.on_meeting) and self.state == self.row.state
                else "" if self.state == "Not started" else self.state]
         b, cell = self.back, self.days.cell
         if b.here:
