@@ -12,7 +12,11 @@ Its rows, as Log progress has had them since release 5.166:
 
 State is kept in step with Waiting on (decision 695), and the Today row with a wait's default (757), as the window kept
 them. What stops a save is said by its row (``say``, decision 753). ``values`` is what ``progress.log_progress`` takes, so
-both homes keep the same thing. The form is a set of rows its home places in a grid of its own (``place``), not a widget,
+both homes keep the same thing.
+
+Since release 5.345 (the design workspace's ``docs/mods/log-invite-plan.md``, decisions 1770 to 1773) the window may open it on a
+**meeting** (``reset``'s ``meeting``), which State's wait is then on while nobody's named: "the meeting" stands in the people
+box's place and ``ui.meeting_row``'s days in the Today row's. Any other state, or a person added, brings both back. The form is a set of rows its home places in a grid of its own (``place``), not a widget,
 so the window's grid stays one grid, with its Task row above the form's.
 """
 from __future__ import annotations
@@ -38,11 +42,13 @@ from PySide6.QtWidgets import (
 from docrepo import progress, waits
 from docrepo.dates import long_date
 from docrepo.edits import _workdays
+from docrepo.meeting_log import THE_DAY, Meeting
 from docrepo.model import Model
 from docrepo.save import SaveError
 from docrepo.ui import back_row, tokens
 from docrepo.ui.back_row import BackRow
 from docrepo.ui.icons import icon
+from docrepo.ui.meeting_row import MeetingRow
 from docrepo.ui.state_menu import open_below, state_icon
 
 if TYPE_CHECKING:
@@ -54,6 +60,8 @@ log = logging.getLogger(__name__)
 DIM = 0.45
 #: The Waiting on row's line while another state is picked (decision 695).
 PICK_WAITING = "Pick Waiting on a reply to wait on someone."
+#: State's wait while it's on a meeting (release 5.345, decision 1773).
+WAITING_ON_MEETING = "Waiting on the meeting"
 #: Other…'s words that aren't a day (release 5.166).
 NOT_A_DAY = "Type a day after today in Other…: Fri, 15 Dec, in 3 weeks, or a number of workdays."
 #: The form's problem lines (decision 753): a SaveError's focus, and the Today row's.
@@ -98,8 +106,11 @@ def said_after(m: Model, done: progress.Logged, state: str, today: date) -> str:
     follow = f", follow up {long_date(date.fromisoformat(done.follow_up), today)}" if done.follow_up else ""
     if done.back and not done.follow_up:
         follow = f", back on Today {long_date(date.fromisoformat(done.back), today)}"
+    if done.on_meeting and not done.back and done.reminder:  # it stays, or the meeting is today (release 5.345)
+        on = any(a.subject == done.task for a in m.today_items())
+        follow = ", on Today" if on else f", on Today {long_date(date.fromisoformat(done.reminder), today)}"
     words = {progress.PARKED: ": parked", progress.CLOSED: ": closed"}.get(state, "")
-    return f"Logged on {title}{words}{wait}{follow}."
+    return f"{f'Made {title} and logged on it' if done.made else f'Logged on {title}'}{words}{wait}{follow}."
 
 
 class ProgressForm(QObject):
@@ -120,6 +131,9 @@ class ProgressForm(QObject):
         self.state_key = progress.IN_PROGRESS
         self.picked = False  # whether the owner picked on the Today row, so a wait doesn't change it (decision 757)
         self.next_step = False  # Log, then next…'s next step (decision 761)
+        self.meeting: Meeting | None = None  # the meeting it may wait on (release 5.345); its row is made when there is one
+        self.meets: MeetingRow | None = None
+        self._cell: tuple[QGridLayout, int] | None = None
         self._dimmed: list[QGraphicsOpacityEffect] = []
         self.problems: dict[str, QLabel] = {}
         self._build()
@@ -129,6 +143,7 @@ class ProgressForm(QObject):
         self.line_name = QLabel("What you did", objectName="fieldLabel")  # a form's label (release 5.193, decision 868)
         for key in ROWS:
             label = QLabel(objectName="progressProblem")
+            label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
             label.hide()
             self.problems[key] = label
@@ -150,6 +165,9 @@ class ProgressForm(QObject):
         self.who.returnPressed.connect(self.add_person)  # with the completer's list open, Enter comes this way
         self.who.installEventFilter(self)  # otherwise, Enter is the filter's (decision 753)
         wl.addWidget(self.who, 1)
+        self.on_meeting = QLabel("the meeting", objectName="progressMeeting")  # in the people box's place (decision 1773)
+        self.on_meeting.hide()
+        wl.addWidget(self.on_meeting, 1)
         self.who_name = QLabel("Waiting on", objectName="fieldLabel")
         self.who_note = QLabel(objectName="hint")
         self.who_note.setWordWrap(True)
@@ -187,6 +205,7 @@ class ProgressForm(QObject):
         put(self.state_name, box)
         put(self.who_name, self.who_widget)
         put(None, self.problems["who"])
+        self._cell = grid, row
         put(self.today_name, self.back)
         put(None, self.problems["back"])
         return row
@@ -215,11 +234,16 @@ class ProgressForm(QObject):
         return self.ctx.now().date()
 
     # ---- opening ----
-    def reset(self, task: str | None, to_people: list[str], state: str | None = None, keep_line: bool = False) -> None:
+    def reset(self, task: str | None, to_people: list[str], state: str | None = None, keep_line: bool = False,
+              meeting: Meeting | None = None) -> None:
         """Start over for ``task``: Waiting on from an email's To, State as decision 695 opens it (or ``state``), the Today
         row's default (decision 757), and no problem said. ``keep_line`` leaves the line's words: the status card's, opened
-        with words typed."""
+        with words typed. ``meeting`` (release 5.345) is one to wait on: it opens waiting on it, on its day, when it can be
+        (decision 1772)."""
         m = self.model()
+        self.meeting = meeting
+        if meeting is not None:
+            self._meeting_row().pick(THE_DAY)
         self.next_step = False
         self.fill_states(progress.STATES)
         self.task = task
@@ -230,6 +254,8 @@ class ProgressForm(QObject):
             self.state_key = state
             if state != progress.WAITING:
                 self.people = []
+        elif self.can_meet() and not self.people:
+            self.state_key = progress.WAITING
         self.picked = False
         self.back.set_mode(back_row.ON_TODAY if self.on_today(m) else back_row.OFF_TODAY)
         self.default_back()
@@ -242,6 +268,7 @@ class ProgressForm(QObject):
     def reset_next(self) -> None:
         """Log, then next…'s next step (decision 761): no task yet, Not started, Put it on Today."""
         self.next_step = True
+        self.meeting = None
         self.task = None
         self.people, self.to_people = [], []
         self.state_key = progress.NOT_STARTED
@@ -258,6 +285,65 @@ class ProgressForm(QObject):
         if self.next_step:
             self.next_step = False
             self.fill_states(progress.STATES)
+
+    # ---- a meeting (release 5.345) ----
+    def _meeting_row(self) -> MeetingRow:
+        if self.meets is None:
+            self.meets = MeetingRow()
+            self.meets.hide()
+            self.meets.changed.connect(self._back_picked)
+            if self._cell is not None:
+                grid, row = self._cell
+                grid.addWidget(self.meets, row, 1)  # in the Today row's own cell: one of the two is ever shown
+        return self.meets
+
+    def can_meet(self) -> bool:
+        """Whether there's a meeting that can still be waited on (decision 1772)."""
+        return self.meeting is not None and self.meeting.can_wait(self.ctx.now())
+
+    def waits_on_meeting(self) -> bool:
+        """Whether the wait is on the meeting (decision 1773): Waiting is picked, with nobody named."""
+        return self.state_key == progress.WAITING and not self.people and self.can_meet()
+
+    def meet_again(self, meeting: Meeting) -> None:
+        """The meeting as Outlook has it now, moved since the window opened (decision 1764): a day picked stays when it's still
+        one of its days. One that's over now is waited on no more."""
+        self.meeting = meeting
+        if self.state_key == progress.WAITING and not self.people and not self.can_meet():
+            self.state_key = progress.IN_PROGRESS
+            self.default_back()
+
+    def meeting_ended(self) -> bool:
+        """Whether the meeting ended while the form was drawn waiting on it (release 5.345): the form is then the ordinary one, In
+        progress, for the window to draw and say."""
+        if self.meeting is None or self.state_key != progress.WAITING or self.people or self.on_meeting.isHidden() or self.can_meet():
+            return False
+        self.meet_again(self.meeting)
+        return True
+
+    def _render_meeting(self, m: Model) -> bool:
+        """The rows as a meeting has them; whether the wait is on it."""
+        on = self.waits_on_meeting()
+        if not self.next_step:
+            ordinary = next(words for key, words, _does in progress.STATES if key == progress.WAITING)
+            self.state_box.setItemText(self.state_box.findData(progress.WAITING),
+                                       WAITING_ON_MEETING if self.can_meet() and not self.people else ordinary)
+        self.who.setVisible(not on)
+        self.on_meeting.setVisible(on)
+        self.back.setVisible(not on)
+        row = self._meeting_row()
+        row.setVisible(on)
+        if on and self.meeting is not None:
+            row.show_for(self.meeting, self.on_today(m), self.today(), _workdays(self.ctx.settings))
+            last: QWidget = self.who
+            for b in (*row.buttons.values(), row.other):
+                QWidget.setTabOrder(last, b)
+                last = b
+            for w in (row, self.today_name):
+                w.setToolTip(row.words())
+            for w in (self.on_meeting, self.who_name):
+                w.setToolTip("The meeting this logs. Pick another state to wait on someone instead.")
+        return on
 
     def completer(self, m: Model) -> None:
         names = [p.name for p in m.people.values() if p.status == "active" and p.id != self.ctx.settings.me]
@@ -313,6 +399,8 @@ class ProgressForm(QObject):
         self.today_note.hide()  # in case the row shows its own line again
         for w in (self.back, self.today_name):
             w.setToolTip(self.today_note.text())
+        if self.meets is not None:
+            self._render_meeting(m)
 
     def state_words(self, m: Model) -> str:
         """The line under State: what Enter does to the task's state (decisions 589, 695 and 696)."""
@@ -384,8 +472,10 @@ class ProgressForm(QObject):
     def check(self) -> tuple[str, str] | None:
         """What stops Enter before anything is kept, as (row, words): waiting with nobody, Other…'s words not a day, or Keep
         it open on closing a project with open work under it (release 5.240, decision 1062), said on the content row."""
+        if self.waits_on_meeting() and self.meets is not None:  # release 5.345
+            return ("back", self.meets.problem()) if self.meets.problem() else None
         if self.state_key == progress.WAITING and not self.people:
-            return "who", progress.NOBODY
+            return "who", progress.NOBODY if self.meeting is None else progress.MEETING_OVER
         if self.back.key == back_row.OTHER and self.back_day() is None and self.state_key != progress.CLOSED:
             return "back", NOT_A_DAY
         if self.state_key == progress.CLOSED and self.task and not self.next_step:
@@ -398,8 +488,13 @@ class ProgressForm(QObject):
         return None
 
     def values(self) -> dict:
-        """What ``progress.log_progress`` takes from the form (decision 763): the same in both homes."""
-        return {"line": self.line.text(), "on": list(self.people), "state": self.state_key, "follow_up": None,
+        """What ``progress.log_progress`` takes from the form (decision 763): the same in both homes. On a meeting, the meeting
+        too, whatever the state, for its link (release 5.345, decision 1777)."""
+        if self.waits_on_meeting() and self.meets is not None:
+            return {"line": self.line.text(), "on": [], "state": self.state_key, "follow_up": None, "back": self.meets.back(),
+                    "remind": self.meets.remind(), "meeting": self.meeting}
+        more = {"meeting": self.meeting} if self.meeting is not None else {}
+        return {**more, "line": self.line.text(), "on": list(self.people), "state": self.state_key, "follow_up": None,
                 "back": self.back_day() if self.back.is_day() else None, "done_today": self.done_today,
                 "choice": self.back.key if self.back.key in dict(progress.BACK) else ""}
 
@@ -421,6 +516,9 @@ class ProgressForm(QObject):
 
     def focus(self, key: str) -> None:
         """The cursor where a problem is: the line, Waiting on, or Other…'s box."""
+        if key == "back" and self.waits_on_meeting() and self.meets is not None:
+            self.meets.other.setFocus()
+            return
         {"who": self.who, "content": self.line,
          "back": self.back.other if self.back.key == back_row.OTHER else self.line}.get(key, self.line).setFocus()
 
@@ -441,7 +539,7 @@ class ProgressForm(QObject):
         self.problems["who"].setText("")
         self.problems["who"].hide()
         self.changed.emit()
-        if not self.people:
+        if not self.people and not self.waits_on_meeting():
             self.who.setFocus()
 
     def add_person(self) -> None:

@@ -14,13 +14,14 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QCursor, QFont, QFontMetrics, QPainter, QPalette, QPen, QTextDocument,
                            QTextOption)
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
                                QToolTip, QTreeWidget, QTreeWidgetItem, QWidget)
 
 from docrepo.detail import chip, esc
+from docrepo.markup import plain_tip
 from docrepo.model import PRIORITY_NAMES
 from docrepo.task_tile import PROJECT_ICON, fit_named, fit_title
 from docrepo.ui import tokens
@@ -648,16 +649,20 @@ class HtmlDelegate(QStyledItemDelegate):
         elsewhere: its card, beside it, says it (``RowTree.task_cards``)."""
         said = self.spot_tip(option, index, event.pos())
         if said:
-            QToolTip.showText(event.globalPos(), said, view)
+            QToolTip.showText(event.globalPos(), plain_tip(said), view)
             return True
         if self.view.carded(index):
             QToolTip.hideText()
             return True
+        tip = index.data(Qt.ItemDataRole.ToolTipRole) or index.siblingAtColumn(0).data(Qt.ItemDataRole.ToolTipRole) or ""
         bucket = self.view.row_priority(index)
         if bucket:  # the row's tooltip names its priority, as its edge shows it only by colour (decision L9)
             said = f"Priority: {PRIORITY_NAMES.get(bucket, bucket)}"
-            tip = index.data(Qt.ItemDataRole.ToolTipRole) or index.siblingAtColumn(0).data(Qt.ItemDataRole.ToolTipRole) or ""
-            QToolTip.showText(event.globalPos(), "\n".join((tip, said)) if tip else said, view)
+            QToolTip.showText(event.globalPos(), plain_tip("\n".join((tip, said)) if tip else said), view)
+            return True
+        own = index.data(Qt.ItemDataRole.ToolTipRole) or ""
+        if own and event.type() == QEvent.Type.ToolTip:  # Qt's own way, but its words as they are (release 5.345)
+            QToolTip.showText(event.globalPos(), plain_tip(own), view)
             return True
         return super().helpEvent(event, view, option, index)
 

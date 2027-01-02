@@ -5,6 +5,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import html  # noqa: E402
+
 import pytest  # noqa: E402
 from PySide6.QtCore import QMimeData, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent, QTextCursor  # noqa: E402
@@ -365,3 +367,27 @@ def test_marks_close_and_open_round_a_link():
     two = [("x", frozenset({"a:https://example.com/1"}), None), ("y", frozenset({"a:https://example.com/2"}), None)]
     assert markup.marks_text(two) == '<a href="https://example.com/1">x</a><a href="https://example.com/2">y</a>'
     assert markup.replace_spans(LINKED[0], [(4, 7, "a")]) == 'See <a href="https://example.com/pumps/p-204a">a pump spec</a> before Friday.'
+
+
+@pytest.mark.parametrize("words", ["<img src='file://server/share/x.png'>", "Seals <b>now</b>", "&lt;b&gt;", "one\n<i>two</i>"])
+def test_a_tooltip_shows_words_as_they_are(words):
+    shown = markup.plain_tip(words)
+    assert shown.startswith("<span") and html.unescape(shown[shown.index(">") + 1:-len("</span>")]) == words
+    assert "<img" not in shown and "<b>" not in shown
+
+
+def test_a_tooltip_with_nothing_to_escape_is_left():
+    assert markup.plain_tip("T & S, 2 > 1\nnext") == "T & S, 2 > 1\nnext"
+
+
+def test_a_line_added_to_a_tooltip_keeps_its_own_line():
+    assert markup.tip_with("Seals", "Its line") == "Seals\nIts line" and markup.tip_with("", "Its line") == "Its line"
+    assert markup.tip_with(markup.plain_tip("<b>"), "2 < 3").endswith("&lt;b&gt;</span><br>2 &lt; 3")
+
+
+def test_a_file_rows_words_in_a_tooltip_are_never_markup():
+    from docrepo.detail import Pages
+
+    shown = Pages.row_words('<img src="//server/x.png"> ' + "words " * 40)
+    tip = html.unescape(shown.split('title="')[1].split('"')[0])
+    assert tip.startswith("<span ") and "<img" not in tip

@@ -120,14 +120,13 @@ PICKED_BY = ("Later", "Log progress", BULK_BY, OFF_BY)
 
 def day_picked(model: Model, t: Task, before_last: bool = False, besides: int | None = None) -> bool:
     """Whether a repeating task's Reminder is a day the owner picked for it, rather than the repeat's next time (release
-    5.335, decision 1643). What's stored says so: it's its open wait's follow-up; or the status log's last Reminder line is
+    5.335, decision 1643). What's stored says so: it's one its open wait set; or the status log's last Reminder line is
     Later's, Bulk today edit's, Off Today's or Log progress's, or a capture's (an Update, Log progress's too), unless that capture ended a wait and so put
     back the reminder kept with it; or Later took its Today item off since that line, to the very day the repeat was on, which
     logs none. ``edits._PICKED`` asks docs.db the same.
 
     ``before_last``: as it was before the last Reminder line, the Today item ``besides`` left out (``edits.undo_later``)."""
-    w = waits.current(model, t.id)
-    if w is not None and w.follow_up and w.follow_up == t.reminder and not before_last:
+    if waits.reminder_is_the_waits(model, t.id) and not before_last:
         return True
     said = [e for e in model.status_log_of(t.id) if e.field == "Reminder"]
     if before_last:

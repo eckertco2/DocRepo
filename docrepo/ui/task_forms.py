@@ -40,6 +40,7 @@ from docrepo.bulk import BulkEdit, LabelMatch, TaskOutcome, summary
 from docrepo.db import RECURRENCES, STATES
 from docrepo.dates import long_date, to_date
 from docrepo.detail import esc
+from docrepo.markup import plain_tip
 from docrepo.links import reference_link
 from docrepo.model import Model, Tie
 from docrepo.pages import num
@@ -887,7 +888,7 @@ class TiePanel(QWidget):
             title = source.title if source else "Choose a task…"
             shown = self.source.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, self.SOURCE_WIDTH)
             self.source.setText(shown.replace("&", "&&"))
-            self.source.setToolTip(title)
+            self.source.setToolTip(plain_tip(title))
             self.key.clear()
             if source and d.source != self.task_id and not source.recurrence:
                 self.key.addItem("its dates", -1)

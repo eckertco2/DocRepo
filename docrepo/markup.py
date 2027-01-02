@@ -83,6 +83,20 @@ def esc(text: object) -> str:
     return html.escape(str(text if text is not None else ""), quote=True)
 
 
+def plain_tip(text: str) -> str:
+    """Words for a tooltip, shown as they are (release 5.345). Qt reads a tooltip that looks like HTML as HTML, so a title or a
+    meeting's subject, which may be someone else's words, could draw a picture from a file or a network share. One with a
+    ``<`` in it is escaped; any other is given back as it is. Not for a tooltip that's meant to be HTML."""
+    return text if "<" not in text and "&lt;" not in text else f'<span style="white-space: pre-wrap">{esc(text)}</span>'
+
+
+def tip_with(tip: str, line: str) -> str:
+    """A tooltip from ``plain_tip`` with one more line of DocRepo's own under it, whether it was escaped or not."""
+    if not tip:
+        return plain_tip(line)
+    return f"{tip}<br>{esc(line)}" if tip.startswith("<span ") else f"{tip}\n{line}"
+
+
 # ---- writing ----
 def escape_inline(text: str) -> str:
     """Text as markup that reads as the same text, within a line."""

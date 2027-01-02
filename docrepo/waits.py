@@ -13,9 +13,14 @@ from one or more people, since a day, until the wait ends. A task has at most on
   396: no new date kind). An earlier reminder of the task's own stays and comes first, and when it's used the follow-up
   takes its place (``after_reminder``); a later one is kept with the wait and comes back once the follow-up has come, or
   when the wait ends first. A wait that ends before its follow-up day takes away the reminder it set.
+- **On a meeting** (release 5.345, the design workspace's ``docs/mods/log-invite-plan.md``, decisions 1755 to 1759): a wait
+  is on people or on one meeting, never both. Its follow-up is the meeting's day, and it may have an earlier day too
+  (``remind``, such as two days before), whose reminder comes first; once that's used, the meeting's day is next. Which
+  reminder a wait set is asked in one place, ``reminder_is_the_waits``. No email ends it: Got it, a newer log or closing the task.
 
 How it reads (``words``): "waiting on Dana since Thu · follow up Tue" on the status card, "waiting on Dana · Thu" on a
-row, "no reply from Dana since Thu" once the follow-up day has come. This module is what the task tile reads.
+row, "no reply from Dana since Thu" once the follow-up day has come; one on a meeting reads "waiting on the meeting, Thu 14
+Jan", "the meeting is today, 10:00" and then "the meeting was Thu 14 Jan". This module is what the task tile reads.
 """
 from __future__ import annotations
 
@@ -41,7 +46,8 @@ FIELD = "Waiting"
 GOT_IT_VIA = "Got it"
 
 __all__ = ["Wait", "current", "open_waits", "start", "end", "reminder_for", "after_reminder", "replied_by", "ended_by_captures",
-           "words", "tip", "row_text", "who"]
+           "words", "tip", "row_text", "who", "reminder_is_the_waits", "is_its_reminder", "GOT_IT_TIP", "GOT_IT_MEETING_TIP", "got_it_tip", "when_words",
+           "today_words"]
 
 _OPEN: "weakref.WeakKeyDictionary[Model, dict[str, Wait]]" = weakref.WeakKeyDictionary()
 
@@ -95,19 +101,27 @@ def last_follow_up(conn: sqlite3.Connection) -> str:
     return value if value in dict(FOLLOW_UPS) and value != "none" else DEFAULT_FOLLOW_UP
 
 
+def is_its_reminder(w: Wait | None, reminder: str | None) -> bool:
+    """Whether this Reminder is one the wait set (release 5.345, decision 1756): its follow-up day, or the earlier day a wait
+    on a meeting was given. The one place that's asked; ``edits._PICKED`` asks docs.db the same."""
+    return w is not None and bool(reminder) and reminder in (w.follow_up, w.remind)
+
+
+def reminder_is_the_waits(m: Model, task_id: str) -> bool:
+    """Whether the task's Reminder is one its open wait set, rather than the task's own."""
+    return is_its_reminder(current(m, task_id), m.task(task_id).reminder)
+
+
 def _own_reminder(m: Model, task_id: str) -> str | None:
     """The task's own reminder, apart from one its open wait set: the one that wait keeps, when the task's reminder is
-    its follow-up."""
-    t = m.task(task_id)
+    the wait's."""
     w = current(m, task_id)
-    if w is not None and w.follow_up and t.reminder == w.follow_up:
-        return w.reminder_before
-    return t.reminder
+    return w.reminder_before if w is not None and reminder_is_the_waits(m, task_id) else m.task(task_id).reminder
 
 
 def reminder_for(m: Model, task_id: str, follow_up: date | None) -> str | None:
     """The Reminder a task should have when a wait with this follow-up starts: the follow-up day, unless the task's own
-    reminder comes first, which then stays."""
+    reminder comes first, which then stays. For a wait on a meeting, the day is the one picked for its reminder."""
     own = _own_reminder(m, task_id)
     day = follow_up.isoformat() if follow_up else None
     if day is None or (own and own <= day):
@@ -118,17 +132,15 @@ def reminder_for(m: Model, task_id: str, follow_up: date | None) -> str | None:
 def after_reminder(m: Model, task_id: str, today: date, following: str | None) -> str | None:
     """The Reminder a task should have once today's has put it on Today, given what it would have with no wait
     (``following``: none, or a repeat's next time). An open wait's follow-up still to come takes the place of an earlier
-    reminder of the task's own; once the follow-up has come, the task's own later reminder the wait kept comes back."""
+    reminder of the task's own; once the follow-up has come, the task's own later reminder the wait kept comes back. A
+    wait on a meeting has its earlier day first, then the meeting's (release 5.345, decision 1757); a reminder of the task's
+    own kept from between the two comes between them."""
     w = current(m, task_id)
     if w is None or not w.follow_up:
         return following
     day = today.isoformat()
-    if w.follow_up > day:
-        return min(following, w.follow_up) if following else w.follow_up
-    kept = w.reminder_before if w.reminder_before and w.reminder_before > day else None
-    if following and kept:
-        return min(following, kept)
-    return following or kept
+    ahead = [d for d in (following, w.remind, w.follow_up, w.reminder_before) if d and d > day]
+    return min(ahead) if ahead else following
 
 
 # ---- starting and ending ----
@@ -137,27 +149,74 @@ def _log(conn: sqlite3.Connection, task: str, at: str, before: str | None, after
                  (task, at, FIELD, before, after, via))
 
 
+#: What a wait on a meeting is on, wherever a person's name would be (release 5.345, decision 1759).
+THE_MEETING = "the meeting"
+#: How Log progress's own line for a meeting starts (decision 1774).
+MEETING_LINE = "Meeting"
+#: Got it's tooltips, on the status card and Today's rows: an answer came, or the meeting is done with.
+GOT_IT_TIP = "The answer came: stop waiting, and take away the follow-up"
+GOT_IT_MEETING_TIP = "Done with the meeting: stop waiting, and take away its reminder"
+
+
+def meeting_line(subject: str, meeting_at: str, today: date) -> str:
+    """The line Log progress opens on for a meeting (decision 1774): "Meeting: Lift plan review, Thu 14 Jan 10:00", "Meeting, Thu
+    14 Jan 10:00" with no subject. ``subject`` is made inert already; ``meeting_at`` is "" when its time isn't known."""
+    when = when_words(meeting_at, today) if meeting_at else ""
+    if subject:
+        return f"{MEETING_LINE}: {subject}" + (f", {when}" if when else "")
+    return f"{MEETING_LINE}, {when}" if when else MEETING_LINE
+
+
+def typed_line(w: Wait) -> str:
+    """The owner's own words for a wait on a meeting, or "" when its line is the very one DocRepo wrote (release 5.345), which only
+    says the meeting again."""
+    from docrepo.sort_apply import _inert
+
+    written = meeting_line(_inert(w.meeting or ""), w.meeting_at or "", to_date(w.since[:10]))
+    return "" if w.line == written else w.line.strip().rstrip(".")
+
+
+def got_it_tip(w: Wait) -> str:
+    return GOT_IT_MEETING_TIP if w.on_meeting else GOT_IT_TIP
+
+
 def _names(m: Model, people: tuple[str, ...] | list[str]) -> str:
     return ", ".join(m.person_name(p) for p in people)
 
 
+def on_words(m: Model, w: Wait) -> str:
+    """Who or what a wait is on, as the status log has it."""
+    return THE_MEETING if w.on_meeting else _names(m, w.on)
+
+
 def start(conn: sqlite3.Connection, m: Model, task_id: str, *, at: str, line: str, on: list[str], follow_up: date | None, via: str,
-          t_mail: int | None = None, capture: str | None = None) -> int:
+          t_mail: int | None = None, capture: str | None = None, meeting: str | None = None, meeting_at: str | None = None,
+          remind: date | None = None) -> int:
     """Start a wait on a task, ending the one it has (``logged again``), with the status log's line. ``m`` is the model as
     it was before the task's Reminder was set for it (``reminder_for``), so the wait keeps the task's own later reminder.
-    Returns its ID."""
+    Returns its ID.
+
+    One on a meeting (release 5.345, decision 1755) has ``meeting_at`` and the meeting's subject, nobody in ``on`` and the
+    meeting's day as its follow-up; ``remind`` is an earlier day picked for its reminder."""
+    if meeting_at and (on or follow_up is None or meeting_at[:10] != follow_up.isoformat()):
+        raise ValueError("A wait is on people or on a meeting, whose day is its follow-up.")
+    if remind is not None and (not meeting_at or follow_up is None or remind >= follow_up):
+        remind = None  # the meeting's own day, or a wait on people: its follow-up is its one reminder
     old = current(m, task_id)
     own = _own_reminder(m, task_id)
     if old is not None and conn.execute("SELECT 1 FROM waits WHERE id = ? AND ended IS NULL", (old.id,)).fetchone():
         # not one the email kept with this log has just ended as a reply (release 5.334): it's logged once
         end(conn, m, old, at, LOGGED_AGAIN, via)
     day = follow_up.isoformat() if follow_up else None
-    kept = own if day and own and own > day else None
+    first = remind.isoformat() if remind else day  # the first reminder it sets
+    kept = own if first and own and own > first else None
     with transaction(conn):
-        cur = conn.execute("INSERT INTO waits (task, since, line, t_mail, capture, follow_up, reminder_before) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                           (task_id, at, line, t_mail, capture, day, kept))
+        cur = conn.execute("INSERT INTO waits (task, since, line, t_mail, capture, follow_up, reminder_before, meeting, meeting_at, remind) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (task_id, at, line, t_mail, capture, day, kept, (meeting or "") if meeting_at else None, meeting_at,
+                            remind.isoformat() if remind else None))
         conn.executemany("INSERT OR IGNORE INTO wait_people (wait, person) VALUES (?, ?)", [(cur.lastrowid, p) for p in dict.fromkeys(on)])
-        _log(conn, task_id, at, None, _names(m, on), via)
+        _log(conn, task_id, at, None, THE_MEETING if meeting_at else _names(m, on), via)
         now_list.put_down(conn, task_id)  # waiting on someone, whoever started it (release 5.327, decision 1610)
     log.info("wait %s started on %s, on %d people, follow-up %s", cur.lastrowid, task_id, len(on), day or "none")
     return int(cur.lastrowid)
@@ -168,10 +227,10 @@ def end(conn: sqlite3.Connection, m: Model, w: Wait, at: str, by: str, via: str)
     set the one it has: the task's own later one it kept, or "" for none; None leaves the reminder as it is."""
     with transaction(conn):
         conn.execute("UPDATE waits SET ended = ?, ended_by = ? WHERE id = ? AND ended IS NULL", (at, by, w.id))
-        _log(conn, w.task, at, _names(m, w.on), None, via)
+        _log(conn, w.task, at, on_words(m, w), None, via)
     log.info("wait %s on %s ended: %s", w.id, w.task, by)
     t = m.tasks.get(w.task)
-    if by == LOGGED_AGAIN or t is None or not w.follow_up or t.reminder != w.follow_up:
+    if by == LOGGED_AGAIN or t is None or not is_its_reminder(w, t.reminder):
         return None
     back = w.reminder_before if w.reminder_before and w.reminder_before > at[:10] else None
     return back or ""
@@ -186,7 +245,9 @@ def _from(sender: str, addresses: set[str], names: set[str]) -> bool:
 def replied_by(m: Model, w: Wait, c: Capture) -> bool:
     """Whether a capture on the wait's task answers it: an email in the wait's email conversation, sent since the wait
     started, that isn't the owner's own sent copy (whose whole conversation index is the T-mail's); or an email from a
-    person waited on, by their address or whole name in People."""
+    person waited on, by their address or whole name in People. Never for a wait on a meeting (release 5.345, decision 1758)."""
+    if w.on_meeting:
+        return False
     tm = next((x for x in m.t_mails if x.id == w.t_mail), None) if w.t_mail else None
     own_index = conversations.clean_hex(tm.conversation_index) if tm else ""
     key = tm.conversation if tm else ""
@@ -249,7 +310,9 @@ def _first(m: Model, p: str) -> str:
 
 
 def who(m: Model, w: Wait, full: bool = False) -> str:
-    """"Dana", "Dana and Mike", "Dana and 2 more"; with ``full``, everyone's whole name."""
+    """"Dana", "Dana and Mike", "Dana and 2 more"; with ``full``, everyone's whole name. "the meeting" for one on a meeting."""
+    if w.on_meeting:
+        return THE_MEETING
     names = [m.person_name(p) if full else _first(m, p) for p in w.on]
     if not names:
         return "nobody"
@@ -272,9 +335,27 @@ def _ahead(day: date, today: date) -> str:
     return WEEKDAYS[day.weekday()] if 0 < (day - today).days < 7 else short(day, today)
 
 
+def when_words(meeting_at: str, today: date) -> str:
+    """A meeting's day and time: "Thu 14 Jan 10:00", or "Thu 14 Jan" when it's all day."""
+    return " ".join([long_date(to_date(meeting_at[:10]), today), *([meeting_at[11:16]] if meeting_at[11:16] else [])])
+
+
+def _meeting_words(w: Wait, today: date) -> str:
+    """A wait on a meeting by its day (release 5.345, decision 1759), on the status card and a row alike."""
+    at = w.meeting_at or ""
+    day, clock = to_date(at[:10]), at[11:16]
+    if day > today:
+        return f"waiting on {THE_MEETING}, {long_date(day, today)}"
+    if day == today:
+        return f"{THE_MEETING} is today" + (f", {clock}" if clock else "")
+    return f"{THE_MEETING} was {long_date(day, today)}"
+
+
 def words(m: Model, w: Wait, today: date, row: bool = False) -> str:
     """The mark's words: "waiting on Dana since Thu · follow up Tue" (the status card), "waiting on Dana · Thu" (a row),
-    "no reply from Dana since Thu" once the follow-up day has come."""
+    "no reply from Dana since Thu" once the follow-up day has come. One on a meeting: ``_meeting_words``."""
+    if w.on_meeting:
+        return _meeting_words(w, today)
     since = day_words(w.since, today)
     if w.late(today):
         return f"no reply from {who(m, w)} since {since}"
@@ -286,10 +367,27 @@ def words(m: Model, w: Wait, today: date, row: bool = False) -> str:
 
 def tip(m: Model, w: Wait, today: date) -> str:
     """The longer words, for a tooltip: "Waiting on Dana Ortiz since Thu 12 Nov: asked Dana for the drawings. Follow up
-    Tue 17 Nov."."""
+    Tue 17 Nov.". One on a meeting names it: "Waiting on the meeting “Lift plan review”, Thu 14 Jan 10:00. Reminder Tue 12
+    Jan."."""
+    if w.on_meeting:
+        named = f" “{w.meeting}”" if w.meeting else ""
+        sooner = f" Reminder {long_date(to_date(w.remind), today)}." if w.remind and w.remind > today.isoformat() else ""
+        typed = f" {own}." if (own := typed_line(w)) else ""
+        return f"Waiting on {THE_MEETING}{named}, {when_words(w.meeting_at or '', today)}.{typed}{sooner}"
     line = f": {w.line.rstrip('.')}" if w.line else ""
     follow = f" Follow up {long_date(to_date(w.follow_up), today)}." if w.follow_up else " No follow-up set."
     return f"Waiting on {who(m, w, full=True)} since {long_date(to_date(w.since[:10]), today)}{line}.{follow}"
+
+
+def today_words(m: Model, w: Wait | None, today: date, put: bool = False) -> str:
+    """What a row on Today says of the task's wait, or "" while nothing's due: "Follow up: no reply from Dana since Thu"
+    from its follow-up day (release 5.139, decision 595), "Follow up: the meeting is today, 10:00". ``put``: a reminder put
+    the row there; before a meeting's day it says what the reminder was for (release 5.345, decision 1759)."""
+    if w is None:
+        return ""
+    if w.on_meeting and not w.come(today):
+        return words(m, w, today, row=True) if put else ""
+    return f"Follow up: {words(m, w, today)}" if w.come(today) else ""
 
 
 def row_text(m: Model, task_id: str, today: date) -> str:

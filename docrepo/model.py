@@ -227,7 +227,11 @@ class TMail:
 class Wait:
     """A wait (release 5.139, ``docrepo.waits``): the owner waits for an answer from ``on`` (person IDs) on a task, since a
     stamp, until it ends. The line that started it, its email (a T-mail) and Update capture if any, the day its follow-up
-    was set for, the task's own later reminder it keeps, and how it ended: reply, got it or logged again."""
+    was set for, the task's own later reminder it keeps, and how it ended: reply, got it or logged again.
+
+    Since release 5.345 (decision 1755) it may be on a meeting instead of people: ``meeting_at`` is its start
+    ("2027-01-14 10:00", or only the day when it's all day), ``meeting`` its subject ("" for none), ``follow_up`` its day and
+    ``remind`` the earlier day picked for the reminder, None when that's the meeting's day."""
 
     id: int
     task: str
@@ -240,10 +244,22 @@ class Wait:
     reminder_before: str | None
     ended: str | None
     ended_by: str | None
+    meeting: str | None = None
+    meeting_at: str | None = None
+    remind: str | None = None
+
+    @property
+    def on_meeting(self) -> bool:
+        """Whether it's on a meeting rather than people (decision 1755)."""
+        return bool(self.meeting_at)
+
+    def come(self, today: date) -> bool:
+        """Whether its follow-up day, or its meeting's day, has come."""
+        return bool(self.follow_up) and str(self.follow_up) <= today.isoformat()
 
     def late(self, today: date) -> bool:
-        """Whether its follow-up day has come."""
-        return bool(self.follow_up) and str(self.follow_up) <= today.isoformat()
+        """Whether it's late: from its follow-up day on; one on a meeting only once that day is over (decision 1759)."""
+        return self.come(today) and not (self.on_meeting and self.follow_up == today.isoformat())
 
 
 @dataclass
@@ -758,7 +774,7 @@ class Model:
         #: Waits, oldest first (release 5.139).
         self.waits: list[Wait] = [
             Wait(r["id"], r["task"], r["since"], r["line"], tuple(waiting_on.get(r["id"], [])), r["t_mail"], r["capture"], r["follow_up"],
-                 r["reminder_before"], r["ended"], r["ended_by"])
+                 r["reminder_before"], r["ended"], r["ended_by"], r["meeting"], r["meeting_at"], r["remind"])
             for r in q("SELECT * FROM waits ORDER BY id")
         ]
         self.documents: dict[str, Document] = _carried(q, "documents", old.documents if old else None, start, _document_rows)

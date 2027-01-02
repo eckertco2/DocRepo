@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QToolButton, QWidget
 
 from docrepo import items, meetings, usage_count
 from docrepo.dates import long_date
+from docrepo.markup import plain_tip
 from docrepo.save import meeting_case
 from docrepo.ui import motion, tokens
 from docrepo.ui.day_popover import DayPopover
@@ -289,8 +290,8 @@ class DayList:
             if r is not None:
                 a = r.appointment
                 p.item(n).setText(", ".join(x for x in (r.time, a.title, r.linked) if x))
-                p.item(n).setToolTip("\n".join(x for x in (a.title, f"{long_date(r.day, today)}, {r.time}", a.location,
-                                                            self.linked_tip(r)) if x))
+                p.item(n).setToolTip(plain_tip("\n".join(x for x in (a.title, f"{long_date(r.day, today)}, {r.time}", a.location,
+                                                                      self.linked_tip(r)) if x)))
         p.pin_last(bool(acts))
         p.setCurrentRow(lead + chosen)
         if p.currentItem() is not None:

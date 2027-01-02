@@ -18,7 +18,8 @@
 - **What's said:** from the wheel or a hotkey, a notice from the tray (``tray_say``), as the browse window may be hidden;
   from the browse tool's palette, its status line. With Outlook closed it says to open Outlook first, and opens nothing.
 
-DocRepo never sends, saves or reads back what it opens here: the owner sends it, in Outlook.
+DocRepo never sends or saves what it opens here: the owner sends it, in Outlook. Since release 5.345 Log progress's hotkey over an
+invite reads its subject, time and place (``outlook.front_invite``), never its people or text.
 """
 from __future__ import annotations
 
@@ -119,19 +120,16 @@ def link_invite(browse: BrowseWindow, task_id: str, subject: str) -> str:
     m = browse.model()
     title = m.tasks[task_id].title
     opened = f"Opened a meeting invite for {title} in Outlook."
-    key = meetings.subject_key(subject)
-    if not key:
+    try:
+        found = meetings.link_subject(browse.conn, m, subject, task_id, browse.ctx.now())
+    except (meetings.LinkError, sqlite3.Error) as e:
+        log.warning("the meeting invite's link wasn't kept: %s", type(e).__name__)
+        return f"{opened} Its link to {title} couldn't be kept, so link it on Today once it's on your calendar."
+    if found.how == meetings.NO_WORDS:
         return f"{opened} Its subject has no words to link it by, so on Today it won't show as {_whose(title)}."
-    held = meetings.live_target(m, meetings.links(browse.conn).get(key))
-    if held is not None and held != task_id:
-        other = meetings.target_name(m, held)
+    if found.how == meetings.KEPT:
+        other = meetings.target_name(m, found.other)
         return f"{opened} “{subject}” is already linked to {other}, so once it's sent it shows on Today as {_whose(other)}."
-    if held is None:
-        try:
-            meetings.set_link(browse.conn, subject, task_id, browse.ctx.now())
-        except (meetings.LinkError, sqlite3.Error) as e:
-            log.warning("the meeting invite's link wasn't kept: %s", type(e).__name__)
-            return f"{opened} Its link to {title} couldn't be kept, so link it on Today once it's on your calendar."
     return f"{opened} Once it's sent, it shows on Today as {_whose(title)} meeting."
 
 

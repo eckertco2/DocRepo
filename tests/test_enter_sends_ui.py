@@ -390,6 +390,7 @@ def test_the_hotkey_with_no_draft_seen_says_nothing_was_sent(window, out, monkey
 
     monkeypatch.setattr(outlook, "front_draft", front_draft)
     monkeypatch.setattr(outlook, "outlook_window_open", lambda: found != "closed")
+    monkeypatch.setattr(outlook, "front_invite", lambda: None)  # nor a meeting (release 5.345)
     wheels = types.SimpleNamespace(ctx=window.ctx, _log_progress=window, snapshot=None, app=window.app, _screen_for=lambda hwnd: None)
     Wheels.log_progress(wheels, RIGGING)
     window.line.setText("Asked Mike for the quote")

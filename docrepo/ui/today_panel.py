@@ -94,6 +94,7 @@ from docrepo import current as now_list
 from docrepo import appbar, db, edits, key_dates, lists, meetings, off_today, panel_rules, selection, task_tile, urgency, waits
 from docrepo.detail import esc
 from docrepo.dates import WEEKDAYS
+from docrepo.markup import plain_tip, tip_with
 from docrepo.model import TODAY_BAND_NAMES, TODAY_BANDS, Model, is_person
 from docrepo.panel_rules import OPEN_KEY, REST_WIDTH_KEY, WIDE_WIDTH_KEY, Hover, Monitor, Place, Rect
 from docrepo.ui import look, tokens
@@ -303,7 +304,7 @@ def fill_due(label: QLabel, cell: DueCell | task_tile.Days) -> None:
         label.setTextFormat(Qt.TextFormat.RichText)
         label.setText(f'<span style="color:{tokens.colour(colour)}{weight}">{"◆ " if cell.deadline else ""}{esc(cell.shown)}</span>')
         label.setProperty("days", cell.text)
-        label.setToolTip(cell.tip)
+        label.setToolTip(plain_tip(cell.tip))
         return
     label.setTextFormat(Qt.TextFormat.RichText)
     mark = f'<span style="color:{tokens.colour("critical")}">◆</span> ' if cell.deadline else ""
@@ -311,7 +312,7 @@ def fill_due(label: QLabel, cell: DueCell | task_tile.Days) -> None:
     style = f' style="color:{tokens.colour(colour)}; font-weight:600"' if colour else ""
     label.setText(f"{mark}<span{style}>{esc(cell.days)}</span>")
     label.setProperty("days", cell.days)
-    label.setToolTip(cell.tip)
+    label.setToolTip(plain_tip(cell.tip))
 
 
 #: A band head's dot, in pixels.
@@ -528,7 +529,7 @@ class _Row(_EdgeFrame):
                 self.tile.set_previewed()  # its preview takes the place of its tooltip (release 5.200, decision 887)
             else:
                 self.tile.set_more_tip(sub)
-                self.setToolTip(sub)
+                self.setToolTip(plain_tip(sub))
             self.tile.state_clicked.connect(lambda _task, at: panel.state_clicked(self, at))
             self.tile.opened.connect(panel.open_in_browse)
             lay.addWidget(self.tile, 1)
@@ -537,9 +538,9 @@ class _Row(_EdgeFrame):
             if cards:
                 self.preview_task, self.preview_note = task_id, sub if note is None else note
         else:
-            self.title_label.setToolTip(NEWLINE.join(x for x in (title, sub) if x))
+            self.title_label.setToolTip(plain_tip(NEWLINE.join(x for x in (title, sub) if x)))
             lay.addWidget(self.title_label, 1)
-            self.setToolTip(sub)
+            self.setToolTip(plain_tip(sub))
         # A task's state and days are on its tile's own line (decision 576); a note's date is on its line.
         self.state_button: QPushButton | None = None
         self.due = due_label(None if self.tile is not None else due)
@@ -1242,8 +1243,7 @@ class TodayPanel(QWidget):
                 # Its follow-up once the day has come (release 5.139, decisions 580 and 595); while it's waiting, its tile's
                 # hourglass says so (release 5.138, decision 567).
                 wait = waits.current(m, t.id) if t else None
-                if wait is not None and wait.late(today):
-                    reminder = f"Follow up: {waits.words(m, wait, today)}"
+                reminder = waits.today_words(m, wait, today, bool(put)) or reminder
                 tile = (task_tile.tile(m, t.id, today, task_tile.marks(m, today), hide=("today",), flat=True)
                         if t is not None and not t.discarded else None)
                 # A task first in its band by its date says why (decision 821).
@@ -1265,7 +1265,7 @@ class TodayPanel(QWidget):
                     if row.preview_task:  # said in its preview, which takes its tooltip's place (release 5.200)
                         row.preview_note = "\n".join(x for x in (row.preview_note, RULE_TIP) if x)
                     else:
-                        row.setToolTip("\n".join(x for x in (row.toolTip(), RULE_TIP) if x))
+                        row.setToolTip(tip_with(row.toolTip(), RULE_TIP))
                 self.rows.append(row)
                 self._add(row)
         if not total:
@@ -1355,7 +1355,7 @@ class TodayPanel(QWidget):
                             tokens.colour("accent" if target else "text2"), size=14).pixmap(icon_size(14)))
         mark.setToolTip("The meeting under way, or your next one, from your Outlook calendar")
         line.layout().insertWidget(0, mark)
-        line.setToolTip(meetings.context_words(m, x))
+        line.setToolTip(plain_tip(meetings.context_words(m, x)))
 
     @staticmethod
     def _meeting_state(day: meetings.DayMeetings, cal: meetings.TodayCalendar) -> tuple:

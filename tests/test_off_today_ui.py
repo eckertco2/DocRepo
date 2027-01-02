@@ -7,7 +7,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from datetime import datetime  # noqa: E402
+from datetime import date, datetime  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
@@ -276,6 +276,15 @@ def test_a_wait_and_a_key_date_are_said(app, project, opened):
     tasks.set_key_dates(conn, k, [tasks.KeyDateRow(None, FRI, "Vendor test")], at=NOW, via="Browse tool")
     d = opened(project)
     assert d.rows[t].words().startswith("Waiting on ") and d.rows[k].words() == "Vendor test Fri 9 Oct"
+
+
+def test_a_wait_on_a_meeting_is_said(app, project, opened):
+    """Release 5.345: a wait on a meeting has nobody in ``on``, and is said all the same."""
+    t = make(app, "Vendor drawings", project, reminder=NEXT)
+    conn = app.ctx.conn
+    waits.start(conn, Model(conn), t, at="2026-10-08 09:00:00", line="Asked", on=[], follow_up=date(2026, 10, 15), via="Browse tool",
+                meeting="Lift plan review", meeting_at="2026-10-15 10:00")
+    assert opened(project).rows[t].words().startswith("Waiting on the meeting")
 
 
 def test_the_folds_and_nothing_built_that_isnt_shown(app, project, opened):
