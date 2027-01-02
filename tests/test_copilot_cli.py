@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import pytest
 from copilot_standin import standin
 
-from docrepo import copilot_cli
-from docrepo.copilot_cli import resolve as real_resolve  # conftest makes copilot_cli.resolve find nothing
+from libra import copilot_cli
+from libra.copilot_cli import resolve as real_resolve  # conftest makes copilot_cli.resolve find nothing
 
 
 # ---- finding it ----
@@ -134,10 +134,10 @@ def test_only_fifty_error_lines_are_kept(tmp_path):
 
 
 def test_an_agent_the_stand_in_doesnt_know_ends_it_at_once(tmp_path):
-    process = copilot_cli.start(standin(), copilot_cli.acp_args("docrepo-no-such-agent"), tmp_path)
+    process = copilot_cli.start(standin(), copilot_cli.acp_args("libra-no-such-agent"), tmp_path)
     assert process.wait(30) == 1
     process.end()
-    assert process.stderr_tail() == ["No agent named docrepo-no-such-agent was found."]
+    assert process.stderr_tail() == ["No agent named libra-no-such-agent was found."]
 
 
 def test_the_stand_in_is_this_repos_python():

@@ -14,11 +14,11 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, kinds, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, kinds, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 REACTOR, INSTALLATION, RIGGING = "T000001", "T000008", "T000012"
@@ -163,7 +163,7 @@ def chain_of_two(window) -> None:
 
 
 def test_a_chain_of_two_under_a_task_thats_there(window, ctx):
-    from docrepo.model import Model
+    from libra.model import Model
 
     window.content.setPlainText("Seals for the pump trials are on order.")
     chain_of_two(window)
@@ -184,7 +184,7 @@ def test_a_chain_of_two_under_a_task_thats_there(window, ctx):
 
 
 def test_enter_with_nothing_typed_puts_the_chain_at_the_top_level(window, ctx):
-    from docrepo.model import Model
+    from libra.model import Model
 
     window.content.setPlainText("Count the spare seals")
     box_type(window, "Seal inventory")
@@ -260,7 +260,7 @@ def test_updates_hotkey_takes_an_item_to_make_too(window):
 
 # ---- a chain with meeting notes (release 5.328, decision 1616) ----
 def test_meeting_notes_keep_the_chain_say_what_save_makes_and_make_it(window, ctx):
-    from docrepo.model import Model
+    from libra.model import Model
 
     window.content.setPlainText("Kit P-204A is two weeks out.")
     chain_of_two(window)
@@ -301,7 +301,7 @@ def test_a_chain_typed_after_meeting_and_taken_off_again(window):
 
 
 def test_a_chain_over_a_one_off_meeting_makes_a_new_one(window, ctx):
-    from docrepo import tasks
+    from libra import tasks
 
     one_off = tasks.create_task(ctx.conn, ctx.settings, title="Pump trial kickoff", at=NOW, created_by="test", meeting=True)
     window.toggle_meeting()
@@ -321,7 +321,7 @@ def test_a_meetings_follow_ups_go_under_the_lowest_task_to_make(window):
 
 
 def test_a_chain_still_asking_stops_a_meetings_save(window, ctx):
-    from docrepo.model import Model
+    from libra.model import Model
 
     before = set(Model(ctx.conn).tasks)
     window.toggle_meeting()
@@ -333,8 +333,8 @@ def test_a_chain_still_asking_stops_a_meetings_save(window, ctx):
 
 
 def test_a_failed_meeting_save_keeps_the_window_and_makes_no_task(window, ctx, monkeypatch):
-    from docrepo import captures
-    from docrepo.model import Model
+    from libra import captures
+    from libra.model import Model
 
     before = set(Model(ctx.conn).tasks)
     chain_of_two(window)
@@ -355,7 +355,7 @@ def test_a_failed_meeting_save_keeps_the_window_and_makes_no_task(window, ctx, m
 
 @pytest.mark.parametrize("named", [True, False])
 def test_a_draft_keeps_the_chain_and_the_meeting(window, ctx, named):
-    from docrepo import drafts
+    from libra import drafts
 
     window.content.setPlainText("Seal counts")
     chain_of_two(window)
@@ -386,7 +386,7 @@ def test_the_items_panels_cards_rename_a_task_to_make(window):
 
 
 def test_a_draft_keeps_the_chain_and_the_words(window, ctx):
-    from docrepo import drafts
+    from libra import drafts
 
     window.content.setPlainText("Seal counts")
     box_type(window, "order seals")
@@ -401,7 +401,7 @@ def test_a_draft_keeps_the_chain_and_the_words(window, ctx):
 
 
 def test_a_drafts_gone_task_is_dropped_and_the_box_asks_again(window, ctx):
-    from docrepo import drafts
+    from libra import drafts
 
     window.content.setPlainText("Seal counts")
     chain_of_two(window)
@@ -448,7 +448,7 @@ def test_past_the_windows_room_the_text_scrolls_itself_keeping_its_caret_in_view
 
 
 def test_a_chain_or_words_in_the_box_alone_are_kept_in_drafts(window, ctx):
-    from docrepo import drafts
+    from libra import drafts
 
     box_type(window, "pump")
     assert window.holds_draft()
@@ -466,8 +466,8 @@ def test_a_chain_or_words_in_the_box_alone_are_kept_in_drafts(window, ctx):
 def test_the_agenda_stays_narrow_until_its_used_so_the_box_has_the_room(window):
     """The top line as board A draws it (release 5.268): the Agenda is narrow while it's empty and hasn't the keyboard,
     wide once it has an agenda picked or the keyboard, and narrow again when it's emptied and left."""
-    from docrepo.ui.capture_window import AGENDA_NARROW, AGENDA_WIDE
-    from docrepo.ui.widgets import Chip
+    from libra.ui.capture_window import AGENDA_NARROW, AGENDA_WIDE
+    from libra.ui.widgets import Chip
 
     agenda = window.agenda
     window.resize(1200, window.height())  # offscreen fonts are wide: room for the line, so the box isn't at its least
@@ -509,8 +509,8 @@ def test_the_lowest_crumb_is_cut_only_when_its_the_only_one_left(window):
 def test_the_meeting_workspaces_hooks_give_rows_of_its_own_and_its_words(window):
     """Release 5.314 (decision 1519): Under's own rows come before the tasks, a pick of one sends its ref, and a task to make
     says what makes it; without them, the capture window's box is as it was."""
-    from docrepo import items
-    from docrepo.ui import task_box
+    from libra import items
+    from libra.ui import task_box
 
     box = window.task_box
     box.edit.setText("Outage work")
@@ -537,7 +537,7 @@ def test_the_meeting_workspaces_hooks_give_rows_of_its_own_and_its_words(window)
 @pytest.mark.parametrize("kind", ["update", "agenda", "new_task", "note", "today"])
 @pytest.mark.parametrize("top", [REACTOR, None])
 def test_a_types_hotkey_leaves_meeting_notes_on_a_chain_as_they_are(window, ctx, kind, top):
-    from docrepo.model import Model
+    from libra.model import Model
 
     if top:
         chain_of_two(window)

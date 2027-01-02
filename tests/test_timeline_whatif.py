@@ -14,12 +14,12 @@ from PySide6.QtGui import QContextMenuEvent, QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import capacity, db, load, tasks, timeline, whatif  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model, Tie, load_tasks  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, load, tasks, timeline, whatif  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model, Tie, load_tasks  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()
@@ -240,7 +240,7 @@ def test_what_ifs_are_named_flipped_between_and_kept(browse):
     view.whatif_name.setText("No big job")
     view.whatif_name.editingFinished.emit()
     assert kept(browse)[0]["name"] == "No big job"
-    # DocRepo starts on the real plan, with the what-ifs still there.
+    # Libra starts on the real plan, with the what-ifs still there.
     again = BrowseWindow(browse.ctx, browse.capture)
     assert again.timeline.cur is None and [w.name for w in again.timeline.whatifs] == ["No big job"]
     again.deleteLater()

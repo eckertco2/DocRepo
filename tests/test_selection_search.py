@@ -14,13 +14,13 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, file_search, hotkey, outlook, overview, prompts, search, selection  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample, write_sample_files  # noqa: E402
-from docrepo.selection import Selected, Snapshot  # noqa: E402
-from docrepo.ui import selection_capture  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, file_search, hotkey, outlook, overview, prompts, search, selection  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample, write_sample_files  # noqa: E402
+from libra.selection import Selected, Snapshot  # noqa: E402
+from libra.ui import selection_capture  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -306,7 +306,7 @@ def test_outlooks_email_joins_through_the_mail_buttons_read(app, monkeypatch):
     monkeypatch.setattr(selection, "still_there", lambda s: True)
     monkeypatch.setattr(selection_capture, "outlook_answers", lambda: None)
     monkeypatch.setattr(outlook, "selected_attachment_row", lambda: None)
-    from docrepo.save import EmailItem
+    from libra.save import EmailItem
 
     email = EmailItem(subject="From Outlook", sender="Sam", sent="2026-10-08 09:00:00", to="", body="Hi")
     monkeypatch.setattr(outlook, "front_emails", lambda scratch=None: [email])
@@ -336,7 +336,7 @@ def test_off_thread_answers_on_the_windows_thread(qapp):
 
     import importlib
 
-    module = importlib.import_module("docrepo.ui.selection_capture")
+    module = importlib.import_module("libra.ui.selection_capture")
     real = module.__dict__["off_thread"]
     from PySide6.QtCore import QObject
 
@@ -396,7 +396,7 @@ def test_the_browse_wheels_task_search_opens_the_task_and_ctrl_its_find_files(ap
     """Decision 1163 (release 5.258), which supersedes 213 as release 5.43.1 changed it: Enter on the Browse wheel's Task
     search opens the task as Settings' Open a task in says, its work window to start, not its Find files; Ctrl+Enter opens
     its Find files."""
-    from docrepo.ui import workspace as workspace_ui
+    from libra.ui import workspace as workspace_ui
 
     opened = []
     monkeypatch.setattr(workspace_ui, "open_workspace", lambda browse, task_id: opened.append(task_id))
@@ -437,7 +437,7 @@ def test_it_finds_closed_tasks_marked_as_closed(app):
 
 
 def test_a_parents_picker_still_hides_closed_tasks(app):
-    from docrepo.ui.task_picker import TaskPicker
+    from libra.ui.task_picker import TaskPicker
 
     closed = next(t for t in app.ctx.model().tasks.values() if t.state == "Closed" and not t.discarded)
     p = TaskPicker(None, app.ctx.model)
@@ -477,7 +477,7 @@ def test_records_are_files_and_emails_each_once(app):
 
 
 def test_a_file_on_two_top_level_tasks_is_one_row(app, monkeypatch):
-    from docrepo.model import Model
+    from libra.model import Model
 
     m = Model(app.ctx.conn)  # one of its own: File search's records are kept with their Model (release 5.309)
     tops = m.top_level()
@@ -596,7 +596,7 @@ def test_file_search_opens_clean_and_shows_its_filters_as_chips(app, files):
 
 
 def test_search_everything_opens_with_its_box_cleared(app):
-    from docrepo.ui import wheel_commands
+    from libra.ui import wheel_commands
 
     app.show_browse()
     app.browse.search_box.setText("type:pdf pump")
@@ -608,7 +608,7 @@ def test_search_everything_opens_with_its_box_cleared(app):
 
 
 def test_tab_on_an_unfiled_file_goes_to_its_capture(app, files, tmp_path):
-    from docrepo.overview import Record
+    from libra.overview import Record
 
     m = app.ctx.model()
     c = next(c for c in m.live_captures() if not m.capture_tasks(c))

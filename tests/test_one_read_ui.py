@@ -14,11 +14,11 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import edits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 IMPELLER, INSTALLATION, RIGGING, ALIGNMENT = "T000001", "T000008", "T000012", "T000019"
@@ -49,7 +49,7 @@ def browse(qapp, sample_root):
 
 def reads(monkeypatch) -> list[int]:
     """Each Model read from docs.db from now on."""
-    import docrepo.model as model_module
+    import libra.model as model_module
 
     loads: list[int] = []
     init = model_module.Model.__init__

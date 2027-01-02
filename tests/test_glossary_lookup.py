@@ -9,11 +9,11 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import glossaries, hotkey, sample_scale, tagged, timings
-from docrepo.config import Settings
-from docrepo.glossaries import Glossary
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, save_capture
+from libra import glossaries, hotkey, sample_scale, tagged, timings
+from libra.config import Settings
+from libra.glossaries import Glossary
+from libra.model import Model
+from libra.save import CaptureDraft, save_capture
 
 AT = datetime(2026, 11, 19, 9, 0)
 COLUMNS = ("Line", "Tag No.", "Description", "Service")

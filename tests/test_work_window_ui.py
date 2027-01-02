@@ -14,15 +14,15 @@ from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import db, edits  # noqa: E402
-from docrepo import workspace as ws  # noqa: E402
-from docrepo.config import OPEN_TASKS_IN, Settings  # noqa: E402
-from docrepo.save import SaveResult  # noqa: E402
-from docrepo.ui import keymap, work_window  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import db, edits  # noqa: E402
+from libra import workspace as ws  # noqa: E402
+from libra.config import OPEN_TASKS_IN, Settings  # noqa: E402
+from libra.save import SaveResult  # noqa: E402
+from libra.ui import keymap, work_window  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from workspace_example import AT, make  # noqa: E402
 
 
@@ -322,7 +322,7 @@ def test_closed_work_windows_are_let_go_with_their_models(setup):
     import shiboken6
     from PySide6.QtCore import QTimer
 
-    from docrepo.model import Model
+    from libra.model import Model
 
     browse, work = setup
 

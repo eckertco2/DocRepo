@@ -17,13 +17,13 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame, QLabel  # noqa: E402
 
-from docrepo import meeting_clean, meeting_pack, meeting_record, meeting_steps, tagged, transcripts, vocabulary  # noqa: E402
-from docrepo.meeting_clean import Named  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import confirm, meeting_confirm, meeting_guide  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import meeting_clean, meeting_pack, meeting_record, meeting_steps, tagged, transcripts, vocabulary  # noqa: E402
+from libra.meeting_clean import Named  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import confirm, meeting_confirm, meeting_guide  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from test_meeting_steps import AT, NORMALIZE, RECORD, World, debrief, edited  # noqa: E402
 
 NOW = datetime(2026, 12, 15, 10, 0)

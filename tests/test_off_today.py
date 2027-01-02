@@ -9,13 +9,13 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import agenda, current, db, edits, lists, off_today, pages, priorities, tasks, today_bulk
-from docrepo.config import Settings
-from docrepo.db import transaction
-from docrepo.model import TODAY, Model, Tie
-from docrepo.off_today import NEVER, Back, Board, Step, comes_back
-from docrepo.tasks import KeyDateRow
-from docrepo.today_bulk import Edit
+from libra import agenda, current, db, edits, lists, off_today, pages, priorities, tasks, today_bulk
+from libra.config import Settings
+from libra.db import transaction
+from libra.model import TODAY, Model, Tie
+from libra.off_today import NEVER, Back, Board, Step, comes_back
+from libra.tasks import KeyDateRow
+from libra.today_bulk import Edit
 
 SETTINGS = Settings(me="P001")
 WEEK = frozenset(range(5))
@@ -156,7 +156,7 @@ def test_a_reminder_picked_now_on_a_repeating_one_holds_it(env):
     apply(env, p, e)
     m = Model(env[0])
     assert really(m, {t}, DAY) == {t: date(2026, 10, 15)} and comes_back(m, m.task(t), Board(m, NOW, SETTINGS)).day == date(2026, 10, 15)
-    asked = env[0].execute(f"SELECT {edits._PICKED} FROM tasks t WHERE t.id = :t", {"today": TODAY, "t": t}).fetchone()[0]  # noqa: S608 - DocRepo's own SQL
+    asked = env[0].execute(f"SELECT {edits._PICKED} FROM tasks t WHERE t.id = :t", {"today": TODAY, "t": t}).fetchone()[0]  # noqa: S608 - Libra's own SQL
     assert asked and lists.day_picked(m, m.task(t))  # docs.db is asked the same
 
 
@@ -499,7 +499,7 @@ def test_undo_is_refused_once_a_step_is_used(env, project, use):
 
 def test_every_table_that_can_name_a_step_is_asked(env):
     """Each column that refers to a task, but those a line in its status log tells of, those that go with a capture, a notes
-    page or a template's use, which are asked by those, and DocRepo's own (the reminders shown, the calendar)."""
+    page or a template's use, which are asked by those, and Libra's own (the reminders shown, the calendar)."""
     told = {("captures", "meeting"), ("follows", "task"), ("reminders_shown", "task"), ("status_log", "task"), ("task_labels", "task"), ("task_links", "task"),
             ("task_page_versions", "task"), ("task_parents", "child"), ("task_people", "task"), ("task_references", "task"), ("task_template", "task"),
             ("task_template", "tree"), ("task_ties", "task"), ("work_calendar", "task")}
@@ -604,10 +604,10 @@ def test_no_test_waits_on_the_window(tmp_path):
 
     here = Path(__file__).parent
     copyfile(here / "conftest.py", tmp_path / "conftest.py")
-    (tmp_path / "test_named.py").write_text("def test_it():\n    from docrepo.ui.off_today import OffTodayDialog\n"
+    (tmp_path / "test_named.py").write_text("def test_it():\n    from libra.ui.off_today import OffTodayDialog\n"
                                             "    assert OffTodayDialog.exec.__name__ == 'answered'\n", "utf-8")
     (tmp_path / "test_hidden.py").write_text("def test_it():\n    import importlib, sys\n    try:\n"
-                                             "        importlib.import_module('docrepo.ui.off_today')\n    finally:\n"
+                                             "        importlib.import_module('libra.ui.off_today')\n    finally:\n"
                                              "        assert 'PySide6.QtWidgets' not in sys.modules\n", "utf-8")
     env = {**os.environ, "PYTHONPATH": str(here.parent), "QT_QPA_PLATFORM": "offscreen"}
     for name, passes in (("named", True), ("hidden", False)):
@@ -615,4 +615,4 @@ def test_no_test_waits_on_the_window(tmp_path):
         out = subprocess.run(command,  # noqa: S603 - this Python, a fixed list
                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=100)
         assert (out.returncode == 0) is passes, out.stdout + out.stderr
-        assert passes or "import of docrepo.ui.off_today halted" in out.stdout
+        assert passes or "import of libra.ui.off_today halted" in out.stdout

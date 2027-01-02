@@ -13,14 +13,14 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import bulk, db, edits, priorities, quick, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import Pages  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.pages import Pages as TaskPages  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.stories import Stories  # noqa: E402
-from docrepo.views import TreeFilter, markers, sort_tree, task_tree  # noqa: E402
+from libra import bulk, db, edits, priorities, quick, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import Pages  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.pages import Pages as TaskPages  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.stories import Stories  # noqa: E402
+from libra.views import TreeFilter, markers, sort_tree, task_tree  # noqa: E402
 
 TODAY = date(2026, 10, 8)
 AT = datetime(2026, 10, 8, 14, 10)
@@ -167,7 +167,7 @@ def _walk(nodes):
 
 
 def pages_state():
-    from docrepo.detail import PageState
+    from libra.detail import PageState
 
     return PageState()
 
@@ -180,8 +180,8 @@ def qapp():
 
 @pytest.fixture
 def browse(qapp, sample_root):
-    from docrepo.ui.browse_window import BrowseWindow
-    from docrepo.ui.context import AppContext
+    from libra.ui.browse_window import BrowseWindow
+    from libra.ui.context import AppContext
 
     conn, root, fs = sample_root
     w = BrowseWindow(AppContext(conn, root, fs, Settings(me="P001"), now=lambda: AT), None)
@@ -227,7 +227,7 @@ def test_the_board(browse):
 
 
 def test_edit_task_has_priority(browse):
-    from docrepo.ui.task_forms import TaskEditDialog
+    from libra.ui.task_forms import TaskEditDialog
 
     m = browse.model()
     d = TaskEditDialog(browse, m, "T000012", browse._label_options, browse._people_options, lambda *_: None, today=TODAY)
@@ -376,7 +376,7 @@ def test_show_on_the_board(browse):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
-    from docrepo.ui.priorities_view import Pips
+    from libra.ui.priorities_view import Pips
 
     v = browse.priorities
     assert v.show_what == "all" and v.show_buttons["all"].isChecked() and "Fold subtasks" not in [
@@ -431,7 +431,7 @@ def test_show_on_the_board(browse):
 
 # ---- release 5.191 (the redesign's decision 866): columns as panels, an empty column a rail, a card at most three lines ----
 def test_an_empty_column_is_a_rail(browse):
-    from docrepo.ui.priorities_view import COLUMN_MIN, RAIL
+    from libra.ui.priorities_view import COLUMN_MIN, RAIL
 
     v = browse.priorities
     assert [c.is_rail for c in v.column_widgets] == [False, True, True, True, True]
@@ -446,7 +446,7 @@ def test_an_empty_column_is_a_rail(browse):
 def test_the_rails_open_while_a_card_is_dragged(browse):
     v = browse.priorities
     v.set_rails_open(True)
-    from docrepo.ui.priorities_view import COLUMN_MIN
+    from libra.ui.priorities_view import COLUMN_MIN
 
     assert not any(c.is_rail for c in v.column_widgets) and all(c.minimumWidth() == COLUMN_MIN for c in v.column_widgets)
     v.set_rails_open(False)
@@ -475,7 +475,7 @@ def test_a_drop_on_a_folded_column_lands(browse):
     from PySide6.QtCore import QByteArray, QMimeData, QPointF
     from PySide6.QtGui import QDropEvent
 
-    from docrepo.ui.priorities_view import MIME
+    from libra.ui.priorities_view import MIME
 
     v = browse.priorities
     seen: list = []
@@ -508,8 +508,8 @@ def test_show_and_find_fold_what_they_empty(browse):
 def test_a_card_is_at_most_three_lines(browse):
     from PySide6.QtWidgets import QWidget
 
-    from docrepo.ui.priorities_view import TwoLines
-    from docrepo.ui.widgets import ElidedLabel
+    from libra.ui.priorities_view import TwoLines
+    from libra.ui.widgets import ElidedLabel
 
     v = browse.priorities
     card = v.cards["T000012"]

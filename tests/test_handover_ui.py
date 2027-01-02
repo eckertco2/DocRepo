@@ -14,13 +14,13 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import opener, progress_report  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import handover as handover_ui  # noqa: E402
-from docrepo.ui import work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import opener, progress_report  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import handover as handover_ui  # noqa: E402
+from libra.ui import work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 16, 5)
 REACTOR = "T000001"
@@ -150,7 +150,7 @@ def test_closing_the_form_makes_nothing(browse, explorer):
 def test_the_toast_counts_the_pages_and_copies():
     from pathlib import Path
 
-    from docrepo.handover import Made
+    from libra.handover import Made
 
     assert handover_ui.made_words(Made(Path("X 2026-10-08 1605"), ["T1"])) == "Handover folder made: X 2026-10-08 1605, 1 task page."
     made = Made(Path("X"), ["T1", "T2"], files=1, emails=3)

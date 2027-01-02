@@ -14,13 +14,13 @@ from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
-from docrepo import capacity, load, tasks, timeline  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.timeline_view import TimelineView  # noqa: E402
+from libra import capacity, load, tasks, timeline  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.timeline_view import TimelineView  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()
@@ -496,7 +496,7 @@ def test_the_bars_buttons_are_quiet(browse):
 
 
 def test_priority_bars_take_the_boards_colours():
-    from docrepo.ui.timeline_view import PRIORITY_COLOURS
+    from libra.ui.timeline_view import PRIORITY_COLOURS
 
     assert PRIORITY_COLOURS["medium"] == tokens.colour("pri_medium") != tokens.colour("accent")
     assert PRIORITY_COLOURS["parking"] == tokens.colour("pri_parking")
@@ -521,8 +521,8 @@ def test_group_by_group_is_a_button_that_stays_down(browse):
 
 def test_the_dates_are_as_wide_as_a_date_and_no_wider_than_elsewhere(browse):
     """That a date shows whole in them is checked with Windows' own fonts, in ``test_real_look.py``."""
-    from docrepo.ui.timeline_view import DATE_ROOM
-    from docrepo.ui.widgets import DateField
+    from libra.ui.timeline_view import DATE_ROOM
+    from libra.ui.widgets import DateField
 
     view = browse.timeline
     for field in (view.range_from, view.range_to):

@@ -6,11 +6,11 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import captures, edits, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import Pages
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra import captures, edits, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import Pages
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 
 AT = datetime(2026, 10, 8, 15, 20)
 SETTINGS = Settings(me="P001")
@@ -57,7 +57,7 @@ def test_filing_puts_the_saved_files_in_the_tasks_files_folder(sample_root, tmp_
     conn, root, fs = sample_root
     original = tmp_path / "Pump curve.pdf"
     original.write_bytes(b"%PDF-1.4 a made-up pump curve")
-    from docrepo.save import FileRow
+    from libra.save import FileRow
 
     r = save_capture(conn, root, fs, SETTINGS, CaptureDraft(content="Pump curve from the vendor.", files=[
         FileRow("Pump curve.pdf", str(original), "The vendor's pump curve", save_a_copy=True)]), AT)
@@ -68,7 +68,7 @@ def test_filing_puts_the_saved_files_in_the_tasks_files_folder(sample_root, tmp_
     out = edits.file_capture(conn, root, fs, r.capture_id, "T000008", AT)
     assert "1 saved file put in its Files folder" in out.message
     copy = root / "Tasks" / "T000008" / "Files" / "2026-10-08 Pump curve.pdf"
-    assert copy.read_bytes() == original.read_bytes() and not held.exists()  # moved: one file of DocRepo's own
+    assert copy.read_bytes() == original.read_bytes() and not held.exists()  # moved: one file of Libra's own
     assert [f.name for f in Model(conn).copies if f.from_capture == r.capture_id] == ["2026-10-08 Pump curve.pdf"]
 
 
@@ -103,8 +103,8 @@ def test_make_it_a_task_files_the_capture_to_the_new_task(sample_root):
     assert c.filed_to == new.id and len(m.captures) == count  # no new capture
     after = capture_md(root, conn, "C000022")
     assert front(after)["task"] == new.id and after.split("\n---\n", 1)[1] == before.split("\n---\n", 1)[1]  # its own text, unchanged
-    from docrepo.captures import read_content
-    from docrepo.stories import Stories
+    from libra.captures import read_content
+    from libra.stories import Stories
 
     story = Stories(m, AT.date(), lambda cid: read_content(root, m.captures[cid]) or "").story(new.id)
     assert story[0].how == "unfiled"
@@ -151,8 +151,8 @@ def test_labels_and_inheriting(sample_root):
 
 def form_values(t) -> dict:
     """The Edit task form's values for a task, as it opens."""
-    from docrepo.parse import Who
-    from docrepo.schedule import start_of
+    from libra.parse import Who
+    from libra.schedule import start_of
 
     return dict(title=t.title, description=t.description, state=t.state, current_status=t.current_status, labels=list(t.labels),
                 inherit_labels=t.inherit_labels, leads=[Who(p) for p in t.leads], assignees=[Who(p) for p in t.assignees],
@@ -163,7 +163,7 @@ def form_values(t) -> dict:
 
 def test_the_edit_task_form_changes_only_what_differs(sample_root):
     """Mods log round 1 (M0008, M0011): every field on one page, each change logged as Browse tool."""
-    from docrepo.parse import Who
+    from libra.parse import Who
 
     conn, root, fs = sample_root
     t = Model(conn).task("T000016")

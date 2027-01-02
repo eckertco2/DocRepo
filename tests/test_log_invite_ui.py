@@ -17,16 +17,16 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QHelpEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, edits, hotkey, meetings, outlook, progress, prompts, waits  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.meeting_log import THE_DAY, Meeting  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import log_progress, meeting_row, today_panel  # noqa: E402
-from docrepo.ui.back_row import OTHER, STAYS  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.drop_target import DropRead, Dropped  # noqa: E402
+from libra import capacity, db, edits, hotkey, meetings, outlook, progress, prompts, waits  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.meeting_log import THE_DAY, Meeting  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import log_progress, meeting_row, today_panel  # noqa: E402
+from libra.ui.back_row import OTHER, STAYS  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.drop_target import DropRead, Dropped  # noqa: E402
 from meeting_msg import APPOINTMENT, FakeMeeting, build_meeting  # noqa: E402
 from msg_builder import FakeEmail, build  # noqa: E402
 
@@ -405,9 +405,9 @@ MARKUP = '<img src="file://server/share/x.png">'
 
 
 def test_a_subject_with_markup_is_words_in_every_tooltip_and_line(app, monkeypatch):
-    from docrepo import task_tile
-    from docrepo.ui import task_tile as tile_ui
-    from docrepo.ui.status_block import StatusBlock, StatusFacts
+    from libra import task_tile
+    from libra.ui import task_tile as tile_ui
+    from libra.ui.status_block import StatusBlock, StatusFacts
 
     w = hotkeyed(app, monkeypatch, Meeting(MARKUP, LIFT.start, LIFT.end, False, MARKUP))
     assert "<img" not in w.email_line.text()

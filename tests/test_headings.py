@@ -14,14 +14,14 @@ from PySide6.QtGui import QFont, QTextCursor, QTextDocument  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import items, markup, notes_page  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.notes_page import add_block, lines_of  # noqa: E402
-from docrepo.save import CaptureDraft, item_names, save_capture  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.capture_window import ContentEdit  # noqa: E402
-from docrepo.ui.rich_edit import FOLDED, GUTTER, FormatBar, RichEdit, document_markup  # noqa: E402
+from libra import items, markup, notes_page  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.notes_page import add_block, lines_of  # noqa: E402
+from libra.save import CaptureDraft, item_names, save_capture  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.capture_window import ContentEdit  # noqa: E402
+from libra.ui.rich_edit import FOLDED, GUTTER, FormatBar, RichEdit, document_markup  # noqa: E402
 
 AT = datetime(2026, 10, 16, 9, 30)
 NOTES = "Walkdown\n# Pumps\n- **seal** weeping\n## Pump 3\nBearing warm.\n# Valves\nAll fine."

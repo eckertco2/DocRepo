@@ -1,6 +1,6 @@
 """The sweep, offscreen (release 5.274, release A of the design workspace's ``docs/mods/memos-2026-12-16-plan.md`` section
 3, decisions 1348 and 1349): a sweep files the followers a step at a time and the toast says so, with Undo; none while
-DocRepo is in use, while Settings shows or with nothing changed; nothing pops up while the browse window is hidden; a sweep
+Libra is in use, while Settings shows or with nothing changed; nothing pops up while the browse window is hidden; a sweep
 stops when the owner is back and the next tick takes up the rest; the emails marked in Outlook with the setting on and its
 window open, never otherwise; and the app's minute tick runs it. Every email, name and ID here is made up."""
 from __future__ import annotations
@@ -15,13 +15,13 @@ from types import SimpleNamespace  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import follow, hotkey, outlook, selection  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.follow_run import FollowRun  # noqa: E402
+from libra import follow, hotkey, outlook, selection  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.follow_run import FollowRun  # noqa: E402
 from test_follow import mail  # noqa: E402
 from unfiled_emails import G1, RIGGING, capture, make  # noqa: E402
 
@@ -118,7 +118,7 @@ def test_marked_in_outlook_only_with_the_setting_on_and_its_window_open(world, s
 
 
 def test_the_app_s_minute_tick_runs_a_sweep(qapp, world, monkeypatch):
-    from docrepo.app import CaptureApp
+    from libra.app import CaptureApp
 
     monkeypatch.setattr(hotkey, "register", lambda *a: True)
     monkeypatch.setattr(hotkey, "unregister", lambda *a: None)

@@ -8,10 +8,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import ask_update, collection_edits, edits, kinds, project_edits, project_lists, review, task_tile, tasks, views
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import Pages
+from libra import ask_update, collection_edits, edits, kinds, project_edits, project_lists, review, task_tile, tasks, views
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import Pages
 
 SETTINGS = Settings(me="P001")
 TODAY = date(2026, 10, 8)

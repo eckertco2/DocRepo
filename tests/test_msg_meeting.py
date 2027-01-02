@@ -7,8 +7,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from docrepo import email_drop, meeting_log, msg, msg_meeting
-from docrepo.meeting_log import Meeting
+from libra import email_drop, meeting_log, msg, msg_meeting
+from libra.meeting_log import Meeting
 from meeting_msg import APPOINTMENT, OTHER_SET, ORGANIZER, REQUEST, WORDS, FakeMeeting, build_meeting, zone_of
 from msg_builder import FakeEmail, build
 

@@ -16,13 +16,13 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import db, pins, prompts, search  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.safe_fs import SafeFS  # noqa: E402
-from docrepo.sample import load_sample, read_sample, write_sample_files  # noqa: E402
-from docrepo.sample_large import add_large_project, add_pins_and_uses, project_id  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import db, pins, prompts, search  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.safe_fs import SafeFS  # noqa: E402
+from libra.sample import load_sample, read_sample, write_sample_files  # noqa: E402
+from libra.sample_large import add_large_project, add_pins_and_uses, project_id  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -34,7 +34,7 @@ def qapp():
 
 @pytest.fixture
 def root(tmp_path):
-    data_root = tmp_path / "DocRepoData"
+    data_root = tmp_path / "LibraData"
     data_root.mkdir()
     fs = SafeFS([data_root])
     conn = db.connect(fs, data_root)
@@ -217,8 +217,8 @@ def test_the_outline_narrows_to_a_subtask(view):
 def test_the_files_tab_is_the_table_pinned_then_by_type(view):
     """Since release 5.279 (decision 1360) the Files tab is the work window's Files table: the pinned files first, then by
     type in the chips' order; by month when Group says so, as the work window's Group is."""
-    from docrepo.file_list import KIND_ORDER
-    from docrepo.ui.tree_view import HEAD_ROLE
+    from libra.file_list import KIND_ORDER
+    from libra.ui.tree_view import HEAD_ROLE
 
     view.set_kind("file")
     assert view.stack.currentWidget() is view.files
@@ -280,7 +280,7 @@ def test_nothing_found_offers_the_ways_out(view, qapp):
     finish_jobs(qapp)
     assert view.stack.currentIndex() == 1
     text = view.empty.toPlainText()
-    assert "Nothing in Line 2 debottleneck matches “zzqx”." in text and "Search all of DocRepo" in text
+    assert "Nothing in Line 2 debottleneck matches “zzqx”." in text and "Search all of Libra" in text
 
 
 def test_a_task_with_no_files(browse):

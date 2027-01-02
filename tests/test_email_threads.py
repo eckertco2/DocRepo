@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from docrepo import conversations, email_threads as et
-from docrepo.email_conversations import Conversation, Email
+from libra import conversations, email_threads as et
+from libra.email_conversations import Conversation, Email
 
 TODAY = date(2026, 10, 8)
 G1 = bytes.fromhex("0F1E2D3C4B5A69788796A5B4C3D2E1F0")
@@ -124,9 +124,9 @@ def test_gaps_count_the_levels_between_and_say_their_times():
     assert et.gap_words(t1.lines[1], datetime(2026, 10, 1, 9, 0), TODAY) == "1 email not here, about 15:20"
     assert et.gap_words(t1.lines[1], datetime(2026, 9, 30, 9, 0), TODAY) == "1 email not here, about Thu 1 Oct 15:20"
     assert t1.answered_by(1) is one and t1.parent_email(2) == (None, t1.nodes[t1.lines[1].node])
-    assert et.gap_said(t1, 1, TODAY) == ("DocRepo doesn't hold this email. Tom Becker's of Fri 9 Oct answers it: Find in Outlook "
+    assert et.gap_said(t1, 1, TODAY) == ("Libra doesn't hold this email. Tom Becker's of Fri 9 Oct answers it: Find in Outlook "
                                          "opens that one, and Outlook shows its conversation with this one in it.")
-    assert et.answers_words(t1, 2, ME, TODAY) == "Answers an email DocRepo doesn't hold, about Thu 1 Oct 15:20"
+    assert et.answers_words(t1, 2, ME, TODAY) == "Answers an email Libra doesn't hold, about Thu 1 Oct 15:20"
 
 
 def test_a_root_with_levels_has_the_first_emails_above_it():

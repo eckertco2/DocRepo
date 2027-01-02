@@ -10,11 +10,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from docrepo import conversations, edits, follow, intake, outlook, sent_watch
-from docrepo import msg as msg_module
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, email_rows, save_capture
+from libra import conversations, edits, follow, intake, outlook, sent_watch
+from libra import msg as msg_module
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, email_rows, save_capture
 from intake_fakes import FolderItem, MailFolder, com_error
 from msg_builder import FakeEmail, FakeRecipient, build
 from test_intake import INDEX, NOW, OLD, OTHER, REPLY, captures_of, email, mailbox, make, msg, rows, run
@@ -214,7 +214,7 @@ def test_the_reason_follows_the_filings(env, monkeypatch):
     assert ticks(it) and run(it) == 0 and reasons(conn) == {"E1": "not known"}
 
 
-def test_a_filing_made_while_docrepo_was_closed_is_caught_at_its_next_start(env, monkeypatch):
+def test_a_filing_made_while_libra_was_closed_is_caught_at_its_next_start(env, monkeypatch):
     conn = env[0]
     app = mailbox(email(1, 1, REPLY))
     run(known(env, monkeypatch, app))
@@ -229,7 +229,7 @@ def test_one_gone_or_moved_is_marked_and_not_tried_again(env, monkeypatch):
     it = known(env, monkeypatch, app)
     run(it)
     items = app.Session.inbox.Items.items
-    aside.Items.items.append(items.pop(1))  # moved to a folder DocRepo doesn't read, its place kept
+    aside.Items.items.append(items.pop(1))  # moved to a folder Libra doesn't read, its place kept
     items.pop(0)  # deleted
     put_on(env, 9, INDEX, TASK)
     assert ticks(it) and run(it) == 1

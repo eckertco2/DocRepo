@@ -6,11 +6,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agenda, capacity, db, quick, tasks
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model
-from docrepo.save import add_quick_task
-from docrepo.task_commands import add_to_entries, edit_entries, is_quick_task, put_under
+from libra import agenda, capacity, db, quick, tasks
+from libra.config import Settings
+from libra.model import TODAY, Model
+from libra.save import add_quick_task
+from libra.task_commands import add_to_entries, edit_entries, is_quick_task, put_under
 
 AT = datetime(2026, 10, 8, 9, 30)
 SETTINGS = Settings(me="P001")
@@ -19,7 +19,7 @@ DAY = date(2026, 10, 8)
 
 @pytest.fixture
 def env(data_root, fs):
-    from docrepo.sample import load_sample
+    from libra.sample import load_sample
 
     conn = db.connect(fs, data_root)
     load_sample(conn)

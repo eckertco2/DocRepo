@@ -1,4 +1,4 @@
-"""Links as files (mods log round 1, M0001): a web or SharePoint link kept as a document that DocRepo only copies."""
+"""Links as files (mods log round 1, M0001): a web or SharePoint link kept as a document that Libra only copies."""
 from __future__ import annotations
 
 import os
@@ -12,19 +12,19 @@ from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import edits  # noqa: E402
-from docrepo.captures import read_content  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import PageState  # noqa: E402
-from docrepo.detail import Pages as DetailPages  # noqa: E402
-from docrepo.links import is_link, link_name  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.parse import parse_capture  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, NewTaskFields, save_capture  # noqa: E402
-from docrepo.text import plain_text  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import edits  # noqa: E402
+from libra.captures import read_content  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import PageState  # noqa: E402
+from libra.detail import Pages as DetailPages  # noqa: E402
+from libra.links import is_link, link_name  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.parse import parse_capture  # noqa: E402
+from libra.save import CaptureDraft, FileRow, NewTaskFields, save_capture  # noqa: E402
+from libra.text import plain_text  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")
@@ -147,8 +147,8 @@ def test_a_links_row_shows_the_name_it_will_be_listed_by(qapp, sample_root):
     """Release 5.270 (the design workspace's docs/mods/file-navigation-plan.md, decision 1324): a link's row in the capture
     window names it as it will be listed, its app's mark beside it, and its empty description box says what the owner's
     words do for it. Nothing more is asked at a drop."""
-    from docrepo.links import link_type
-    from docrepo.ui.capture_window import LINK_WORDS
+    from libra.links import link_type
+    from libra.ui.capture_window import LINK_WORDS
 
     conn, root, fs = sample_root
     ctx = AppContext(conn, root, fs, SETTINGS, notify=lambda t, m: None, now=lambda: AT)

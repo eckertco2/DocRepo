@@ -6,9 +6,9 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 
-from docrepo import edits, project_edits, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
+from libra import edits, project_edits, tasks
+from libra.config import Settings
+from libra.model import Model
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 12, 4, 9, 0)

@@ -12,14 +12,14 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-from docrepo import people, project_edits, split, tasks, waits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import task_menus  # noqa: E402
-from docrepo.ui import task_tile as tile_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.split_dialog import SplitDialog  # noqa: E402
+from libra import people, project_edits, split, tasks, waits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import task_menus  # noqa: E402
+from libra.ui import task_tile as tile_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.split_dialog import SplitDialog  # noqa: E402
 from tests.test_split import NAME, STAMP, Trial  # noqa: E402
 
 NOW = datetime(2026, 12, 4, 9, 0)

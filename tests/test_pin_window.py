@@ -12,11 +12,11 @@ from PySide6.QtCore import QMimeData, Qt, QUrl  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, drafts, hotkey, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow, read_drop  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import capacity, db, drafts, hotkey, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow, read_drop  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -118,7 +118,7 @@ def test_the_pin_hotkey_is_off_until_set():
 def test_the_pinned_window_picks_paths_and_descriptions(window, tmp_path, monkeypatch):
     """Mods log round 3 (M0062, M0064): a typed or pasted path or link, and each file's description,
     one at a time, all in the same 320 x 236 px; the task picker opens under its own button."""
-    from docrepo.ui import pin_window
+    from libra.ui import pin_window
 
     window.set_task("T000008")
     window.pin()
@@ -245,8 +245,8 @@ def test_a_box_comes_back_with_its_scroll_bar_working(window):
 def test_a_long_problem_takes_two_lines(window):
     """A problem longer than two lines (Outlook's refusal, say) is cut with "…" on the pinned window, all of it in its
     tooltip, and the window stays the same size."""
-    from docrepo import outlook
-    from docrepo.save import EmailItem
+    from libra import outlook
+    from libra.save import EmailItem
 
     window.pin()
     pin = window.pin_window

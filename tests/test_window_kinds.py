@@ -1,5 +1,5 @@
 """The kinds of window told apart (release 5.323, the design workspace's ``docs/mods/email-notes-2026-12-28-plan.md``,
-decisions 1594 to 1597): the seven kinds, their titles, icons and lines, every window of DocRepo's own one of them, and the
+decisions 1594 to 1597): the seven kinds, their titles, icons and lines, every window of Libra's own one of them, and the
 line taking nothing from what's under it. The colours' contrast is ``test_colours``'s."""
 from __future__ import annotations
 
@@ -17,13 +17,13 @@ from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import app_icon, look, tokens, window_kinds, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.log_progress import LogProgress  # noqa: E402
-from docrepo.ui.window_kinds import KINDS, LINE, dress, line_of, title  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import app_icon, look, tokens, window_kinds, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.log_progress import LogProgress  # noqa: E402
+from libra.ui.window_kinds import KINDS, LINE, dress, line_of, title  # noqa: E402
 
 UI = Path(window_kinds.__file__).parent
 AT = datetime(2026, 10, 8, 14, 10)
@@ -63,6 +63,22 @@ def settle() -> None:
         QApplication.processEvents()
 
 
+def tile(k) -> tuple[QColor, QColor]:
+    """The two colours a kind's tile runs between (release 5.346, decision 1793): its own and a lighter tint of it, or the
+    logo's teal and mint on the main window's and the Today panel's."""
+    if k.glyph is None or k.colour == "brand":
+        return QColor(tokens.LIGHT["brand"]), QColor(tokens.LIGHT["brand_b"])
+    near = QColor(tokens.LIGHT[k.colour])
+    return near, app_icon._mixed(near, app_icon.TINT)
+
+
+def on_tile(c: QColor, near: QColor, far: QColor) -> bool:
+    """Whether a pixel is somewhere on the way from ``near`` to ``far``."""
+    return c.alpha() == 255 and any(
+        all(abs(got - (a + (b - a) * i / 40)) <= 4 for got, a, b in zip(c.getRgb()[:3], near.getRgb()[:3], far.getRgb()[:3], strict=True))
+        for i in range(41))
+
+
 # ---- the kinds, their words and their icons ----
 def test_there_are_seven_kinds_and_the_today_panels_icon():
     assert tuple(KINDS) == (*SEVEN, "today")
@@ -72,7 +88,7 @@ def test_there_are_seven_kinds_and_the_today_panels_icon():
 def test_a_title_starts_with_its_kind():
     assert title("work", "Replace pump seals") == "Work · Replace pump seals"
     assert title("meeting", "Confirm", "Weekly review") == "Meeting · Confirm · Weekly review"
-    assert title("browse") == "DocRepo" and title("capture") == "Capture" and title("progress") == "Log progress"
+    assert title("browse") == "Libra" and title("capture") == "Capture" and title("progress") == "Log progress"
     assert title("lookup", "Quick summary", "") == "Look up · Quick summary"
     assert title("work", " Replace\nthe  seals ") == "Work · Replace the seals"
 
@@ -85,23 +101,23 @@ def test_each_icon_is_drawn_from_16_to_256_px_with_its_own_glyph(qapp):
         image = window_kinds.kind_icon(kind).pixmap(16, 16).toImage()
         pixels = [image.pixelColor(x, y) for x in range(16) for y in range(16)]
         assert sum(c.lightness() > 230 and c.alpha() == 255 for c in pixels) >= 12, kind  # the glyph holds at 16 px
-        assert sum(c.name() == tokens.LIGHT[k.colour] for c in pixels) >= 60, kind  # on its own colour
+        near, far = tile(k)
+        assert sum(on_tile(c, near, far) for c in pixels) >= 60, kind  # on its own colour
         seen.add(tuple(c.lightness() > 200 for c in pixels))
     assert len(seen) == len(KINDS)
 
 
-def test_the_main_windows_icon_is_docrepos_own_and_no_icon_changes_with_the_theme(qapp, light):
-    ground = tokens.LIGHT["kind_browse"]
-    assert ground == tokens.colour("brand")
-    was = {k: app_icon.draw(32, tokens.LIGHT[v.colour], v.glyph).toImage() for k, v in KINDS.items()}
-    assert was["browse"] == app_icon.draw(32).toImage()
+def test_the_main_windows_icon_is_libras_own_and_no_icon_changes_with_the_theme(qapp, light):
+    was = {k: window_kinds.kind_icon(k).pixmap(32, 32).toImage() for k in KINDS}
+    assert was["browse"] == app_icon.draw(32).toImage() != was["capture"]
+    window_kinds.kind_icon.cache_clear()
     tokens.use("dark")
-    assert all(window_kinds.app_icon.draw(32, tokens.LIGHT[v.colour], v.glyph).toImage() == was[k] for k, v in KINDS.items())
+    assert all(window_kinds.kind_icon(k).pixmap(32, 32).toImage() == was[k] for k in KINDS)
 
 
 # ---- every window is one of them ----
 def test_every_window_with_a_title_bar_is_dressed():
-    """A new window of DocRepo's own has to be given a kind: each class made with ``Qt.WindowType.Window`` and no parent
+    """A new window of Libra's own has to be given a kind: each class made with ``Qt.WindowType.Window`` and no parent
     calls ``dress`` as it's made, and none names itself without its kind."""
     made, undressed = [], []
     for path in sorted(UI.rglob("*.py")):
@@ -117,7 +133,7 @@ def test_every_window_with_a_title_bar_is_dressed():
 
 
 def test_the_windows_say_their_kind(browse):
-    assert browse.windowTitle() == "DocRepo" and line_of(browse).kind == "browse"
+    assert browse.windowTitle() == "Libra" and line_of(browse).kind == "browse"
     assert browse.capture.windowTitle() == "Capture" and line_of(browse.capture).kind == "capture"
     win = work_window.open_work_window(browse, RIGGING)
     settle()

@@ -1,5 +1,5 @@
 """Release 5.198 (the design workspace's ``docs/mods/fixes-2026-11-20-plan.md``, decisions 875 to 877 and 879), without
-Qt: Outlook let take the foreground before each window it shows and brought forward by DocRepo after it, onto the monitor
+Qt: Outlook let take the foreground before each window it shows and brought forward by Libra after it, onto the monitor
 the pointer is on (a window on another monitor moved there, its size kept, a maximised one kept maximised; Outlook's main
 window and Log progress's draft never moved); a step Windows refuses kept for the troubleshooting report, never raised; a
 file Windows opens let come forward; and the try-out, which sends nothing without its yes. A made-up desktop
@@ -14,10 +14,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from docrepo import conversations, foreground, opener, outlook
-from docrepo.appbar import Box
-from docrepo.foreground import SW_MAXIMIZE, SW_RESTORE
-from docrepo.save import EmailItem
+from libra import conversations, foreground, opener, outlook
+from libra.appbar import Box
+from libra.foreground import SW_MAXIMIZE, SW_RESTORE
+from libra.save import EmailItem
 
 NOW = datetime(2026, 11, 20, 15, 30)
 GUID = bytes.fromhex("0F1E2D3C4B5A69788796A5B4C3D2E1F0")
@@ -142,7 +142,7 @@ class Item:
 
     @property
     def To(self):  # noqa: N802
-        raise AssertionError("DocRepo never reads To")
+        raise AssertionError("Libra never reads To")
 
     @To.setter
     def To(self, value):  # noqa: N802
@@ -198,7 +198,7 @@ def test_the_seam_takes_every_call(world):
 
 # ================= New T-mail, Ask for an update, Reply all, Open in Outlook (decisions 875 and 876) =================
 def _forward(calls: list) -> int:
-    """Where DocRepo's own bring-forward starts in the calls: its first move, top or set."""
+    """Where Libra's own bring-forward starts in the calls: its first move, top or set."""
     return next(n for n, c in enumerate(calls) if c[0] in ("move", "top", "set", "show"))
 
 
@@ -331,7 +331,7 @@ def test_target_none_never_moves(world):
 def test_the_wheels_monitor_comes_from_the_moved_helper(monkeypatch):
     """``selection.monitor_of`` keeps its rule (no monitor for the desktop or the taskbar); Windows' calls are
     ``foreground.monitor_of``'s now. Made-up answers: nothing is asked of this computer's desktop."""
-    from docrepo import selection
+    from libra import selection
 
     monkeypatch.setattr(selection, "_monitor_box", lambda hwnd: Box(1920, 0, 3840, 1080))
     monkeypatch.setattr(selection, "_class_name", lambda hwnd: "rctrl_renwnd32")
@@ -394,7 +394,7 @@ def test_the_try_out_measures_the_blank_draft_and_closes_it_unsaved(tried, monke
     monkeypatch.setattr(outlook, "front_draft", lambda scratch: None)
     text = _try(tried)
     assert "by itself: behind, on another monitor" in text
-    assert "DocRepo brought it forward: set, moved onto the pointer’s monitor" in text
+    assert "Libra brought it forward: set, moved onto the pointer’s monitor" in text
     assert "after: in front, on the pointer’s monitor" in text and "its window found by IOleWindow" in text
     assert tried.item.closed == [outlook.OL_DISCARD] and ("save",) not in tried.calls  # never saved
     assert "no reply is open in Outlook's reading pane: nothing sent" in text and tried.sent == [] and tried.asked == []
@@ -424,7 +424,7 @@ def test_the_try_out_says_so_when_its_window_is_closed_unclicked(tried, monkeypa
 
 def test_the_try_out_never_sends_a_reply_with_someone_else_in_cc_or_bcc(tried, monkeypatch):
     """Release 5.325: only To was looked at, while the hard rules say never to anyone but the owner."""
-    from docrepo.save import Recipient
+    from libra.save import Recipient
 
     draft = tried.reply()
     draft.copy.recipients = [Recipient("Me", "to", "me@example.com", "smtp"), Recipient("Tom", "bcc", "tom@example.com", "smtp")]

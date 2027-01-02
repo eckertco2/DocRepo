@@ -13,14 +13,14 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QFont, QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import EDGE_X, HTML_ROLE, KEY_ROLE, LINE_ROLE, ROW_INSET, TWO_LINE_ROW, HtmlDelegate, Line, RowTree  # noqa: E402
+from libra import edits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import EDGE_X, HTML_ROLE, KEY_ROLE, LINE_ROLE, ROW_INSET, TWO_LINE_ROW, HtmlDelegate, Line, RowTree  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 LONG = "Ring the vendor back about the impeller datasheet, the seals, the coupling and the crane booking before the 2 pm call"
@@ -269,7 +269,7 @@ def test_the_selected_row_keeps_its_priority_mark(browse, ctx):
 
 
 def test_a_closed_or_unranked_task_gives_no_priority(browse, ctx):
-    from docrepo.ui.browse_window import priorities_of
+    from libra.ui.browse_window import priorities_of
 
     rank(ctx, "T000012", "critical")
     rank(ctx, "T000007", "high")  # Order spare mechanical seal, closed

@@ -16,15 +16,15 @@ import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, QObject  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QSystemTrayIcon, QTextEdit  # noqa: E402
 
-from docrepo import capacity, db, edits, hotkey, prompts, tasks  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
-from docrepo.ui import today_panel, work_window  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import today as today_list  # noqa: E402
+from libra import capacity, db, edits, hotkey, prompts, tasks  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
+from libra.ui import today_panel, work_window  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import today as today_list  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")
@@ -208,7 +208,7 @@ def test_a_page_naming_a_task_brings_its_tree_into_the_reach(world):
 
 
 def test_a_quick_tasks_touches(world):
-    from docrepo.save import SaveResult
+    from libra.save import SaveResult
 
     app, _panel, tree = world
     m = Model(app.ctx.conn)

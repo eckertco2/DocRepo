@@ -18,16 +18,16 @@ from PySide6.QtCore import QEvent, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
-from docrepo import db, progress, waits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.status_block import StatusBlock, StatusFacts  # noqa: E402
-from docrepo.ui.style import page_css  # noqa: E402
+from libra import db, progress, waits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.status_block import StatusBlock, StatusFacts  # noqa: E402
+from libra.ui.style import page_css  # noqa: E402
 from workspace_example import AT, MIKE, make  # noqa: E402
 from notes_example import SETTINGS  # noqa: E402
 

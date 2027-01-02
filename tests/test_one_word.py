@@ -13,19 +13,19 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import excel_import, items, tasks
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.detail import PageState
-from docrepo.detail import Pages as DetailPages
-from docrepo.model import Model
-from docrepo.pages import Pages
-from docrepo.parse import ParsePerson
-from docrepo.save import CaptureDraft, save_capture
+from libra import excel_import, items, tasks
+from libra.captures import read_content
+from libra.config import Settings
+from libra.detail import PageState
+from libra.detail import Pages as DetailPages
+from libra.model import Model
+from libra.pages import Pages
+from libra.parse import ParsePerson
+from libra.save import CaptureDraft, save_capture
 
 TODAY = date(2026, 10, 8)
 AT = datetime(2026, 10, 8, 9, 0)
-DOCREPO = Path(__file__).resolve().parent.parent / "docrepo"
+LIBRA = Path(__file__).resolve().parent.parent / "libra"
 
 
 def stored(conn) -> list[tuple]:
@@ -119,11 +119,11 @@ def shown_strings(path: Path) -> list[tuple[int, str]]:
 
 def test_the_retired_words_dont_come_back():
     found = []
-    for path in sorted(DOCREPO.rglob("*.py")):
+    for path in sorted(LIBRA.rglob("*.py")):
         for line, text in shown_strings(path):
             if text in STORED_OR_TYPED:
                 continue
             low = re.sub(r"--[^\n]*|/\*.*?\*/", "", text, flags=re.S).lower()  # an SQL or a stylesheet comment isn't shown
             if any(word in low for word in RETIRED):
-                found.append(f"{path.relative_to(DOCREPO.parent)}:{line}: {text[:80]}")
+                found.append(f"{path.relative_to(LIBRA.parent)}:{line}: {text[:80]}")
     assert found == []

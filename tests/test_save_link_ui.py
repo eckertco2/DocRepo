@@ -14,14 +14,14 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog  # noqa: E402
 
-from docrepo.config import Settings  # noqa: E402
-from docrepo.layer0 import Part  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import Attachment, FileRow  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.save_link import LINK, SAVE, zone_at  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.layer0 import Part  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import Attachment, FileRow  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.save_link import LINK, SAVE, zone_at  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 INSTALLATION = "T000008"
@@ -105,9 +105,9 @@ def test_files_dragged_over_the_window_meet_two_zones(window, tmp_path):
     assert drag_in(window.content.viewport(), mime).isAccepted()  # over the content text too: the zones cover it
     zones = window.zones
     assert zones.isVisible() and zones.geometry() == window.rect() and not zones.folders
-    assert [zones.titles[k].text() for k in (SAVE, LINK)] == ["Save in DocRepo", "Link"]
+    assert [zones.titles[k].text() for k in (SAVE, LINK)] == ["Save in Libra", "Link"]
     assert zones.lines[SAVE].text() == "A file of its own, in the task's Files folder"
-    assert zones.lines[LINK].text() == "DocRepo notes where it is and reads it there"
+    assert zones.lines[LINK].text() == "Libra notes where it is and reads it there"
     assert zones.lit == ""  # neither lit until the pointer is over one
     move_over(zones, mime, left(zones))
     assert zones.lit == SAVE and zones.zones[SAVE].property("lit") and not zones.zones[LINK].property("lit")
@@ -237,7 +237,7 @@ def test_a_draft_keeps_each_rows_switch(window, ctx, tmp_path):
     window.content.setPlainText("Kept for later.")
     window.hide()  # to Drafts
     window.show_capture()
-    from docrepo import drafts
+    from libra import drafts
 
     (kept,) = drafts.listed(ctx.data_root)
     window.open_draft(kept.id)

@@ -10,12 +10,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from docrepo import capacity, conversations, db, msg, outlook, reply_watch
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.outlook import InboxEmail
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, email_rows, save_capture
+from libra import capacity, conversations, db, msg, outlook, reply_watch
+from libra.config import Settings
+from libra.model import Model
+from libra.outlook import InboxEmail
+from libra.sample import load_sample
+from libra.save import CaptureDraft, email_rows, save_capture
 from inbox_fakes import ALLOWED, InboxApp, InboxMail
 from msg_builder import FakeEmail, build
 
@@ -49,7 +49,7 @@ def logged(env, task: str = RIGGING, idx: str | None = None, opened: datetime = 
 
 
 class FakeOutlook:
-    """The parts of ``docrepo.outlook`` the watch uses. ``inbox_mails`` is the default Inbox, as InboxEmail; ``marked`` the
+    """The parts of ``libra.outlook`` the watch uses. ``inbox_mails`` is the default Inbox, as InboxEmail; ``marked`` the
     (EntryID, task) pairs ``mark_filed`` was given."""
 
     def __init__(self) -> None:
@@ -244,8 +244,8 @@ def test_joining_looks_back_seven_days_at_most_then_from_the_last_look(env):
     assert out.looked == [(AT - timedelta(days=7), reply_watch.BACK_LIMIT)] and reply_watch.BACK_LIMIT == 500
     assert out.marked == [("WHILE_CLOSED", RIGGING)]  # the week-old one is left: older than 7 days
     assert db.get_state(conn, reply_watch.LAST_KEY) == "2026-10-08 09:00:00"
-    # DocRepo quits, a reply comes, and DocRepo starts again three hours on: the look back starts at the last look
-    w.stop("DocRepo quit")
+    # Libra quits, a reply comes, and Libra starts again three hours on: the look back starts at the last look
+    w.stop("Libra quit")
     out.arrive(index(replies=3), "AFTER", AT + timedelta(hours=1))
     w2, _ = watch(env, out, now=AT + timedelta(hours=3))
     out.looked = []

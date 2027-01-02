@@ -15,13 +15,13 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import conversations, outlook, sent_watch, waits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import EmailItem  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui import log_progress  # noqa: E402
-from docrepo.ui.log_progress import LogProgress  # noqa: E402
+from libra import conversations, outlook, sent_watch, waits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import EmailItem  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui import log_progress  # noqa: E402
+from libra.ui.log_progress import LogProgress  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
 RIGGING, MIKE = "T000012", "P004"
@@ -110,7 +110,7 @@ def test_an_inline_reply_that_wont_pop_out_comes_back_to_send(window, monkeypatc
 
 
 def test_outlook_is_let_come_forward_while_the_window_is_still_in_front(window, monkeypatch):
-    """Release 5.198, decision 875: the grant comes before the window hides, while DocRepo still holds the foreground."""
+    """Release 5.198, decision 875: the grant comes before the window hides, while Libra still holds the foreground."""
     granted: list[bool] = []
     monkeypatch.setattr(outlook, "allow_outlook", lambda step: granted.append(window.isVisible()))
     window.open_for(draft(), task=RIGGING)
@@ -181,7 +181,7 @@ def test_escape_keeps_nothing(window):
 
 # ---- release 5.177 (the current task plan's decision 830): it starts on the task you're working on ----
 def test_with_no_conversation_it_starts_on_the_current_task(window):
-    from docrepo import current
+    from libra import current
 
     current.start(window.ctx.conn, "T000016")
     window.open_for(None)
@@ -191,7 +191,7 @@ def test_with_no_conversation_it_starts_on_the_current_task(window):
 
 
 def test_an_emails_conversation_wins_over_the_current_task(window):
-    from docrepo import current
+    from libra import current
 
     conn = window.ctx.conn
     current.start(conn, "T000016")
@@ -213,7 +213,7 @@ def test_the_watch_listens_before_the_send_and_looks_after_it(window, monkeypatc
     window.submit()
     assert order == ["listen", "send", "watch"]
     order.clear()
-    window.ctx.settings.progress_sends = False  # the owner sends it: nothing of DocRepo's sends, so nothing listens first
+    window.ctx.settings.progress_sends = False  # the owner sends it: nothing of Libra's sends, so nothing listens first
     window.open_for(draft(), task=RIGGING)
     window.line.setText("Asked Mike again")
     window.submit()
@@ -222,9 +222,9 @@ def test_the_watch_listens_before_the_send_and_looks_after_it(window, monkeypatc
 
 # ---- release 5.296 (the design workspace's docs/mods/meeting-emails-plan.md, RQ7: one email, one T-mail) ----
 @pytest.mark.parametrize("by_draft", [False, True])
-def test_a_t_mail_docrepo_opened_is_taken_over_not_kept_twice(window, by_draft):
+def test_a_t_mail_libra_opened_is_taken_over_not_kept_twice(window, by_draft):
     """A New T-mail, tagged by its index or (5.141) kept by its draft, then Log progress from the hotkey on its own draft:
-    still one T-mail, the one DocRepo opened, now of kind progress, its draft kept and marked as sent by DocRepo."""
+    still one T-mail, the one Libra opened, now of kind progress, its draft kept and marked as sent by Libra."""
     conn = window.ctx.conn
     index = "" if by_draft else conversations.new_index(NOW, GUID)
     opened = conversations.record_t_mail(conn, RIGGING, "new", "2026-10-08 14:00:00", index, untagged=by_draft)
@@ -234,14 +234,14 @@ def test_a_t_mail_docrepo_opened_is_taken_over_not_kept_twice(window, by_draft):
     window.line.setText("Sent Mike the crane quote")
     window.submit()
     assert [(t.id, t.kind) for t in Model(conn).t_mails] == [(opened, "progress")]
-    assert sent_watch.drafts(conn)[opened].how == sent_watch.BY_DOCREPO and window.outlook_calls == [("send", "Crane quote")]
+    assert sent_watch.drafts(conn)[opened].how == sent_watch.BY_APP and window.outlook_calls == [("send", "Crane quote")]
 
 
 def test_a_draft_known_only_by_its_t_mail_starts_on_that_t_mails_task(window):
-    """The review of 5.296: a New T-mail Outlook wouldn't let DocRepo tag has no conversation to go by, so the hotkey
+    """The review of 5.296: a New T-mail Outlook wouldn't let Libra tag has no conversation to go by, so the hotkey
     started on the current task, another, and both T-mails claimed the draft. Now its T-mail's task comes first, then
     the current task; Enter takes that T-mail over, still one."""
-    from docrepo import current
+    from libra import current
 
     conn = window.ctx.conn
     current.start(conn, "T000016")
@@ -276,14 +276,14 @@ def test_settings_log_progress_category_switch_loads_and_saves(window):
     """Decision 1046: Settings' Outlook card has the switch, on to start; turned off, it's saved."""
     import json
 
-    from docrepo.ui.settings_view import SettingsView
+    from libra.ui.settings_view import SettingsView
 
     ctx = window.ctx
     view = SettingsView(ctx, lambda text: None, lambda title, text: True)
     view.load()
     box = view.progress_category
     assert box.text() == "Log progress marks the email it sends with the task's name" and box.isChecked()
-    assert box.toolTip() == "Its copy in Sent Items gets the task's name as a category, once DocRepo has captured it"
+    assert box.toolTip() == "Its copy in Sent Items gets the task's name as a category, once Libra has captured it"
     box.setChecked(False)
     assert view.save() == ["progress_category"] and ctx.settings.progress_category is False
     assert json.loads((ctx.data_root / "Config" / "settings.json").read_text(encoding="utf-8"))["progress_category"] is False
@@ -299,7 +299,7 @@ def test_settings_replies_switch_loads_and_saves_under_log_progresss_category(wi
     import json
     from pathlib import Path
 
-    from docrepo.ui.settings_view import SettingsView
+    from libra.ui.settings_view import SettingsView
 
     ctx = window.ctx
     told: list[list[str]] = []
@@ -309,7 +309,7 @@ def test_settings_replies_switch_loads_and_saves_under_log_progresss_category(wi
     box = view.reply_category
     words = "Replies to an email Log progress sent get its task's name too, as they arrive in the Inbox"
     assert box.text() == words and box.isChecked()
-    assert box.toolTip().startswith("While DocRepo and Outlook are both open, DocRepo looks at each new email in the Inbox (only its "
+    assert box.toolTip().startswith("While Libra and Outlook are both open, Libra looks at each new email in the Inbox (only its "
                                     "conversation and when it came)") and box.toolTip().endswith("up to a week back.")
     grid = box.parentWidget().layout()
     row = grid.getItemPosition(grid.indexOf(box))[0]

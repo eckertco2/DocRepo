@@ -5,12 +5,12 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import capacity, captures, db, search
-from docrepo.config import Settings
-from docrepo.detail import Pages, PageState
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, EmailItem, FileRow, save_capture
+from libra import capacity, captures, db, search
+from libra.config import Settings
+from libra.detail import Pages, PageState
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, EmailItem, FileRow, save_capture
 
 AT = datetime(2026, 10, 16, 9, 30)
 SETTINGS = Settings(me="P001")
@@ -50,7 +50,7 @@ def test_a_formatted_note_keeps_its_markup(env):
     assert any(x.id == r.capture_id for x in search.search(conn, Model(conn), "guard fitted signed"))
     assert not any(x.id == r.capture_id for x in search.search(conn, Model(conn), "mark class"))
     # Its notes page holds it with its formatting and lists, line for line (release 5.25); the Captures tab lists it.
-    from docrepo import notes_page
+    from libra import notes_page
 
     body = notes_page.get(conn, "T000008").split("\n")
     assert all(line in body for line in NOTES.split("\n") if line.strip())
@@ -74,7 +74,7 @@ def test_a_new_task_from_formatted_text_takes_its_words(env):
     # Parse and populate reads the words: "by Friday" is its due date, not part of its title. Its description is the first
     # line, and the whole text, formatted, is on its notes page (release 5.25, decision 115).
     assert t.title == "Replace the seal kit" and t.description == "Replace the seal kit by Friday"
-    from docrepo import notes_page
+    from libra import notes_page
 
     assert notes_page.get(conn, t.id).endswith("\n**Replace** the seal kit by Friday\n- two spares")
 

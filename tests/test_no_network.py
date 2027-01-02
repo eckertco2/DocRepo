@@ -1,10 +1,10 @@
-"""DocRepo makes no network connections, so no networking module may appear in its code."""
+"""Libra makes no network connections, so no networking module may appear in its code."""
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parent.parent / "docrepo"
+PACKAGE = Path(__file__).resolve().parent.parent / "libra"
 
 BANNED_MODULES = (
     "socket", "ssl", "http", "urllib.request", "ftplib", "smtplib", "poplib", "imaplib", "nntplib",
@@ -31,7 +31,7 @@ def banned_uses(source: str) -> list[str]:
     return found + [t for t in BANNED_TEXT if t in lowered]
 
 
-def test_docrepo_uses_no_networking_modules():
+def test_libra_uses_no_networking_modules():
     files = sorted(PACKAGE.rglob("*.py"))
     assert files, "found no source files to scan"
     problems = {str(f.relative_to(PACKAGE.parent)): banned_uses(f.read_text(encoding="utf-8")) for f in files}

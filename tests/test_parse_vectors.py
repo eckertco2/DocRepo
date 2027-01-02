@@ -8,8 +8,8 @@ from datetime import date
 import pytest
 from conftest import FIXTURES
 
-from docrepo.parse import ParseLabel, ParsePerson, ParseResult, find_dates, parse_capture
-from docrepo.sample import read_sample
+from libra.parse import ParseLabel, ParsePerson, ParseResult, find_dates, parse_capture
+from libra.sample import read_sample
 
 TODAY = date(2026, 10, 8)
 SAMPLE = read_sample()

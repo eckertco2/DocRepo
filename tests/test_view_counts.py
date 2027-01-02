@@ -12,11 +12,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from docrepo import tagged, views
-from docrepo.lists import key_dates_due, list_tasks
-from docrepo.model import TODAY as TODAY_TARGET
-from docrepo.model import Capture, Model
-from docrepo.schedule import is_open
+from libra import tagged, views
+from libra.lists import key_dates_due, list_tasks
+from libra.model import TODAY as TODAY_TARGET
+from libra.model import Capture, Model
+from libra.schedule import is_open
 
 TODAY = date(2026, 10, 8)
 GONE = "2026-10-08 16:00:00"

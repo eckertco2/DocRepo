@@ -10,14 +10,14 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import edits, overview, search
-from docrepo import workspace as ws
-from docrepo.config import Settings
-from docrepo.detail import PageState, Pages
-from docrepo.links import display_name, link_lines, link_name, own_words
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, FileRow, save_capture
-from docrepo.task_links import labels_in, links_of
+from libra import edits, overview, search
+from libra import workspace as ws
+from libra.config import Settings
+from libra.detail import PageState, Pages
+from libra.links import display_name, link_lines, link_name, own_words
+from libra.model import Model
+from libra.save import CaptureDraft, FileRow, save_capture
+from libra.task_links import labels_in, links_of
 
 AT = datetime(2026, 11, 20, 9, 30)
 TODAY = AT.date()
@@ -54,14 +54,14 @@ NOTEBOOK = SP + "/sites/Ops/_layouts/15/OneNote.aspx?id=%2Fsites%2FOps%2FSiteAss
 ])
 def test_a_links_name_is_read_from_its_address(address, name):
     assert display_name(address) == name
-    assert display_name(address, link_name(address)) == name  # a name DocRepo gave it before 5.204 is read again
+    assert display_name(address, link_name(address)) == name  # a name Libra gave it before 5.204 is read again
 
 
 def test_a_name_it_was_given_is_kept():
     assert display_name(ONENOTE, "Seal flush notes", "Flush plan, rev 2") == "Flush plan, rev 2"  # the owner's (5.270)
     assert display_name(ONENOTE, "Seal flush notes") == "Seal flush plan"  # the address leads the title since 5.270
     assert display_name(SHARE, "Crane budget - Excel") == "Crane budget"  # a title leads where the address names nothing
-    assert display_name(ONENOTE, "Doc.aspx") == "Seal flush plan"  # DocRepo's own (link_name's) is read from the address
+    assert display_name(ONENOTE, "Doc.aspx") == "Seal flush plan"  # Libra's own (link_name's) is read from the address
     assert display_name(ONENOTE, "") == display_name(ONENOTE, None) == "Seal flush plan"
     assert len(display_name(SP + "/sites/Ops/Shared%20Documents/" + "a" * 150 + ".pdf")) == 100
 
@@ -99,7 +99,7 @@ def test_a_notes_line_gives_its_label(line, found):
 
 
 def test_a_links_address_is_read_from_its_tag_not_its_escapes():
-    from docrepo.task_links import labelled_addresses
+    from libra.task_links import labelled_addresses
 
     page = "\n".join(['See <a href="https://example.com/view?id=7&amp;tab=2">the order</a> and https://example.com/b.',
                       r'Trial plan: <a href="C:\Docs\Trial plan.xlsx">Trial plan.xlsx</a>'])
@@ -108,7 +108,7 @@ def test_a_links_address_is_read_from_its_tag_not_its_escapes():
 
 def test_a_page_without_http_has_no_addresses_and_capitals_still_count():
     """Release 5.278 reads a page line by line only when it holds "http" in any case, as every web address does."""
-    from docrepo.task_links import labelled_addresses
+    from libra.task_links import labelled_addresses
 
     assert labelled_addresses("Rigging plan agreed.\n- Crane booked for Tuesday\nSee C:\\Docs\\Plan.xlsx") == []
     assert labelled_addresses("") == []
@@ -124,7 +124,7 @@ def _save(env, files: list[FileRow], content: str = "Links for the rigging.") ->
 
 @pytest.fixture
 def linked(sample_root):
-    """Installation with the links of 2026: named by DocRepo as it always has (link_name), two with the owner's words."""
+    """Installation with the links of 2026: named by Libra as it always has (link_name), two with the owner's words."""
     _save(sample_root, [FileRow(link_name(ONENOTE), ONENOTE, ""), FileRow(link_name(FOLDER_VIEW), FOLDER_VIEW, "Lift plans and rigging studies."),
                         FileRow(link_name(SHARE), SHARE, "The crane budget."), FileRow(link_name(NOTEBOOK), NOTEBOOK, "")])
     conn, root, fs = sample_root

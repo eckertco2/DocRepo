@@ -5,9 +5,9 @@ from datetime import date
 
 import pytest
 
-from docrepo import views
-from docrepo.model import Model
-from docrepo.schedule import DueDate
+from libra import views
+from libra.model import Model
+from libra.schedule import DueDate
 
 TODAY = date(2026, 10, 8)
 
@@ -92,7 +92,7 @@ def test_a_pinned_task_shows_whatever_the_filters(m):
     ("unplanned", [("T000001", False), ("T000008", False), ("T000019", True), ("T000002", False), ("T000017", True), ("T000016", True)]),
 ])
 def test_lists_in_tree_form_match_the_mockup(m, list_id, rows):
-    from docrepo.lists import LISTS
+    from libra.lists import LISTS
 
     nodes = views.list_tree(m, next(x for x in LISTS if x.id == list_id), TODAY, "P001")  # Urgent too, a list with no view
     assert [(n.id, n.match) for n in views.walk(nodes)] == rows
@@ -136,7 +136,7 @@ def test_add_to_agenda_lists_meetings_with_items_first(m):
 
 
 def test_due_cells():
-    from docrepo.model import load_tasks  # noqa: F401 - a Task is built below
+    from libra.model import load_tasks  # noqa: F401 - a Task is built below
 
     class T:
         state, closed, recurrence, repeat_until, start, deadline, created = "In progress", None, None, None, None, None, "2026-10-01"
@@ -167,8 +167,8 @@ def test_collapse_and_expand_a_level(m):
 
 
 def test_capacity_grid(sample_conn, m):
-    from docrepo import capacity
-    from docrepo.config import Settings
+    from libra import capacity
+    from libra.config import Settings
 
     capacity.rebuild_all(sample_conn, TODAY, Settings(me="P001"))
     weeks = views.capacity_weeks(TODAY)
@@ -187,8 +187,8 @@ def test_label_tasks_mark_inherited_ones(m):
 
 def test_due_in_the_next_7_days_on_today(m, sample_conn):
     """Mods log round 2 (M0050): the Overdue and next 7 days list's tasks that aren't on Today yet; Mine only keeps mine."""
-    from docrepo import agenda
-    from docrepo.model import TODAY as ON_TODAY
+    from libra import agenda
+    from libra.model import TODAY as ON_TODAY
 
     # T000019's reminder is tomorrow, so it waits off the list until then (release 5.116, decision 418).
     assert [t.id for t in views.due_this_week(m, TODAY, "P001")] == ["T000012"]
@@ -202,7 +202,7 @@ def test_due_in_the_next_7_days_on_today(m, sample_conn):
 
 # ---- release 5.97: the Urgent view retired into the task tree's filter and Today's order (decisions 386 and 387) ----
 def test_the_urgent_view_is_gone_but_its_list_and_its_name_stay(m):
-    from docrepo.lists import LISTS
+    from libra.lists import LISTS
 
     assert "urgent" not in views.VIEW_IDS and "urgent" not in views.LIST_IDS and "urgent" not in views.ASKS
     assert any(x.id == "urgent" for x in LISTS)  # the report's lists still have it
@@ -211,7 +211,7 @@ def test_the_urgent_view_is_gone_but_its_list_and_its_name_stay(m):
 
 
 def test_the_task_trees_urgent_filter_lists_what_the_urgent_view_did(m):
-    from docrepo.lists import LISTS
+    from libra.lists import LISTS
 
     urgent = next(x for x in LISTS if x.id == "urgent")
     tree = views.task_tree(m, views.TreeFilter(urgent=True))

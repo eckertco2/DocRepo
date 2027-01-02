@@ -6,9 +6,9 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import save
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra import save
+from libra.model import Model
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 from notes_example import SETTINGS, build
 
 
@@ -102,8 +102,8 @@ def test_where_follow_ups_will_go_before_save(sample_root, ex):
 def page(sample_root, task_id: str, **state) -> dict[str, str]:
     import re
 
-    from docrepo.captures import read_content
-    from docrepo.detail import Pages, PageState
+    from libra.captures import read_content
+    from libra.detail import Pages, PageState
 
     m = Model(sample_root[0])
     parts = Pages(m, datetime(2026, 11, 13).date(), lambda cid: read_content(sample_root[1], m.captures[cid])).task_parts(task_id, PageState(**state))
@@ -118,7 +118,7 @@ def test_subtasks_lists_the_work_and_meetings_lists_the_meetings(sample_root, ex
     # Since release 5.266 (release K, decision 1106) a project's header has no Meetings section: its notes' Meetings
     # heading lists the meetings.
     assert "Cooling tower kickoff" not in p["subtasks"] and "meetings" not in p
-    from docrepo import project_notes
+    from libra import project_notes
 
     assert ex.kickoff in [x.meeting for x in project_notes.meetings(Model(sample_root[0]), ex.project)]
     assert "follow_ups" not in p
@@ -146,7 +146,7 @@ def test_a_series_lists_its_occurrences_in_meetings(sample_root, ex):
 # ---- decision 612: Tidy ----
 def as_before(sample_root, ex) -> None:
     """The example's tree as Meeting notes made it before release 5.142: each follow-up under its meeting."""
-    from docrepo import tasks
+    from libra import tasks
 
     conn = sample_root[0]
     at = datetime(2026, 11, 10, 10, 0)
@@ -156,7 +156,7 @@ def as_before(sample_root, ex) -> None:
 
 
 def test_tidy_finds_the_follow_ups_still_under_their_meetings(sample_root, ex):
-    from docrepo import edits
+    from libra import edits
 
     as_before(sample_root, ex)
     hand = new_task(sample_root, "Agenda for the next session", ex.kickoff)  # put under the meeting by hand: listed last, unticked (release 5.343, decision 1738)
@@ -171,7 +171,7 @@ def test_tidy_finds_the_follow_ups_still_under_their_meetings(sample_root, ex):
 
 
 def test_tidy_moves_them_and_undo_puts_them_back(sample_root, ex):
-    from docrepo import edits, tasks
+    from libra import edits, tasks
 
     conn, root, fs = sample_root
     as_before(sample_root, ex)
@@ -189,7 +189,7 @@ def test_tidy_moves_them_and_undo_puts_them_back(sample_root, ex):
 
 
 def test_undo_leaves_a_task_changed_since(sample_root, ex):
-    from docrepo import edits, tasks
+    from libra import edits, tasks
 
     conn, root, fs = sample_root
     as_before(sample_root, ex)
@@ -203,7 +203,7 @@ def test_undo_leaves_a_task_changed_since(sample_root, ex):
 
 
 def test_a_meeting_with_nothing_above_it_has_nothing_under_it_to_move(sample_root):  # its follow-ups are in Quick tasks (5.343)
-    from docrepo import edits
+    from libra import edits
 
     conn = sample_root[0]
     r = notes(sample_root, None, "- Order the spare impeller @Tyler", name="Vendor call")

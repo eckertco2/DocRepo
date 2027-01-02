@@ -20,16 +20,16 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo import notes_page, search, tagged, topics  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.pages import STOCK_PAGE  # noqa: E402
-from docrepo.stock_headings import DEFAULTS  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.heading_list import STOCK  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.settings_view import SettingsView  # noqa: E402
-from docrepo.ui.task_list import OPTION_ROLE, can_pick  # noqa: E402
+from libra import notes_page, search, tagged, topics  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.pages import STOCK_PAGE  # noqa: E402
+from libra.stock_headings import DEFAULTS  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.heading_list import STOCK  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.settings_view import SettingsView  # noqa: E402
+from libra.ui.task_list import OPTION_ROLE, can_pick  # noqa: E402
 from notes_example import SETTINGS, build  # noqa: E402
 
 NOW = datetime(2026, 11, 18, 9, 0)

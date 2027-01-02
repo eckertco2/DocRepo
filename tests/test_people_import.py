@@ -8,10 +8,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import people
-from docrepo import people_import as pi
-from docrepo.excel_import import WorkbookError
-from docrepo.model import Model
+from libra import people
+from libra import people_import as pi
+from libra.excel_import import WorkbookError
+from libra.model import Model
 
 AT = datetime(2026, 11, 15, 9, 30)
 
@@ -90,7 +90,7 @@ def test_an_outlook_export_is_read_under_its_own_headers(sample_conn, tmp_path):
     assert ("Lena Fischer", "lena.fischer@example.com") in {(x.name, x.email) for x in Model(sample_conn).people.values()}
 
 
-def test_docrepos_own_columns_win_over_outlooks():
+def test_libras_own_columns_win_over_outlooks():
     header = ["First Name", "E-mail Address", "Job Title", "Department", "Role", "Name", "E-mail", "Group"]
     found, left = pi.find_columns(header)
     assert found == {"name": 5, "email": 6, "role": 4, "group": 7}
@@ -132,7 +132,7 @@ def test_each_kind_of_line(sample_conn):
         ["Name", "Email", "Role", "Group"],
         ["Lena Fischer", "lena.fischer@example.com", "Lead planner", "Maintenance"],  # 2: nobody here
         ["Tom Becker", "tom.becker@example.com", "Lead planner", "Maintenance"],  # 3: his role differs
-        ["Priya Shah", "priya.shah@example.com", "Reliability engineer", "Engineering"],  # 4: all as DocRepo has it
+        ["Priya Shah", "priya.shah@example.com", "Reliability engineer", "Engineering"],  # 4: all as Libra has it
         ["", "nobody@example.com", "Buyer", ""],  # 5: no name
         ["Omar Haddad", "omar.haddad.example.com", "", ""],  # 6: not an email
         ["", "", "", ""],  # 7: a blank row, not a line
@@ -181,7 +181,7 @@ def test_matched_by_email_first_case_aside(sample_conn):
     lines = by_row(preview_of(sample_conn, [["Name", "Email", "Role"], ["Thomas Becker", "TOM.BECKER@EXAMPLE.COM", "Planner"],
                                             ["Tom Becker", "priya.shah@example.com", ""]]))
     assert (lines[2].person, lines[2].by, lines[2].kind) == ("P003", "email", pi.SAME)
-    assert lines[2].words() == "DocRepo's Tom Becker, found by email · Nothing to change"
+    assert lines[2].words() == "Libra's Tom Becker, found by email · Nothing to change"
     assert (lines[3].person, lines[3].by) == ("P002", "email")  # the email wins over the name
 
 
@@ -198,7 +198,7 @@ def test_else_by_name_or_alias_case_and_spaces_aside(sample_conn):
 def test_a_retired_person_is_matched_and_stays_retired(sample_conn):
     line = preview_of(sample_conn, [["Name", "Role"], ["Rob", "Inspector"]]).lines[0]
     assert (line.person, line.kind, line.retired) == ("P007", pi.UPDATE, True)
-    assert line.words() == "DocRepo's Rob Lee, found by name · Role filled in: Inspector · stays retired"
+    assert line.words() == "Libra's Rob Lee, found by name · Role filled in: Inspector · stays retired"
 
 
 # ---- an update (decision 661) ----
@@ -211,7 +211,7 @@ def test_an_update_fills_in_and_changes_only_when_ticked(sample_conn):
     ])
     lines = by_row(p)
     assert [c.words() for c in lines[2].changes] == ["Email filled in: todd.brandt@example.com", "Role filled in: Electrician",
-                                                     "Group filled in: Maintenance"]  # the group as DocRepo spells it
+                                                     "Group filled in: Maintenance"]  # the group as Libra spells it
     assert lines[2].added_aliases == ["Todd B.", "Toddy"]
     assert lines[3].words() == "Role: Planner → Lead planner · Aliases added: Tommy"
     lines[4].ticked = False

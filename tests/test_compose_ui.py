@@ -18,16 +18,16 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import current, hotkey, meetings, outlook, selection  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import compose, t_mails  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_list import Words  # noqa: E402
-from docrepo.ui.task_picker import recent_tasks  # noqa: E402
-from docrepo.ui.wheel_commands import REGISTRY  # noqa: E402
+from libra import current, hotkey, meetings, outlook, selection  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import compose, t_mails  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_list import Words  # noqa: E402
+from libra.ui.task_picker import recent_tasks  # noqa: E402
+from libra.ui.wheel_commands import REGISTRY  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 REACTOR, VERIFICATION, RIGGING = "T000001", "T000002", "T000012"

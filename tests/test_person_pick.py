@@ -17,8 +17,8 @@ from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo.model import Person  # noqa: E402
-from docrepo.ui.person_pick import ID_ROLE, PersonPick  # noqa: E402
+from libra.model import Person  # noqa: E402
+from libra.ui.person_pick import ID_ROLE, PersonPick  # noqa: E402
 
 PEOPLE = {"P001": ("Priya Shah", ["PS"], None), "P002": ("Tom Becker", ["TB"], None), "P003": ("Dana Ruiz", [], "Maintenance"),
           "P004": ("Dana Ruiz", [], "Planning"), "P005": ("Mike Tomlin", [], None)}

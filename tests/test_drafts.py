@@ -16,14 +16,14 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QImage, QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, captures, db, drafts, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_host import CaptureHost  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.drop_target import DropRead, Dropped  # noqa: E402
+from libra import capacity, captures, db, drafts, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_host import CaptureHost  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.drop_target import DropRead, Dropped  # noqa: E402
 from msg_builder import FakeAttachment, FakeEmail, build  # noqa: E402
 
 NOW = datetime(2026, 11, 5, 10, 42)
@@ -319,7 +319,7 @@ def test_a_restart_keeps_a_draft_whole(window, ctx, tmp_path):
     picture, a path and a link, after a restart."""
     data = build(FakeEmail(attachments=[FakeAttachment("Lift plan.txt", b"Lift plan, made up"),
                                         FakeAttachment("Load chart.pdf", b"%PDF made up")]))
-    from docrepo import msg
+    from libra import msg
 
     email = msg.read(data)
     email.entry_id = "ENTRY-made-up"

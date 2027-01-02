@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import items, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, item_names, save_capture
+from libra import items, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, item_names, save_capture
 
 TODAY = date(2026, 10, 8)
 README = Path(__file__).resolve().parent.parent / "README.md"

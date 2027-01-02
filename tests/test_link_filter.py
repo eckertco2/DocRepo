@@ -8,13 +8,13 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import capacity, conversations, db, layer0, sent_watch
-from docrepo.captures import capture_folder
-from docrepo.config import Settings, make_safe_fs
-from docrepo.layer0 import DEFAULT_DROP, LinkRules, rule_for
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, EmailItem, email_layer0_line, email_rows, save_capture
+from libra import capacity, conversations, db, layer0, sent_watch
+from libra.captures import capture_folder
+from libra.config import Settings, make_safe_fs
+from libra.layer0 import DEFAULT_DROP, LinkRules, rule_for
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, EmailItem, email_layer0_line, email_rows, save_capture
 
 AT = datetime(2026, 11, 13, 9, 0)
 JOIN = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZjQ1NzA2%40thread.v2/0?context=%7b%22Tid%22%3a%22c0ffee%22%7d"
@@ -163,7 +163,7 @@ def test_leave_them_out_counts_them_as_other_links():
 
 
 def test_only_web_links_are_sorted_and_attachments_stay():
-    from docrepo.save import Attachment
+    from libra.save import Attachment
 
     email = invitation()
     email.attachments = [Attachment("Trial plan.pdf", lambda p: None, size=40_000)]
@@ -180,7 +180,7 @@ def test_a_plain_text_email_is_sorted_too():
 
 # ---- Settings (decisions 635 and 639) ----
 def test_the_lists_are_left_out_of_settings_json_at_their_start(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     fs = make_safe_fs(root, Settings())
     s = Settings(me="P001")
     assert s.links_keep == [] and s.links_drop == list(DEFAULT_DROP) and s.other_links == "keep"
@@ -191,7 +191,7 @@ def test_the_lists_are_left_out_of_settings_json_at_their_start(tmp_path):
 
 
 def test_changed_lists_are_written_and_read_back(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     fs = make_safe_fs(root, Settings())
     Settings(links_keep=["example.sharepoint.com"], links_drop=[], other_links="untick").save(fs, root)
     data = json.loads((root / "Config" / "settings.json").read_text(encoding="utf-8"))
@@ -201,7 +201,7 @@ def test_changed_lists_are_written_and_read_back(tmp_path):
 
 
 def test_settings_json_is_checked_on_load(tmp_path, caplog):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     (root / "Config").mkdir(parents=True)
     (root / "Config" / "settings.json").write_text(json.dumps({
         "links_keep": "example.com", "links_drop": ["Zoom.us", "not a site", "https://www.webex.com/"], "other_links": "sometimes"}),

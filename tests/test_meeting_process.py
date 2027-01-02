@@ -17,12 +17,12 @@ import test_meeting_steps as steps
 from test_meeting_guide import at, confirm, drop, progress
 from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD, WHEN
 
-from docrepo import agent_files, agent_pack, meeting_agents, meeting_clean, meeting_pack, meeting_record, meeting_steps
-from docrepo import meeting_guide as mg
-from docrepo import meeting_state as ms
-from docrepo import transcripts
-from docrepo.meeting_clean import Changed, Named
-from docrepo.save import CaptureDraft, save_capture
+from libra import agent_files, agent_pack, meeting_agents, meeting_clean, meeting_pack, meeting_record, meeting_steps
+from libra import meeting_guide as mg
+from libra import meeting_state as ms
+from libra import transcripts
+from libra.meeting_clean import Changed, Named
+from libra.save import CaptureDraft, save_capture
 
 w = g.w  # the guide's world: the debrief on the sample root, a made-up Copilot's folder
 
@@ -30,14 +30,14 @@ w = g.w  # the guide's world: the debrief on the sample root, a made-up Copilot'
 #: the split of release 5.319: its SHA-256 with no models, and with ``MODELS`` (decision 1568).
 MODELS = ["Claude Sonnet 4.5 (copilot)", "GPT-5 (copilot)"]
 AS_BEFORE = {
-    "meeting-normalize": ("879beca71961a02d81459c8f508351d3697e19e5c1b28637a044492d0079f98e",
-                          "414db8cf242a3cd740ef3be5d78807b9616296ebff10c6a06cb4440df719e692"),
-    "meeting-extract": ("ca88ed681ec9006dc0e13287b47531a93fc6f4bec91cdca703d284effd93c46e",
-                        "ec2d46cdecd703570f3734d8ed94e5183f280c54c7c1359c866f709d1e095cb3"),
-    "meeting-reconcile": ("cf301ce10dbe284d323ce731fea135ff806685c981b03d346eacbf6d2560f6ab",
-                          "53b2abe410a243e4bf9f960986bd1a0361cdd08d80132200897c981d1e5595aa"),
-    "meeting-email": ("beb1094249dd10c796bac81abbe03bdd7ade44ccf5ba978c561969747cee52b3",
-                      "f3d6b77fedfbf53bcf59542226fe88b733205a6f3bfe599ea9accd23ee1ec65b"),
+    "meeting-normalize": ("5ebb78e11de07a686c10fa11a4709930553f4e3c85b41a97b69ffb337d5faed9",
+                          "b8c74f70159a088f8cdc6513418e95571c8632d78c19dd8e22b14cd42322de09"),
+    "meeting-extract": ("2dcc71b34572251dc3cc0e6fbebc580c5763174613170a934b81b211e73950b5",
+                        "3c01b6954a6d9700178c647336d45b5b96f66d46b0f1297e7056803d778b0b8f"),
+    "meeting-reconcile": ("24ab57bf5ca39373285368779ea67fa229f5ab9a9d74ec93e7c772773b5c2d0a",
+                          "01cb68936f529361710a381a30d2bf1d0377c344d8ab265412d393a74edda03a"),
+    "meeting-email": ("8e23d6eca0ff54b0dd7af334a19a93f90db74abb157bd624b789bf08368c7321",
+                      "75f2c223784f46e07f0185429e92d370733b36926fa7aba9028eb1825106c0a3"),
 }
 #: Their prompt files and skills then, with no models: the fifth ``PROMPTS`` entry changed none of them.
 OTHERS_AS_BEFORE = {
@@ -49,7 +49,7 @@ OTHERS_AS_BEFORE = {
 #: meeting-process's own file and its prompt file with no models, as the plan's sections 4.1 and 4.3 have them.
 PROCESS_FILE = ".github/agents/meeting-process.agent.md"
 PROCESS_PINNED = {
-    PROCESS_FILE: "21fb7d6d712b20da277e46a8e49cc54c4f1bb606dfef41abadb63b7127583049",
+    PROCESS_FILE: "b84acf46dd09a72040b5dcd8e03c8c9678da4940036e3caefd43a8a44346b4cc",
     ".github/prompts/meeting-process.prompt.md": "de3878d82c4590f4fd54f8578d04cdbd68b950f0e61d6bd45f8205750ef8db54",
 }
 PARTS = ".github/skills/process-meeting"
@@ -86,7 +86,7 @@ def test_each_agents_file_is_what_it_was_before_the_split_character_for_characte
 def test_the_other_prompt_files_are_what_they_were():
     for name, digest in OTHERS_AS_BEFORE.items():
         assert sha(files()[name]) == digest, name
-    assert sha(meeting_agents.RULES) == "55d2701598729df18b2e7623a280f9ebde7a6c1ee1bb184e3633cb24ba32a7bf"
+    assert sha(meeting_agents.RULES) == "2c1f886b79857a7985608df93d3c431873080807b930a9be4e44258bc31e71c1"
 
 
 def test_each_of_the_three_is_its_head_its_job_and_its_end():
@@ -124,7 +124,7 @@ def test_its_front_matter_holds_only_its_name_description_tools_and_effort_and_a
     assert head["name"] == "meeting-process" == meeting_agents.PROCESS_AGENT and head["reasoning-effort"] == "high"
     assert head["tools"] == "['read', 'search', 'edit']"  # as the other meeting agents: no web, no terminal
     assert head["description"] == ("Processes a meeting in one run, its extraction, its speaker map, then its record and "
-                                   "proposals, for DocRepo to check")
+                                   "proposals, for Libra to check")
     with_models = front_matter(files(MODELS)[PROCESS_FILE])
     assert list(with_models) == ["name", "description", "tools", "model", "reasoning-effort"]
     assert with_models["model"] == "['Claude Sonnet 4.5 (copilot)', 'GPT-5 (copilot)']"
@@ -181,7 +181,7 @@ def test_its_command_its_prompt_file_and_its_skill():
 # ---- the part files (decision 1568) ----
 def test_each_part_file_is_its_two_lines_and_its_job():
     m = meeting_agents
-    two = ("DocRepo wrote this file from a fixed template; no AI wrote it. It's one part of meeting-process's instructions.\n"
+    two = ("Libra wrote this file from a fixed template; no AI wrote it. It's one part of meeting-process's instructions.\n"
            "Follow it only as `.github/agents/meeting-process.agent.md` says, with what that file says to read and to write.\n\n")
     assert m.PART_HEAD == two
     parts = m.part_files()
@@ -271,11 +271,11 @@ def one_run(w, normalize: str | None = NORMALIZE, record: bool = True) -> None:
         drop(w, "proposals.json", PROPOSALS, minutes(20))
 
 
-def by_docrepo(w, n: int) -> None:
+def by_libra(w, n: int) -> None:
     """What Process with Copilot does when the gate clears (``progress`` itself writes nothing)."""
     p = progress(w)
     assert p.current.kind == mg.SPEAKERS and p.clears
-    meeting_steps.confirm_by_docrepo(w.conn, w.root, w.fs, w.settings, p.run, minutes(n))
+    meeting_steps.confirm_by_libra(w.conn, w.root, w.fs, w.settings, p.run, minutes(n))
     at(meeting_clean.confirmed_path(w.root, w.meeting), minutes(n))
 
 
@@ -297,7 +297,7 @@ def test_the_first_step_offers_the_one_command_and_its_own_under_it(w):
     drop(w, "extract.md", BY_EXTRACT, minutes(31))
     p = progress(w)
     assert p.current.kind == mg.RECONCILE and not p.current.one_run and p.current.lead == "" and not p.one_run
-    assert p.step(mg.EXTRACT).done == "Its extraction is in, 09:31. DocRepo doesn't read it: it's for meeting-reconcile."
+    assert p.step(mg.EXTRACT).done == "Its extraction is in, 09:31. Libra doesn't read it: it's for meeting-reconcile."
 
 
 def test_only_the_extraction_in_step_2_says_meeting_process_writes_the_speaker_map_next(w):
@@ -309,13 +309,13 @@ def test_only_the_extraction_in_step_2_says_meeting_process_writes_the_speaker_m
     assert p.step(mg.EXTRACT).state == mg.WAITING  # a later step that looks done waits, as before
 
 
-def test_nothing_needing_the_owner_is_confirmed_by_docrepo_and_the_record_is_next(w):
+def test_nothing_needing_the_owner_is_confirmed_by_libra_and_the_record_is_next(w):
     prepare(w)
     one_run(w, normalize=steps.clear(), record=False)
-    by_docrepo(w, 13)  # after the extraction was written: a one-run's still counts
+    by_libra(w, 13)  # after the extraction was written: a one-run's still counts
     p = progress(w)
-    assert p.confirmed.how == meeting_clean.BY_DOCREPO and p.step(mg.SPEAKERS).state == mg.DONE
-    assert p.step(mg.EXTRACT).done == ("meeting-process wrote the extraction, 09:10, in one run. DocRepo reads only its "
+    assert p.confirmed.how == meeting_clean.BY_APP and p.step(mg.SPEAKERS).state == mg.DONE
+    assert p.step(mg.EXTRACT).done == ("meeting-process wrote the extraction, 09:10, in one run. Libra reads only its "
                                        "first line.")
     assert p.current.kind == mg.RECONCILE and p.current.file is None and not p.current.one_run
     assert p.current.lead == "meeting-process writes the record next. If its chat stopped, send this to finish:"
@@ -326,7 +326,7 @@ def test_all_four_in_and_nothing_needing_the_owner_is_the_review_with_no_caution
     prepare(w)
     one_run(w, normalize=steps.clear())
     assert progress(w).current.kind == mg.SPEAKERS and state(w).next == mg.SPEAKERS  # the record waits behind the speaker map
-    by_docrepo(w, 25)  # after the record was written
+    by_libra(w, 25)  # after the record was written
     p = progress(w)
     assert p.current.kind == mg.REVIEW and p.review.record.usable and p.changed is None and mg.changed_words(p) == ""
     assert p.step(mg.RECONCILE).done == "The record and 14 proposals are in, 09:20."
@@ -428,7 +428,7 @@ def test_meeting_extracts_extraction_older_than_the_confirmation_still_asks_for_
 def test_prepare_again_with_another_transcript_doesnt_count_a_one_runs_extraction_made_for_the_first(w):
     prepare(w)
     one_run(w, normalize=steps.clear())
-    by_docrepo(w, 25)
+    by_libra(w, 25)
     assert progress(w).current.kind == mg.REVIEW
     prepare(w)  # the same transcript again: the numbered transcript isn't written again, so the run stands
     assert progress(w).current.kind == mg.REVIEW
@@ -440,11 +440,11 @@ def test_prepare_again_with_another_transcript_doesnt_count_a_one_runs_extractio
     assert not p.one_run and p.current.kind == mg.NORMALIZE and p.current.one_run and p.current.lead == ""
     assert p.current.line == "The pack now reads transcript-2.md: meeting-normalize's turn again."
     # Its speaker map made and confirmed: the extraction made for the first transcript doesn't count for this one.
-    voiced = ('{"format": "docrepo-meeting-normalize-1", "meeting": "T000123", "transcript": "transcript-2.md", "speakers": '
+    voiced = ('{"format": "libra-meeting-normalize-1", "meeting": "T000123", "transcript": "transcript-2.md", "speakers": '
               '[{"label": "Priya Shah", "person": "P002", "name": "Priya Shah", "basis": "The transcript names her", '
               '"confidence": "high"}], "corrections": [], "questions": [], "degraded_from": null}')
     drop(w, "normalize.json", voiced, minutes(62))
-    by_docrepo(w, 63)
+    by_libra(w, 63)
     p = progress(w)
     assert not p.one_run and p.current.kind == mg.EXTRACT and state(w).next == mg.EXTRACT
     assert p.current.line == "The pack's transcript changed after meeting-process read it: send it again."
@@ -453,7 +453,7 @@ def test_prepare_again_with_another_transcript_doesnt_count_a_one_runs_extractio
 def test_a_step_done_again_keeps_its_own_agents_command(w):
     prepare(w)
     one_run(w, normalize=steps.clear())
-    by_docrepo(w, 25)
+    by_libra(w, 25)
     mg.mark_again(w.conn, w.settings, w.meeting, mg.RECONCILE, WHEN + timedelta(hours=2))
     p = progress(w)
     assert p.current.kind == mg.RECONCILE and p.current.again and not p.current.one_run and p.current.lead == ""

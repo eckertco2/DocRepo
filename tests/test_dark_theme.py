@@ -15,13 +15,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from docrepo import db  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import icons, look, tokens, wheel_window  # noqa: E402
+from libra import db  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import icons, look, tokens, wheel_window  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-UI = REPO / "docrepo" / "ui"
+UI = REPO / "libra" / "ui"
 NOW = datetime(2026, 10, 8, 14, 10)
 
 
@@ -40,7 +40,7 @@ def keep_theme():
 
 @pytest.fixture
 def ctx(qapp, data_root, fs):
-    from docrepo.ui.context import AppContext
+    from libra.ui.context import AppContext
 
     conn = db.connect(fs, data_root)
     load_sample(conn)
@@ -51,7 +51,7 @@ def ctx(qapp, data_root, fs):
 
 def test_settings_has_a_theme_row_that_saves_for_the_next_start(ctx, keep_theme):
     """Theme sits first on the Look card, says it changes at the next start, and saving it changes nothing now."""
-    from docrepo.ui.settings_view import SettingsView, update_settings
+    from libra.ui.settings_view import SettingsView, update_settings
 
     view = SettingsView(ctx, lambda text: None, lambda title, text: True)
     view.load()
@@ -79,8 +79,8 @@ import json
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QStyleHints
 from PySide6.QtWidgets import QApplication
-from docrepo.ui import tokens
-from docrepo.ui.style import apply_look
+from libra.ui import tokens
+from libra.ui.style import apply_look
 windows = [Qt.ColorScheme.Light]
 asked = []
 QStyleHints.colorScheme = lambda self: windows[0]
@@ -152,7 +152,7 @@ def _binds_a_colour(node: ast.AST) -> list[str]:
 
 def test_no_module_binds_a_colour_when_it_loads():
     """A colour read when a module loads (or a class is made, or as a default argument) would stay the theme of that moment:
-    every module in docrepo/ui reads its colours when it draws (release 5.180, decision 841, checked here since 5.194)."""
+    every module in libra/ui reads its colours when it draws (release 5.180, decision 841, checked here since 5.194)."""
     found = []
     for path in sorted(UI.rglob("*.py")):
         if path.name in ("tokens.py",):

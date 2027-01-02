@@ -8,10 +8,10 @@ from datetime import date
 
 import pytest
 
-from docrepo import agenda, items, page_tasks as pt
-from docrepo.due_words import CANT_READ, read_due, shown_iso
-from docrepo.model import TODAY as TODAY_TARGET, Model
-from docrepo.parse import ParsePerson
+from libra import agenda, items, page_tasks as pt
+from libra.due_words import CANT_READ, read_due, shown_iso
+from libra.model import TODAY as TODAY_TARGET, Model
+from libra.parse import ParsePerson
 
 TODAY = date(2026, 12, 4)  # a Friday
 INSTALL, RIGGING = "T000008", "T000012"

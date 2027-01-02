@@ -7,11 +7,11 @@ from datetime import date
 
 import pytest
 
-from docrepo import items, people
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model
-from docrepo.parse import ParsePerson
-from docrepo.save import item_names
+from libra import items, people
+from libra.config import Settings
+from libra.model import TODAY, Model
+from libra.parse import ParsePerson
+from libra.save import item_names
 
 DAY = date(2026, 10, 8)
 TOM, PRIYA, MEETING, RIGGING = "P003", "P002", "T000010", "T000012"

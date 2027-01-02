@@ -8,8 +8,8 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import edits, notes_page, topic_rename, topics
-from docrepo.model import Model
+from libra import edits, notes_page, topic_rename, topics
+from libra.model import Model
 from notes_example import build
 from topics_example import give_topics
 

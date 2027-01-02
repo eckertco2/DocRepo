@@ -1,7 +1,7 @@
 """A meeting's follow-ups and the emails drafted from them, without Qt (release 5.300; the design workspace's
 ``docs/mods/meeting-emails-plan.md``, RQ1 to RQ13): the follow-ups a settle made, the check of a request's file (a good one
 passes; ``not-offered`` for anyone but the task's owner and the attendees; the rest of its codes), a draft for no ask of
-DocRepo's waited past, opened then logged as it's read back from the database, the T-mail a request was opened as, and the
+Libra's waited past, opened then logged as it's read back from the database, the T-mail a request was opened as, and the
 meeting that made a task. Asked for from the meeting workspace's cards since release 5.315, whose own tests are
 ``test_meeting_runs.py``'s. The made-up debrief on the sample root; Outlook isn't reached and nothing is sent."""
 from __future__ import annotations
@@ -18,10 +18,10 @@ import test_meeting_guide as g
 import test_meeting_steps as steps
 from test_meeting_steps import MEETING, WHEN
 
-from docrepo import conversations, meeting_email, meeting_runs, progress, request_pass
-from docrepo.dates import stamp
-from docrepo import meeting_guide as mg
-from docrepo.model import Model
+from libra import conversations, meeting_email, meeting_runs, progress, request_pass
+from libra.dates import stamp
+from libra import meeting_guide as mg
+from libra.model import Model
 
 w = g.w
 REQUEST = (steps.DEBRIEF / "request-good.json").read_text(encoding="utf-8")
@@ -158,7 +158,7 @@ def test_the_warnings_and_what_they_drop(w):
     assert r.usable() == [0] and r.emails[0].attach == [] and r.emails[0].line == ""
 
 
-def test_a_draft_naming_an_ask_docrepo_didnt_make_is_waited_past(w):
+def test_a_draft_naming_an_ask_libra_didnt_make_is_waited_past(w):
     """After a separate review of 5.300: ``asked`` naming no run of this ask is stale, as 5.299 waits past an older draft:
     never read as the request, never usable."""
     data = settled(w)
@@ -219,7 +219,7 @@ def test_the_from_the_meeting_block_is_cut_and_its_turns_read_whole(w, monkeypat
     monkeypatch.setattr(request_pass, "block_text", lambda page, capture: long_block)
     asked(w, a1)
     text = meeting_email.run_path(w.root, w.meeting, a1).read_text(encoding="utf-8")
-    quoted = json.loads(text.split("## Quoted from DocRepo")[1].split("```json\n")[1].split("\n```")[0])
+    quoted = json.loads(text.split("## Quoted from Libra")[1].split("```json\n")[1].split("\n```")[0])
     block = quoted["from_the_meeting"]
     assert len(block) == request_pass.QUOTE_CHARS + 1 and block.endswith("…") and "Said in" not in block
     assert [t["turn"] for t in quoted["lines_it_came_from"]] == ["T012"]  # read from the whole block
@@ -256,7 +256,7 @@ def test_a_discarded_task_is_finished_and_done_states_hold_without_copilots_fold
     with w.conn:
         w.conn.execute("UPDATE t_mails SET kind = 'progress' WHERE id = ?", (kept,))
     assert not the_board(w).finished
-    from docrepo import edits
+    from libra import edits
 
     edits.discard_task(w.conn, w.root, w.fs, w.settings, a9, "Made by mistake", ASKED)
     b = the_board(w)
@@ -275,7 +275,7 @@ def test_a_follow_up_closed_after_its_request_was_opened_and_not_logged_is_finis
     nobody = meeting_email.Written((), (), "", "")
     request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", nobody, nobody, {}, None, ASKED, [])
     assert request_of(w, a1).state == request_pass.OPENED_STATE
-    from docrepo import edits
+    from libra import edits
 
     edits.set_states(w.conn, w.root, w.fs, w.settings, {a1: "Closed"}, ASKED + timedelta(minutes=1))
     b = the_board(w)
@@ -305,29 +305,29 @@ def test_a_card_alone_and_a_hotkey_draft_of_a_request_is_known(w):
     asked(w, a1, at=ASKED + timedelta(minutes=5))
     second = opened(2, ASKED)
     for index in (first, second):
-        assert request_pass.opened_by_docrepo(w.conn, progress.Email("Pump work order history", index, "", "", False))
-    assert request_pass.opened_by_docrepo(w.conn, progress.Email("Pump work order history", "", "E-FIRST", "S1", False))
-    assert not request_pass.opened_by_docrepo(w.conn, progress.Email("x", "", "E-FIRST", "S2", False))  # another store
+        assert request_pass.opened_by_libra(w.conn, progress.Email("Pump work order history", index, "", "", False))
+    assert request_pass.opened_by_libra(w.conn, progress.Email("Pump work order history", "", "E-FIRST", "S1", False))
+    assert not request_pass.opened_by_libra(w.conn, progress.Email("x", "", "E-FIRST", "S2", False))  # another store
     other = progress.Email("Something else", conversations.new_index(ASKED, bytes(range(1, 17))), "", "", False)
-    assert not request_pass.opened_by_docrepo(w.conn, other)
+    assert not request_pass.opened_by_libra(w.conn, other)
     reply = progress.Email("RE: Pump work order history", first + "0A0B0C0D0E", "", "", False)
     assert conversations.key(reply.index) == conversations.key(first)  # the same conversation, a reply's own index
-    assert not request_pass.opened_by_docrepo(w.conn, reply)
+    assert not request_pass.opened_by_libra(w.conn, reply)
     assert len(request_pass.request_mails(w.conn)) == 2  # kept for good, never replaced
 
 
 def test_a_request_outlook_gave_no_index_or_place_is_known_by_its_subject(w):
     """After the recheck of 5.300: Outlook refused both Save and the written index, so the request is kept by its
-    subject; a draft of that subject is one DocRepo opened, another subject or none isn't."""
+    subject; a draft of that subject is one Libra opened, another subject or none isn't."""
     data = settled(w)
     a1 = task_of(w, data, "A1")
     asked(w, a1)
     r = request_of(w, a1)
     opened = meeting_email.Written(("P003",), (), "Pump work order history", "Hi Tom,")
     request_pass.kept_opened(w.conn, w.root, w.fs, w.meeting, a1, r.round.digest, "", opened, opened, {}, None, ASKED, [])
-    assert request_pass.opened_by_docrepo(w.conn, progress.Email(" pump work order history ", "", "", "", False))
-    assert not request_pass.opened_by_docrepo(w.conn, progress.Email("Something else", "", "", "", False))
-    assert not request_pass.opened_by_docrepo(w.conn, progress.Email("", "", "", "", False))
+    assert request_pass.opened_by_libra(w.conn, progress.Email(" pump work order history ", "", "", "", False))
+    assert not request_pass.opened_by_libra(w.conn, progress.Email("Something else", "", "", "", False))
+    assert not request_pass.opened_by_libra(w.conn, progress.Email("", "", "", "", False))
 
 
 def test_logged_counts_a_progress_t_mail_only_on_the_requests_own_task(w):

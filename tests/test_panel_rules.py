@@ -3,7 +3,7 @@
 and a panel docked to stay wide is pinned wide. The times are fed in directly."""
 from __future__ import annotations
 
-from docrepo.panel_rules import Hover
+from libra.panel_rules import Hover
 
 
 def test_hover_off_never_narrows_by_itself():

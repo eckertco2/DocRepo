@@ -17,14 +17,14 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import tagged  # noqa: E402
-from docrepo import wheels_config as wc  # noqa: E402
-from docrepo.config import SETTINGS_FILE, Settings  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_summary import QuickSummary  # noqa: E402
-from docrepo.ui.wheel_commands import REGISTRY, SPECS, icon_names  # noqa: E402
+from libra import tagged  # noqa: E402
+from libra import wheels_config as wc  # noqa: E402
+from libra.config import SETTINGS_FILE, Settings  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_summary import QuickSummary  # noqa: E402
+from libra.ui.wheel_commands import REGISTRY, SPECS, icon_names  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TOM, MIKE, MEETING, RIGGING = "P003", "P004", "T000010", "T000012"

@@ -1,9 +1,9 @@
 """The sort file's check, and ``sort-check`` (release 5.263, the sorter's side; the design workspace's
 ``docs/mods/email-intake-plan.md``, decisions 1202 and 1203): the file's format, each email's place, each decision and
-task, every record checked against DocRepo's records and the email's own words, and a record that fails dropped and
+task, every record checked against Libra's records and the email's own words, and a record that fails dropped and
 counted by reason while the rest are kept. Nothing in the file is acted on, and the command prints counts only. Since
 release 5.281 (the sorter in batches; ``docs/mods/memos-2026-12-16-plan.md``, decisions 1353, 1355 and 1356) the format
-``docrepo-sort-2``, with ``docrepo-sort-1`` read alike: an email the sorter couldn't place, a closed task by the day the
+``libra-sort-2``, with ``libra-sort-1`` read alike: an email the sorter couldn't place, a closed task by the day the
 email was sent, and old email placed only. Since release 5.285 (the same plan's section 3.9, decisions 1373 and 1374): a
 capture's newest email decides a closed task and Old, and a decision may name a closed task by the same date. Every
 email, name and ID here is made up."""
@@ -16,10 +16,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import follow, sort_file, unfiled_page
-from docrepo.cli import main
-from docrepo.model import Model
-from docrepo.pages import Pages
+from libra import follow, sort_file, unfiled_page
+from libra.cli import main
+from libra.model import Model
+from libra.pages import Pages
 from unfiled_emails import INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, SETTINGS, capture, email, make
 
 
@@ -32,7 +32,7 @@ def valid(made) -> dict:
     """A sort file that passes whole: each of the three unfiled emails placed (a task, a new task, not work), one
     decision and two tasks."""
     return {
-        "format": "docrepo-sort-2",
+        "format": "libra-sort-2",
         "sorted_at": "2026-10-08T07:42",
         "emails": [
             {"capture": made.crane, "task": RIGGING, "confidence": "sure", "reason": "A reply in the crane booking thread",
@@ -91,7 +91,7 @@ def test_ids_cases_and_blank_optional_fields_are_read_kindly(sample_root, made):
 @pytest.mark.parametrize("change, code", [
     (lambda d: "not json at all", "not-json"),
     (lambda d: "[1, 2]", "not-json"),
-    (lambda d: d | {"format": "docrepo-sort-3"}, "wrong-format"),
+    (lambda d: d | {"format": "libra-sort-3"}, "wrong-format"),
     (lambda d: {k: v for k, v in d.items() if k != "format"}, "wrong-format"),
     (lambda d: d | {"sorted_at": "yesterday"}, "bad-sorted-at"),
     (lambda d: d | {"sorted_at": None}, "bad-sorted-at"),
@@ -108,7 +108,7 @@ def test_a_fault_in_the_files_own_fields_fails_it_whole(sample_root, made, chang
 
 
 def test_an_empty_file_with_its_lists_is_fine(sample_root, made):
-    result = run(sample_root, {"format": "docrepo-sort-1", "sorted_at": "2026-10-08", "emails": [], "decisions": [], "tasks": []})
+    result = run(sample_root, {"format": "libra-sort-1", "sorted_at": "2026-10-08", "emails": [], "decisions": [], "tasks": []})
     assert result.ok and result.unplaced == 3
 
 
@@ -341,12 +341,12 @@ def test_sort_check_counts_only_the_emails_of_the_batch_its_name_says(set_up, sa
     assert sort_file.batch_number("email-sort-2026-10-08-0742.json") is None
 
 
-# ---- docrepo-sort-2 (release 5.281) ----
+# ---- libra-sort-2 (release 5.281) ----
 def test_the_first_format_is_still_read_alike(sample_root, made):
-    """Decision 1353: the check takes docrepo-sort-1 too, as it was."""
+    """Decision 1353: the check takes libra-sort-1 too, as it was."""
     two = run(sample_root, valid(made))
-    one = run(sample_root, valid(made) | {"format": "docrepo-sort-1"})
-    assert sort_file.FORMAT == "docrepo-sort-2" and sort_file.FORMATS == ("docrepo-sort-1", "docrepo-sort-2")
+    one = run(sample_root, valid(made) | {"format": "libra-sort-1"})
+    assert sort_file.FORMAT == "libra-sort-2" and sort_file.FORMATS == ("libra-sort-1", "libra-sort-2")
     assert one.ok and one == two
 
 
@@ -398,7 +398,7 @@ def before_closing(sample_root, made):
 
 
 def placed_on(made, capture_id: str, task: str, quote: str) -> dict:
-    return {"format": "docrepo-sort-2", "sorted_at": "2026-10-08T07:42",
+    return {"format": "libra-sort-2", "sorted_at": "2026-10-08T07:42",
             "emails": [{"capture": capture_id, "task": task, "confidence": "sure", "reason": "The seal order", "quote": quote}],
             "decisions": [], "tasks": []}
 
@@ -496,7 +496,7 @@ def test_old_email_is_placed_and_its_decisions_kept_but_no_task_from_it(sample_r
     old_one, edge = old
     m = Model(sample_root[0])
     assert sort_file.is_old(m.captures[old_one], "2026-10-08T07:42") and not sort_file.is_old(m.captures[edge], "2026-10-08T07:42")
-    data = {"format": "docrepo-sort-2", "sorted_at": "2026-10-08T07:42",
+    data = {"format": "libra-sort-2", "sorted_at": "2026-10-08T07:42",
             "emails": [{"capture": old_one, "task": RIGGING, "confidence": "likely", "reason": "The lift", "quote": "book the rigging crew"},
                        {"capture": edge, "project": REACTOR, "new_task": "Rigging crew", "confidence": "likely", "reason": "The lift",
                         "quote": "confirm the rigging crew"}],
@@ -529,7 +529,7 @@ def test_the_newest_email_decides_old_and_a_closed_tasks_decision_is_kept_for_ol
     m = Model(sample_root[0])
     assert unfiled_page.sent_of(m.captures[thread])[:10] == "2026-08-29" and unfiled_page.age_of(m.captures[thread])[:10] == "2026-10-03"
     assert not sort_file.is_old(m.captures[thread], "2026-10-08T07:42") and sort_file.is_old(m.captures[seal], "2026-10-08T07:42")
-    data = {"format": "docrepo-sort-2", "sorted_at": "2026-10-08T07:42",
+    data = {"format": "libra-sort-2", "sorted_at": "2026-10-08T07:42",
             "emails": [{"capture": thread, "task": RIGGING, "confidence": "likely", "reason": "The lift", "quote": "confirm the rigging crew"},
                        {"capture": seal, "task": SEAL_ORDER, "confidence": "sure", "reason": "The seal order", "quote": "the spare seal PO"}],
             "decisions": [{"capture": seal, "task": SEAL_ORDER, "decision": "Spare seal ordered", "by": "", "quote": "PO is placed"}],
@@ -540,12 +540,12 @@ def test_the_newest_email_decides_old_and_a_closed_tasks_decision_is_kept_for_ol
     assert [t.capture for t in result.tasks] == [thread] and [(d.capture, d.task) for d in result.decisions] == [(seal, SEAL_ORDER)]
 
 
-def test_old_is_counted_to_docrepos_own_time_when_the_file_says_a_later_day(sample_root, made, old):
-    """Release 5.281's fixes: an email's age is counted to the earlier of the file's sorted_at and DocRepo's own time when
+def test_old_is_counted_to_libras_own_time_when_the_file_says_a_later_day(sample_root, made, old):
+    """Release 5.281's fixes: an email's age is counted to the earlier of the file's sorted_at and Libra's own time when
     it found the file, so a sorted_at the sorter copied from a later day can't make every email old."""
     _old_one, edge = old
     conn, root, _fs = sample_root
-    data = {"format": "docrepo-sort-2", "sorted_at": "2027-03-01T07:42",
+    data = {"format": "libra-sort-2", "sorted_at": "2027-03-01T07:42",
             "emails": [{"capture": edge, "project": REACTOR, "new_task": "Rigging crew", "confidence": "likely", "reason": "The lift",
                         "quote": "confirm the rigging crew"}],
             "decisions": [], "tasks": []}

@@ -9,12 +9,12 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import items, kinds, notes_page, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.parse import ParsePerson
-from docrepo.sample import SAMPLE_AS_OF
-from docrepo.save import CaptureDraft, save_capture
+from libra import items, kinds, notes_page, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.parse import ParsePerson
+from libra.sample import SAMPLE_AS_OF
+from libra.save import CaptureDraft, save_capture
 
 SETTINGS = Settings(me="P001")
 TODAY = SAMPLE_AS_OF.date()

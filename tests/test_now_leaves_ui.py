@@ -14,15 +14,15 @@ from types import SimpleNamespace  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, current, db, edits, hotkey, outlook, prompts  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import current_ui, log_progress, t_mails, task_open, today_panel, workspace  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import NOW_ROLE  # noqa: E402
+from libra import capacity, current, db, edits, hotkey, outlook, prompts  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui import current_ui, log_progress, t_mails, task_open, today_panel, workspace  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import NOW_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 RIGGING, HOLIDAY, MIKE = "T000012", "T000016", "P004"

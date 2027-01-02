@@ -19,12 +19,12 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton  # noqa: E402
 
-from docrepo import sort_apply  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import sort_review  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import sort_apply  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import sort_review  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from test_sort_apply import sort_text  # noqa: E402
 from unfiled_emails import FAN_GEARBOX, INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, make  # noqa: E402
 
@@ -151,7 +151,7 @@ def test_the_emails_tab_groups_and_the_selected_row_shows_its_keys(world):
     found(world)
     review = review_open(world)
     assert review.tabs.tabText(0) == "Emails 1" and review.tabs.tabText(1) == "Decisions and tasks 3"
-    assert review.line.text() == "3 emails sorted. When it came in, DocRepo filed the 1 sure one and put aside 1 sure as not work."
+    assert review.line.text() == "3 emails sorted. When it came in, Libra filed the 1 sure one and put aside 1 sure as not work."
     assert review.undo_button.text() == "Undo those 2" and review.undo_button.isVisibleTo(review)
     words = texts(review.body)
     assert "LIKELY · 1" in words and "New task" in words and "Pump trial on the old seals" in words and "Likely" in words
@@ -256,7 +256,7 @@ def test_the_header_s_undo(world):
     review.undo_button.click()
     assert states(world, f.sort)[("email", 0)] == "waiting"
     assert review.tabs.tabText(0) == "Emails 3" and not review.undo_button.isVisibleTo(review)
-    assert review.line.text() == "3 emails sorted. What DocRepo did when it came in was undone; those wait below."
+    assert review.line.text() == "3 emails sorted. What Libra did when it came in was undone; those wait below."
 
 
 # ---- the review's decisions and tasks (decision 1222) ----
@@ -339,7 +339,7 @@ def test_a_filed_email_s_page_says_how_it_was_filed(world):
 
 
 def test_the_wheel_s_review_the_sort_opens_it(world):
-    from docrepo.ui.wheel_commands import REGISTRY
+    from libra.ui.wheel_commands import REGISTRY
 
     found(world)
     REGISTRY["sort.review"].run(SimpleNamespace(browse=world.browse), {})
@@ -384,7 +384,7 @@ def test_a_closed_top_level_task_is_found_and_right_lists_closed_subtasks(world)
 
 
 def test_other_pickers_still_leave_closed_tasks_out(world):
-    from docrepo.ui.task_picker import NO_MATCH, TaskPicker
+    from libra.ui.task_picker import NO_MATCH, TaskPicker
 
     picker = TaskPicker(world.browse, world.ctx.model, none_entry=None)
     picker._opening()
@@ -459,11 +459,11 @@ def test_a_joined_sort_s_title_counts_its_files(world):
     assert second.sort == first.sort
     review = review_open(world)
     assert review.title.text() == "The sort of Thu 8 Oct, 07:42, and 1 more file"
-    assert review.line.text() == "3 emails sorted. When they came in, DocRepo filed the 1 sure one and put aside 1 sure as not work."
+    assert review.line.text() == "3 emails sorted. When they came in, Libra filed the 1 sure one and put aside 1 sure as not work."
 
 
 def test_the_unfiled_list_is_written_when_the_review_closes_after_a_leave(world):
-    from docrepo import unfiled_page
+    from libra import unfiled_page
 
     f = found(world)
     page = world.root.joinpath(*unfiled_page.UNFILED_PAGE)

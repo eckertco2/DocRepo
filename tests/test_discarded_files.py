@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, db, edits, file_edits, overview, save, search
-from docrepo.config import Settings
-from docrepo.duplicates import REPLACE
-from docrepo.model import Model
-from docrepo.sample import load_sample, write_sample_files
-from docrepo.save import CaptureDraft, FileRow, save_capture
+from libra import capacity, db, edits, file_edits, overview, save, search
+from libra.config import Settings
+from libra.duplicates import REPLACE
+from libra.model import Model
+from libra.sample import load_sample, write_sample_files
+from libra.save import CaptureDraft, FileRow, save_capture
 
 FIRST = datetime(2026, 11, 2, 9, 30)
 LATER = datetime(2026, 11, 9, 10, 0)

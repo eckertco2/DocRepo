@@ -4,7 +4,7 @@ and two follow-ups, six of them with a made-up transcript of 300,000 characters,
 notes. The scale root has one meeting and no meeting notes, so it can't size meetings.
 
 It's built with docs.db's own record calls (``tasks.create_task``, ``captures.add_capture``, ``notes_page.put``), with no
-save, so no page is written while it's built and the build takes seconds; the same calls are in DocRepo before release
+save, so no page is written while it's built and the build takes seconds; the same calls are in Libra before release
 5.254, so a script can time that release's code on the same root. Every name and line here is made up.
 """
 from __future__ import annotations
@@ -12,10 +12,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from docrepo import captures, notes_page, tasks, transcripts
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
+from libra import captures, notes_page, tasks, transcripts
+from libra.config import Settings
+from libra.model import Model
+from libra.safe_fs import SafeFS
 
 SETTINGS = Settings(me="P001")
 WEEKS = 156

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from docrepo import load
-from docrepo.model import Person
+from libra import load
+from libra.model import Person
 
 TODAY = date(2026, 10, 8)
 THIS_WEEK = date(2026, 10, 5)

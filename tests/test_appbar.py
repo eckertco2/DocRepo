@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from docrepo import appbar
-from docrepo.appbar import ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, AppBar, Box
-from docrepo.panel_rules import Rect, dock_rect
+from libra import appbar
+from libra.appbar import ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, AppBar, Box
+from libra.panel_rules import Rect, dock_rect
 
 
 class StandIn:

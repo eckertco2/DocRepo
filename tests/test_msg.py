@@ -1,4 +1,4 @@
-"""Reading an Outlook .msg without Outlook (``docrepo.msg``, release 5.33; a test of its own in release 5.102): an email
+"""Reading an Outlook .msg without Outlook (``libra.msg``, release 5.33; a test of its own in release 5.102): an email
 forwarding another, with two attached files and the forwarded email attached as an item, built by ``msg_builder``. No
 Qt, so it's in the fast run."""
 from __future__ import annotations
@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from docrepo import msg
+from libra import msg
 from msg_builder import EMBEDDED_MESSAGE, FakeAttachment, FakeEmail, FakeRecipient, build
 
 ORIGINAL = FakeEmail(subject="Crane booking", sender="Ann Example", to="Owner Example",

@@ -5,10 +5,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import db, people, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.tasks import TaskError
+from libra import db, people, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.tasks import TaskError
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")

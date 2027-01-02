@@ -20,18 +20,18 @@ from PySide6.QtGui import QDragEnterEvent, QDropEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
 
-from docrepo import meeting_file, meeting_groups, meeting_steps, notes_page, tagged, tasks, tree_files, usage_count  # noqa: E402
-from docrepo import meeting_guide as mg  # noqa: E402
-from docrepo import meeting_prepare as mp  # noqa: E402
-from docrepo.meeting_groups import NEW, OUT  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import confirm, meeting_guide, meeting_workspace, motion, workspace_screen  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.meeting_workspace import EXECUTE, GROUP, SCREEN  # noqa: E402
-from docrepo.ui.meeting_workspace_parts import LIST, STRIP, WIDE  # noqa: E402
-from docrepo.ui.task_box import TaskBox  # noqa: E402
+from libra import meeting_file, meeting_groups, meeting_steps, notes_page, tagged, tasks, tree_files, usage_count  # noqa: E402
+from libra import meeting_guide as mg  # noqa: E402
+from libra import meeting_prepare as mp  # noqa: E402
+from libra.meeting_groups import NEW, OUT  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import confirm, meeting_guide, meeting_workspace, motion, workspace_screen  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.meeting_workspace import EXECUTE, GROUP, SCREEN  # noqa: E402
+from libra.ui.meeting_workspace_parts import LIST, STRIP, WIDE  # noqa: E402
+from libra.ui.task_box import TaskBox  # noqa: E402
 from test_meeting_steps import AT, MEETING, NORMALIZE, PROPOSALS, RECORD, WHEN, World, debrief  # noqa: E402
 
 NOW = datetime(2026, 12, 15, 10, 0)
@@ -353,7 +353,7 @@ def test_a_drop_from_outside_or_on_its_own_block_does_nothing(w):
     win.move(["A1"], NEW)
     board = win.group_view.board
     mime = QMimeData()
-    mime.setData("application/x-docrepo-follow-up", b"A2")
+    mime.setData("application/x-libra-follow-up", b"A2")
     at = board.new.geometry().center()
     enter = QDragEnterEvent(at, Qt.DropAction.MoveAction, mime, Qt.MouseButton.LeftButton, NONE)
     QApplication.sendEvent(board, enter)
@@ -762,7 +762,7 @@ def test_a_failure_while_making_leaves_the_groups_and_nothing_made(w, monkeypatc
     win.put_under(win.groups.ws.blocks[0].id, ["Outage work"], meeting_file.TOP)
     win.groups_changed()
     before = {t.id for t in Model(w.conn).tasks.values()}
-    from docrepo import edits
+    from libra import edits
 
     monkeypatch.setattr(meeting_file, "settle", lambda *a, **k: (_ for _ in ()).throw(edits.EditError("That task is closed.")))
     assert win.do_make() is None and win.toast.label.text() == "That task is closed." and not win.still()
@@ -808,7 +808,7 @@ def test_making_reads_docs_db_whole_only_a_few_times_with_several_decisions(w, m
     for x in win.screen_view.order():
         win.approve(x, True)
     win.open_column(GROUP)
-    from docrepo import edits, save
+    from libra import edits, save
 
     reads = [0]
     real_init = Model.__init__
@@ -895,7 +895,7 @@ def test_a_said_in_line_outside_a_from_the_meeting_block_is_words(w):
 
 
 def test_the_transcript_view_says_when_theres_no_transcript_or_turn(w):
-    from docrepo.ui import transcript_view
+    from libra.ui import transcript_view
 
     task = settled(w)
     assert transcript_view.open_transcript(w.browse, w.meeting, "T999") is None

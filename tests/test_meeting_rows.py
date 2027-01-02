@@ -8,11 +8,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import meeting_rows, tasks
-from docrepo.captures import read_content
-from docrepo.detail import Pages, PageState
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, save_capture
+from libra import meeting_rows, tasks
+from libra.captures import read_content
+from libra.detail import Pages, PageState
+from libra.model import Model
+from libra.save import CaptureDraft, save_capture
 from notes_example import SETTINGS, build
 
 TODAY = date(2026, 11, 12)
@@ -118,7 +118,7 @@ def test_task_md_lists_the_meetings(sample_root, ex):
     """Decision 608: each Task.md has its meetings as a table, written as the notes are saved; a meeting's notes rewrite
     the pages of every task its items touched, and those above them."""
     conn, root, _fs = sample_root
-    from docrepo.pages import pages_touched
+    from libra.pages import pages_touched
 
     md = (root / "Tasks" / ex.project / "Task.md").read_text(encoding="utf-8")
     assert "## Meetings\n\n| Date | Meeting | What it did here |\n|---|---|---|\n" in md

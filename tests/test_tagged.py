@@ -6,14 +6,14 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import search, tagged
-from docrepo import tagged_import as ti
-from docrepo.config import Settings
-from docrepo.detail import Pages
-from docrepo.model import Model
-from docrepo.pages import Pages as MdPages
-from docrepo.save import CaptureDraft, FileRow, save_capture
-from docrepo.tagged import Finder, Label, words_of
+from libra import search, tagged
+from libra import tagged_import as ti
+from libra.config import Settings
+from libra.detail import Pages
+from libra.model import Model
+from libra.pages import Pages as MdPages
+from libra.save import CaptureDraft, FileRow, save_capture
+from libra.tagged import Finder, Label, words_of
 
 AT = datetime(2026, 10, 8, 9, 0)
 GLOSSARY = [Label(1, "V-110", "V110", aliases=("feed drum", "D-10")), Label(2, "P-204A", "P204A"), Label(3, "P-204B", "P204B"),
@@ -112,7 +112,7 @@ def test_importing_again_merges_and_removes_nothing(sample_root, tmp_path):
     assert said.startswith("Imported updated.csv: 1 added, 1 description differed, 1 alias added.")
 
 
-def test_keep_docrepos_descriptions(sample_root, tmp_path):
+def test_keep_libras_descriptions(sample_root, tmp_path):
     conn, _, _ = sample_root
     import_csv(conn, tmp_path, TAGS)
     import_csv(conn, tmp_path, "Tag,Description\nV-110,Something else\n", "b.csv", keep=True)
@@ -241,7 +241,7 @@ def test_the_pages_show_chips_and_a_labels_page_lists_its_mentions(sample_root, 
     page = pages.tagged_page("R101")
     assert "Reactor 1" in page and "D000002 · Document" in page and "<b>R-101</b>" in page
     holder = Model(conn).document_holders("D000002")[0]
-    assert 'href="tagged:R101"' in pages.task_page(holder, __import__("docrepo.detail", fromlist=["PageState"]).PageState(details=True))
+    assert 'href="tagged:R101"' in pages.task_page(holder, __import__("libra.detail", fromlist=["PageState"]).PageState(details=True))
 
 
 def test_export_writes_a_csv_in_exports(sample_root, tmp_path):
@@ -268,7 +268,7 @@ def test_the_import_reads_a_long_list_quickly(sample_root, tmp_path):
 
 
 def test_a_captures_words_count_once_though_its_block_is_on_the_notes_page(sample_root, tmp_path):
-    from docrepo import notes_page
+    from libra import notes_page
 
     conn, root, fs = sample_root
     import_csv(conn, tmp_path, TAGS)

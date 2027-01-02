@@ -8,10 +8,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agenda, edits, msg, summary as qs, waits
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, SaveError, answer_text, email_rows, save_answer, save_capture
+from libra import agenda, edits, msg, summary as qs, waits
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, SaveError, answer_text, email_rows, save_answer, save_capture
 from msg_builder import FakeEmail, build
 
 SETTINGS = Settings(me="P001")  # the sample's owner, named "Me"
@@ -330,14 +330,14 @@ def test_settings_leave_out_bad_pins_and_quiet_days(tmp_path):
 
 class SafeFSRoot:
     def __init__(self, root) -> None:
-        from docrepo.safe_fs import SafeFS
+        from libra.safe_fs import SafeFS
 
         self.fs = SafeFS([root])
 
 
 # ---- tagged labels and several together (decisions 555 to 562) ----
 def _tag(conn) -> None:
-    from docrepo import tagged
+    from libra import tagged
 
     tagged.add_label(conn, "P-204B", datetime(2026, 10, 1, 9, 0), "Feed pump B")
     conn.execute("UPDATE tasks SET description = 'The seal on P-204B leaks' WHERE id = ?", (RIGGING,))

@@ -23,15 +23,15 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QPushButton  # noqa: E402
 from test_meeting_guide_ui import NOW, button, opened, settle, texts  # noqa: E402
 
-from docrepo import edits, mail_words, meeting_email, meeting_file, meeting_runs, outlook, request_pass  # noqa: E402
-from docrepo import meeting_guide as mg  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.log_progress import email_of  # noqa: E402
-from docrepo.ui import confirm, meeting_workspace, run_card, t_mails, workspace_execute  # noqa: E402
-from docrepo.ui import meeting_email as email_ui  # noqa: E402
-from docrepo.ui.meeting_workspace import EXECUTE, GROUP  # noqa: E402
-from docrepo.ui.meeting_workspace_parts import LIST, STRIP, WIDE  # noqa: E402
-from docrepo.ui.run_card import SUMMARY  # noqa: E402
+from libra import edits, mail_words, meeting_email, meeting_file, meeting_runs, outlook, request_pass  # noqa: E402
+from libra import meeting_guide as mg  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.log_progress import email_of  # noqa: E402
+from libra.ui import confirm, meeting_workspace, run_card, t_mails, workspace_execute  # noqa: E402
+from libra.ui import meeting_email as email_ui  # noqa: E402
+from libra.ui.meeting_workspace import EXECUTE, GROUP  # noqa: E402
+from libra.ui.meeting_workspace_parts import LIST, STRIP, WIDE  # noqa: E402
+from libra.ui.run_card import SUMMARY  # noqa: E402
 
 qapp, w, fake_outlook = eu.qapp, eu.w, ru.fake_outlook
 K = Qt.Key
@@ -119,7 +119,7 @@ def test_a_task_moves_in_by_a_click_a_drag_and_the_keys_and_one_card_is_open_at_
 def test_only_its_own_drag_is_taken(w):
     ev = execute(w)
     a1 = task_of(w, "A1")
-    for name in ("text/plain", "application/x-docrepo-rows"):
+    for name in ("text/plain", "application/x-libra-rows"):
         other = QMimeData()
         other.setData(name, a1.encode())
         assert not drop(ev, a1, mime=other)

@@ -12,12 +12,12 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton  # noqa: E402
 
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -81,8 +81,8 @@ def test_the_urgent_views_name_leads_to_the_task_tree_urgent_only(browse):
 
 def test_a_wheel_or_a_link_naming_the_urgent_view_still_works(browse):
     """An old slot, "browse.view" with "view": "urgent", is allowed and goes to the filtered tree."""
-    from docrepo import wheels_config as wc
-    from docrepo.ui.wheel_commands import SPECS, icon_names
+    from libra import wheels_config as wc
+    from libra.ui.wheel_commands import SPECS, icon_names
 
     data = {"wheels": [{"id": "w", "name": "W", "slots": {"N": {"label": "Urgent", "command": "browse.view", "args": {"view": "urgent"}}}}]}
     slot = wc.check(data, SPECS, icon_names()).wheels[0].slots["N"]
@@ -93,7 +93,7 @@ def test_a_wheel_or_a_link_naming_the_urgent_view_still_works(browse):
 
 
 def test_the_palette_still_finds_urgent(browse):
-    from docrepo.ui.palette import rank
+    from libra.ui.palette import rank
 
     commands = browse.palette_commands()
     assert not any(c.name == "Urgent" for c in commands)
@@ -132,7 +132,7 @@ def bar(browse) -> dict:
 
 
 def test_the_task_pages_bar_has_add_to_and_edit_from_the_shared_lists(browse):
-    from docrepo import task_commands
+    from libra import task_commands
 
     browse.select("task", "T000008")
     buttons = bar(browse)
@@ -214,8 +214,8 @@ def test_find_files_task_rows_have_add_to_and_edit(browse):
 
 # ================= release 5.99: the two ways to a quick task (decisions 393 and 394) =================
 def test_a_quick_tasks_row_menu_has_put_under_and_it_files_the_task(browse, ctx):
-    from docrepo import quick
-    from docrepo.save import add_quick_task
+    from libra import quick
+    from libra.save import add_quick_task
 
     r = add_quick_task(ctx.conn, ctx.data_root, ctx.fs, ctx.settings, "Call the vendor about seals", NOW)
     browse.refresh()
@@ -258,7 +258,7 @@ def test_d_on_a_row_is_add_to_today_not_a_quick_task(browse, ctx):
 
 # ================= release 5.100: where dates are edited (decisions 395 and 396) =================
 def test_edit_tasks_duration_and_ties_are_under_more_options(browse, ctx):
-    from docrepo.ui.task_forms import WHEN_HINT, TaskEditDialog
+    from libra.ui.task_forms import WHEN_HINT, TaskEditDialog
 
     plain = TaskEditDialog(browse, browse.model(), "T000001", browse._label_options, browse._people_options)
     for w in (plain.duration_field, plain.calendar, plain.tie_panel, *plain.tie_buttons.values(), plain.key_dates):

@@ -1,4 +1,4 @@
-"""Release 5.291: Notes ⋯ → Show what DocRepo added from a work window whose middle shows no one page to edit (a
+"""Release 5.291: Notes ⋯ → Show what Libra added from a work window whose middle shows no one page to edit (a
 project's notes, or a parent's read in place), offscreen over the sample data with ``workspace_example``'s made-up work.
 Until 5.291 the menu's handler stopped there, as it does for a page's own commands (fold, Page history), so the tick
 moved and nothing else did: the setting wasn't kept and no window was drawn again."""
@@ -11,12 +11,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import edits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from workspace_example import AT, make  # noqa: E402
 
 

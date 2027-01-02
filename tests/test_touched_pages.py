@@ -10,11 +10,11 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import edits, tasks
-from docrepo.config import Settings
-from docrepo.model import PRIORITY_NAMES, TODAY, Capture, FileEntry, Model, RawEntry, StatusEntry, Version
-from docrepo.pages import pages_touched, write_pages
-from docrepo.save import CaptureDraft, save_capture
+from libra import edits, tasks
+from libra.config import Settings
+from libra.model import PRIORITY_NAMES, TODAY, Capture, FileEntry, Model, RawEntry, StatusEntry, Version
+from libra.pages import pages_touched, write_pages
+from libra.save import CaptureDraft, save_capture
 
 AT = datetime(2026, 10, 8, 9, 30)
 SETTINGS = Settings(me="P001")
@@ -101,7 +101,7 @@ def on_today(root, *task_ids: str) -> dict[str, int]:
 
 def built_pages(monkeypatch) -> list[str]:
     """The tasks whose Task.md is built from now on, in order."""
-    from docrepo.pages import Pages
+    from libra.pages import Pages
 
     built: list[str] = []
     page = Pages.task_page
@@ -163,7 +163,7 @@ def test_a_priority_builds_only_the_pages_it_can_reach(root, monkeypatch):
 def test_a_drop_reads_the_model_once_when_its_given_the_one_before(root, monkeypatch):
     """The browse tool hands its own Model, read as docs.db is, to a bin's drop, which reads docs.db once more, after the
     change, and gives that Model back for the browse tool to keep (release 5.159, decision 730)."""
-    import docrepo.model as model_module
+    import libra.model as model_module
 
     conn, data_root, fs = root
     items = on_today(root, RIGGING, INSTALLATION)
@@ -200,7 +200,7 @@ def old_versions_of(m: Model, task_id: str) -> list[Version]:
 
 
 def old_files_of(m: Model, task_id: str) -> list[FileEntry]:
-    from docrepo.links import is_folder, is_link
+    from libra.links import is_folder, is_link
 
     out = [FileEntry("Old version" if f.old else "Saved file", f.name, f.document, task_id) for f in m.copies if f.task == task_id]
     saved = {f.document for f in m.copies if f.task == task_id and not f.old}  # release 5.145: each file once

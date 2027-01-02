@@ -13,14 +13,14 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import tasks, templates, tree_files as tf  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model, load_tasks  # noqa: E402
-from docrepo.templates import Choice, Library  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.settings_view import SettingsProblem, SettingsView, check_values  # noqa: E402
-from docrepo.ui.tree_import import EditReviewDialog, TextWindow, TreeImportDialog  # noqa: E402
+from libra import tasks, templates, tree_files as tf  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model, load_tasks  # noqa: E402
+from libra.templates import Choice, Library  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.settings_view import SettingsProblem, SettingsView, check_values  # noqa: E402
+from libra.ui.tree_import import EditReviewDialog, TextWindow, TreeImportDialog  # noqa: E402
 
 NOW = datetime(2026, 11, 1, 9, 15)
 TALK = {

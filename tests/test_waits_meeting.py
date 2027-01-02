@@ -10,14 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, db, edits, lists, msg, preview, progress_report, sort_apply, split, task_tile, tasks, waits, workspace
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.project_page import _waiting
-from docrepo.pages import Pages
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, email_rows, save_capture
+from libra import capacity, db, edits, lists, msg, preview, progress_report, sort_apply, split, task_tile, tasks, waits, workspace
+from libra.config import Settings
+from libra.model import Model
+from libra.project_page import _waiting
+from libra.pages import Pages
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample
+from libra.save import CaptureDraft, email_rows, save_capture
 from msg_builder import FakeEmail, build
 
 SETTINGS = Settings(me="P001")
@@ -73,7 +73,7 @@ def got_it(conn, at: datetime) -> str | None:
 
 # ---- schema 39 (decision 1755) ----
 def test_a_version_38_wait_keeps_its_people_and_has_no_meeting(tmp_path):
-    root = tmp_path / "DocRepoData-v38"
+    root = tmp_path / "LibraData-v38"
     with zipfile.ZipFile(ROOTS / "v38.zip") as z:
         z.extractall(root)
     old = sqlite3.connect(root / "System" / "docs.db")
@@ -169,7 +169,7 @@ def test_a_repeating_reminder_goes_on_around_the_meeting(env):
     assert reminder(conn) == "2026-10-13"
     m = Model(conn)
     assert lists.day_picked(m, m.task(RIGGING))  # the wait's day holds a due task off Today, as a follow-up does
-    assert conn.execute(f"SELECT {edits._PICKED} FROM tasks t WHERE t.id = :id", {"id": RIGGING, "today": "Today"}).fetchone()[0]  # noqa: S608 - DocRepo's own SQL
+    assert conn.execute(f"SELECT {edits._PICKED} FROM tasks t WHERE t.id = :id", {"id": RIGGING, "today": "Today"}).fetchone()[0]  # noqa: S608 - Libra's own SQL
     edits.reminders_to_today(conn, root, fs, SETTINGS, on_day(T_2))
     assert reminder(conn) == "2026-10-15"
     edits.reminders_to_today(conn, root, fs, SETTINGS, on_day(MEETING))
@@ -295,7 +295,7 @@ def test_its_day_is_in_dates_and_cant_be_moved_there(env):
 
 
 @pytest.mark.parametrize("line", ["Meeting room booked for it", "Meeting: Lift plan review, Thu 15 Oct 10:00, and bring the drawings", "Meetings with the vendor first"])
-def test_only_the_line_docrepo_wrote_is_left_out_of_the_longer_words(env, line):
+def test_only_the_line_libra_wrote_is_left_out_of_the_longer_words(env, line):
     on_meeting(env[0], line=line)
     m = Model(env[0])
     assert line in waits.tip(m, waits.current(m, RIGGING), TODAY)

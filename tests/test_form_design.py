@@ -14,25 +14,25 @@ from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QGridLayout, QLabel, QLineEdit, QPushButton, QToolButton  # noqa: E402
 
-from docrepo import outlook, templates  # noqa: E402
-from docrepo.bulk import LabelMatch  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.templates import Library  # noqa: E402
-from docrepo.ui import progress_form  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.dialogs import LabelDialog, PersonDialog  # noqa: E402
-from docrepo.ui.import_dialog import ImportDialog  # noqa: E402
-from docrepo.ui.log_progress import LogProgress  # noqa: E402
-from docrepo.ui.look import LOOK, set_hints  # noqa: E402
-from docrepo.ui.people_import import PeopleImportDialog  # noqa: E402
-from docrepo.ui.quick_edit import QuickEdit  # noqa: E402
-from docrepo.ui.settings_view import first_sentence  # noqa: E402
-from docrepo.ui.task_forms import BulkEditDialog, LabelMatchDialog, TaskEditDialog  # noqa: E402
-from docrepo.ui.templates_view import RowDialog  # noqa: E402
-from docrepo.ui.timing_view import TimingDialog  # noqa: E402
-from docrepo.ui.tree_import import TextWindow  # noqa: E402
-from docrepo.ui.widgets import Toggle, field  # noqa: E402
+from libra import outlook, templates  # noqa: E402
+from libra.bulk import LabelMatch  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.templates import Library  # noqa: E402
+from libra.ui import progress_form  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.dialogs import LabelDialog, PersonDialog  # noqa: E402
+from libra.ui.import_dialog import ImportDialog  # noqa: E402
+from libra.ui.log_progress import LogProgress  # noqa: E402
+from libra.ui.look import LOOK, set_hints  # noqa: E402
+from libra.ui.people_import import PeopleImportDialog  # noqa: E402
+from libra.ui.quick_edit import QuickEdit  # noqa: E402
+from libra.ui.settings_view import first_sentence  # noqa: E402
+from libra.ui.task_forms import BulkEditDialog, LabelMatchDialog, TaskEditDialog  # noqa: E402
+from libra.ui.templates_view import RowDialog  # noqa: E402
+from libra.ui.timing_view import TimingDialog  # noqa: E402
+from libra.ui.tree_import import TextWindow  # noqa: E402
+from libra.ui.widgets import Toggle, field  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -206,7 +206,7 @@ def test_settings_show_hints_is_the_one_toggle(browse):
 
 
 def test_a_settings_row_says_its_first_sentence(browse):
-    from docrepo.ui.settings_view import Explain
+    from libra.ui.settings_view import Explain
 
     view = browse.settings_view
     was = LOOK.hints

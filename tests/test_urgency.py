@@ -9,9 +9,9 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agenda, edits, priorities, urgency, views
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model
+from libra import agenda, edits, priorities, urgency, views
+from libra.config import Settings
+from libra.model import TODAY, Model
 
 AT = datetime(2026, 10, 8, 15, 20)
 DAY = AT.date()

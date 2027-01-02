@@ -8,9 +8,9 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import activity, conversations, outlook
-from docrepo import progress_report as pr
-from docrepo.model import Model
+from libra import activity, conversations, outlook
+from libra import progress_report as pr
+from libra.model import Model
 from test_ask_update import GUID, App, Item
 
 TODAY = date(2026, 10, 8)
@@ -83,7 +83,7 @@ def test_a_report_t_mail_is_kept_as_kind_report(sample_conn):
 
 def test_the_untagged_email_saves_sends_tags_and_reads_nothing_in_the_source():
     """Decision 1446, in the source: ``filled_email`` writes its Subject and, through ``put_words_first``, its words, and
-    nothing else: no Save, Send, To, recipients or conversation index; and the one Send in DocRepo is still Log
+    nothing else: no Save, Send, To, recipients or conversation index; and the one Send in Libra is still Log
     progress's (``test_ask_update``'s scan)."""
     import ast
     from pathlib import Path

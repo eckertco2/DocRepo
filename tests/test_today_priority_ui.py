@@ -14,14 +14,14 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, edits, hotkey, panel_rules, priorities, prompts  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import today_bins, today_panel  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE, MOVE_ROLE  # noqa: E402
+from libra import capacity, db, edits, hotkey, panel_rules, priorities, prompts  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import today_bins, today_panel  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE, MOVE_ROLE  # noqa: E402
 
 from test_today_order_ui import OwnDrop, OwnMove, drag_to, panel_row, rows_in_order, row_drop, row_mime, show_today, today_row, wide  # noqa: E402
 
@@ -254,7 +254,7 @@ def counted(monkeypatch, owner, names: tuple[str, ...], calls: list[str]) -> Non
 
 def model_loads(monkeypatch) -> list[int]:
     """Each Model read from docs.db from now on."""
-    import docrepo.model as model_module
+    import libra.model as model_module
 
     loads: list[int] = []
     init = model_module.Model.__init__

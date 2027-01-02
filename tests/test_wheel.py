@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from docrepo.wheel import DIGITS, DIRECTIONS, NUMPAD, Resolver, Session, direction
+from libra.wheel import DIGITS, DIRECTIONS, NUMPAD, Resolver, Session, direction
 
 
 @pytest.mark.parametrize(("held", "expected"), [

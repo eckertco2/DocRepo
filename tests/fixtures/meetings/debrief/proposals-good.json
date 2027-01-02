@@ -1,5 +1,5 @@
 {
-  "format": "docrepo-meeting-proposals-1",
+  "format": "libra-meeting-proposals-1",
   "meeting": "T000123",
   "items": [
     {"kind": "follow-up", "id": "A1", "text": "Pull the pump's work order history", "source": "both", "cites": ["T010", "T011", "N"],

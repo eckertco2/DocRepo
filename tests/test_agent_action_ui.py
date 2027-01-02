@@ -20,16 +20,16 @@ from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QMenu  # noqa: E402
 import test_task_action as tt  # noqa: E402
 
-from docrepo import agent_files, conversations, outlook  # noqa: E402
-from docrepo import task_action as ta  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import agent_action, keymap  # noqa: E402
-from docrepo.ui import task_tile as tile_ui  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.meeting_email import WordsView  # noqa: E402
+from libra import agent_files, conversations, outlook  # noqa: E402
+from libra import task_action as ta  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import agent_action, keymap  # noqa: E402
+from libra.ui import task_tile as tile_ui  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.meeting_email import WordsView  # noqa: E402
 
 NOW = datetime(2026, 12, 27, 7, 42)
 PROJECT, INSTALL, PLAN = tt.PROJECT, tt.INSTALL, tt.PLAN
@@ -207,7 +207,7 @@ def test_g_opens_it_wherever_m_opens_a_discussion(b, shown):
     work = workspace_ui.opened(b).window()
     work.letter("agent")  # the work window's G, on its own task
     assert [w.task for w in shown] == [PLAN, INSTALL]
-    from docrepo.ui import work_window
+    from libra.ui import work_window
 
     assert ("G", "agent") in work_window.LETTERS
     assert dict(keymap.PANEL_KEYS)["G"].startswith("Agent action") and "G" in keymap.WORK_WINDOW_KEYS[0][0]
@@ -419,11 +419,11 @@ def test_open_in_outlook_fills_the_new_email_and_keeps_a_t_mail_on_the_task(b, f
     assert line(tile_ui.tile_menu(b, PLAN, None)).text() == f"{ta.MENU}\tG"  # used: the menu's line is plain again
 
 
-def test_the_email_it_opened_is_known_as_docrepos_own(b, fake_outlook):
-    """It's kept among the emails DocRepo opened: found from Log progress's hotkey, Enter sends it as it does any draft
+def test_the_email_it_opened_is_known_as_libras_own(b, fake_outlook):
+    """It's kept among the emails Libra opened: found from Log progress's hotkey, Enter sends it as it does any draft
     (release 5.325, decision 1583), but only once who it goes to can be read (1592)."""
-    from docrepo import progress
-    from docrepo import request_pass as rp
+    from libra import progress
+    from libra import request_pass as rp
 
     win = asked(b)
     answered(b, win)
@@ -434,8 +434,8 @@ def test_the_email_it_opened_is_known_as_docrepos_own(b, fake_outlook):
     assert kept["task"] == PLAN and kept["meeting"] == "" and kept["t_mail"] == t_mail and kept["to"] == [] and kept["cc"] == []
     assert kept["subject"] == "The monitoring plan" and kept["index"]
     draft = progress.Email("The monitoring plan, changed in Outlook", index=kept["index"])
-    assert rp.opened_by_docrepo(b.conn, draft) and rp.found_request(b.conn, b.model(), None, draft) is None
-    assert not rp.opened_by_docrepo(b.conn, progress.Email("Another email", index="01" * 22))
+    assert rp.opened_by_libra(b.conn, draft) and rp.found_request(b.conn, b.model(), None, draft) is None
+    assert not rp.opened_by_libra(b.conn, progress.Email("Another email", index="01" * 22))
 
 
 def test_a_task_discarded_while_its_window_is_open_opens_nothing(b, fake_outlook):
@@ -498,7 +498,7 @@ def test_a_restart_keeps_the_windows_state(b, shown):
     win = asked(b, kind=ta.DOCUMENT, prompt="Write up where the plan stands.", reads=ta.TICKS, ticked=[ta.PROJECT])
     answered(b, win)
     win.close()
-    agent_action.windows(b).clear()  # DocRepo started again: the window made afresh, from docs.db and the files
+    agent_action.windows(b).clear()  # Libra started again: the window made afresh, from docs.db and the files
     again = window(b)
     assert again is not win and again.kind.buttons[ta.DOCUMENT].isChecked() and again.reads.buttons[ta.TICKS].isChecked()
     assert again.prompt.toPlainText() == "Write up where the plan stands." and again.ticks[ta.PROJECT].isChecked()
@@ -516,7 +516,7 @@ def test_a_window_opened_again_reads_copilots_folder_as_it_is_now(b):
 def test_the_line_about_a_meetings_card_shows_only_with_one(b):
     win = window(b)
     assert win.shared.isHidden()
-    from docrepo import meeting_runs as mr
+    from libra import meeting_runs as mr
 
     mr.save_card(b.conn, mr.Card("T000010", "settled", PLAN))
     win.reread()

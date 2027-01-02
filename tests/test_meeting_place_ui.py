@@ -15,17 +15,17 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import drafts, edits, meeting_place, tasks  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
-from docrepo.ui import meeting_place as place_ui  # noqa: E402
-from docrepo.ui import tidy_follow_ups  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.items_panel import ASKED_AT_SAVE  # noqa: E402
-from docrepo.ui.tree_view import HTML_ROLE, KEY_ROLE  # noqa: E402
-from docrepo.views import VIEWS  # noqa: E402
+from libra import drafts, edits, meeting_place, tasks  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, NewTaskFields, save_capture  # noqa: E402
+from libra.ui import meeting_place as place_ui  # noqa: E402
+from libra.ui import tidy_follow_ups  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.items_panel import ASKED_AT_SAVE  # noqa: E402
+from libra.ui.tree_view import HTML_ROLE, KEY_ROLE  # noqa: E402
+from libra.views import VIEWS  # noqa: E402
 from notes_example import SETTINGS, build  # noqa: E402
 
 NOW = datetime(2026, 11, 13, 9, 0)
@@ -313,7 +313,7 @@ def test_discard_names_the_held_meetings_and_every_view_draws(setup):
 
 
 def test_the_work_window_opens_on_a_meeting_with_no_place(setup):
-    from docrepo.ui import workspace
+    from libra.ui import workspace
 
     w, _capture, _ex = setup
     call = new_task(w, "Vendor call", meeting=True, due="2026-11-04")
@@ -385,8 +385,8 @@ def test_a_meeting_with_no_name_is_refused_before_anything_is_asked(setup, monke
 
 
 def test_an_answer_is_kept_for_the_next_save_when_this_one_fails(setup, monkeypatch):
-    from docrepo.save import SaveError
-    from docrepo.ui import capture_window as cw
+    from libra.save import SaveError
+    from libra.ui import capture_window as cw
 
     w, capture, ex = setup
     seen = ask(monkeypatch, lambda d: d.pick(ex.crane) or True)
@@ -484,8 +484,8 @@ def test_notes_that_aren_t_a_meetings_are_never_asked_about(setup, monkeypatch):
     """A note split by its # tasks, and one whose Outlook event is made a meeting at Save: its tasks go where they always did."""
     from datetime import date
 
-    from docrepo import meetings
-    from docrepo.save import CaptureDraft
+    from libra import meetings
+    from libra.save import CaptureDraft
 
     w, _capture, ex = setup
     conn, ctx = w.conn, w.ctx

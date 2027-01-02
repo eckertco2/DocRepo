@@ -13,7 +13,7 @@ from PySide6.QtGui import QKeyEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import markup  # noqa: E402
+from libra import markup  # noqa: E402
 
 TRICKY = [
     "Plain text.", "Rate *2* and 3*4", "~~not struck~~ and ~one", "<u>not a tag</u> <b>", "C:\\Docs\\Pump curve.txt",
@@ -61,7 +61,7 @@ def qapp():
 
 @pytest.fixture
 def edit(qapp):
-    from docrepo.ui.rich_edit import RichEdit
+    from libra.ui.rich_edit import RichEdit
 
     e = RichEdit()
     yield e
@@ -79,7 +79,7 @@ def test_the_box_keeps_its_markup(edit):
 
 
 def test_formatting_from_the_keys_and_the_toolbar(edit):
-    from docrepo.ui.rich_edit import FormatBar
+    from libra.ui.rich_edit import FormatBar
 
     bar = FormatBar(edit)
     edit.setPlainText("Torque the bolts")
@@ -145,8 +145,8 @@ BACK = {"Backtab": (Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier), "Tab
 def test_shift_tab_undoes_tab_on_screen_and_in_the_markup(qapp, cls_name, back):
     """Item 74: Shift+Tab sends a list item back where it came from, and ends the list at the first level. It used to move
     the words further in, since QTextList.remove hands the list's indent to the line and the two add up on screen."""
-    from docrepo.ui.capture_window import ContentEdit
-    from docrepo.ui.rich_edit import INDENT, RichEdit
+    from libra.ui.capture_window import ContentEdit
+    from libra.ui.rich_edit import INDENT, RichEdit
 
     box = _typed_list({"RichEdit": RichEdit, "ContentEdit": ContentEdit}[cls_name])
     start = _left(box)
@@ -169,7 +169,7 @@ def test_shift_tab_undoes_tab_on_screen_and_in_the_markup(qapp, cls_name, back):
 
 
 def test_a_level_on_screen_is_where_the_saved_text_shows_it(qapp):
-    from docrepo.ui.rich_edit import RichEdit
+    from libra.ui.rich_edit import RichEdit
 
     box = _typed_list(RichEdit)
     QTest.keyClick(box, Qt.Key.Key_Tab)
@@ -183,7 +183,7 @@ def test_a_level_on_screen_is_where_the_saved_text_shows_it(qapp):
 
 
 def test_shift_tab_keeps_the_numbers_going_and_is_one_undo(qapp):
-    from docrepo.ui.rich_edit import RichEdit
+    from libra.ui.rich_edit import RichEdit
 
     box = _typed_list(RichEdit, "1. ")
     start = _left(box)
@@ -197,7 +197,7 @@ def test_shift_tab_keeps_the_numbers_going_and_is_one_undo(qapp):
 
 
 def test_alt_shift_left_and_right_move_the_item_the_same_way(qapp):
-    from docrepo.ui.rich_edit import RichEdit
+    from libra.ui.rich_edit import RichEdit
 
     box = _typed_list(RichEdit)
     start = _left(box)
@@ -209,7 +209,7 @@ def test_alt_shift_left_and_right_move_the_item_the_same_way(qapp):
     box.deleteLater()
 
 
-def test_pasting_keeps_what_docrepo_keeps(edit):
+def test_pasting_keeps_what_libra_keeps(edit):
     edit.clear()
     onenote = ('<html><body><p style="font-family:Calibri;font-size:11pt;color:#1f3864">Notes from the <b>walkthrough</b></p>'
                '<ul><li><span style="background:yellow">Guard</span> fitted</li><li>Rails <i>painted</i><ul><li>red</li></ul></li></ul></body></html>')
@@ -244,7 +244,7 @@ def _press(edit, keys: str) -> None:
 def test_onenotes_keys(edit):
     """Mods log round 3 (M0055, decisions 55 and 56): OneNote's list and formatting keys, with release 5.7's still working,
     and a 20 px list level."""
-    from docrepo.ui.rich_edit import INDENT
+    from libra.ui.rich_edit import INDENT
 
     edit.setPlainText("Guard fitted")
     _press(edit, "Ctrl+.")
@@ -386,7 +386,7 @@ def test_a_line_added_to_a_tooltip_keeps_its_own_line():
 
 
 def test_a_file_rows_words_in_a_tooltip_are_never_markup():
-    from docrepo.detail import Pages
+    from libra.detail import Pages
 
     shown = Pages.row_words('<img src="//server/x.png"> ' + "words " * 40)
     tip = html.unescape(shown.split('title="')[1].split('"')[0])

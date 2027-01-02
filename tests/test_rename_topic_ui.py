@@ -14,14 +14,14 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import db, edits, hotkey, notes_page, quiet_notes  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.ui import rename_topic, task_open, today_panel  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_outline import NUMBER  # noqa: E402
+from libra import db, edits, hotkey, notes_page, quiet_notes  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.ui import rename_topic, task_open, today_panel  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_outline import NUMBER  # noqa: E402
 from notes_example import SETTINGS, build  # noqa: E402
 from topics_example import give_topics  # noqa: E402
 
@@ -38,7 +38,7 @@ def setup(qapp, sample_root):
     conn, root, fs = sample_root
     ex = build(conn, root, fs)
     give_topics(conn, ex, NOW)
-    db.set_state(conn, quiet_notes.SETTING, "1")  # Show what DocRepo added on, as the grouped notes' tests have it
+    db.set_state(conn, quiet_notes.SETTING, "1")  # Show what Libra added on, as the grouped notes' tests have it
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)
     w = BrowseWindow(ctx, capture)
@@ -130,7 +130,7 @@ def test_the_preview_s_rows_follow_the_words_and_refuse_what_can_t_be(setup):
     w, ex = setup
     pane = by_topic(w, w.task_pane, ex.project)
     m = w.model()
-    from docrepo import topic_rename, topics
+    from libra import topic_rename, topics
     g = topics.by_topic(m, ex.project, w.pages().trim())
     topic, _level = topic_rename.topic_at(g, pane._all_targets[row_of(pane, "vendor", ex.fill)][1])
     found = topic_rename.headings(m, topic_rename.scope(m, ex.project), topic.key)

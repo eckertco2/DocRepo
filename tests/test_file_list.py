@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import pytest
 
-from docrepo import captures, file_list, pins
-from docrepo import workspace as ws
-from docrepo.detail import Pages
-from docrepo.model import Model
+from libra import captures, file_list, pins
+from libra import workspace as ws
+from libra.detail import Pages
+from libra.model import Model
 from files_example import REFS, Files, doc, make_files, note
 from workspace_example import AT
 
@@ -209,7 +209,7 @@ def test_the_cards_facts(env):
                                 "Older": "Tie-in list rev B.xlsx, 1 Oct, held\nTie-in list rev A.xlsx, 3 Aug, held"}
     weld = file_list.card_facts(next(r for r in rs if r.name == "Weld map.xlsx"), p)
     assert dict(weld.lines)["Is"] == "an email's attachment" and dict(weld.lines)["On"] == "↳ Rig the east cell first"
-    assert dict(weld.lines)["From"] == "an email from Dana Ortiz, Fri 2 Oct" and dict(weld.lines)["Opened"] == "not from DocRepo yet"
+    assert dict(weld.lines)["From"] == "an email from Dana Ortiz, Fri 2 Oct" and dict(weld.lines)["Opened"] == "not from Libra yet"
     pump = file_list.card_facts(next(r for r in rs if r.name == "Pump curve rev B.pdf"), p)
     assert dict(pump.lines)["Is"] == "a linked file, read where it is"
 
@@ -275,7 +275,7 @@ def test_the_second_tiers_finds_come_after_the_rows_with_no_record(env):
 
 def test_rows_with_no_record_are_found_with_accents_folded():
     """As ``finder.terms`` folds the words typed: "café" and "cafe" both find "Café vendor page"."""
-    from docrepo import finder
+    from libra import finder
 
     cafe = file_list.FileRow("url:https://cafe.example.com", "T1", "", "Reference", "link", "Links", "Café vendor page",
                              address="https://cafe.example.com")

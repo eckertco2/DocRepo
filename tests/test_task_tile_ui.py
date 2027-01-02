@@ -14,13 +14,13 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-from docrepo import edits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE, Line, RowTree  # noqa: E402
+from libra import edits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE, Line, RowTree  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 BOOK, RIGGING, OVERTIME, REACTOR, INSTALL, DRAFTING = "T000019", "T000012", "T000015", "T000001", "T000008", "T000011"
@@ -77,7 +77,7 @@ def test_the_days_column_is_a_number(browse):
     browse.set_view("tasks")
     browse.open.update({REACTOR, INSTALL})
     browse.render_list()
-    from docrepo.ui.tree_view import HTML_ROLE
+    from libra.ui.tree_view import HTML_ROLE
 
     assert ">1 d</span>" in row(browse, BOOK).data(1, HTML_ROLE)  # due tomorrow (decision 568), with its unit (857)
     assert "◆" in row(browse, INSTALL).data(1, HTML_ROLE)  # its deadline is the nearer date
@@ -149,7 +149,7 @@ def test_discussion_or_meeting_is_on_every_tiles_menu_after_update(browse, ctx, 
     """Release 5.241 (the design workspace's group-b-2026-12-03-plan.md, decision 1069): Discussion or meeting…, with M in
     its key column, between Update… and New task under this one…, in the tree's menu and the Today view's; it opens what
     M does, and its tooltip says which."""
-    from docrepo.ui import task_tile as tile_ui
+    from libra.ui import task_tile as tile_ui
 
     edits.add_to_today(ctx.conn, ctx.data_root, ctx.fs, REACTOR, "", NOW)
     browse.refresh()
@@ -182,7 +182,7 @@ def test_ask_for_an_update_is_offered_where_someone_else_is_on_the_task(browse, 
     browse.set_view("tasks")
     browse.open.update({REACTOR, INSTALL})
     browse.render_list()
-    from docrepo import ask_update
+    from libra import ask_update
 
     assert ask_update.LABEL in labels(browse.tree.row_menu(row(browse, RIGGING)))  # Mike Ortiz is on it
     ctx.conn.execute("DELETE FROM task_people WHERE task = ?", (DRAFTING,))
@@ -219,7 +219,7 @@ def test_a_board_card_and_a_timeline_card_get_the_tile_menu(browse, monkeypatch)
 
 # ---- pages (decision 577) ----
 def test_subtasks_on_a_page_are_tiles(browse):
-    from docrepo.detail import Pages, PageState
+    from libra.detail import Pages, PageState
 
     pages = Pages(browse.model(), browse.today(), browse.content_of, "P001", browse.conn)
     html = pages.subtask_section(browse.model().task(INSTALL), PageState())
@@ -260,7 +260,7 @@ def _press(at: QPoint):
 def test_the_hash_list_cuts_a_long_name_at_its_first_sentence():
     from PySide6.QtGui import QFontMetrics
 
-    from docrepo.task_tile import fit_title
+    from libra.task_tile import fit_title
 
     fm = QFontMetrics(tokens.ui_font())
     title = "Rigging plan for the impeller lift. Mike to confirm the crane size with the vendor"

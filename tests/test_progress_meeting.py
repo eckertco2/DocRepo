@@ -8,12 +8,12 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import capacity, conversations, current, db, edits, email_people, meetings, msg_meeting, pages, progress, search, tasks, waits
-from docrepo.config import Settings
-from docrepo.meeting_log import Meeting
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, EmailItem, SaveError, email_rows, save_capture
+from libra import capacity, conversations, current, db, edits, email_people, meetings, msg_meeting, pages, progress, search, tasks, waits
+from libra.config import Settings
+from libra.meeting_log import Meeting
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, EmailItem, SaveError, email_rows, save_capture
 from meeting_msg import FakeMeeting, build_meeting
 from msg_builder import FakeEmail, build
 

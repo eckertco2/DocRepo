@@ -14,22 +14,22 @@ from capture_kit import make_it_a_task  # noqa: E402
 from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTreeWidgetItem, QWidget  # noqa: E402
 
-from docrepo import db  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import row_state  # noqa: E402
-from docrepo.ui import browse_window, confirm, tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.look import LOOK, set_hints  # noqa: E402
-from docrepo.ui.priorities_view import COLUMN_MIN, RAIL  # noqa: E402
-from docrepo.ui.task_pane import TaskPane  # noqa: E402
-from docrepo.ui.task_view import FOOT  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, KEY_ROLE, ROW_INSET, Line, RowTree, with_actions  # noqa: E402
-from docrepo.ui.widgets import DropButton, ElidedCheck, ElidedLabel, ViewStack, ask  # noqa: E402
+from libra import db  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import row_state  # noqa: E402
+from libra.ui import browse_window, confirm, tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.look import LOOK, set_hints  # noqa: E402
+from libra.ui.priorities_view import COLUMN_MIN, RAIL  # noqa: E402
+from libra.ui.task_pane import TaskPane  # noqa: E402
+from libra.ui.task_view import FOOT  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, KEY_ROLE, ROW_INSET, Line, RowTree, with_actions  # noqa: E402
+from libra.ui.widgets import DropButton, ElidedCheck, ElidedLabel, ViewStack, ask  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
-UI = Path(__file__).resolve().parent.parent / "docrepo" / "ui"
+UI = Path(__file__).resolve().parent.parent / "libra" / "ui"
 
 
 @pytest.fixture(scope="module")
@@ -135,7 +135,7 @@ def test_priorities_scrolls_across_rather_than_holding_the_windows_width(browse)
 
 
 def test_the_task_pages_format_bar_drops_to_its_own_line_when_the_pane_is_narrow(qapp):
-    from docrepo.ui import selection_bar
+    from libra.ui import selection_bar
 
     pane = TaskPane("", 16)
     selection_bar.set_fixed_bars(True)  # the format bar is there with Show the format bar (release 5.282, decision 1314)
@@ -302,8 +302,8 @@ def test_a_drop_buttons_text_is_only_its_words(qapp):
 
 
 # ---- V4: colour by one rule ----
-#: What release 5.180's scan reads beside ``docrepo/ui``: the modules outside it that make the pages' HTML or draw DocRepo's
-#: icon. ``docrepo/decisions.py``'s table for pasting into an email keeps its own grey: it's what's sent, not the look.
+#: What release 5.180's scan reads beside ``libra/ui``: the modules outside it that make the pages' HTML or draw Libra's
+#: icon. ``libra/decisions.py``'s table for pasting into an email keeps its own grey: it's what's sent, not the look.
 STYLED_OUTSIDE_UI = ("detail.py", "markup.py", "app.py")
 #: The colours' and the sizes' own homes.
 TOKEN_HOMES = ("tokens.py", "colours.py")
@@ -315,7 +315,7 @@ def _scanned() -> list[Path]:
 
 def test_no_raw_colours_outside_the_tokens():
     """Each colour has a name and one job (with no exception for the Classic look's own since release 5.179). Since release
-    5.180 (the redesign's decision 841) the scan reads ``docrepo/ui``'s subfolders and the modules that style pages outside
+    5.180 (the redesign's decision 841) the scan reads ``libra/ui``'s subfolders and the modules that style pages outside
     it, and no colour is read from one theme's table by name: ``colour()``, ``C`` and ``active()`` answer from the active
     theme. The SVG files in ``ui/icons`` aren't read: four of them carry a colour of their own (the arrow's grey, the
     filled marker's amber, the white tick, and the closed state's white tick), for release 5.194 (the dark theme)."""
@@ -401,7 +401,7 @@ def test_parse_leaves_more_fields_shut(ctx):
 def test_a_question_says_what_its_buttons_do(qapp, monkeypatch):
     seen = {}
 
-    def answer(box: confirm.Confirm) -> bool:  # DocRepo's own confirmation since release 5.187 (decision 863)
+    def answer(box: confirm.Confirm) -> bool:  # Libra's own confirmation since release 5.187 (decision 863)
         seen["buttons"] = [box.stay.text(), box.go.text()]
         seen["default"] = box.stay.text() if box.stay.isDefault() else box.go.text()
         return False

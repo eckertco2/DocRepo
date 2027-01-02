@@ -6,8 +6,8 @@ from datetime import date, datetime
 import pytest
 from conftest import example_block
 
-from docrepo import mods, prompts
-from docrepo.model import Model
+from libra import mods, prompts
+from libra.model import Model
 
 
 def test_default_summary_types_are_written_once(data_root, fs):

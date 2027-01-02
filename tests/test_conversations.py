@@ -10,13 +10,13 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import capacity, captures, conversations, db, diagnose, msg, outlook
-from docrepo.cli import main
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture
+from libra import capacity, captures, conversations, db, diagnose, msg, outlook
+from libra.cli import main
+from libra.config import Settings
+from libra.model import Model
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture
 from msg_builder import FakeEmail, FakeRecipient, build
 
 AT = datetime(2026, 10, 8, 9, 0)
@@ -195,7 +195,7 @@ def test_captured_before_matches_on_the_message_id_first(env):
 def emptied(conn, cid: str) -> None:
     """As an email captured before release 5.101: its row has no identifiers."""
     with db.transaction(conn):
-        conn.execute("UPDATE capture_emails SET " + ", ".join(f"{k} = NULL" for k in conversations.IDENTIFIERS) + " WHERE capture = ?", (cid,))  # noqa: S608 - a column or table name of DocRepo's own; values are parameters
+        conn.execute("UPDATE capture_emails SET " + ", ".join(f"{k} = NULL" for k in conversations.IDENTIFIERS) + " WHERE capture = ?", (cid,))  # noqa: S608 - a column or table name of Libra's own; values are parameters
 
 
 def test_the_backfill_reads_each_saved_msg_and_never_changes_one(env):
@@ -228,7 +228,7 @@ def test_the_backfill_makes_the_rows_of_emails_captured_before_5_74(env):
 
 
 def test_the_email_ids_command_says_what_it_did(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     fs = SafeFS([root])
     conn = db.connect(fs, root)

@@ -9,16 +9,16 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import search, tagged
-from docrepo import tagged_import as ti
-from docrepo import tagged_masks as tm
-from docrepo.config import Settings
-from docrepo.db import get_state
-from docrepo.detail import Pages
-from docrepo.model import Model
-from docrepo.pages import Pages as MdPages
-from docrepo.save import CaptureDraft, save_capture
-from docrepo.tagged import Finder, Label
+from libra import search, tagged
+from libra import tagged_import as ti
+from libra import tagged_masks as tm
+from libra.config import Settings
+from libra.db import get_state
+from libra.detail import Pages
+from libra.model import Model
+from libra.pages import Pages as MdPages
+from libra.save import CaptureDraft, save_capture
+from libra.tagged import Finder, Label
 
 AT = datetime(2026, 10, 8, 9, 0)
 INSTRUMENT = tm.Pattern("Instrument tag", "XX[X][X]-####")
@@ -77,7 +77,7 @@ def test_examples_show_what_a_mask_means():
 
 
 def test_no_mask_can_hang_on_a_big_document():
-    """The worst masks DocRepo allows, over half a megabyte of text made to make them try hardest at every place."""
+    """The worst masks Libra allows, over half a megabyte of text made to make them try hardest at every place."""
     texts = ["-".join(["A"] * 250_000), "A1 " * 170_000, " ".join(["AAAAAAAA"] * 60_000), "-".join(["AB12"] * 100_000)]
     for mask in ("[X-][X-][X-][X-]X-#", "X[*]-[*]-[*]-[*]-#", "[*][*][*][*]*X#", "*[*]*[*]*[*]*[*]*X#"):
         for space in (False, True):
@@ -236,7 +236,7 @@ def test_an_old_cache_is_read_again_from_the_search_index(sample_root):
 
 
 def test_a_tasks_own_fields_get_new_labels_at_once(sample_root):
-    from docrepo import tasks
+    from libra import tasks
 
     conn, _, _ = sample_root
     tagged.set_patterns(conn, [INSTRUMENT], [])

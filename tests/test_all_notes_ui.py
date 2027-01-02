@@ -15,10 +15,10 @@ from PySide6.QtCore import Qt, QUrl  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, quiet_notes  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import db, quiet_notes  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from notes_example import SETTINGS, build  # noqa: E402
 
 NOW = datetime(2026, 11, 12, 9, 0)
@@ -33,7 +33,7 @@ def qapp():
 def setup(qapp, sample_root):
     conn, root, fs = sample_root
     ex = build(conn, root, fs)
-    # All notes as it was drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    # All notes as it was drawn before release 5.201: Show what Libra added on (``test_quiet_notes_ui.py`` has it off).
     db.set_state(conn, quiet_notes.SETTING, "1")
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)

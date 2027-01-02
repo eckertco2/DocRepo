@@ -1,5 +1,5 @@
 """Release 5.345, the meeting in front in Outlook that Log progress opens on (the design workspace's docs/mods/log-invite-plan.md,
-decisions 1761, 1762, 1764 and 1779), with a made-up Outlook whose meeting refuses, loudly, everything DocRepo may never ask of
+decisions 1761, 1762, 1764 and 1779), with a made-up Outlook whose meeting refuses, loudly, everything Libra may never ask of
 one. Every meeting and name here is made up."""
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from docrepo import outlook
-from docrepo.meeting_log import Meeting
+from libra import outlook
+from libra.meeting_log import Meeting
 
 #: Never asked of a meeting: its people, its text, and anything that saves, sends, answers or changes it.
 NEVER = ("Save", "SaveAs", "Copy", "Send", "Recipients", "Body", "HTMLBody", "RTFBody", "RequiredAttendees", "OptionalAttendees",

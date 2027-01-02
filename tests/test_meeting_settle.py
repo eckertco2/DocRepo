@@ -12,10 +12,10 @@ from types import SimpleNamespace
 from typing import Any
 
 
-from docrepo import meeting_check, meeting_record, meeting_settle, turns, vocabulary
-from docrepo.meeting_file import Choice
-from docrepo.meeting_record import Context, check_proposals
-from docrepo.model import Person
+from libra import meeting_check, meeting_record, meeting_settle, turns, vocabulary
+from libra.meeting_file import Choice
+from libra.meeting_record import Context, check_proposals
+from libra.model import Person
 
 DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
 MEETING = "T000123"

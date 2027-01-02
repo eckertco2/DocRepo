@@ -6,11 +6,11 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
-from docrepo import db, pages, tagged
-from docrepo import tagged_import as ti
-from docrepo.model import Model
-from docrepo.pages import TAGGED_PAGE, write_pages, write_tagged_page
-from docrepo.tagged import Label, Tagged
+from libra import db, pages, tagged
+from libra import tagged_import as ti
+from libra.model import Model
+from libra.pages import TAGGED_PAGE, write_pages, write_tagged_page
+from libra.tagged import Label, Tagged
 
 AT = datetime(2026, 10, 8, 9, 0)
 

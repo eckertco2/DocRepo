@@ -13,10 +13,10 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QWidget  # noqa: E402
 
 from datetime import datetime  # noqa: E402
 
-from docrepo import search, tasks  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.project_lists import projects_then_tops  # noqa: E402
-from docrepo.ui.search_scope import ScopeList  # noqa: E402
+from libra import search, tasks  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.project_lists import projects_then_tops  # noqa: E402
+from libra.ui.search_scope import ScopeList  # noqa: E402
 
 RIGGING = "T000012"
 

@@ -9,10 +9,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import agenda, capacity, current, db, edits, progress, tasks, views
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model
-from docrepo.sample import load_sample
+from libra import agenda, capacity, current, db, edits, progress, tasks, views
+from libra.config import Settings
+from libra.model import TODAY, Model
+from libra.sample import load_sample
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 10, 8, 9, 0)

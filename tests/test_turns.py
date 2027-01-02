@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from docrepo import cli, turns
-from docrepo.turns import Turn
+from libra import cli, turns
+from libra.turns import Turn
 
 TEAMS_VTT = """WEBVTT
 

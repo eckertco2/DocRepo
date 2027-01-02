@@ -7,10 +7,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, db, edits, load, tasks, whatif
-from docrepo.config import Settings
-from docrepo.model import Model, Tie, load_tasks
-from docrepo.tasks import KeyDateRow
+from libra import capacity, db, edits, load, tasks, whatif
+from libra.config import Settings
+from libra.model import Model, Tie, load_tasks
+from libra.tasks import KeyDateRow
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()
@@ -34,7 +34,7 @@ def everything(conn) -> str:
     """All that a what-if must never change."""
     out = []
     for table in ("tasks", "work_calendar", "status_log", "task_dates", "task_ties", "task_parents", "app_state"):
-        out.append(json.dumps([tuple(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2")], default=str))  # noqa: S608 - a column or table name of DocRepo's own; values are parameters
+        out.append(json.dumps([tuple(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2")], default=str))  # noqa: S608 - a column or table name of Libra's own; values are parameters
     return "\n".join(out)
 
 

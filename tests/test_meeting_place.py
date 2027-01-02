@@ -7,9 +7,9 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import bulk, edits, kinds, meeting_place, notes_page, pages, quick, review, save, search, tasks, views
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra import bulk, edits, kinds, meeting_place, notes_page, pages, quick, review, save, search, tasks, views
+from libra.model import Model
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 from notes_example import SETTINGS, build
 
 AT = datetime(2026, 11, 13, 10, 0)
@@ -371,7 +371,7 @@ def test_a_discarded_held_meeting_comes_back_with_its_parent_gone(sample_root):
 
 # ---- a live meeting under a discarded task, read everywhere ----
 def test_every_reader_takes_a_live_meeting_under_a_discarded_task(sample_root):
-    from docrepo.items import ancestor_titles
+    from libra.items import ancestor_titles
 
     conn, root, fs = sample_root
     top = new_task(sample_root, "Crane yard")

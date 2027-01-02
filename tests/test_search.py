@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from docrepo import overview, pins, search, tagged, tasks
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, FileRow, save_capture
+from libra import overview, pins, search, tagged, tasks
+from libra.config import Settings
+from libra.model import Model
+from libra.save import CaptureDraft, FileRow, save_capture
 
 
 def found(conn, query):

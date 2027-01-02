@@ -1,5 +1,5 @@
 """Versions of a file caught at Save, in the windows (release 5.206, the design workspace's docs/mods/workspace-files-plan.md,
-decisions 915 and 916, as the data-safety review of 2026-11-30 ruled), driven offscreen over the sample data: a file DocRepo
+decisions 915 and 916, as the data-safety review of 2026-11-30 ruled), driven offscreen over the sample data: a file Libra
 holds already is asked about once, with Use the one there on Enter only for the same bytes in a saved file; a likely version
 with Keep both on Enter and Replace it a click; Keep both saves as before; Esc stops the save; the pinned window asks over
 itself; an answer that comes back with its draft is only the next question's default; a row on Link isn't offered Replace
@@ -19,13 +19,13 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
-from docrepo.config import Settings  # noqa: E402
-from docrepo.duplicates import BOTH, REPLACE, USE  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
-from docrepo.ui import confirm  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.duplicates import BOTH, REPLACE, USE  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, FileRow, save_capture  # noqa: E402
+from libra.ui import confirm  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 BEFORE = datetime(2026, 11, 2, 9, 30)
 NOW = datetime(2026, 11, 9, 10, 0)
@@ -111,7 +111,7 @@ def test_a_file_thats_there_already_is_asked_about_once_with_use_the_one_there_o
     window.add_paths([str(a_file(tmp_path, "Pump curve from Dana.txt", "Design point 38 kW"))], saved=True)
     window.save()
     (box,) = seen
-    assert box.title_label.text() == "DocRepo has Pump curve from Dana.txt already"
+    assert box.title_label.text() == "Libra has Pump curve from Dana.txt already"
     assert box.text_label.text().startswith("It's the same file as Pump curve.txt, on Rigging plan, saved 2 Nov.")
     assert [b.text() for b in (box.stay, box.other, box.go)] == ["Keep both", "Replace it", "Use the one there"]
     assert box.go.isDefault() and box.go.objectName() == "primary" and box.other.objectName() == box.stay.objectName() == ""

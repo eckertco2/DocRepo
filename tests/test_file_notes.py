@@ -9,12 +9,12 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from docrepo import edits, file_cards, file_edits, file_notes, items, markup, notes_page
-from docrepo.config import Settings
-from docrepo.file_notes import Row, cover
-from docrepo.model import Model
-from docrepo.pages import capture_dir, write_pages
-from docrepo.save import CaptureDraft, FileRow, NewTaskFields, item_names, save_capture
+from libra import edits, file_cards, file_edits, file_notes, items, markup, notes_page
+from libra.config import Settings
+from libra.file_notes import Row, cover
+from libra.model import Model
+from libra.pages import capture_dir, write_pages
+from libra.save import CaptureDraft, FileRow, NewTaskFields, item_names, save_capture
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 10, 9, 9, 0)
@@ -111,7 +111,7 @@ def test_notes_about_a_file_by_day_and_task(sample_root, tmp_path):
     groups = file_notes.notes_about(m, doc)
     assert [(str(g.day), g.task) for g in groups] == [("2026-10-10", INSTALLATION), ("2026-10-09", RIGGING)]
     assert groups[1].notes[0].lines == ("- Study: crane is 80 t", "  - check bay 4")
-    card = file_cards.card(__import__("docrepo.pages", fromlist=["Pages"]).Pages(m, AT.date(), AT), m.documents[doc])
+    card = file_cards.card(__import__("libra.pages", fromlist=["Pages"]).Pages(m, AT.date(), AT), m.documents[doc])
     assert "## Notes about this file" in card and "> - Study: crane is 80 t" in card and "not about it" not in card
     assert card.index("Sat 10 Oct 2026") < card.index("Fri 9 Oct 2026")
 
@@ -138,7 +138,7 @@ def test_notes_on_a_version_replaced_say_which(sample_root, tmp_path):
 
 
 def _replace(root, tmp_path, doc: str, at: datetime):
-    from docrepo.duplicates import REPLACE
+    from libra.duplicates import REPLACE
 
     there = tmp_path / "newer"
     there.mkdir()

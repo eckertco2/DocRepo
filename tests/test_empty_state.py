@@ -1,4 +1,4 @@
-"""The icon and the empty states (release 5.196, the redesign's decision 871): DocRepo's own icon, drawn in the accent and
+"""The icon and the empty states (release 5.196, the redesign's decision 871): Libra's own icon, drawn in the accent and
 set on the application at every size; and each list view's three empty cases, first use, nothing matching and nothing
 left, each with its words and its one button doing its one thing, in light and in dark."""
 from __future__ import annotations
@@ -13,11 +13,11 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from docrepo import db, edits  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import app_icon, empty_state, tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import db, edits  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import app_icon, empty_state, tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 #: Every list view drawn in the browse tool's list (Priorities, the Timeline and Settings draw their own).
@@ -69,21 +69,21 @@ def state(w: BrowseWindow):
 
 # ---- the icon ----
 def test_the_icon_is_drawn_at_every_size_and_set_on_the_application(qapp, theme):
-    from docrepo import app as docrepo_app
+    from libra import app as libra_app
 
     icon = app_icon.make_icon()
     sizes = sorted(s.width() for s in icon.availableSizes())
     assert {16, 32, 48} <= set(sizes) and sizes[0] == 16
     for size in (16, 32, 48):
         assert not icon.pixmap(size, size).isNull()
-    docrepo_app.set_identity(qapp)
+    libra_app.set_identity(qapp)
     assert not qapp.windowIcon().isNull() and not QWidget().windowIcon().isNull()
 
 
-@pytest.mark.parametrize("size", [16, 32, 48])
-def test_the_icon_is_the_accent_with_a_white_task_tree_the_same_in_both_themes(qapp, size):
-    """At 16 px each part falls on whole pixels: the corner is clear, the square is the accent's indigo, the titles' bars
-    are white, the subtasks are indented and a gap parts the rows. The same in light and dark."""
+@pytest.mark.parametrize("size", [16, 24, 32, 48])
+def test_the_icon_is_marked_spine_on_teal_to_mint_the_same_in_both_themes(qapp, size):
+    """Release 5.346 (decision 1792): clear outside its corner, teal at the top left and mint at the bottom right, a side
+    spine each side lighter than the tile, and a white bookmark between them with a notch in its foot."""
     seen = {}
     for theme in ("light", "dark"):
         tokens.use(theme)
@@ -94,15 +94,28 @@ def test_the_icon_is_the_accent_with_a_white_task_tree_the_same_in_both_themes(q
             return image.pixelColor(int(x * k), int(y * k))
 
         assert at(0, 0).alpha() == 0  # outside the rounded corner
-        assert at(2, 8).name() == "#4a54d1"  # the square, left of the mark
-        assert at(8, 4).name() == "#ffffff"  # the parent's title
-        assert at(11, 12).name() == "#ffffff"  # the second subtask's
-        assert at(4, 4).lightness() > QColor("#4a54d1").lightness()  # the parent's status circle
-        assert at(4, 8).name() == "#4a54d1"  # the subtasks are indented: nothing under the parent's circle
-        assert at(10, 6).name() == "#4a54d1"  # between the parent's row and the first subtask's
+        near, far = at(6, 20), at(58, 46)
+        assert far.green() > near.green() + 20 and near.green() > near.red() and far.green() > far.red()
+        assert at(32, 30).name() == "#ffffff"  # the bookmark
+        for x, beside in ((17, 6), (47, 58)):  # a side spine, and the tile outside it
+            assert at(beside, 33).lightness() < at(x, 33).lightness() < 255
+        assert at(32, 53).lightness() < 250  # the notch
         seen[theme] = image
     tokens.use("light")
     assert seen["light"] == seen["dark"]
+
+
+def test_the_icon_has_a_simpler_drawing_up_to_24_px(qapp):
+    """Decision 1792: to 24 px no gloss and heavier side spines, so it reads in the title bar and the tray; from 32 px the
+    full mark. Every size is drawn for itself."""
+    def parts(size: int) -> tuple[int, int]:
+        image = app_icon.draw(size).toImage()
+        k = size / app_icon.GRID
+        return image.pixelColor(int(20 * k), int(6 * k)).red(), image.pixelColor(int(17 * k), int(33 * k)).red()
+
+    small, full = [parts(s) for s in (16, 20, 24)], [parts(s) for s in (32, 48, 256)]
+    assert max(g for g, _ in small) + 20 < min(g for g, _ in full)  # the gloss lightens the tile's top
+    assert min(s for _, s in small) > max(s for _, s in full) + 20  # the side spines are stronger without it
 
 
 # ---- first use ----
@@ -210,7 +223,7 @@ def test_today_says_everything_is_done_once_it_is(sample):
 
 
 def test_a_list_emptied_by_the_work_says_so_in_its_own_words(sample, monkeypatch):
-    from docrepo.ui.lists import tasks as task_lists
+    from libra.ui.lists import tasks as task_lists
 
     w = sample
     monkeypatch.setattr(task_lists, "list_tree", lambda *a, **k: [])

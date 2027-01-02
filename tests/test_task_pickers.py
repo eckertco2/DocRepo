@@ -1,5 +1,5 @@
 """Every dropdown that picks or navigates tasks works as the # list does (release 5.103, the task pickers plan's item 117,
-decisions 398 to 404): one task list (``docrepo/ui/task_list.py``) with the # list's rows, matching and levels, in the
+decisions 398 to 404): one task list (``libra/ui/task_list.py``) with the # list's rows, matching and levels, in the
 capture window's task picker, the browse window's (Move, Put under, File to, the Documents filter, templates, ties), the Task
 view's Ctrl+O, Task search and the Timeline's Focus on; and each place's own extras kept. Offscreen, over the sample data."""
 from __future__ import annotations
@@ -15,18 +15,18 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
-from docrepo import items  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.project_lists import projects_then_tops  # noqa: E402
-from docrepo.schedule import is_open  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.items_panel import RefPopup  # noqa: E402
-from docrepo.ui.task_list import TaskList, TaskRowDelegate, Words  # noqa: E402
-from docrepo.ui.task_picker import TaskPicker, recent_tasks  # noqa: E402
-from docrepo.ui import task_search  # noqa: E402
-from docrepo.ui.task_search import TaskSearch  # noqa: E402
+from libra import items  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.project_lists import projects_then_tops  # noqa: E402
+from libra.schedule import is_open  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.items_panel import RefPopup  # noqa: E402
+from libra.ui.task_list import TaskList, TaskRowDelegate, Words  # noqa: E402
+from libra.ui.task_picker import TaskPicker, recent_tasks  # noqa: E402
+from libra.ui import task_search  # noqa: E402
+from libra.ui.task_search import TaskSearch  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")
@@ -388,7 +388,7 @@ def search(env):
 
 
 def test_task_search_walks_the_tree_with_right_and_left(search, monkeypatch):
-    from docrepo.ui import task_open
+    from libra.ui import task_open
 
     # A task opened opens as Settings' Open a task in says (release 5.174, decision 815), through the one helper.
     monkeypatch.setattr(task_open, "open_task", lambda browse, task_id, other=False, **_: search.app.opened.append(("open", task_id, other)))

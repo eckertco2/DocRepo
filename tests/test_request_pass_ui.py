@@ -21,12 +21,12 @@ import test_meeting_email_ui as eu  # noqa: E402
 import test_meeting_guide_ui as gu  # noqa: E402
 from test_meeting_guide_ui import NOW, settle, texts  # noqa: E402
 
-from docrepo import conversations, mail_words, meeting_email, meeting_runs, outlook, recipients, request_pass  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import Recipient  # noqa: E402
-from docrepo.ui import log_progress, meeting_workspace  # noqa: E402
-from docrepo.ui import meeting_email as email_ui  # noqa: E402
-from docrepo.ui.log_progress import LogProgress  # noqa: E402
+from libra import conversations, mail_words, meeting_email, meeting_runs, outlook, recipients, request_pass  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import Recipient  # noqa: E402
+from libra.ui import log_progress, meeting_workspace  # noqa: E402
+from libra.ui import meeting_email as email_ui  # noqa: E402
+from libra.ui.log_progress import LogProgress  # noqa: E402
 
 qapp, w = gu.qapp, gu.w
 GUID = bytes(range(16))
@@ -121,7 +121,7 @@ def progress_window(w, monkeypatch):
 
 
 def as_found(w, n: int = -1) -> request_pass.LogRequest:
-    """The request DocRepo opened, in front in Outlook, as the hotkey finds it (release 5.332: the only way)."""
+    """The request Libra opened, in front in Outlook, as the hotkey finds it (release 5.332: the only way)."""
     x = request_pass.request_mails(w.conn)[n]
     draft = outlook.FrontDraft(Item(), False, x["subject"], x["index"], x["entry_id"], x["store_id"], outlook.read_draft(None, None))
     lr = request_pass.found_request(w.conn, Model(w.conn), draft, log_progress.email_of(draft))
@@ -144,7 +144,7 @@ def opened_request(w, fake_outlook) -> request_pass.LogRequest:
     return as_found(w)
 
 
-def test_enter_sends_the_request_docrepo_opened_and_it_counts_as_logged(w, fake_outlook, progress_window):
+def test_enter_sends_the_request_libra_opened_and_it_counts_as_logged(w, fake_outlook, progress_window):
     lr = opened_request(w, fake_outlook)
     lp = progress_window
     lp.open_for(lr.draft)
@@ -195,7 +195,7 @@ def test_enter_sends_a_request_to_whom_outlook_holds_and_the_window_showed(w, fa
 
 def test_log_progress_on_the_card_logs_on_the_task_with_no_email(w, fake_outlook, progress_window):
     """Release 5.332 (decision 1632): the card's Log progress… never holds the email, whatever became of it."""
-    from docrepo.ui import request_pass as rp_ui
+    from libra.ui import request_pass as rp_ui
 
     lr = opened_request(w, fake_outlook)
     reads, logged = fake_outlook.reads, []
@@ -254,10 +254,10 @@ def test_a_request_is_known_from_the_hotkey_however_old_or_asked_again_and_a_rep
     w.ctx.now = lambda: NOW + timedelta(days=15)
     for index in (lr.draft.index, lr2.draft.index):  # the first draft still known after the second; 15 days on
         lp.open_for(hotkey(index))
-        assert lp.request is not None and lp.docrepos and not lp.sends() and lp.enter.text() == "Log"
+        assert lp.request is not None and lp.libras and not lp.sends() and lp.enter.text() == "Log"
         assert "couldn't read who it goes to" in lp.after.text()
     lp.open_for(hotkey(lr.draft.index + "0A0B0C0D0E", f"RE: {lr.subject}"))  # Tom's reply, answered
-    assert lp.request is None and not lp.docrepos and lp.sends() and lp.enter.text() == "Send and log"
+    assert lp.request is None and not lp.libras and lp.sends() and lp.enter.text() == "Send and log"
     lp.ctx.settings.progress_sends = False
     lp.open_for(lr2.draft)
     assert not lp.sends()
@@ -357,7 +357,7 @@ def test_the_hotkey_sends_a_request_edited_in_outlook(w, fake_outlook, progress_
     lp = progress_window
     m = Model(w.conn)
     lp.open_for(front(lr, copy_of([m.people["P003"].email]), subject="Another subject, typed in Outlook"))
-    assert lp.request is not None and lp.docrepos and lp.task == lr.task
+    assert lp.request is not None and lp.libras and lp.task == lr.task
     assert lp.line.text() == lr.line and lp.line.selectedText() == lr.line and lp.state_key == "Waiting" and lp.people == ["P003"]
     assert lp.sends() and lp.enter.text() == "Send and log"
     reads = fake_outlook.reads
@@ -373,8 +373,8 @@ def test_the_hotkey_sends_a_request_edited_in_outlook(w, fake_outlook, progress_
 
 def test_a_request_opened_before_5_311_or_known_only_by_its_subject_is_sent_but_not_filled_in(w, fake_outlook, progress_window):
     """Release 5.325: which request it is can't be told, so its line isn't offered; Enter sends it all the same, to whom the
-    window shows, but not unread, as it's still one DocRepo opened."""
-    from docrepo.db import set_state
+    window shows, but not unread, as it's still one Libra opened."""
+    from libra.db import set_state
 
     lr = opened_request(w, fake_outlook)
     lp = progress_window
@@ -387,9 +387,9 @@ def test_a_request_opened_before_5_311_or_known_only_by_its_subject_is_sent_but_
     for mails in (old, by_subject, unlike, broken):
         set_state(w.conn, request_pass.MAILS_KEY, json.dumps(mails))
         lp.open_for(front(lr, copy_of([tom])))
-        assert lp.docrepos and lp.request is None and lp.sends() and lp.line.text() == ""
+        assert lp.libras and lp.request is None and lp.sends() and lp.line.text() == ""
         lp.open_for(front(lr, None))
-        assert lp.docrepos and not lp.sends()
+        assert lp.libras and not lp.sends()
 
 
 def test_the_hotkey_sends_nothing_with_settings_send_off(w, fake_outlook, progress_window):
@@ -424,8 +424,8 @@ def test_a_formatted_request_reaches_outlook_formatted(w, fake_outlook):
 def test_the_guided_window_moves_on_once_a_request_is_logged(w, fake_outlook, progress_window):
     """Release 5.332 (decision 1632): with Log progress opened only by the hotkey, what it logs still moves the meeting's
     guided window on, through ``CaptureApp.progress_logged``."""
-    from docrepo.app import CaptureApp
-    from docrepo.ui import meeting_guide
+    from libra.app import CaptureApp
+    from libra.ui import meeting_guide
 
     lr = opened_request(w, fake_outlook)
     guide = meeting_guide.open_guide(w.browse, w.meeting)

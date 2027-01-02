@@ -1,5 +1,5 @@
-"""The Task view's records and search (release 5.34; docrepo.overview and docrepo.finder), on the sample data and on
-the large made-up project (docrepo.sample_large), with the search's timing."""
+"""The Task view's records and search (release 5.34; libra.overview and libra.finder), on the sample data and on
+the large made-up project (libra.sample_large), with the search's timing."""
 from __future__ import annotations
 
 import time
@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import db, file_search, finder, overview, search
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample, read_sample, write_sample_files
-from docrepo.sample_large import add_large_project, project_id
+from libra import db, file_search, finder, overview, search
+from libra.model import Model
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample, read_sample, write_sample_files
+from libra.sample_large import add_large_project, project_id
 
 TODAY = date(2026, 10, 8)
 
@@ -20,7 +20,7 @@ TODAY = date(2026, 10, 8)
 @pytest.fixture(scope="module")
 def large(tmp_path_factory):
     """A data root holding the sample data and the large project, with its files and search index."""
-    root = tmp_path_factory.mktemp("large") / "DocRepoData"
+    root = tmp_path_factory.mktemp("large") / "LibraData"
     root.mkdir()
     fs = SafeFS([root])
     conn = db.connect(fs, root)
@@ -299,8 +299,8 @@ def test_file_search_finds_unfiled_files_and_links(data_root, fs, tmp_path):
     their task is the capture (Tab goes to it)."""
     from datetime import datetime
 
-    from docrepo.config import Settings
-    from docrepo.save import CaptureDraft, FileRow, save_capture
+    from libra.config import Settings
+    from libra.save import CaptureDraft, FileRow, save_capture
 
     conn = db.connect(fs, data_root)
     load_sample(conn)

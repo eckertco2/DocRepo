@@ -19,12 +19,12 @@ import test_meeting_guide as g
 import test_request_pass as rq
 from test_meeting_steps import NORMALIZE, PROPOSALS, RECORD, WHEN
 
-from docrepo import activity, conversations, edits, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_record
-from docrepo import meeting_state as ms
-from docrepo import meeting_runs, meeting_steps, progress_report, request_pass, tasks
-from docrepo import task_action as ta
-from docrepo.config import Settings
-from docrepo.save import CaptureDraft, save_capture
+from libra import activity, conversations, edits, meeting_email, meeting_file, meeting_guide, meeting_pack, meeting_record
+from libra import meeting_state as ms
+from libra import meeting_runs, meeting_steps, progress_report, request_pass, tasks
+from libra import task_action as ta
+from libra.config import Settings
+from libra.save import CaptureDraft, save_capture
 
 w = g.w  # the guide's world: the debrief on the sample root, a made-up Copilot's folder
 DAY = date(2026, 12, 10)  # the debrief's
@@ -138,7 +138,7 @@ def test_a_pack_made_again_from_the_notes_alone_is_told_by_its_retired_transcrip
     g.prepare(w)
     assert in_step(w).next == meeting_guide.NORMALIZE
     numbered = meeting_guide.pack_path(w.root, w.meeting).parent / meeting_pack.NUMBERED
-    from docrepo import agent_pack
+    from libra import agent_pack
 
     numbered.write_text(agent_pack.retired_line("this run has no transcript", WHEN), encoding="utf-8", newline="")
     assert state(w).next == meeting_guide.RECONCILE

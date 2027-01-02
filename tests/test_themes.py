@@ -15,8 +15,8 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo.ui import icons, style, tokens  # noqa: E402
-from docrepo.ui.tree_view import GROUP_COLOURS  # noqa: E402
+from libra.ui import icons, style, tokens  # noqa: E402
+from libra.ui.tree_view import GROUP_COLOURS  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -72,7 +72,7 @@ def test_an_icon_made_after_a_switch_is_in_the_new_colours(qapp, keep_theme):
 
 def test_the_tables_made_at_import_follow_the_theme(qapp, keep_theme):
     """The modules' tables of colours (the categories', the Timeline's, the items panel's) are read when they're drawn."""
-    from docrepo.ui import capacity_strip, items_panel, timeline_view
+    from libra.ui import capacity_strip, items_panel, timeline_view
 
     before = (list(GROUP_COLOURS), capacity_strip.TINTS["t3"], items_panel.REF_COLOURS["person"], timeline_view.KEY_COLOURS[0],
               timeline_view.PRIORITY_COLOURS["high"], tokens.group_colour(1))
@@ -100,7 +100,7 @@ def run_app(script: str, root: Path | None = None) -> dict:
     """Run ``script`` in a process of its own, after a QApplication and ``apply_look`` (which change the whole application);
     it prints its results as JSON."""
     done = subprocess.run([sys.executable, "-c", script], cwd=REPO, capture_output=True, text=True, timeout=300,  # noqa: S603 - this repo's own Python, with a fixed script
-                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "DOCREPO_TEST_ROOT": str(root or "")})
+                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "LIBRA_TEST_ROOT": str(root or "")})
     assert done.returncode == 0, done.stderr[-4000:]
     return json.loads(done.stdout.strip().splitlines()[-1])
 
@@ -113,8 +113,8 @@ import json
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPalette, QStyleHints
 from PySide6.QtWidgets import QApplication
-from docrepo.ui import tokens
-from docrepo.ui.style import apply_look
+from libra.ui import tokens
+from libra.ui.style import apply_look
 asked = []
 QStyleHints.setColorScheme = lambda self, scheme: asked.append(scheme)  # the offscreen platform doesn't take it: note what's asked
 app = QApplication([])
@@ -139,18 +139,18 @@ import json, os
 from datetime import datetime
 from pathlib import Path
 from PySide6.QtWidgets import QApplication
-from docrepo import db
-from docrepo.config import Settings
-from docrepo.safe_fs import SafeFS
-from docrepo.ui import tokens
-from docrepo.ui.style import apply_look
+from libra import db
+from libra.config import Settings
+from libra.safe_fs import SafeFS
+from libra.ui import tokens
+from libra.ui.style import apply_look
 app = QApplication([])
 apply_look(app, "dark", False)
-from docrepo.ui.browse_window import BrowseWindow
-from docrepo.ui.capture_window import CaptureWindow
-from docrepo.ui.context import AppContext
-from docrepo.ui.nav_pane import ICONS
-root = Path(os.environ["DOCREPO_TEST_ROOT"])
+from libra.ui.browse_window import BrowseWindow
+from libra.ui.capture_window import CaptureWindow
+from libra.ui.context import AppContext
+from libra.ui.nav_pane import ICONS
+root = Path(os.environ["LIBRA_TEST_ROOT"])
 fs = SafeFS([root])
 ctx = AppContext(db.connect(fs, root), root, fs, Settings(me="P001"), now=lambda: datetime(2026, 10, 8, 14, 10), settings_changed=lambda keys: None)
 capture = CaptureWindow(ctx)
@@ -167,6 +167,6 @@ for view in ICONS:
     seen.append(view)
 print(json.dumps({"theme": tokens.theme(), "seen": seen, "base": app.palette().color(app.palette().ColorRole.Base).name()}))
 """, root)
-    from docrepo.ui.nav_pane import ICONS
+    from libra.ui.nav_pane import ICONS
 
     assert out["theme"] == "dark" and out["seen"] == list(ICONS) and out["base"] == QColor(tokens.DARK["content"]).name()

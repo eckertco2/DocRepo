@@ -5,14 +5,14 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agenda, edits, views
-from docrepo.config import Settings
-from docrepo.detail import PageState
-from docrepo.detail import Pages as TaskPages
-from docrepo.model import TODAY, Model
-from docrepo.pages import Pages
-from docrepo.save import CaptureDraft, save_capture
-from docrepo.stories import Stories
+from libra import agenda, edits, views
+from libra.config import Settings
+from libra.detail import PageState
+from libra.detail import Pages as TaskPages
+from libra.model import TODAY, Model
+from libra.pages import Pages
+from libra.save import CaptureDraft, save_capture
+from libra.stories import Stories
 
 AT = datetime(2026, 10, 8, 15, 20)
 SETTINGS = Settings(me="P001")
@@ -20,7 +20,7 @@ SETTINGS = Settings(me="P001")
 
 def test_reminders_due_are_those_whose_day_has_come(sample_conn):
     """Item 77: today's and past ones, oldest first; open tasks only. The Reminders list also has the next 7 days'."""
-    from docrepo.lists import LISTS, list_tasks, reminders_due
+    from libra.lists import LISTS, list_tasks, reminders_due
 
     m = Model(sample_conn)
     assert [t.id for t in reminders_due(m, AT.date())] == ["T000016", "T000018"]

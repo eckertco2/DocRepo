@@ -1,6 +1,6 @@
 """Made-up meetings as .msg files (release 5.345), laid out as MS-OXMSG says: a request or an appointment, its times and
 place named properties found through the file's own name table. Every meeting, name and address here is made up; each file
-holds an organizer and words that nothing of DocRepo's may read."""
+holds an organizer and words that nothing of Libra's may read."""
 from __future__ import annotations
 
 import struct
@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import pythoncom
 
-from docrepo import msg, msg_meeting
+from libra import msg, msg_meeting
 from msg_builder import _NEW, _filetime, _properties, _write
 
 REQUEST, APPOINTMENT = "IPM.Schedule.Meeting.Request", "IPM.Appointment"

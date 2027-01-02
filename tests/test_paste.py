@@ -2,7 +2,7 @@
 put on the clipboard, with made-up text."""
 from __future__ import annotations
 
-from docrepo.paste import bullets_to_dashes, has_list, html_to_text, mso_lists_to_html, pictures_in
+from libra.paste import bullets_to_dashes, has_list, html_to_text, mso_lists_to_html, pictures_in
 
 # OneNote nests a sub-list's <ul> straight inside the outer <ul>, and its plain text has no bullets.
 ONENOTE = """<html><head><meta name=Generator content="Microsoft OneNote 15"><style>p {margin:0}</style></head>

@@ -9,11 +9,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import stock_headings, topics
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import CONTENTS_FILE, STOCK_PAGE, write_pages, write_stock_page
-from docrepo.stock_headings import DEFAULTS, StockHeading
+from libra import stock_headings, topics
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import CONTENTS_FILE, STOCK_PAGE, write_pages, write_stock_page
+from libra.stock_headings import DEFAULTS, StockHeading
 from notes_example import build
 
 NOW = datetime(2026, 11, 18, 9, 0)

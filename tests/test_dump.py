@@ -9,10 +9,10 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import db
-from docrepo.cli import main
-from docrepo.dump import INDEX_FILE, dump, dump_folder, read_tables
-from docrepo.safe_fs import SafeFS, WriteRefused
+from libra import db
+from libra.cli import main
+from libra.dump import INDEX_FILE, dump, dump_folder, read_tables
+from libra.safe_fs import SafeFS, WriteRefused
 
 AT = datetime(2026, 10, 8, 9, 30)
 
@@ -37,7 +37,7 @@ def test_every_table_is_dumped_with_its_rows(sample_root):
     assert people["rows"] == [dict(r) for r in conn.execute("SELECT * FROM people")]
     index = json.loads((result.folder / INDEX_FILE).read_text(encoding="utf-8"))
     assert index["made"] == "2026-10-08 09:30:00" and index["schema_version"] == db.SCHEMA_VERSION
-    assert index["made_by"].startswith("DocRepo ") and index["tables"] == result.tables
+    assert index["made_by"].startswith("Libra ") and index["tables"] == result.tables
     assert result.rows == sum(result.tables.values()) > 0
 
 
@@ -79,7 +79,7 @@ def test_the_tables_are_read_in_one_transaction(sample_root):
 
 
 def test_the_command_dumps_without_upgrading(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "load-sample"]) == 0
     old = db.SCHEMA_VERSION - 1
@@ -100,7 +100,7 @@ def test_the_command_dumps_without_upgrading(tmp_path, capsys):
 
 
 def test_the_command_needs_a_data_root_that_is_set_up(tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "dump"]) == 1
     assert "isn't set up yet" in capsys.readouterr().err
     assert not root.exists()

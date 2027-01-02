@@ -5,10 +5,10 @@ from datetime import date
 
 import pytest
 
-from docrepo import db, items, markup
-from docrepo.model import Model
-from docrepo.parse import ParsePerson
-from docrepo.sample import load_sample
+from libra import db, items, markup
+from libra.model import Model
+from libra.parse import ParsePerson
+from libra.sample import load_sample
 
 TODAY = date(2026, 10, 8)
 NOTES = """Agenda: Ask whether the December shutdown dates are confirmed.

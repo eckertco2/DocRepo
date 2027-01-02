@@ -8,10 +8,10 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import agenda, meetings
-from docrepo.meetings import Appointment
-from docrepo.model import Model
-from docrepo.views import COMING, coming_markdown, coming_up, same_agenda_words
+from libra import agenda, meetings
+from libra.meetings import Appointment
+from libra.model import Model
+from libra.views import COMING, coming_markdown, coming_up, same_agenda_words
 
 NOW = datetime(2026, 10, 8, 10, 40)  # a Thursday
 TOM, BUSINESS = "P003", "T000010"

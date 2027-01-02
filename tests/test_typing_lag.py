@@ -14,13 +14,13 @@ from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, notes_page, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import ITEMS_WAIT_MS, CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.items_panel import REF_COLOURS, TINTS, OperatorHighlighter  # noqa: E402
+from libra import capacity, db, notes_page, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import ITEMS_WAIT_MS, CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.items_panel import REF_COLOURS, TINTS, OperatorHighlighter  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TASK = "T000008"

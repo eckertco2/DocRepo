@@ -23,18 +23,18 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QContextMenuEvent, QFontMetrics, QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import glossaries, hotkey, tagged  # noqa: E402
-from docrepo import wheels_config as wc  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import glossary_lookup as gl  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.palette import GLOSSARY_LOOKUP  # noqa: E402
-from docrepo.ui.task_list import Words  # noqa: E402
-from docrepo.ui.wheel_commands import REGISTRY, SPECS, icon_names  # noqa: E402
+from libra import glossaries, hotkey, tagged  # noqa: E402
+from libra import wheels_config as wc  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui import glossary_lookup as gl  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.palette import GLOSSARY_LOOKUP  # noqa: E402
+from libra.ui.task_list import Words  # noqa: E402
+from libra.ui.wheel_commands import REGISTRY, SPECS, icon_names  # noqa: E402
 
 ICONS = icon_names()
 NOW = datetime(2026, 11, 19, 9, 0)
@@ -206,7 +206,7 @@ def test_typing_searches_every_glossary_and_down_then_enter_opens_one(host, ctx)
     type_in(p, "line 1")
     assert tags_listed(p) == ["V-110", "E-301"]  # its rows alone
     assert ctx.settings.glossary_recent == [str(eq)]
-    assert Settings.load(ctx.data_root).glossary_recent == [str(eq)]  # kept for the next time DocRepo starts
+    assert Settings.load(ctx.data_root).glossary_recent == [str(eq)]  # kept for the next time Libra starts
     p.close()
     p = open_it(host)
     assert labels(p) == ["People", "Equipment", "Acronyms", "Instruments"]

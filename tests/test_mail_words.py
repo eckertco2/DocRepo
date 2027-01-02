@@ -1,4 +1,4 @@
-"""A drafted email's words read into the few marks they may hold (release 5.311, decision 1498; ``docrepo/mail_words.py``):
+"""A drafted email's words read into the few marks they may hold (release 5.311, decision 1498; ``libra/mail_words.py``):
 the boundary between an LLM's file and an email's HTML."""
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from docrepo import mail_words
-from docrepo.mail_words import BLANK, BULLET, HEAD, NUMBER, PARAGRAPH, Span
+from libra import mail_words
+from libra.mail_words import BLANK, BULLET, HEAD, NUMBER, PARAGRAPH, Span
 
 P = "<p class=MsoNormal>"
 UL = '<ul style="margin-top:0;margin-bottom:0">'

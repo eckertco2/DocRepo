@@ -19,15 +19,15 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QTextCursor, QTextDoc
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, captures, db, drafts, markup, notes_page, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui import text_pictures  # noqa: E402
-from docrepo.ui.capture_window import PLACED_NOTE, CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.save_link import SAVE  # noqa: E402
+from libra import capacity, captures, db, drafts, markup, notes_page, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui import text_pictures  # noqa: E402
+from libra.ui.capture_window import PLACED_NOTE, CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.save_link import SAVE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 PICTURE = "Picture 2026-10-08 1410.png"
@@ -130,7 +130,7 @@ def test_a_pasted_picture_stays_in_the_text_where_it_was_put(window):
 def test_a_pictures_line_has_the_notes_gap_under_it(window):
     """Release 5.282 (decision 1312): the picture's own line is spaced as a line of text is, 6 px under it, and keeps the
     picture's height, as do the lines round it."""
-    from docrepo.ui import notes_look
+    from libra.ui import notes_look
 
     window.content.setPlainText("Rigging plan for P-204A\nThe sling angle, as Mike set it")
     for line, end in ((0, True), (1, False)):  # after the words, and in the middle of them
@@ -222,7 +222,7 @@ def test_a_drop_on_the_zones_over_the_text_puts_the_line_where_it_landed(window,
     window.zone_dropped(SAVE, [str(sketch)])
     window.zones.dropped_at = None
     assert lines(window) == ["First line", markup.placed_line("file", "Seal sketch.txt"), "Second line"]
-    assert window.files[0].row.save_a_copy  # dropped on Save in DocRepo
+    assert window.files[0].row.save_a_copy  # dropped on Save in Libra
     window.zone_dropped(SAVE, [str(spec)])  # away from the text (or from the pinned window): a row only, as before
     assert window.files[1].row.placed == "" and markup.placed_line("file", "Pump spec.txt") not in lines(window)
 

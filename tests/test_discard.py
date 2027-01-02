@@ -5,11 +5,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import captures, edits, search, tasks, views
-from docrepo.config import Settings
-from docrepo.lists import LISTS, list_tasks
-from docrepo.model import Model
-from docrepo.ui.task_picker import recent_tasks
+from libra import captures, edits, search, tasks, views
+from libra.config import Settings
+from libra.lists import LISTS, list_tasks
+from libra.model import Model
+from libra.ui.task_picker import recent_tasks
 
 AT = datetime(2026, 10, 8, 15, 20)
 TODAY = date(2026, 10, 8)
@@ -41,7 +41,7 @@ def test_a_discarded_task_is_hidden_and_comes_back_as_it_was(sample_root):
     assert (last.at, last.field, last.from_value, last.to_value, last.via) == ("2026-10-08 15:20:00", "Discarded", None, "Typed twice", "Browse tool")
     assert m.agendas_on("T000016") == []  # taken off the agenda it was on, as Removed
     assert "| Discarded | 2026-10-08: Typed twice |" in (root / "Tasks" / "T000016" / "Task.md").read_text(encoding="utf-8")
-    from docrepo.stories import Stories
+    from libra.stories import Stories
 
     assert Stories(m, TODAY, lambda _: "").field_sentence(last) == "Discarded: Typed twice."
     with pytest.raises(tasks.TaskError, match="already discarded"):

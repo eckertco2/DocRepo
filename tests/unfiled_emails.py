@@ -9,9 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from docrepo import msg
-from docrepo.config import Settings
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture
+from libra import msg
+from libra.config import Settings
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture
 from msg_builder import FakeEmail, build
 
 SETTINGS = Settings(me="P001")  # the sample's owner, named "Me"
@@ -31,7 +31,7 @@ def index(guid: str, replies: int = 0) -> bytes:
 
 def email(subject: str, sender: str, body: str, guid: str | None = None, replies: int = 0, mid: str | None = None,
           sent: datetime = datetime(2026, 10, 7, 9, 30), to: str = "Me") -> EmailItem:
-    """A made-up email as DocRepo reads it from its .msg."""
+    """A made-up email as Libra reads it from its .msg."""
     return msg.read(build(FakeEmail(subject=subject, sender=sender, to=to, body=body.replace("\n", "\r\n"), sent=sent.astimezone(),
                                     conversation_index=index(guid, replies) if guid else None, message_id=mid)))
 

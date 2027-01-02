@@ -14,11 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import captures, db, edits, follow, msg, notes_page
-from docrepo.detail import Pages
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
-from docrepo.save import EmailItem
+from libra import captures, db, edits, follow, msg, notes_page
+from libra.detail import Pages
+from libra.model import Model
+from libra.safe_fs import SafeFS
+from libra.save import EmailItem
 from msg_builder import FakeAttachment, FakeEmail, build
 from unfiled_emails import G1, G2, G3, INSTALLATION, REACTOR, RIGGING, SEAL_ORDER, capture, index, make
 
@@ -32,7 +32,7 @@ G5 = "88888888999999990000000011111111"
 
 def mail(subject: str, guid: str | None, mid: str, sent: datetime, replies: int = 0, in_reply_to: str | None = None,
          attachments: tuple[FakeAttachment, ...] = ()) -> EmailItem:
-    """A made-up email as DocRepo reads it from its .msg."""
+    """A made-up email as Libra reads it from its .msg."""
     return msg.read(build(FakeEmail(subject=subject, sender="Dana Example", to="Me", body="Made-up words about the work.",
                                     sent=sent.astimezone(), conversation_index=index(guid, replies) if guid else None,
                                     message_id=mid, in_reply_to=in_reply_to, attachments=list(attachments))))
@@ -142,7 +142,7 @@ def test_the_intake_files_onto_a_closed_task_by_the_email_s_own_sent_time(sample
     assert follow.sure_task(m, pulled("2026-09-28 18:00")) == SEAL_ORDER
     assert follow.sure_task(m, pulled("2026-09-29 07:00")) is None
     assert follow.sure_task(m, pulled("")) is None
-    from docrepo import intake
+    from libra import intake
 
     assert intake.sure_task(m, pulled("2026-09-25 07:00")) == SEAL_ORDER  # the intake's own name for the rule
 
@@ -217,7 +217,7 @@ def test_file_one_refuses_one_filed_meanwhile_and_records_one_whose_page_failed(
     assert conn.execute("SELECT count(*) FROM follows").fetchone()[0] == 0  # a hand filing gets no row, so no Undo
     later = capture(sample_root, mail("RE: Crane booking", G1, "<c6@example.com>", datetime(2026, 10, 7, 14, 0), replies=3))
     [g] = follow.followers(Model(conn), conn)
-    from docrepo import sort_apply
+    from libra import sort_apply
 
     real = sort_apply.file_with_moves
 
@@ -242,7 +242,7 @@ def test_the_stamp_moves_with_a_filing_a_closing_and_a_t_mail(sample_root):
     conn.execute("UPDATE tasks SET state = 'In progress', closed = NULL WHERE id = ?", (SEAL_ORDER,))  # reopened
     third = follow.stamp(conn)
     assert third != second
-    from docrepo import conversations
+    from libra import conversations
 
     conversations.record_t_mail(conn, INSTALLATION, "new", "2026-10-08 08:00:00", index(G2).hex())
     assert follow.stamp(conn) != third
@@ -287,7 +287,7 @@ def test_the_emails_to_mark_in_outlook(sample_root):
 
 # ---- schema 36 (decision 1349) ----
 def test_schema_35_comes_up_to_36_with_follows(tmp_path):
-    root = tmp_path / "DocRepoData-v35"
+    root = tmp_path / "LibraData-v35"
     with zipfile.ZipFile(ROOTS / "v35.zip") as z:
         z.extractall(root)
     conn = db.connect(SafeFS([root]), root)

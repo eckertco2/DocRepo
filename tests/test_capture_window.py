@@ -14,13 +14,13 @@ from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import capacity, db, hotkey, mods, prompts  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.widgets import Chip  # noqa: E402
+from libra import capacity, db, hotkey, mods, prompts  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.widgets import Chip  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -199,7 +199,7 @@ def test_a_path_with_no_break_spaces_finds_the_file(window, tmp_path):
 
 
 def test_a_path_that_isnt_a_file_is_kept_once_the_cursor_leaves_it(window, tmp_path):
-    """Release 5.26.1: a path line DocRepo couldn't find was left as text without a word; from 5.214 (decisions 923 and
+    """Release 5.26.1: a path line Libra couldn't find was left as text without a word; from 5.214 (decisions 923 and
     924) it's kept as a linked file, its row saying so, and nothing is called an error."""
     missing = tmp_path / "Parent 1" / "Downloads.xls"
     window.content.setPlainText(f"The download log.\n{missing}")
@@ -219,7 +219,7 @@ def test_a_path_that_isnt_a_file_is_kept_once_the_cursor_leaves_it(window, tmp_p
 
 
 def test_a_pasted_path_on_a_mapped_drive_stays_put(window, tmp_path, monkeypatch):
-    from docrepo.ui import capture_window
+    from libra.ui import capture_window
 
     report = tmp_path / "Survey.txt"
     report.write_text("Traps", encoding="utf-8")
@@ -290,7 +290,7 @@ def test_hotkeys_are_parsed():
 
 
 def test_the_app_does_its_daily_work_once_and_shows_reminders(ctx, monkeypatch):
-    from docrepo import app as app_module
+    from libra import app as app_module
 
     monkeypatch.setattr(hotkey, "register", lambda *a: True)
     monkeypatch.setattr(hotkey, "unregister", lambda *a: None)
@@ -306,7 +306,7 @@ def test_the_app_does_its_daily_work_once_and_shows_reminders(ctx, monkeypatch):
 
 def test_the_other_hotkeys_are_registered_when_set_and_do_their_own_thing(ctx, monkeypatch):
     """Mods log round 1 (M0002, M0010, M0020)."""
-    from docrepo import app as app_module
+    from libra import app as app_module
 
     registered = []
     monkeypatch.setattr(hotkey, "register", lambda hwnd, hotkey_id, keys: registered.append((hotkey_id, keys)) or True)
@@ -322,7 +322,7 @@ def test_the_other_hotkeys_are_registered_when_set_and_do_their_own_thing(ctx, m
             capture_app.hotkey_actions[hotkey.HOTKEY_IDS[setting]]()
         assert opened == ["browse", "note", "new_task", "update", "agenda"]
         # Ctrl+Shift+D and the wheels' today.new_item run one command (release 5.99, decision 393).
-        from docrepo.ui.wheel_commands import REGISTRY
+        from libra.ui.wheel_commands import REGISTRY
 
         quick = []
         monkeypatch.setattr(capture_app.window, "open_quick_task", lambda: quick.append("quick"))
@@ -350,9 +350,9 @@ def test_a_commands_hotkey_opens_the_window_for_it(window, ctx):
 
 
 def test_set_hotkey_command(tmp_path, capsys):
-    from docrepo.cli import main
+    from libra.cli import main
 
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert main(["--data-root", str(root), "init"]) == 0
     assert main(["--data-root", str(root), "set-hotkey", "Ctrl+Alt+Space"]) == 0
     assert Settings.load(root).hotkey == "Ctrl+Alt+Space"
@@ -390,8 +390,8 @@ def _drop(widget, mime):
 
 
 def test_a_file_dragged_from_file_explorer_becomes_a_file_row(window, tmp_path, monkeypatch):
-    from docrepo import outlook
-    from docrepo.ui.capture_window import read_drop
+    from libra import outlook
+    from libra.ui.capture_window import read_drop
 
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: pytest.fail("a file drop must not ask Outlook"))
     report = tmp_path / "Pump curve.pdf"
@@ -407,8 +407,8 @@ def test_a_file_dragged_from_file_explorer_becomes_a_file_row(window, tmp_path, 
 
 
 def test_an_email_dragged_from_outlook_is_read_from_outlook(window, monkeypatch):
-    from docrepo import outlook
-    from docrepo.ui.capture_window import read_drop
+    from libra import outlook
+    from libra.ui.capture_window import read_drop
 
     asked = []
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: asked.append(True) or [])
@@ -422,12 +422,12 @@ def test_an_email_dragged_from_outlook_is_read_from_outlook(window, monkeypatch)
 
 def test_an_outlook_failure_always_shows_in_the_window(window, monkeypatch):
     """Mods log round 1 (M0004): an error outlook.py didn't expect used to escape the button and, under pythonw, show nowhere."""
-    from docrepo import outlook
+    from libra import outlook
 
     outlook.PROBLEMS.clear()
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: (_ for _ in ()).throw(AttributeError("Selection")))
     window.add_outlook()
-    assert window.error.text().startswith("Outlook didn't give DocRepo the email (AttributeError: Selection).")
+    assert window.error.text().startswith("Outlook didn't give Libra the email (AttributeError: Selection).")
     assert outlook.PROBLEMS[-1].step == "adding the selected Outlook email"
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: (_ for _ in ()).throw(outlook.OutlookError("No email is selected in Outlook.")))
     window.add_outlook()
@@ -435,20 +435,20 @@ def test_an_outlook_failure_always_shows_in_the_window(window, monkeypatch):
 
 
 def test_an_email_with_refused_fields_is_added_and_says_so(window, monkeypatch):
-    from docrepo import outlook
-    from docrepo.save import EmailItem
+    from libra import outlook
+    from libra.save import EmailItem
 
     email = EmailItem("Revised guard delivery", "", "2026-10-08 09:30", "", "", refused=("Body", "SenderName"))
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: [email])
     window.add_outlook()
     assert [e.row.name for e in window.files] == ["Revised guard delivery"]
-    assert window.error.text().startswith("Outlook didn't let DocRepo read the email's text and sender, so they are left out;")
+    assert window.error.text().startswith("Outlook didn't let Libra read the email's text and sender, so they are left out;")
 
 
 def test_each_email_row_names_its_own_msg_file(window, monkeypatch):
     """Release 5.26.1: the second email is saved as email 2.msg, and moves up to email.msg when the first is removed."""
-    from docrepo import outlook
-    from docrepo.save import EmailItem
+    from libra import outlook
+    from libra.save import EmailItem
 
     emails = [EmailItem("Seal kit quote", "Tom Becker", "2026-10-14 09:10", "Me", "Quote."),
               EmailItem("RE: Seal kit quote", "Priya Shah", "2026-10-15 11:42", "Me", "Agreed.")]
@@ -461,7 +461,7 @@ def test_each_email_row_names_its_own_msg_file(window, monkeypatch):
 
 
 def test_drags_are_noted_for_the_troubleshooting_report(window, monkeypatch):
-    from docrepo import diagnose, outlook
+    from libra import diagnose, outlook
 
     diagnose.DRAGS.clear()
     monkeypatch.setattr(outlook, "selected_emails", lambda scratch=None: [])
@@ -490,12 +490,12 @@ def test_a_pasted_onenote_list_keeps_its_bullets(window):
 
 
 def test_drops_that_bring_no_file_say_why(window, tmp_path):
-    from docrepo.ui.capture_window import read_drop
+    from libra.ui.capture_window import read_drop
 
     virtual = _mime([], ("FileGroupDescriptorW", "FileContents"))  # such as a file inside a zip folder
     assert read_drop(virtual) == ("virtual", [])
     _drop(window.content.viewport(), virtual)
-    assert "doesn't hand DocRepo a file" in window.error.text() and not window.files
+    assert "doesn't hand Libra a file" in window.error.text() and not window.files
     folder = tmp_path / "Drawings"
     folder.mkdir()
     _drop(window.content.viewport(), _mime([folder], EXPLORER_FORMATS))  # a folder is kept since release 5.66 (decision 318)
@@ -573,7 +573,7 @@ def test_expand_folds_the_rest_away(window, ctx):
 
 def test_a_quick_task_from_the_capture_window(window, ctx):
     """Mods log round 2 (M0039): a new task with no task picked that goes on Today waits under Quick tasks."""
-    from docrepo import quick
+    from libra import quick
 
     window.open_with_hotkey("today")  # Ctrl+Shift+D
     assert window.today_on and not window._quick()  # nothing named yet
@@ -623,7 +623,7 @@ def test_ctrl_shift_ds_quick_mode_is_kept_with_its_draft(window, ctx):
 
 def test_formatted_content_text(window, ctx, tmp_path):
     """Release 5.7 (mods log round 2, M0045): the content text box keeps formatting and lists, saved as markup."""
-    from docrepo import captures
+    from libra import captures
 
     window.content.setPlainText("Guard fitted and signed off")  # no task: an unfiled capture, whose capture.md keeps the markup
     cursor = window.content.textCursor()

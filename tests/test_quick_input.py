@@ -12,14 +12,14 @@ import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from conftest import FIXTURES  # noqa: E402
-from docrepo import captures, db, items, notes_page  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.parse import ParsePerson  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, NewTaskFields, add_quick_task, save_capture  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import captures, db, items, notes_page  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.parse import ParsePerson  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, FileRow, NewTaskFields, add_quick_task, save_capture  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from test_parse_vectors import split_row  # noqa: E402
 
 TODAY = date(2026, 10, 8)
@@ -265,7 +265,7 @@ def test_the_cards_show_what_was_read(window, monkeypatch):
         def today(cls):
             return TODAY
 
-    monkeypatch.setattr("docrepo.ui.items_panel.date", Day)  # a day's year shows once it isn't this year's
+    monkeypatch.setattr("libra.ui.items_panel.date", Day)  # a day's year shows once it isn't this year's
     window.set_task("T000012")
     window.content.setPlainText("**reminder, 5 Nov.\n**due, 6 Nov.\n**vendor, Norvane.\n**work order, 48213.\n**key date, trial window from 1 Nov to 5 Nov 2027.")
     window.read_items()

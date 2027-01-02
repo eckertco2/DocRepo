@@ -7,10 +7,10 @@ from datetime import date
 
 import pytest
 
-from docrepo import activity, db
-from docrepo.activity import Activity, Filter, window
-from docrepo.model import Model
-from docrepo.sample import load_sample
+from libra import activity, db
+from libra.activity import Activity, Filter, window
+from libra.model import Model
+from libra.sample import load_sample
 
 TODAY = date(2026, 10, 8)  # a Thursday
 WEEK = window("week", TODAY)

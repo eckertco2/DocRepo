@@ -1,4 +1,4 @@
-"""Release 5.332, ``python -m docrepo invite-try`` (the design workspace's ``docs/mods/log-progress-outlook-plan.md``, decision
+"""Release 5.332, ``python -m libra invite-try`` (the design workspace's ``docs/mods/log-progress-outlook-plan.md``, decision
 1633), for the corporate computer only: here Outlook, Word and Windows are fakes, and nothing is opened or sent. Each check, a
 refusal at each step, no send without a typed yes or with anyone but the owner on it, nothing saved, and never a name, a
 subject or an address in the report. Made-up people only."""
@@ -14,8 +14,8 @@ from datetime import datetime
 import pytest
 
 import msg_builder
-from docrepo import cli, invite_try, msg, outlook
-from docrepo.save import EmailItem, Recipient
+from libra import cli, invite_try, msg, outlook
+from libra.save import EmailItem, Recipient
 
 ME = "owner@example.com"
 NOW = datetime(2026, 12, 29, 14, 10)
@@ -104,7 +104,7 @@ class Items:
     def Restrict(self, words: str):  # noqa: N802
         if self.world.refuses == "Restrict":
             refuse()
-        assert words.startswith("[Subject] = 'DocRepo invite-try 1229-141000 ")  # only ever its own
+        assert words.startswith("[Subject] = 'Libra invite-try 1229-141000 ")  # only ever its own
         subject = words.split("'")[1]
         found = iter([x for x in self.world.folders[self.folder] if x.Subject == subject])
         return types.SimpleNamespace(GetFirst=lambda: next(found, None), GetNext=lambda: next(found, None))
@@ -238,7 +238,7 @@ def test_3_what_is_typed_is_read_before_the_box_is_left(world):
 def test_5_sent_to_the_owner_at_a_typed_yes(world):
     world.answers = ["yes", "n"]
     text = run(world, 5)
-    assert world.sent == [("DocRepo invite-try 1229-141000 5", [ME])]
+    assert world.sent == [("Libra invite-try 1229-141000 5", [ME])]
     assert "yours alone: yes" in text and "Sending it: worked" in text and "Its window closed by itself: yes" in text
     assert "On the calendar: there" in text and "IPM.Schedule.Meeting.Request; flags 0x21; from you: yes" in text
     assert "yours to delete" in text
@@ -323,7 +323,7 @@ def test_outlooks_own_words_stay_off_the_console(world, capsys):
 
 
 def test_its_scratch_file_is_its_own_and_emptied_whatever_happens(world, tmp_path, monkeypatch):
-    from docrepo.safe_fs import SafeFS, WriteRefused
+    from libra.safe_fs import SafeFS, WriteRefused
 
     fs = SafeFS([tmp_path])
     other, mine = tmp_path / outlook.COPY_FILE, tmp_path / invite_try.SCRATCH
@@ -439,7 +439,7 @@ def test_8_the_keys_in_a_draft_to_nobody(world):
     world.on_ask = pressed
     text = run(world, 8)
     assert "In the words below the table: tables +0, column breaks +1" in text and "tables +1, column breaks +0" in text
-    assert "quit DocRepo" in run(world, 8, docrepo_running=lambda: True) and world.sent == []
+    assert "quit Libra" in run(world, 8, libra_running=lambda: True) and world.sent == []
 
 
 class Front:
@@ -490,7 +490,7 @@ def test_10_the_drags_are_named_by_kind_only(world):
 
 def test_the_owners_address_is_needed_to_make_one_to_them(world):
     text = run(world, 1, 5, me="")
-    assert text.count("DocRepo doesn't know your address") == 2 and world.made == []
+    assert text.count("Libra doesn't know your address") == 2 and world.made == []
 
 
 def test_outlook_closed_says_so(world, monkeypatch):
@@ -521,8 +521,8 @@ def test_the_drop_window_takes_one_drop(monkeypatch):
     """Offscreen its drop target can't be set up, so it's made by hand and dropped on as Outlook would."""
     from PySide6.QtWidgets import QApplication
 
-    from docrepo.ui import invite_drop
-    from docrepo.ui.drop_target import DropRead
+    from libra.ui import invite_drop
+    from libra.ui.drop_target import DropRead
 
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(invite_drop.DropOverlay, "__init__", lambda self, parent, dropped, allowed=None: (

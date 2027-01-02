@@ -7,11 +7,11 @@ from datetime import date, datetime
 import pytest
 from sample_workbook import make_workbook
 
-from docrepo import excel_import as xi
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.stories import Stories
+from libra import excel_import as xi
+from libra.captures import read_content
+from libra.config import Settings
+from libra.model import Model
+from libra.stories import Stories
 
 TODAY = date(2026, 10, 18)
 AT = datetime(2026, 10, 18, 10, 0)

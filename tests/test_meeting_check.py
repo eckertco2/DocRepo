@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from docrepo import agent_pack, consultants, meeting_check, tree_files, turns, vocabulary
-from docrepo.meeting_check import Finding, check_normalize
-from docrepo.meeting_pack import PackError
-from docrepo.model import Person
+from libra import agent_pack, consultants, meeting_check, tree_files, turns, vocabulary
+from libra.meeting_check import Finding, check_normalize
+from libra.meeting_pack import PackError
+from libra.model import Person
 
 DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
 MEETING, TRANSCRIPT = "T000123", "transcript.md"
@@ -100,7 +100,7 @@ def test_not_json_stops_the_file(text):
 
 
 @pytest.mark.parametrize("field, value, code", [
-    ("format", "docrepo-meeting-normalize-2", "wrong-format"),
+    ("format", "libra-meeting-normalize-2", "wrong-format"),
     ("meeting", "T000124", "wrong-meeting"),
     ("meeting", 123, "wrong-meeting"),
     ("transcript", "transcript-2.md", "wrong-transcript"),

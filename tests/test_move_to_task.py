@@ -7,9 +7,9 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import edits, notes_page, search
-from docrepo.captures import read_content
-from docrepo.model import Model
+from libra import edits, notes_page, search
+from libra.captures import read_content
+from libra.model import Model
 from notes_example import build
 
 AT = datetime(2026, 11, 13, 9, 15)
@@ -141,8 +141,8 @@ def test_a_meeting_s_hash_task_sections_are_pointers(sample_root, ex):
 
 # ---- pointers in All notes and the Meetings section ----
 def test_all_notes_opens_moved_lines_at_their_pointer(sample_root, ex):
-    from docrepo import all_notes
-    from docrepo.detail import Pages, PageState
+    from libra import all_notes
+    from libra.detail import Pages, PageState
 
     conn, root, _fs = sample_root
     move(sample_root, ex)
@@ -161,7 +161,7 @@ def test_all_notes_opens_moved_lines_at_their_pointer(sample_root, ex):
 
 
 def test_meetings_count_the_lines_moved_from_them(sample_root, ex):
-    from docrepo import meeting_rows
+    from libra import meeting_rows
 
     conn, root, _fs = sample_root
     move(sample_root, ex)

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 
-from docrepo.config import THEMES, Settings, make_safe_fs
+from libra.config import THEMES, Settings, make_safe_fs
 
 
 def test_it_starts_light_and_isnt_written_until_changed(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     Settings().save(make_safe_fs(root, Settings()), root)
     assert Settings().theme == "light" and list(THEMES) == ["light", "dark", "system"]
     assert THEMES["system"] == "As Windows is set"
@@ -20,7 +20,7 @@ def test_it_starts_light_and_isnt_written_until_changed(tmp_path):
 
 
 def test_a_file_without_it_or_with_a_value_it_cant_take_is_light(tmp_path):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     Settings().save(make_safe_fs(root, Settings()), root)
     (root / "Config" / "settings.json").write_text('{"me": "P001"}', encoding="utf-8")
     assert Settings.load(root).theme == "light"

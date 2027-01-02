@@ -14,15 +14,15 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import review, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import review as review_list  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra import review, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import review as review_list  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
 
 FRI = datetime(2026, 10, 9, 9, 0)
 REACTOR, WALKTHROUGH, HOLIDAY, RIGGING = "T000001", "T000002", "T000016", "T000012"

@@ -14,14 +14,14 @@ from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits, pins  # noqa: E402
-from docrepo import workspace as ws  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import work_files, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE  # noqa: E402
+from libra import edits, pins  # noqa: E402
+from libra import workspace as ws  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import work_files, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE  # noqa: E402
 from files_example import make_files  # noqa: E402
 from workspace_example import AT  # noqa: E402
 

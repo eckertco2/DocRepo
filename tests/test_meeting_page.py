@@ -15,13 +15,13 @@ import meetings_root
 import pytest
 from notes_example import SETTINGS, build
 
-from docrepo import (agent_pack, capacity, db, edits, file_cards, meeting_pack, meeting_page, notes_page, project_page, prompts,
+from libra import (agent_pack, capacity, db, edits, file_cards, meeting_pack, meeting_page, notes_page, project_page, prompts,
                      tasks, transcripts)
-from docrepo.model import Model
-from docrepo.pages import Pages, write_pages
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample, write_sample_files
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra.model import Model
+from libra.pages import Pages, write_pages
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample, write_sample_files
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 
 NOW = datetime(2026, 11, 13, 9, 0)
 LINK = re.compile(r"\]\(([^)\s]+)\)")
@@ -416,7 +416,7 @@ class Big:
 
 @pytest.fixture(scope="module")
 def big(tmp_path_factory):
-    root = tmp_path_factory.mktemp("meetings") / "DocRepoData"
+    root = tmp_path_factory.mktemp("meetings") / "LibraData"
     root.mkdir()
     fs = SafeFS([root])
     conn = db.connect(fs, root)

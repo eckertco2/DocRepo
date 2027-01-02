@@ -1,4 +1,4 @@
-"""The Task view's painted list (release 5.34, ``docrepo.ui.result_list``; a test of its own in release 5.102), offscreen:
+"""The Task view's painted list (release 5.34, ``libra.ui.result_list``; a test of its own in release 5.102), offscreen:
 its rows' heights and words for a screen reader, the keyboard's steps past headings, the quick actions on a file row,
 a heading's fold and a double-click, and that every kind of row paints."""
 from __future__ import annotations
@@ -14,8 +14,8 @@ from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo.overview import Record  # noqa: E402
-from docrepo.ui.result_list import (  # noqa: E402
+from libra.overview import Record  # noqa: E402
+from libra.ui.result_list import (  # noqa: E402
     ACTIONS, COMPACT_HEIGHT, HEAD_HEIGHT, ITEM_HEIGHT, MORE_HEIGHT, ROW_ROLE, ResultList, Row,
 )
 

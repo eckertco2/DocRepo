@@ -15,11 +15,11 @@ from PySide6.QtCore import QEvent, QPointF  # noqa: E402
 from PySide6.QtGui import QEnterEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.state_menu import UNDO_MS  # noqa: E402
-from docrepo.ui.toast import LONGEST_MS, MARGIN, MAX_TEXT, PLAIN_MS, Toast, shown_for  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.state_menu import UNDO_MS  # noqa: E402
+from libra.ui.toast import LONGEST_MS, MARGIN, MAX_TEXT, PLAIN_MS, Toast, shown_for  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 

@@ -8,13 +8,13 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import decisions, edits, search
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.detail import PageState, Pages
-from docrepo.model import Capture, Model
-from docrepo.pages import pages_touched, write_pages
-from docrepo.save import CaptureDraft, save_capture
+from libra import decisions, edits, search
+from libra.captures import read_content
+from libra.config import Settings
+from libra.detail import PageState, Pages
+from libra.model import Capture, Model
+from libra.pages import pages_touched, write_pages
+from libra.save import CaptureDraft, save_capture
 
 SETTINGS = Settings(me="P001")
 TODAY = date(2026, 10, 9)

@@ -6,11 +6,11 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import agenda, current, db, edits, lists, priorities, tasks, today_bulk
-from docrepo.config import Settings
-from docrepo.model import TODAY, Model, Tie
-from docrepo.tasks import KeyDateRow
-from docrepo.today_bulk import Edit
+from libra import agenda, current, db, edits, lists, priorities, tasks, today_bulk
+from libra.config import Settings
+from libra.model import TODAY, Model, Tie
+from libra.tasks import KeyDateRow
+from libra.today_bulk import Edit
 
 SETTINGS = Settings(me="P001")
 WEEK = frozenset(range(5))

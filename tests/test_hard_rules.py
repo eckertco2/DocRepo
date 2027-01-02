@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 
-PACKAGE = Path(__file__).resolve().parent.parent / "docrepo"
+PACKAGE = Path(__file__).resolve().parent.parent / "libra"
 
 #: The modules that may write or launch on their own, and why.
 ALLOWED = {
@@ -204,15 +204,15 @@ def test_startfile_is_caught_in_any_spelling_and_only_opener_uses_it():
 def test_windows_open_is_reached_only_through_the_opens_the_rules_name():
     """The hard rules' Open bullet names each function of ``opener.py`` that hands something to Windows' "open"
     (``os.startfile``): a document on the allow-list, a checked web link, the wheels' config, and since release 5.287
-    (decision 1261) Open in VS Code's workspace, DocRepo's own generated file, named only by ``agent_files.workspace_file``: the
-    data root's ``DocRepo.code-workspace`` since release 5.288 (decision 1406)."""
+    (decision 1261) Open in VS Code's workspace, Libra's own generated file, named only by ``agent_files.workspace_file``: the
+    data root's ``Libra.code-workspace`` since release 5.288 (decision 1406)."""
     tree = ast.parse((PACKAGE / "opener.py").read_text(encoding="utf-8"))
     starting = {fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and startfile_uses(fn)}
     assert starting == {"start", "start_link", "start_own_file", "start_workspace"}
     rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
     for name in starting:
         assert f"`opener.{name}`" in rules, name
-    assert "`DocRepo.code-workspace`" in rules and "`agent_files.workspace_file`" in rules
+    assert "`Libra.code-workspace`" in rules and "`agent_files.workspace_file`" in rules
     workspace = next(fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "start_workspace")
     assert "agent_files.workspace_file(data_root)" in ast.unparse(workspace)
 
@@ -255,7 +255,7 @@ def test_only_log_progress_sends_and_only_two_outlook_functions_attach():
     others = [f.name for f in PACKAGE.rglob("*.py") if f.name != "outlook.py" and "Attachments.Add" in f.read_text(encoding="utf-8")]
     assert others == []
     rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
-    assert '"yes, Enter may send requests"' in rules and '"DocRepo may attach the files I tick"' in rules
+    assert '"yes, Enter may send requests"' in rules and '"Libra may attach the files I tick"' in rules
     assert "decision 1033, for requests only" in rules
     assert '"if I edit a request in Outlook, yes, enter in log progress still should send it"' in rules  # release 5.311
     assert "however old, never sends" not in rules
@@ -295,7 +295,7 @@ def test_nothing_hooks_the_keyboard():
 
 def test_enter_reads_who_it_goes_to_before_anything_is_kept():
     """Release 5.325 (decision 1592), a rule: Log progress's Enter reads the recipients again before it logs, and sends only
-    after; nothing between decides a send by what DocRepo itself filled in. The branches are ``test_enter_sends_ui.py``'s."""
+    after; nothing between decides a send by what Libra itself filled in. The branches are ``test_enter_sends_ui.py``'s."""
     source = (PACKAGE / "ui" / "log_progress.py").read_text(encoding="utf-8")
     submit = source[source.index("    def submit(self)"):source.index("    def _still_goes_to(self)")]
     assert submit.index("self._still_goes_to()") < submit.index("self._keep()") < submit.index("self._after(")
@@ -315,4 +315,4 @@ def test_the_rules_say_enter_sends_the_draft_in_front():
     """Release 5.325 (decision 1583), a rule change in the owner's words, and no sentence left saying otherwise."""
     rules = (PACKAGE.parent / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
     assert '"Log progress as your Send button: Take as recommended."' in rules and "decision 1583" in rules
-    assert "never an email of DocRepo's own" not in rules and "still never sends one" not in rules
+    assert "never an email of Libra's own" not in rules and "still never sends one" not in rules

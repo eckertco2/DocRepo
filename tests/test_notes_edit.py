@@ -14,16 +14,16 @@ from PySide6.QtGui import QFont, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
-from docrepo import db, notes_page, quiet_notes  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import FOLDED, NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import HEADING_SIZES  # noqa: E402
+from libra import db, notes_page, quiet_notes  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, FileRow, save_capture  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import FOLDED, NotesEdit  # noqa: E402
+from libra.ui.rich_edit import HEADING_SIZES  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 ALT_SHIFT = Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier
@@ -37,7 +37,7 @@ def qapp():
 @pytest.fixture
 def ctx(qapp, sample_root):
     conn, root, fs = sample_root
-    # The page as it was drawn before release 5.201: Show what DocRepo added on. ``test_quiet_notes_ui.py`` has it off.
+    # The page as it was drawn before release 5.201: Show what Libra added on. ``test_quiet_notes_ui.py`` has it off.
     db.set_state(conn, quiet_notes.SETTING, "1")
     return AppContext(conn, root, fs, Settings(me="P001"), now=lambda: NOW)
 
@@ -158,7 +158,7 @@ def test_a_heading_on_an_empty_line_is_heading_size_as_its_typed(qapp):
 
 
 def test_the_format_bars_heading_1_on_an_empty_line_too(qapp):
-    from docrepo.ui.rich_edit import FormatBar
+    from libra.ui.rich_edit import FormatBar
 
     notes = NotesEdit()
     bar = FormatBar(notes)
@@ -277,7 +277,7 @@ def test_typing_saves_to_docs_db_task_md_and_search(browse, ctx):
     assert browse.task_pane.saved.text() == "Saved 14:10"
     md = (ctx.data_root / "Tasks" / "T000012" / "Task.md").read_text(encoding="utf-8")
     assert "Crane confirmed for the lift" in md
-    from docrepo import search
+    from libra import search
 
     assert any(r.group == "Notes" and r.id == "T000012" for r in search.search(ctx.conn, Model(ctx.conn), "crane confirmed"))
 
@@ -349,11 +349,11 @@ def test_folds_are_kept_for_each_task(browse, ctx):
 
 def test_day_headings_from_the_notes_menu(browse, ctx):
     browse.go_task("T000012")
-    # Release 5.69: every page has day headings, so the Notes menu has no switch for them. Release 5.201: Show what DocRepo
+    # Release 5.69: every page has day headings, so the Notes menu has no switch for them. Release 5.201: Show what Libra
     # added, whose being on shows Fold days older than two weeks. Release 5.248: Task details, with its key. Release 5.282:
     # Show the format bar (decision 1314).
     menu = [a.text() for a in browse.task_pane.menu_button.menu().actions() if a.text()]
-    assert menu == ["Fold all headings", "Unfold all", "Fold days older than two weeks", "Show what DocRepo added",
+    assert menu == ["Fold all headings", "Unfold all", "Fold days older than two weeks", "Show what Libra added",
                     "Task details\tAlt+Shift+T", "Show the format bar", "Page history…"]
     assert browse.task_pane.added_action.isChecked() and browse.task_pane.old_days_action.isVisible()
     assert Model(ctx.conn).uses_day_headings("T000012") and browse.task_pane.notes.day_headings
@@ -389,9 +389,9 @@ def test_captions_tuck_behind_a_mark_and_day_headings_are_dividers(qapp):
     a day heading is a quiet divider, the owner's headings as before."""
     from PySide6.QtCore import QPoint
 
-    from docrepo.ui import tokens
-    from docrepo.ui.notes_edit import LEFT
-    from docrepo.ui.rich_edit import HEADING_SIZES
+    from libra.ui import tokens
+    from libra.ui.notes_edit import LEFT
+    from libra.ui.rich_edit import HEADING_SIZES
 
     cap = notes_page.caption_line("Thu 8 Oct 2026 · 10:42 am · Email from Tom Becker: Re: seals", "C000101")
     lone = notes_page.caption_line("Thu 8 Oct 2026 · 11:00 am · New task", "C000102")

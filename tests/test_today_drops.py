@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect
 
-from docrepo.model import TODAY_BANDS
-from docrepo.ui.today_bins import chip_rect, insert_at, make_group, target_at
+from libra.model import TODAY_BANDS
+from libra.ui.today_bins import chip_rect, insert_at, make_group, target_at
 
 WIDTH = 300
 

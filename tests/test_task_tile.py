@@ -6,9 +6,9 @@ from datetime import date
 
 import pytest
 
-from docrepo import agenda, task_tile, waits
-from docrepo.model import TODAY as TODAY_TARGET, Model
-from docrepo.task_tile import ELLIPSIS, MINUS, days, days_to, fit_title, title_cuts
+from libra import agenda, task_tile, waits
+from libra.model import TODAY as TODAY_TARGET, Model
+from libra.task_tile import ELLIPSIS, MINUS, days, days_to, fit_title, title_cuts
 
 TODAY = date(2026, 10, 8)
 BOOK, INSTALL, VERIFY, CLOSED, PARKED = "T000019", "T000008", "T000002", "T000005", "T000004"
@@ -187,7 +187,7 @@ def test_a_page_tile_has_its_circle_link_title_flag_and_days(sample_conn):
 
 def test_a_page_tile_escapes_its_title(sample_conn):
     sample_conn.execute("UPDATE tasks SET title = 'Pump <A> & B' WHERE id = ?", (BOOK,))
-    from docrepo.detail import link
+    from libra.detail import link
 
     html = task_tile.html(task_tile.tile(Model(sample_conn), BOOK, TODAY), lambda href, text: link(href, text))
     assert "<A>" not in html and "&lt;A&gt;" in html

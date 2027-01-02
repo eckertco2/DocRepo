@@ -13,9 +13,9 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from test_meeting_activity_ui import browse, meeting_rows, menus, qapp, w  # noqa: E402, F401 - fixtures
 
-from docrepo import activity  # noqa: E402
-from docrepo import meeting_state as ms  # noqa: E402
-from docrepo.ui.pick_chips import EVERYTHING, PickChips, picked_after  # noqa: E402
+from libra import activity  # noqa: E402
+from libra import meeting_state as ms  # noqa: E402
+from libra.ui.pick_chips import EVERYTHING, PickChips, picked_after  # noqa: E402
 
 ORDER = ["a", "b", "c"]
 CTRL = Qt.KeyboardModifier.ControlModifier

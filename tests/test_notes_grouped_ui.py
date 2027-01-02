@@ -15,12 +15,12 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, quiet_notes  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_outline import COUNT  # noqa: E402
+from libra import db, quiet_notes  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_outline import COUNT  # noqa: E402
 from notes_example import SETTINGS, build  # noqa: E402
 from topics_example import give_topics  # noqa: E402
 
@@ -37,7 +37,7 @@ def setup(qapp, sample_root):
     conn, root, fs = sample_root
     ex = build(conn, root, fs)
     give_topics(conn, ex, NOW)
-    # The groupings as they were drawn before release 5.201: Show what DocRepo added on (``test_quiet_notes_ui.py`` has it off).
+    # The groupings as they were drawn before release 5.201: Show what Libra added on (``test_quiet_notes_ui.py`` has it off).
     db.set_state(conn, quiet_notes.SETTING, "1")
     ctx = AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)
     capture = CaptureWindow(ctx)

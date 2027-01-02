@@ -10,14 +10,14 @@ from datetime import date, datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from docrepo import captures, items, tasks, templates  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model, Tie  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, NewTaskFields, item_names, save_capture  # noqa: E402
-from docrepo.templates import Library, RowTiming  # noqa: E402
-from docrepo.timing import RowTie  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import captures, items, tasks, templates  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model, Tie  # noqa: E402
+from libra.save import CaptureDraft, FileRow, NewTaskFields, item_names, save_capture  # noqa: E402
+from libra.templates import Library, RowTiming  # noqa: E402
+from libra.timing import RowTie  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 
 TODAY = date(2026, 10, 8)
 AT = datetime(2026, 10, 8, 9, 30)

@@ -1,6 +1,6 @@
 """Release 5.201 in the editor and the browse window, offscreen (the design workspace's notes history plan, decisions 890 to
 896): a page drawn with only the notes, the page saved as it was read, lines moved with what's hidden under them, Notes ⋯ →
-Show what DocRepo added, and All notes By topic first. Since release 5.266 (the notes tasks plan's release K, step 3,
+Show what Libra added, and All notes By topic first. Since release 5.266 (the notes tasks plan's release K, step 3,
 amending 891) a file saved to the task isn't drawn, and the paperclip is gone: only a file placed among a capture's words,
 a file dropped on the page and a picture are. ``test_quiet_notes.py`` has the rest, without Qt. Made up."""
 from __future__ import annotations
@@ -18,18 +18,18 @@ from PySide6.QtGui import QMouseEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, notes_page, quiet_notes  # noqa: E402
-from docrepo.notes_page import Line  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import LEFT, NotesEdit  # noqa: E402
+from libra import db, notes_page, quiet_notes  # noqa: E402
+from libra.notes_page import Line  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import LEFT, NotesEdit  # noqa: E402
 from notes_example import SETTINGS  # noqa: E402
 from quiet_example import FILES_WORDS, NOTE_UPDATE_WORDS, UPDATE_WORDS, make  # noqa: E402
 
 NOW = datetime(2026, 11, 17, 9, 0)
 ALT_SHIFT = Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier
-#: Every kind of line DocRepo adds, and the owner's: a day heading, captions, two file lines (one with a description DocRepo
+#: Every kind of line Libra adds, and the owner's: a day heading, captions, two file lines (one with a description Libra
 #: made up), a picture with its description, an update and nothing else, a note that's an update too, a task line, a set
 #: line, a change line and a pointer line.
 PAGE = "\n".join([
@@ -244,7 +244,7 @@ def test_all_notes_opens_by_topic_and_a_kept_by_day_stays(setup):
 
 def test_all_notes_draws_no_files_saved_to_the_task(setup):
     """Release 5.266: All notes has no paperclip and no file lines while it's quiet (the paperclip's menu is gone), and draws
-    them as before with Show what DocRepo added on."""
+    them as before with Show what Libra added on."""
     w, q = setup
     w.go_task(q.ex.project)
     QApplication.processEvents()
@@ -263,10 +263,10 @@ def test_all_notes_draws_no_files_saved_to_the_task(setup):
 
 def test_the_page_keeps_no_model_of_its_own_and_its_switches_keep_the_shared_one(setup):
     """Release 5.309 (decision 1492): the task page's History reader and the quiet page's blocks ask for the Model when
-    they're used, holding none of their own (the blocks worked out kept with that Model); Show what DocRepo added and the
+    they're used, holding none of their own (the blocks worked out kept with that Model); Show what Libra added and the
     outline switch are app_state only, kept without reading every table again."""
-    from docrepo.model import Model
-    from docrepo.pages import Pages
+    from libra.model import Model
+    from libra.pages import Pages
 
     w, q = setup
     w.go_task(q.ex.project)

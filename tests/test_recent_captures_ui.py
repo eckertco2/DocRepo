@@ -15,17 +15,17 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import db, hotkey, quiet_notes  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import recent_captures as rc  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.palette import RECENT_CAPTURES  # noqa: E402
-from docrepo.ui.wheel_commands import REGISTRY  # noqa: E402
+from libra import db, hotkey, quiet_notes  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui import recent_captures as rc  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.palette import RECENT_CAPTURES  # noqa: E402
+from libra.ui.wheel_commands import REGISTRY  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")
@@ -43,7 +43,7 @@ def qapp():
 def ctx(qapp, sample_root):
     conn, root, fs = sample_root
     SETTINGS.save(fs, root)
-    # The caption the caret lands on, as before release 5.201: Show what DocRepo added on. ``test_quiet_notes_ui.py`` goes
+    # The caption the caret lands on, as before release 5.201: Show what Libra added on. ``test_quiet_notes_ui.py`` goes
     # to a capture on the quiet page.
     db.set_state(conn, quiet_notes.SETTING, "1")
     return AppContext(conn, root, fs, SETTINGS, now=lambda: NOW)

@@ -1,5 +1,5 @@
 """``load-demo`` and the made-up sets it loads (release 5.317, the design workspace's docs/mods/demo-sandbox-plan.md). Every
-folder in ``docrepo/sample/demo`` is tested, so a new set needs no new test; what a set says about itself is read from it.
+folder in ``libra/sample/demo`` is tested, so a new set needs no new test; what a set says about itself is read from it.
 
 Each set is loaded once for the module, through the command, on a Wednesday."""
 from __future__ import annotations
@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import (check, conversations, db, meeting_clean, meeting_prepare, meeting_record, meeting_steps, sample_demo, search,
+from libra import (check, conversations, db, meeting_clean, meeting_prepare, meeting_record, meeting_steps, sample_demo, search,
                      tagged)
-from docrepo.cli import main
-from docrepo.config import SETTINGS_FILE, Settings, make_safe_fs, save_location
-from docrepo.model import Model
-from docrepo.sample import SampleError
+from libra.cli import main
+from libra.config import SETTINGS_FILE, Settings, make_safe_fs, save_location
+from libra.model import Model
+from libra.sample import SampleError
 
 SETS = sample_demo.set_names()
 AS_OF = datetime(2027, 2, 10, 9, 0)  # a Wednesday
@@ -49,7 +49,7 @@ def loaded(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFact
     root = folder / "root"
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("LOCALAPPDATA", str(folder / "localappdata"))
-        for name in ("DOCREPO_DATA_ROOT", "OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
+        for name in ("LIBRA_DATA_ROOT", "OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
             mp.delenv(name, raising=False)
         code = main(["--data-root", str(root), "load-demo", "--set", request.param, "--as-of", WHEN, "--copilot-folder", str(folder / "copilot")])
     assert code == 0
@@ -110,7 +110,7 @@ def test_the_command_says_what_to_do_next(tmp_path: Path, capsys: pytest.Capture
     demo = sample_demo.read_set("plant")
     live = next(m for m in demo.meetings() if not m.get("process"))
     assert "Problem" not in said
-    for words in (str(root), str(demo.downloads), str(demo.answers(live)), live["id"], f'-m docrepo --data-root "{root}" browse'):
+    for words in (str(root), str(demo.downloads), str(demo.answers(live)), live["id"], f'-m libra --data-root "{root}" browse'):
         assert words in said
     assert Settings.load(root).copilot_folder is None
 
@@ -133,10 +133,10 @@ def test_it_needs_a_data_root_on_the_command_line(tmp_path: Path, monkeypatch: p
     save_location(recorded)
     before = _files(recorded), _files(env)
     assert main(["load-demo"]) == 1
-    monkeypatch.setenv("DOCREPO_DATA_ROOT", str(env))
+    monkeypatch.setenv("LIBRA_DATA_ROOT", str(env))
     assert main(["load-demo"]) == 1
     assert "--data-root" in capsys.readouterr().err
-    monkeypatch.delenv("DOCREPO_DATA_ROOT")
+    monkeypatch.delenv("LIBRA_DATA_ROOT")
     assert main(["--data-root", str(recorded), "load-demo"]) == 1  # the recorded one, even named and empty
     assert "your own data root" in capsys.readouterr().err
     assert (_files(recorded), _files(env)) == before
@@ -318,14 +318,14 @@ def test_the_office_files_name_nobody(name: str) -> None:
             core = {e.tag.rpartition("}")[2]: e.text for e in ET.fromstring(z.read("docProps/core.xml"))}  # noqa: S314 - our own files
             app = {e.tag.rpartition("}")[2]: e.text for e in ET.fromstring(z.read("docProps/app.xml"))}  # noqa: S314 - our own files
             assert not [n for n in z.namelist() if "comments" in n or "custom.xml" in n], p.name
-        assert (core["creator"], core["lastModifiedBy"]) == ("DocRepo sample", "DocRepo sample"), p.name
+        assert (core["creator"], core["lastModifiedBy"]) == ("Libra sample", "Libra sample"), p.name
         assert not [k for k in ("title", "subject", "keywords", "description", "category") if core.get(k)], p.name
         assert not app.get("Company") and not app.get("Manager"), p.name
 
 
 def test_the_module_holds_none_of_the_story_and_no_qt() -> None:
     source = Path(sample_demo.__file__).read_text(encoding="utf-8")
-    assert "PySide6" not in source and "docrepo.ui" not in source
+    assert "PySide6" not in source and "libra.ui" not in source
     for name in SETS:
         demo = sample_demo.read_set(name)
         for word in [p["name"] for p in demo.data["people"] if p["name"] != "Me"] + [t["title"] for t in demo.data["tasks"]]:

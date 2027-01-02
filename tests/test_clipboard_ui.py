@@ -19,14 +19,14 @@ from PySide6.QtCore import QMimeData  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import clip_html, colours, notes_page, task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.tile_fields import Fields, line_words  # noqa: E402
-from docrepo.ui import clip, tile_edit  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow, ContentEdit  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import PAGE_MIME, NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import MARKUP_MIME  # noqa: E402
+from libra import clip_html, colours, notes_page, task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.tile_fields import Fields, line_words  # noqa: E402
+from libra.ui import clip, tile_edit  # noqa: E402
+from libra.ui.capture_window import CaptureWindow, ContentEdit  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import PAGE_MIME, NotesEdit  # noqa: E402
+from libra.ui.rich_edit import MARKUP_MIME  # noqa: E402
 
 CLIPBOARDS = Path(__file__).parent / "fixtures" / "clipboard"
 
@@ -95,15 +95,15 @@ def test_a_copy_in_the_capture_window_puts_clean_html_beside_its_text(content):
     assert md.formats() == ["text/plain", "text/html", MARKUP_MIME]  # none of Qt's own Markdown or OpenDocument
 
 
-#: Each of DocRepo's copies, as a script's lines leaving it on the clipboard: only the copy there as the app closes counts.
+#: Each of Libra's copies, as a script's lines leaving it on the clipboard: only the copy there as the app closes counts.
 COPIES = {
-    "the capture window's text": ["from docrepo.ui.capture_window import ContentEdit", "edit = ContentEdit()",
+    "the capture window's text": ["from libra.ui.capture_window import ContentEdit", "edit = ContentEdit()",
                                   "edit.setPlainText('Pump skid')", "edit.selectAll()", "edit.copy()"],
-    "a notes page": ["from docrepo.ui.notes_edit import NotesEdit", "edit = NotesEdit()", "edit.setPlainText('Pump skid')",
+    "a notes page": ["from libra.ui.notes_edit import NotesEdit", "edit = NotesEdit()", "edit.setPlainText('Pump skid')",
                      "edit.selectAll()", "edit.copy()"],
-    "the decision register": ["from docrepo.ui import decision_register",  # release 5.124's Copy
+    "the decision register": ["from libra.ui import decision_register",  # release 5.124's Copy
                               "decision_register.put(lambda said: None, [('2026-10-08', 'Pump skid', 'Reactor', 'Weekly')])"],
-    "the quick summary": ["from docrepo.ui import clip", "clip.put('<b>Pump skid</b>', 'Pump skid')"],  # release 5.131's
+    "the quick summary": ["from libra.ui import clip", "clip.put('<b>Pump skid</b>', 'Pump skid')"],  # release 5.131's
 }
 
 
@@ -120,7 +120,7 @@ def test_the_app_closes_cleanly_with_a_copy_on_the_clipboard(copy):
     assert "Pump skid" in done.stdout
 
 
-def test_a_copy_of_docrepos_own_puts_its_html_and_its_text(qapp):
+def test_a_copy_of_libras_own_puts_its_html_and_its_text(qapp):
     clip.put("<b>Pump skid</b>", "**Pump skid**")
     md = QApplication.clipboard().mimeData()
     assert "<b>Pump skid</b>" in md.html() and md.text() == "**Pump skid**"
@@ -128,7 +128,7 @@ def test_a_copy_of_docrepos_own_puts_its_html_and_its_text(qapp):
 
 def test_only_clip_puts_data_on_the_clipboard():
     # So a copy's data is always Qt's (``clip.put``), never a QMimeData made in Python; a text box's copy is Qt's own.
-    root = Path(__file__).parent.parent / "docrepo"
+    root = Path(__file__).parent.parent / "libra"
     puts = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.py") if "clipboard().setMimeData(" in p.read_text(encoding="utf-8"))
     assert puts == ["ui/clip.py"]
 

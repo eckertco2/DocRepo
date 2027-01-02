@@ -12,12 +12,12 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import db, meetings, outlook, tasks
-from docrepo.config import Settings
-from docrepo.meetings import FREE, TENTATIVE, Appointment, TodayCalendar
-from docrepo.model import Model
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample
+from libra import db, meetings, outlook, tasks
+from libra.config import Settings
+from libra.meetings import FREE, TENTATIVE, Appointment, TodayCalendar
+from libra.model import Model
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample
 from tests.test_migrations import ROOTS
 
 #: The real read, kept before the tests' own stand-in (conftest's ``no_outlook_calendar``) replaces it.
@@ -224,7 +224,7 @@ def test_a_failed_read_keeps_the_list_and_says_why_once():
     assert cal.tell() == ""  # the same problem: said once
     cal.get(NOW + timedelta(minutes=15))
     told = cal.tell()
-    assert "refused to give DocRepo the calendar" in told and "Troubleshooting report" in told
+    assert "refused to give Libra the calendar" in told and "Troubleshooting report" in told
 
 
 def test_outlook_not_open_is_the_quiet_line_only_and_a_new_day_starts_afresh():
@@ -403,7 +403,7 @@ def test_a_running_outlook_is_read_and_a_busy_one_is_kept_once(monkeypatch):
 
 # ---- the upgrade (schema 26) ----
 def test_the_version_25_root_comes_up_with_no_links_and_its_t_mails_kept(tmp_path):
-    root = tmp_path / "DocRepoData-v25"
+    root = tmp_path / "LibraData-v25"
     with zipfile.ZipFile(ROOTS / "v25.zip") as z:
         z.extractall(root)
     conn = db.connect(SafeFS([root]), root)

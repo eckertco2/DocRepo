@@ -17,15 +17,15 @@ from PySide6.QtGui import QKeyEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, drawers, notes_page, task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.drawers import NoteLine, Said  # noqa: E402
-from docrepo.ui import tile_drawer, tile_edit  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.tile_drawer import NOTES, UPDATES  # noqa: E402
+from libra import db, drawers, notes_page, task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.drawers import NoteLine, Said  # noqa: E402
+from libra.ui import tile_drawer, tile_edit  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.tile_drawer import NOTES, UPDATES  # noqa: E402
 
 NOW = datetime(2026, 12, 9, 9, 30)
 DAY = NOW.date()

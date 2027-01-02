@@ -1,7 +1,7 @@
-"""Release 5.310, ``python -m docrepo email-try`` (the design workspace's ``docs/mods/meeting-workspace-build-plan.md``,
+"""Release 5.310, ``python -m libra email-try`` (the design workspace's ``docs/mods/meeting-workspace-build-plan.md``,
 decision 1497), for the corporate computer only: here Outlook, its emails and Word are fakes, and nothing is opened. Two
 new emails with no To, the same made-up words put in through HTMLBody and through Word's InsertFile, both left open; what
-the report says when each way works, fails or loses the signature; B's HTML file written once, in DocRepo's own folder; and
+the report says when each way works, fails or loses the signature; B's HTML file written once, in Libra's own folder; and
 never a word of the signature, an address or a path in the report or the log."""
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from docrepo import cli, config, email_try, outlook
-from docrepo.safe_fs import SafeFS
+from libra import cli, config, email_try, outlook
+from libra.safe_fs import SafeFS
 
 #: A made-up signature, as Outlook writes it below an empty line.
 SIGNATURE = "<p class=MsoNormal>Sample Person</p><p class=MsoNormal>Rotating equipment, extension 5555</p>"
@@ -103,7 +103,7 @@ def test_both_ways_put_the_words_above_the_signature_and_leave_the_emails_open(w
     ticks = iter([0.0, 0.25, 1.0, 1.5])
     text = email_try.run(world.fs, clock=lambda: next(ticks))
     a, b = halves(text)
-    assert [i.Subject for i in world.items] == ["DocRepo try-out: A", "DocRepo try-out: B"]
+    assert [i.Subject for i in world.items] == ["Libra try-out: A", "Libra try-out: B"]
     assert "- Outlook 16.0.0.1, found (GetActiveObject); nothing is sent or saved" in a
     assert "- Worked, in 250 ms" in a and "- Worked, in 500 ms" in b
     for half in (a, b):
@@ -116,7 +116,7 @@ def test_both_ways_put_the_words_above_the_signature_and_leave_the_emails_open(w
         assert word not in text and word not in caplog.text
 
 
-def test_the_html_file_is_docrepos_own_written_once_and_never_over_another(world):
+def test_the_html_file_is_libras_own_written_once_and_never_over_another(world):
     email_try.run(world.fs)
     path = config.app_dir() / "email-try.htm"
     assert world.items[1].calls == [("InsertFile", str(path))] and path.read_text(encoding="ascii") == email_try.PAGE
@@ -171,7 +171,7 @@ def test_an_email_outlook_wont_open_is_closed_unsaved(world):
 
 
 def test_the_command_prints_the_report_and_keeps_it_in_diagnostics(world, tmp_path, capsys):
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert cli.main(["--data-root", str(root), "init"]) == 0
     assert cli.main(["--data-root", str(root), "email-try"]) == 0
     out = capsys.readouterr().out
@@ -185,7 +185,7 @@ def test_the_command_says_so_when_outlook_isnt_open(world, tmp_path, capsys, mon
         raise outlook.OutlookError("Outlook isn't open. Open classic Outlook, select the email, and try again.", "finding Outlook", "x")
 
     monkeypatch.setattr(outlook, "connect", closed)
-    root = tmp_path / "DocRepoData"
+    root = tmp_path / "LibraData"
     assert cli.main(["--data-root", str(root), "init"]) == 0
     assert cli.main(["--data-root", str(root), "email-try"]) == 1
     assert "email-try: Outlook isn't open. Open classic Outlook, then run email-try again." in capsys.readouterr().err

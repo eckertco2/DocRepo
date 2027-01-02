@@ -14,17 +14,17 @@ from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, items, markup, notes_page  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, first_line, item_names, save_capture  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.checklist_summary import ChecklistSummary  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import MARKER, FormatBar, RichEdit  # noqa: E402
+from libra import db, items, markup, notes_page  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.save import CaptureDraft, FileRow, first_line, item_names, save_capture  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.checklist_summary import ChecklistSummary  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.rich_edit import MARKER, FormatBar, RichEdit  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 PAGE = "\n".join(["# Before the lift", "- [x] Confirm the outage window", "- [ ] Book the **crane** for the 20th",
@@ -100,7 +100,7 @@ def test_a_capture_s_checklist_lines_reach_capture_md_and_the_page(sample_root):
     r = save_capture(conn, root, fs, Settings(me="P001"),
                      CaptureDraft(content="Walkdown\n- [ ] Check the guards\n- [x] Order the seal", formatted=True, task="T000012",
                                   files=[FileRow("Spec sheet", "https://example.com/spec", "the spec")]), NOW)  # a capture, with a link (release 5.69)
-    from docrepo import captures
+    from libra import captures
 
     assert captures.read_content(root, Model(conn).captures[r.capture_id]).endswith("- [ ] Check the guards\n- [x] Order the seal")
     page = notes_page.get(conn, "T000012")
@@ -185,7 +185,7 @@ def test_the_task_page_has_the_summary_and_the_format_bar(browse):
     # caret in the notes, and the notes' lines stop at NOTES_LINE characters.
     from PySide6.QtGui import QFontMetrics
 
-    from docrepo.ui.task_pane import NOTES_LINE
+    from libra.ui.task_pane import NOTES_LINE
 
     line = round(QFontMetrics(pane.notes.font()).averageCharWidth() * NOTES_LINE) + 2 * round(pane.notes.document().documentMargin()) + 4
     assert not pane.summary_box.isHidden() and pane.format_bar.isHidden() and pane.notes.maximumWidth() == line < 16777215

@@ -18,19 +18,19 @@ from PySide6.QtCore import QEvent, QPointF, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from docrepo import opener, pins  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import PageState  # noqa: E402
-from docrepo.detail import Pages as DetailPages  # noqa: E402
-from docrepo.links import check_link_template, reference_link  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.pages import Pages as MdPages  # noqa: E402
-from docrepo.save import CaptureDraft, FileRow, save_capture  # noqa: E402
-from docrepo.task_links import addresses_in, links_of  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
+from libra import opener, pins  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import PageState  # noqa: E402
+from libra.detail import Pages as DetailPages  # noqa: E402
+from libra.links import check_link_template, reference_link  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.pages import Pages as MdPages  # noqa: E402
+from libra.save import CaptureDraft, FileRow, save_capture  # noqa: E402
+from libra.task_links import addresses_in, links_of  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
 
 INSTALLATION = "T000008"
 SP = "https://example.sharepoint.com/sites/Plant/Shared%20Documents/"
@@ -48,7 +48,7 @@ def test_only_a_checked_web_link_is_handed_to_the_browser():
     assert opener.start_link("https://example.com/page.", handed.append) is None and handed[-1] == "https://example.com/page"
     for bad in ("mailto:someone@example.com", "file:///C:/Windows/system32/calc.exe", "javascript:alert(1)", "C:\\Docs\\a.pdf",
                 "https://example.com/a b", "", "msteams:/l/message/1"):
-        assert opener.start_link(bad, handed.append) == "DocRepo opens only web links (http or https).", bad
+        assert opener.start_link(bad, handed.append) == "Libra opens only web links (http or https).", bad
     assert "name or password" in opener.start_link("https://user:secret@example.com/", handed.append)
     assert len(handed) == 2
 
@@ -60,7 +60,7 @@ def test_only_a_checked_web_link_is_handed_to_the_browser():
 
 def test_only_opener_hands_anything_to_windows_open():
     """Release 5.67's rule: a link is handed over only through opener.py, and nothing uses Qt's or Python's browser openers."""
-    src = Path(__file__).resolve().parent.parent / "docrepo"
+    src = Path(__file__).resolve().parent.parent / "libra"
     for f in src.rglob("*.py"):
         text = f.read_text(encoding="utf-8")
         assert "QDesktopServices" not in text and "openUrl(" not in text, f
@@ -83,7 +83,7 @@ def test_a_reference_fields_link():
 
 
 def test_settings_keep_link_addresses(data_root, fs):
-    from docrepo.config import SETTINGS_FILE
+    from libra.config import SETTINGS_FILE
 
     s = Settings(reference_fields=["Change record"])
     s.save(fs, data_root)
@@ -152,7 +152,7 @@ def test_the_task_page_shows_them(linked, sample_root):
         assert f'href="opendoc:{lift}"' not in page and page.count('src="lk:') == 5  # five rows' marks
         assert "Torque" in page and "taskviewlinks" not in page  # five, all shown
         files = pages.task_page(INSTALLATION, PageState(tab="files"), width)
-        assert f'href="opendoc:{lift}"' in files and 'src="ftr:pdf"' in files and 'title="A link: the file isn&#x27;t held in DocRepo. Opens in your browser: ' + LIFT in files
+        assert f'href="opendoc:{lift}"' in files and 'src="ftr:pdf"' in files and 'title="A link: the file isn&#x27;t held in Libra. Opens in your browser: ' + LIFT in files
         assert '<span class="month">Pinned</span>' in files  # pinned on the task, first among the files
     _save(sample_root, "2026-10-07 17:30", "The crane's rigging page.", [FileRow("Rigging page", "https://example.com/rigging", "How it's rigged.")])
     page = DetailPages(Model(conn), datetime(2026, 10, 8).date(), lambda c: "", "P001", conn, reference_links=LINKS).task_page(INSTALLATION, PageState(), 600, "top")
@@ -280,7 +280,7 @@ def test_settings_reference_fields_with_links(browse, ctx_settings=None):
 
 
 def test_edit_tasks_reference_box_opens_its_page(browse):
-    from docrepo.ui.task_forms import TaskEditDialog
+    from libra.ui.task_forms import TaskEditDialog
 
     m = browse.model()
     dialog = TaskEditDialog(browse, m, INSTALLATION, browse._label_options, browse._people_options, reference_fields=["Change record"],

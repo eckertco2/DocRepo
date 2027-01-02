@@ -6,11 +6,11 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import capacity, captures, db, notes_page, search, transcripts
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, save_capture
+from libra import capacity, captures, db, notes_page, search, transcripts
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, save_capture
 
 AT = datetime(2026, 10, 8, 14, 10)
 LATER = datetime(2026, 10, 9, 9, 0)
@@ -129,7 +129,7 @@ def test_a_meeting_with_no_notes_gets_a_capture_for_what_is_added_later(env):
 
 def test_the_meetings_page_has_a_summary_section_with_its_transcripts(env):
     """Decision 796: the summary on the meeting's page, above the notes, and its transcripts; Add… at the right."""
-    from docrepo.detail import Pages, PageState
+    from libra.detail import Pages, PageState
 
     conn, root, _ = env
     r = save(env, meeting(summary="Agreed: seal kit Friday.\nTom checks the coupling.", transcript=SAID))
@@ -149,8 +149,8 @@ def test_the_meetings_page_has_a_summary_section_with_its_transcripts(env):
 
 
 def test_the_workspace_lists_the_summary_and_the_transcript(env):
-    from docrepo import workspace
-    from docrepo.detail import Pages
+    from libra import workspace
+    from libra.detail import Pages
 
     conn = env[0]
     r = save(env, meeting(summary="Agreed: seal kit Friday.", transcript=SAID))

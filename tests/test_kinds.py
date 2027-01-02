@@ -8,13 +8,13 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import (capacity, collection_edits, db, edits, key_dates, kinds, lists, priorities, progress, quick, review, search,
+from libra import (capacity, collection_edits, db, edits, key_dates, kinds, lists, priorities, progress, quick, review, search,
                      summary, tasks, timeline, views, waits, whatif)
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import Pages
-from docrepo.safe_fs import SafeFS
-from docrepo.save import SaveError
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import Pages
+from libra.safe_fs import SafeFS
+from libra.save import SaveError
 from tests.test_migrations import unzip_root
 
 TODAY_ = date(2026, 10, 8)
@@ -315,9 +315,9 @@ def test_quick_tasks_tasks_stay_out_of_the_review_and_an_ordinary_collections_ar
 
 
 def test_no_way_onto_today_for_a_collection(sample_root):
-    from docrepo import agenda
-    from docrepo.model import TODAY
-    from docrepo.save import CaptureDraft, save_capture
+    from libra import agenda
+    from libra.model import TODAY
+    from libra.save import CaptureDraft, save_capture
 
     conn, root, fs = sample_root
     c = new(conn, "Job aids", collection=True)
@@ -346,7 +346,7 @@ def test_an_old_today_item_on_a_collection_isnt_counted(sample_root):
 
 
 def test_a_labelled_collection_isnt_opened_closed_or_in_the_trend(sample_conn):
-    from docrepo import summary as qs
+    from libra import summary as qs
 
     def counts() -> tuple[str, list[int]]:
         b = qs.Builder(Model(sample_conn), TODAY_, "P001", sample_conn)

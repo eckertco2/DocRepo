@@ -7,13 +7,13 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import db, tasks, templates, timing
-from docrepo.config import Settings
-from docrepo.model import Model, Tie, load_tasks
-from docrepo.stories import Stories
-from docrepo.tasks import TaskError
-from docrepo.templates import Choice, Library, RowTiming
-from docrepo.timing import Line, RowTie, Typed
+from libra import db, tasks, templates, timing
+from libra.config import Settings
+from libra.model import Model, Tie, load_tasks
+from libra.stories import Stories
+from libra.tasks import TaskError
+from libra.templates import Choice, Library, RowTiming
+from libra.timing import Line, RowTie, Typed
 
 AT = datetime(2026, 10, 8, 9, 30)
 LATER = datetime(2026, 10, 9, 11, 0)
@@ -197,7 +197,7 @@ def test_make_dates_with_a_date_typed_over_and_the_anchor_blank():
 
 def test_make_says_how_many_were_placed(trial, tmp_path):
     conn, r = trial
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
 
     fs = SafeFS([tmp_path])
     _, out = templates.make(conn, tmp_path, fs, SETTINGS, r["top"], "Trial 1", None, {r["window"]: Choice(start=MON_16)}, AT)
@@ -229,7 +229,7 @@ def test_following_the_tie_again_takes_the_templates_number_back(trial):
 
 def test_detach_ends_following_and_ties_stay(trial, tmp_path):
     conn, r = trial
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
 
     t = make_tree(conn, r)
     templates.detach(conn, tmp_path, SafeFS([tmp_path]), t["report"], LATER)

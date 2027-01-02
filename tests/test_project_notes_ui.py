@@ -18,16 +18,16 @@ from PySide6.QtGui import QKeyEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import colours, db, edits, tasks, topics  # noqa: E402
-from docrepo import workspace as ws  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.save import CaptureDraft, NewTaskFields, add_quick_task, save_capture  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.task_pane import LineClick  # noqa: E402
+from libra import colours, db, edits, tasks, topics  # noqa: E402
+from libra import workspace as ws  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.save import CaptureDraft, NewTaskFields, add_quick_task, save_capture  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.task_pane import LineClick  # noqa: E402
 from workspace_example import AT, make  # noqa: E402
 
 SETTINGS = Settings(me="P001")

@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, db, detail, edits, finder, save, search
-from docrepo.captures import capture_folder, copy_name, file_of, files_taken
-from docrepo.config import Settings
-from docrepo.layer0 import Part
-from docrepo.model import Model
-from docrepo.pages import Pages
-from docrepo.sample import load_sample
-from docrepo.save import Attachment, CaptureDraft, EmailItem, FileRow, email_rows, save_capture
+from libra import capacity, db, detail, edits, finder, save, search
+from libra.captures import capture_folder, copy_name, file_of, files_taken
+from libra.config import Settings
+from libra.layer0 import Part
+from libra.model import Model
+from libra.pages import Pages
+from libra.sample import load_sample
+from libra.save import Attachment, CaptureDraft, EmailItem, FileRow, email_rows, save_capture
 
 AT = datetime(2026, 11, 13, 9, 30)
 DAY = "2026-11-13"
@@ -105,7 +105,7 @@ def test_a_saved_files_text_is_read_from_the_file_written(env, tmp_path, monkeyp
     assert m.documents[doc].original == str(original)  # where it came from, a fact on its page
     assert file_of(root, m, doc) == kept == edits.source_of(root, m, doc)  # that file is the document from now on
     original.write_text("Changed where it was", encoding="utf-8")
-    assert kept.read_text(encoding="utf-8") == "Design point 38 kW"  # DocRepo doesn't go back to the original
+    assert kept.read_text(encoding="utf-8") == "Design point 38 kW"  # Libra doesn't go back to the original
     page = detail.Pages(m, AT.date(), lambda _: "").document_page(doc)
     assert "Saved file" in page and f"Tasks\\{INSTALLATION}\\Files\\{DAY} Pump curve.txt" in page
     assert "Came from" in page and str(original) in page and "Linked" not in page

@@ -1,5 +1,5 @@
 """T-mails captured when they're sent (the knowledge base's stage K8, release C, as release 5.123; KB decisions 42 to 45),
-with a fake Outlook whose Sent Items gains emails; and, since release 5.141, a new T-mail Outlook wouldn't let DocRepo tag,
+with a fake Outlook whose Sent Items gains emails; and, since release 5.141, a new T-mail Outlook wouldn't let Libra tag,
 known by its draft (the design workspace's docs/mods/email-progress-plan.md, decision 582). Every email and ID here is
 made up."""
 from __future__ import annotations
@@ -10,11 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from docrepo import ask_update, capacity, conversations, db, detail, diagnose, msg, progress, reply_watch, sent_watch, waits
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.outlook import DraftState, OutlookError, SendSeen, SentCopy
-from docrepo.sample import load_sample
+from libra import ask_update, capacity, conversations, db, detail, diagnose, msg, progress, reply_watch, sent_watch, waits
+from libra.config import Settings
+from libra.model import Model
+from libra.outlook import DraftState, OutlookError, SendSeen, SentCopy
+from libra.sample import load_sample
 from msg_builder import FakeEmail, build
 
 AT = datetime(2026, 10, 8, 9, 0)
@@ -39,7 +39,7 @@ def env(data_root, fs):
 
 
 class FakeOutlook:
-    """The parts of ``docrepo.outlook`` the watcher uses. ``sent`` is Sent Items, newest last; ``copied`` the emails it
+    """The parts of ``libra.outlook`` the watcher uses. ``sent`` is Sent Items, newest last; ``copied`` the emails it
     was asked to open."""
 
     def __init__(self) -> None:
@@ -180,10 +180,10 @@ def test_a_reply_t_mail_is_matched_by_its_whole_index(env):
     assert [t.task for t in told] == [REACTOR] and out.copied == ["E5"]
 
 
-def test_the_sweep_finds_a_t_mail_sent_while_docrepo_wasnt_watching(env):
+def test_the_sweep_finds_a_t_mail_sent_while_libra_wasnt_watching(env):
     out = FakeOutlook()
     open_t_mail(env)
-    out.send(index(), "Sent while DocRepo was closed", "E6")  # no watch yet: nothing hears it
+    out.send(index(), "Sent while Libra was closed", "E6")  # no watch yet: nothing hears it
     w, _, told = watcher(env, out)
     w.tick()  # start-up: joins Outlook and sweeps
     assert len(told) == 1 and w.last_found == 1 and w.last_sweep == AT
@@ -197,7 +197,7 @@ def test_outlook_is_left_alone_when_no_t_mail_waits_or_it_is_closed(env):
     open_t_mail(env)
     out.open = False
     w.tick()
-    assert not w.watching()  # Outlook's window is closed: never started by DocRepo
+    assert not w.watching()  # Outlook's window is closed: never started by Libra
     out.open = True
     w.tick()
     assert w.watching()
@@ -296,7 +296,7 @@ class _Items:
 
 
 def test_sent_since_reads_only_the_index_and_place_of_recent_emails():
-    from docrepo import outlook
+    from libra import outlook
 
     items = _Items([_Item(index(), "E1", AT + timedelta(minutes=2)), _Item(index(OTHER), "E2", AT - timedelta(days=2)),
                     _Item(index(replies=1), "E3", AT + timedelta(minutes=1))])
@@ -307,7 +307,7 @@ def test_sent_since_reads_only_the_index_and_place_of_recent_emails():
 
 
 def test_the_event_handler_only_hands_on_the_index_and_place():
-    from docrepo import outlook
+    from libra import outlook
 
     heard: list = []
     handler = type("H", (outlook._SentHandler,), {"on_sent": staticmethod(heard.append)})()
@@ -350,7 +350,7 @@ NEW = index(OTHER)  # the index Outlook gives the new T-mail when it's sent: a n
 
 
 def open_untagged(env, entry: str = "D1", task: str = RIGGING, opened: datetime = AT) -> int:
-    """A New T-mail as the corporate computer makes it: Outlook gave it no index and refused DocRepo's, so it's kept with
+    """A New T-mail as the corporate computer makes it: Outlook gave it no index and refused Libra's, so it's kept with
     no conversation and its draft's place."""
     conn = env[0]
     t = conversations.record_t_mail(conn, task, "new", opened.strftime("%Y-%m-%d %H:%M:%S"), "", untagged=True)
@@ -393,7 +393,7 @@ def test_without_the_send_event_the_draft_leaving_drafts_is_enough(env):
     w, clock, told = watcher(env, out)
     assert w.ensure() and w.send_watch is None and "watching Outlook's sends for T-mails (ItemSend)" in out.problems
     assert sent_watch.drafts(conn)[tid].subject == "Seal drawings" and not sent_watch.drafts(conn)[tid].gone
-    out.drafts.pop("D1")  # sent while DocRepo looked away
+    out.drafts.pop("D1")  # sent while Libra looked away
     out.handler = None  # and Sent Items' event missed too
     out.send(NEW, "Seal drawings", "E9", AT + timedelta(minutes=2))
     clock["now"] = AT + timedelta(minutes=1)
@@ -425,7 +425,7 @@ def test_two_sent_emails_with_its_subject_are_left_alone(env):
     w.ensure()
     out.send_handler(SendSeen("D1", "Weekly numbers", ""))
     out.drafts.pop("D1")
-    out.handler = None  # both filed while DocRepo wasn't listening; the sweep finds two
+    out.handler = None  # both filed while Libra wasn't listening; the sweep finds two
     out.send(NEW, "Weekly numbers", "E9", AT + timedelta(minutes=1))
     out.send(index(GUID), "Weekly numbers", "E10", AT + timedelta(minutes=2))
     w.sweep()
@@ -479,7 +479,7 @@ def test_the_report_says_how_a_new_t_mail_will_be_known(env):
 
 
 def test_draft_state_reads_only_the_subject_and_index():
-    from docrepo import outlook
+    from libra import outlook
 
     class Draft:
         Class, Subject, ConversationIndex, Sent, Submitted = 43, "Seal drawings", "", False, False
@@ -513,7 +513,7 @@ def test_draft_state_reads_only_the_subject_and_index():
 
 
 def test_the_send_handler_hands_on_the_entry_subject_and_index_and_never_cancels():
-    from docrepo import outlook
+    from libra import outlook
 
     heard: list = []
     handler = type("H", (outlook._SendHandler,), {"on_send": staticmethod(heard.append)})()
@@ -538,17 +538,17 @@ def test_a_new_t_mail_known_by_its_draft_counts_for_the_ticks_quick_look(env):
     assert out.handler is not None and out.send_handler is not None and out.looked == ["D1"]
 
 
-# ---- a draft DocRepo sent itself (release 5.164, decision 751) ----
-def test_a_draft_docrepo_sent_is_never_looked_at_again_and_its_copy_is_still_found(env):
-    """Log progress sent the draft: DocRepo lets go of it. Its draft isn't fetched again (Classic Outlook stops sending an
+# ---- a draft Libra sent itself (release 5.164, decision 751) ----
+def test_a_draft_libra_sent_is_never_looked_at_again_and_its_copy_is_still_found(env):
+    """Log progress sent the draft: Libra lets go of it. Its draft isn't fetched again (Classic Outlook stops sending an
     Outbox item something has opened), and its sent copy is still known by its subject and the time it was sent."""
     conn = env[0]
     out = FakeOutlook()
     tid = open_untagged(env)
     out.drafts["D1"] = DraftState(False, "Seal drawings")
-    sent_watch.sent_by_docrepo(conn, tid, "Seal drawings", AT)
+    sent_watch.sent_by_libra(conn, tid, "Seal drawings", AT)
     d = sent_watch.drafts(conn)[tid]
-    assert (d.gone, d.how, d.subject) == ("2026-10-08 09:00:00", sent_watch.BY_DOCREPO, "Seal drawings")
+    assert (d.gone, d.how, d.subject) == ("2026-10-08 09:00:00", sent_watch.BY_APP, "Seal drawings")
     w, clock, told = watcher(env, out)
     assert w.ensure()
     for minutes in (1, 2, 3):
@@ -562,11 +562,11 @@ def test_a_draft_docrepo_sent_is_never_looked_at_again_and_its_copy_is_still_fou
     assert len(told) == 1 and told[0].task == RIGGING and out.copied == ["E9"] and sent_watch.drafts(conn) == {}
 
 
-def test_a_draft_docrepo_couldnt_send_is_watched_again(env):
+def test_a_draft_libra_couldnt_send_is_watched_again(env):
     """When Outlook refuses the send, the owner sends it by hand: its draft is kept as before, and watched."""
     conn = env[0]
     tid = open_untagged(env)
-    sent_watch.sent_by_docrepo(conn, tid, "Seal drawings", AT)
+    sent_watch.sent_by_libra(conn, tid, "Seal drawings", AT)
     sent_watch.not_sent(conn, tid)
     d = sent_watch.drafts(conn)[tid]
     assert (d.entry_id, d.gone, d.how) == ("D1", "", "")
@@ -580,15 +580,15 @@ def test_a_draft_docrepo_couldnt_send_is_watched_again(env):
 def test_marking_a_t_mail_with_no_draft_kept_does_nothing(env):
     conn = env[0]
     t = open_t_mail(env)
-    sent_watch.sent_by_docrepo(conn, t, "RE: Crane quote", AT)
+    sent_watch.sent_by_libra(conn, t, "RE: Crane quote", AT)
     sent_watch.not_sent(conn, t)
     assert sent_watch.drafts(conn) == {}
 
 
-def test_the_report_says_docrepo_sent_it(env):
+def test_the_report_says_libra_sent_it(env):
     conn = env[0]
     tid = open_untagged(env)
-    sent_watch.sent_by_docrepo(conn, tid, "Seal drawings", AT)
+    sent_watch.sent_by_libra(conn, tid, "Seal drawings", AT)
     w, _, _ = watcher(env, FakeOutlook())
     assert w.report()[0].endswith("no index yet, sent by Log progress at 09:00")  # since release 5.237 (decision 1045)
 
@@ -614,9 +614,9 @@ def logged(env, email: progress.Email, task: str = RIGGING) -> int:
 
 def sent_reply(env, idx: str | None = None, entry: str = "D1") -> int:
     """A reply Log progress sent: its index read from the draft (one reply deep), its draft kept and marked as sent by
-    DocRepo at AT."""
+    Libra at AT."""
     tid = logged(env, progress.Email(SUBJECT, idx if idx is not None else index(replies=1), entry, "S1" if entry else ""))
-    sent_watch.sent_by_docrepo(env[0], tid, SUBJECT, AT)
+    sent_watch.sent_by_libra(env[0], tid, SUBJECT, AT)
     return tid
 
 
@@ -641,11 +641,11 @@ def test_log_progress_keeps_every_drafts_place_and_subject(env):
     assert out.looked == ["D3"] and sent_watch.drafts(conn)[new].gone == ""
     progress.sending(conn, progress.Logged(RIGGING, "", reply, None, "In progress", None, None), SUBJECT, AT)
     progress.sending(conn, progress.Logged(RIGGING, "", unsaved, None, "In progress", None, None), "Seal drawings", AT)
-    assert [sent_watch.drafts(conn)[x].how for x in (reply, unsaved)] == [sent_watch.BY_DOCREPO] * 2  # every one marked
+    assert [sent_watch.drafts(conn)[x].how for x in (reply, unsaved)] == [sent_watch.BY_APP] * 2  # every one marked
 
 
-def test_match_drafts_takes_a_docrepo_sent_t_mail_with_a_key(env):
-    """Decision 1044: in its conversation at any depth, with its subject, sent from 5 minutes before DocRepo's send to 30
+def test_match_drafts_takes_a_libra_sent_t_mail_with_a_key(env):
+    """Decision 1044: in its conversation at any depth, with its subject, sent from 5 minutes before Libra's send to 30
     minutes after; nothing else; two make it unsure."""
     conn = env[0]
     tid = sent_reply(env)
@@ -665,7 +665,7 @@ def test_match_drafts_takes_a_docrepo_sent_t_mail_with_a_key(env):
     assert pairs == [] and unsure == [tid]
 
 
-def test_a_docrepo_sent_t_mail_with_no_conversation_takes_a_reply_too(env):
+def test_a_libra_sent_t_mail_with_no_conversation_takes_a_reply_too(env):
     conn = env[0]
     tid = sent_reply(env, idx="")
     waits, kept = sent_watch.waiting(Model(conn), AT, sent_watch.drafts(conn)), sent_watch.drafts(conn)
@@ -674,7 +674,7 @@ def test_a_docrepo_sent_t_mail_with_no_conversation_takes_a_reply_too(env):
 
 
 def test_match_drafts_still_takes_only_new_conversations_for_new_t_mails(env):
-    """5.141's drafts (seen by the send, not sent by DocRepo) keep their rule: a new conversation's copy only, and never
+    """5.141's drafts (seen by the send, not sent by Libra) keep their rule: a new conversation's copy only, and never
     a T-mail with a conversation."""
     conn = env[0]
     tid = open_untagged(env)
@@ -718,10 +718,10 @@ def test_listen_joins_outlook_and_reads_nothing(env):
     closed = FakeOutlook()
     closed.open = False
     w2, _, _ = watcher(env, closed)
-    assert not w2.listen() and closed.handler is None  # Outlook's window closed: never started by DocRepo
+    assert not w2.listen() and closed.handler is None  # Outlook's window closed: never started by Libra
 
 
-def test_the_send_heard_gives_a_docrepo_sent_reply_the_index_outlook_sends_it_with(env):
+def test_the_send_heard_gives_a_libra_sent_reply_the_index_outlook_sends_it_with(env):
     """Decision 1043: at Log progress's send, the T-mail takes the index Outlook gives the email, in its own conversation,
     and the copy is then matched by its whole index."""
     conn = env[0]
@@ -734,7 +734,7 @@ def test_the_send_heard_gives_a_docrepo_sent_reply_the_index_outlook_sends_it_wi
     assert t_mail(conn, tid).conversation_index == index(replies=1)
     out.send_handler(SendSeen("D1", SUBJECT, final))
     assert t_mail(conn, tid).conversation_index == final and out.looked == []
-    assert sent_watch.drafts(conn)[tid].how == sent_watch.BY_DOCREPO  # kept, with DocRepo's send time, until it's captured
+    assert sent_watch.drafts(conn)[tid].how == sent_watch.BY_APP  # kept, with Libra's send time, until it's captured
     out.send(final, SUBJECT, "E1", AT + timedelta(minutes=1))
     assert len(told) == 1 and told[0].task == RIGGING and out.copied == ["E1"]
     assert sent_watch.drafts(conn) == {} and t_mail(conn, tid).capture == told[0].capture
@@ -755,7 +755,7 @@ def test_the_sweep_captures_a_reply_whose_copy_has_another_last_level(env):
     assert t_mail(conn, tid).conversation_index == final and sent_watch.drafts(conn) == {}
 
 
-def test_a_copy_that_matches_nothing_brings_the_sweep_while_a_docrepo_sent_draft_waits(env):
+def test_a_copy_that_matches_nothing_brings_the_sweep_while_a_libra_sent_draft_waits(env):
     out = FakeOutlook()
     sent_reply(env)
     w, _, told = watcher(env, out)
@@ -775,7 +775,7 @@ def test_the_notice_30_minutes_on_is_told_once(env):
     assert late == []
     clock["now"] = AT + timedelta(minutes=30)
     w.tick()
-    assert late == [(sent_watch.LATE_TITLE, "“RE: Seal delivery” was sent 30 minutes ago, and DocRepo hasn't found its copy in Sent Items, "
+    assert late == [(sent_watch.LATE_TITLE, "“RE: Seal delivery” was sent 30 minutes ago, and Libra hasn't found its copy in Sent Items, "
                      "so it isn't on Rigging plan yet. It keeps looking for 14 days. Settings → Troubleshooting report says why.")]
     assert tid in sent_watch.told_when(env[0])
     clock["now"] = AT + timedelta(minutes=31)
@@ -808,14 +808,14 @@ def test_the_notice_says_two_emails_could_be_it(env):
     out.send(index(replies=2), SUBJECT, "E2", AT + timedelta(minutes=2))
     clock["now"] = AT + timedelta(minutes=30)
     w.tick()  # the sweep, then the notice
-    assert told == [] and late[0][1].endswith("Two sent emails could be it, so DocRepo left both alone.")
+    assert told == [] and late[0][1].endswith("Two sent emails could be it, so Libra left both alone.")
     assert "two sent emails would do" in w.report()[0]
 
 
 def test_the_notice_says_its_copy_couldnt_be_saved(env):
     out = FakeOutlook()
     tid = sent_reply(env)
-    out.fail_copy = "Outlook didn't give DocRepo the sent T-mail (com_error: 0x80004004 (Operation aborted))."
+    out.fail_copy = "Outlook didn't give Libra the sent T-mail (com_error: 0x80004004 (Operation aborted))."
     late: list = []
     w, clock, told = watcher(env, out, late=late)
     w.ensure()
@@ -823,11 +823,11 @@ def test_the_notice_says_its_copy_couldnt_be_saved(env):
     assert told == [] and sent_watch.problems(env[0])[tid] == out.fail_copy
     clock["now"] = AT + timedelta(minutes=30)
     w.tick()
-    assert late[0][1].endswith("Its copy was found but couldn't be saved: Outlook didn't give DocRepo the sent T-mail "
+    assert late[0][1].endswith("Its copy was found but couldn't be saved: Outlook didn't give Libra the sent T-mail "
                                "(com_error: 0x80004004 (Operation aborted)).")
     line = w.report()[0]
     assert line.startswith(f"T-mail {tid} (progress, on {RIGGING}), opened 0 hours ago, its index MS-OXOMSG's layout, 27 bytes: the header and 1 reply")
-    assert "sent by Log progress at 09:00" in line and "couldn't be saved: Outlook didn't give DocRepo" in line
+    assert "sent by Log progress at 09:00" in line and "couldn't be saved: Outlook didn't give Libra" in line
     assert SUBJECT not in "\n".join(w.report()) and index(replies=1)[:8] not in line  # never a subject or an index's value
     out.fail_copy = ""
     w.sweep()  # found the next time: captured, and the problem forgotten
@@ -883,14 +883,14 @@ def test_the_notices_words_for_an_email_sent_hours_ago(env):
 
 # ---- one email, one T-mail (release 5.296, the design workspace's docs/mods/meeting-emails-plan.md, RQ7) ----
 OPENED = AT - timedelta(minutes=10)  # the owner writes the email for a while, then logs it
-#: Each way DocRepo opens an email for the owner to send: New T-mail, Reply all and Ask for an update, with the index
-#: Outlook let DocRepo give it, or kept by its draft where Outlook's guard refused it (release 5.141).
+#: Each way Libra opens an email for the owner to send: New T-mail, Reply all and Ask for an update, with the index
+#: Outlook let Libra give it, or kept by its draft where Outlook's guard refused it (release 5.141).
 WAYS = ("new", "new by its draft", "reply", "ask", "ask by its draft")
 SUBJECTS = {"new": "Crane quote", "reply": "RE: Seal delivery", "ask": "Rigging plan: where does it stand?"}
 TO_MIKE = "Mike Ortiz <mike.ortiz@example.com>"
 
 
-def opened_by_docrepo(env, way: str) -> tuple[int, progress.Email, str]:
+def opened_by_libra(env, way: str) -> tuple[int, progress.Email, str]:
     """A T-mail as ``ui.t_mails`` keeps it (``_kept`` for New T-mail and Reply all, ``ask_for_update`` for Ask for an
     update, its wait too), and its draft as Log progress's hotkey then reads it (``ui.log_progress.email_of``): its
     subject, the index Outlook holds for it, and its place. Returns the T-mail, the draft, and the index its sent copy
@@ -925,14 +925,14 @@ def new_rows(conn, before: set[int]) -> list:
 
 @pytest.mark.parametrize("way", WAYS)
 def test_a_t_mail_sent_with_log_progress_is_captured_once_by_the_sweep(env, way):
-    """RQ7: DocRepo opened the email, the owner logged it with Log progress, which sent it, and one sweep finds its copy
+    """RQ7: Libra opened the email, the owner logged it with Log progress, which sent it, and one sweep finds its copy
     in Sent Items. One T-mail, of kind ``progress``, and one capture of the email; its category set (release 5.237), its
     replies watched for (5.251), and the History's mark beside the update (5.203). Before 5.296 Log progress kept a
     second T-mail for the same draft, so the sweep captured a tagged email twice, and left one kept by its draft
     waiting."""
     conn = env[0]
     before = {t.id for t in Model(conn).t_mails}
-    tid, email, sent_index = opened_by_docrepo(env, way)
+    tid, email, sent_index = opened_by_libra(env, way)
     done = log_on(env, email)
     progress.sending(conn, done, email.subject, AT)  # Enter sends it (decision 590 A), its draft marked first (751)
     out = FakeOutlook()
@@ -956,7 +956,7 @@ def test_a_t_mail_sent_with_log_progress_is_captured_once_as_the_app_hears_it(en
     the sweep left it alone."""
     conn = env[0]
     before = {t.id for t in Model(conn).t_mails}
-    tid, email, sent_index = opened_by_docrepo(env, way)
+    tid, email, sent_index = opened_by_libra(env, way)
     out = FakeOutlook()
     out.drafts["D1"] = DraftState(False, email.subject, email.index)
     w, clock, told = watcher(env, out, now=OPENED)
@@ -977,14 +977,14 @@ def test_a_t_mail_sent_with_log_progress_is_captured_once_as_the_app_hears_it(en
 
 @pytest.mark.parametrize("way", WAYS)
 def test_log_progress_on_another_task_moves_the_t_mail_there(env, way):
-    """RQ7, the review's first fault: logged on another task than the one DocRepo opened the email from, the T-mail that
+    """RQ7, the review's first fault: logged on another task than the one Libra opened the email from, the T-mail that
     is this draft (its whole index, or its kept draft) moves to the task picked, as kind ``progress``, and its copy is
     captured once, there: the owner's choice of task wins. Before, a second T-mail was kept on the task picked, so a
     tagged email was captured twice and one known by its draft never (two claims). An ask's wait stays on the first
     task, open, naming the T-mail still."""
     conn = env[0]
     before = {t.id for t in Model(conn).t_mails}
-    tid, email, sent_index = opened_by_docrepo(env, way)
+    tid, email, sent_index = opened_by_libra(env, way)
     done = log_on(env, email, REACTOR)
     assert done.t_mail == tid and (t_mail(conn, tid).kind, t_mail(conn, tid).task) == ("progress", REACTOR)
     progress.sending(conn, done, email.subject, AT)
@@ -1004,14 +1004,14 @@ def test_the_hotkey_finds_the_task_of_the_t_mail_that_is_this_draft(env):
     a draft whose conversation names no task takes the task of the waiting T-mail that is this draft, by its whole index
     or its kept draft, before the current task; another draft, or the same EntryID in another store, finds none."""
     conn = env[0]
-    tid, email, _ = opened_by_docrepo(env, "new by its draft")
+    tid, email, _ = opened_by_libra(env, "new by its draft")
     m = Model(conn)
     assert progress.task_for(m, email) == (None, "")
     found = progress.draft_t_mail(conn, m, email, AT)
     assert found is not None and (found.id, found.task) == (tid, RIGGING)
     for entry, store in (("D8", "S1"), ("D1", "S2")):
         assert progress.draft_t_mail(conn, m, progress.Email("Crane quote", "", entry, store), AT) is None
-    tagged, by_index, _ = opened_by_docrepo(env, "reply")
+    tagged, by_index, _ = opened_by_libra(env, "reply")
     found = progress.draft_t_mail(conn, Model(conn), progress.Email(by_index.subject, by_index.index), AT)
     assert found is not None and found.id == tagged
 
@@ -1020,10 +1020,10 @@ def test_log_progress_on_another_task_takes_no_t_mail_that_isnt_this_draft(env):
     """Nothing looser than the two tests: another task's T-mail in the same conversation, or with another draft (another
     EntryID, or the same in another store), isn't taken; the email logged gets a T-mail of its own on the task picked."""
     conn = env[0]
-    tagged, _, _ = opened_by_docrepo(env, "new")
+    tagged, _, _ = opened_by_libra(env, "new")
     done = log_on(env, progress.Email("RE: Crane quote", index(replies=1), "D7", "S1"), REACTOR)
     assert done.t_mail not in (None, tagged) and (t_mail(conn, tagged).kind, t_mail(conn, tagged).task) == ("new", RIGGING)
-    drafted, _, _ = opened_by_docrepo(env, "ask by its draft")
+    drafted, _, _ = opened_by_libra(env, "ask by its draft")
     for entry, store in (("D8", "S1"), ("D1", "S2")):
         done = log_on(env, progress.Email("Rigging plan: where does it stand?", "", entry, store), REACTOR)
         assert done.t_mail != drafted and (t_mail(conn, drafted).kind, t_mail(conn, drafted).task) == ("ask", RIGGING)
@@ -1048,7 +1048,7 @@ def test_the_t_mail_given_is_taken_over_only_when_it_may_be_this_draft(env):
     neither an index nor a kept draft; else the usual match, and failing that a T-mail of the email's own. On its own
     task only."""
     conn = env[0]
-    tid, _, _ = opened_by_docrepo(env, "new")
+    tid, _, _ = opened_by_libra(env, "new")
     done = log_on(env, progress.Email("Crane quote", index(OTHER), "D7", "S1"), t_mail=tid)  # another conversation
     assert done.t_mail not in (None, tid) and t_mail(conn, tid).kind == "new"
     done = log_on(env, progress.Email("RE: Crane quote", index(replies=1), "D7", "S2"), t_mail=tid)  # its conversation
@@ -1057,7 +1057,7 @@ def test_the_t_mail_given_is_taken_over_only_when_it_may_be_this_draft(env):
     assert bare is not None  # neither an index nor a kept draft: the watch doesn't look for it yet
     done = log_on(env, progress.Email("Pump trial numbers", "", "D9", "S1"), t_mail=bare)
     assert done.t_mail == bare and sent_watch.drafts(conn)[bare].entry_id == "D9"
-    other, _, _ = opened_by_docrepo(env, "new by its draft")
+    other, _, _ = opened_by_libra(env, "new by its draft")
     done = log_on(env, progress.Email("Pump trial numbers", "", "D8", "S1"), t_mail=other)  # another draft
     assert done.t_mail not in (None, other) and t_mail(conn, other).kind == "new"
     done = log_on(env, progress.Email("Crane quote", "", "D1", "S1"), REACTOR, t_mail=other)  # this draft, another task
@@ -1069,7 +1069,7 @@ def test_a_failure_finding_the_t_mail_keeps_nothing_but_the_update(env, monkeypa
     busy database there said nothing was kept while the Update was, and the next Enter kept a second. Now it's inside:
     ``NotAllKept`` names the Update, no T-mail changes, and the next Enter, given it, keeps no second Update."""
     conn = env[0]
-    tid, email, _ = opened_by_docrepo(env, "new by its draft")
+    tid, email, _ = opened_by_libra(env, "new by its draft")
     before, rows = updates_on(conn, RIGGING), {t.id for t in Model(conn).t_mails}
     monkeypatch.setattr(progress, "t_mail_for", busy)
     with pytest.raises(progress.NotAllKept) as e:
@@ -1085,7 +1085,7 @@ def test_a_failure_after_the_takeover_leaves_the_t_mail_as_it_was(env, monkeypat
     """Taken over and moved inside the transaction, so a failure after it (here, keeping its draft) rolls it back: the
     T-mail's kind, time, task and index as they were, its draft and its ask's wait too."""
     conn = env[0]
-    tid, email, _ = opened_by_docrepo(env, "ask by its draft")
+    tid, email, _ = opened_by_libra(env, "ask by its draft")
     was, drafts_were = t_mail(conn, tid), sent_watch.drafts(conn)
     monkeypatch.setattr(sent_watch, "keep_draft", busy)
     with pytest.raises(progress.NotAllKept):
@@ -1104,7 +1104,7 @@ def busy(*args, **kwargs):
 
 
 def test_log_progress_twice_on_one_draft_keeps_one_t_mail(env):
-    """Logged, sent by the owner later rather than by DocRepo (Settings' Log progress sends off), then logged again on
+    """Logged, sent by the owner later rather than by Libra (Settings' Log progress sends off), then logged again on
     the same draft: still one T-mail, with its draft."""
     conn = env[0]
     before = {t.id for t in Model(conn).t_mails}
@@ -1123,7 +1123,7 @@ def test_a_progress_reports_t_mail_is_taken_over_and_marked(env):
     tid = conversations.record_t_mail(conn, RIGGING, "report", "2026-10-08 08:50:00", index())
     done_id = logged(env, progress.Email(SUBJECT, index(), "D1", "S1"))
     assert done_id == tid and [(t.id, t.kind) for t in new_rows(conn, before)] == [(tid, "progress")]
-    sent_watch.sent_by_docrepo(conn, tid, SUBJECT, AT)
+    sent_watch.sent_by_libra(conn, tid, SUBJECT, AT)
     out = FakeOutlook()
     w, _, told = watcher(env, out)
     w.ensure()
@@ -1133,7 +1133,7 @@ def test_a_progress_reports_t_mail_is_taken_over_and_marked(env):
 
 def test_a_reply_logged_and_sent_by_the_owner_is_found_with_another_index(env):
     """A send refused, or the switch off: the owner presses Send, and Outlook files the copy under an index the draft never
-    had. Its send heard says when, so it's found by its conversation, subject and time, as one DocRepo sent is."""
+    had. Its send heard says when, so it's found by its conversation, subject and time, as one Libra sent is."""
     conn = env[0]
     tid = logged(env, progress.Email(SUBJECT, index(replies=1), "D1", "S1"))
     out = FakeOutlook()
@@ -1166,7 +1166,7 @@ def test_an_email_with_no_subject_is_found_by_its_index_and_never_by_being_blank
     """Any blank email fitted one with no conversation. When in doubt it's left, and the late notice says so."""
     conn = env[0]
     tid = logged(env, progress.Email("", "", "D1", "S1"))
-    sent_watch.sent_by_docrepo(conn, tid, "", AT)
+    sent_watch.sent_by_libra(conn, tid, "", AT)
     out, late = FakeOutlook(), []
     out.sent.append((SentCopy(index(OTHER), "E1", "S1", "", AT + timedelta(minutes=1)), ""))
     w, clock, told = watcher(env, out, now=AT + timedelta(minutes=2), late=late)
@@ -1177,7 +1177,7 @@ def test_an_email_with_no_subject_is_found_by_its_index_and_never_by_being_blank
     assert t_mail(conn, tid).capture is None and told == [] and "(no subject)" in late[0][1]
     # its send heard with an index: known by it
     tid = logged(env, progress.Email("", "", "D2", "S1"))
-    sent_watch.sent_by_docrepo(conn, tid, "", AT)
+    sent_watch.sent_by_libra(conn, tid, "", AT)
     out.send_handler(SendSeen("D2", "", NEW))
     out.send(NEW, "", "E2", AT + timedelta(minutes=1))
     assert t_mail(conn, tid).capture is not None and out.copied == ["E2"]
@@ -1194,7 +1194,7 @@ def test_a_send_outlook_refused_isnt_taken_for_one(env):
     w, clock, told = watcher(env, out)
     w.schedule = later.append  # run after the event has returned, as the app does
     assert w.listen()
-    sent_watch.sent_by_docrepo(conn, tid, SUBJECT, AT)
+    sent_watch.sent_by_libra(conn, tid, SUBJECT, AT)
     out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
     w.refused("D1")
     sent_watch.not_sent(conn, tid)
@@ -1207,15 +1207,15 @@ def test_a_send_outlook_refused_isnt_taken_for_one(env):
     assert told == [] and t_mail(conn, tid).capture is None
 
 
-@pytest.mark.parametrize("sender", ["DocRepo", "the owner"])
+@pytest.mark.parametrize("sender", ["Libra", "the owner"])
 def test_a_send_heard_isnt_one_while_the_draft_is_still_in_drafts(env, sender):
     conn = env[0]
     tid = logged(env, progress.Email(SUBJECT, index(replies=1), "D1", "S1"))
     out = FakeOutlook()
     w, clock, told = watcher(env, out)
     assert w.listen()
-    if sender == "DocRepo":
-        sent_watch.sent_by_docrepo(conn, tid, SUBJECT, AT)
+    if sender == "Libra":
+        sent_watch.sent_by_libra(conn, tid, SUBJECT, AT)
     out.send_handler(SendSeen("D1", SUBJECT, index(replies=1)))
     out.still_drafts.add("D1")  # one of Outlook's prompts stopped it
     out.sent.append((SentCopy(index(replies=4), "E1", "S1", SUBJECT, AT + timedelta(minutes=6)), SUBJECT))

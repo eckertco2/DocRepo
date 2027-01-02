@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from docrepo import notes_page
+from libra import notes_page
 
 #: The move of the weekly's fill media lines onto Fill media order, keyed as Move to task keys one (release 5.143).
 KEY = "M20261110100500"

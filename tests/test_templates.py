@@ -6,13 +6,13 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import bulk, capacity, db, edits, notes_page, search, tasks, template_pages, templates, views
-from docrepo.config import Settings
-from docrepo.model import Model, load_tasks
-from docrepo.pages import Pages
-from docrepo.stories import Stories
-from docrepo.tasks import TaskError
-from docrepo.templates import Choice, Library
+from libra import bulk, capacity, db, edits, notes_page, search, tasks, template_pages, templates, views
+from libra.config import Settings
+from libra.model import Model, load_tasks
+from libra.pages import Pages
+from libra.stories import Stories
+from libra.tasks import TaskError
+from libra.templates import Choice, Library
 
 AT = datetime(2026, 10, 8, 9, 30)
 LATER = datetime(2026, 10, 9, 11, 0)
@@ -90,7 +90,7 @@ def test_nothing_that_reads_tasks_sees_a_template(trial, data_root, fs):
     """Decision 180: until tasks are made, a template is on no list, in no count, on no page."""
     conn, _ = trial
     plain = db.connect_memory()
-    from docrepo.sample import load_sample
+    from libra.sample import load_sample
 
     load_sample(plain)
     m, empty = Model(conn), Model(plain)
@@ -571,7 +571,7 @@ def test_task_md_and_the_task_page_say_where_it_came_from(trial):
     assert "| From template | Product trial, Change record prep |" in pages.task_page(m.task(made[2]))
     assert "| From template | Product trial |" in pages.task_page(m.task(made[0]))
     assert "From template" not in pages.task_page(m.task("T000001"))
-    from docrepo.detail import PageState, Pages as DetailPages
+    from libra.detail import PageState, Pages as DetailPages
 
     html = DetailPages(m, TODAY, lambda _: "").page_head(m.task(made[2]), PageState())
     assert "From template:" in html and f'tplrow:{r["prep_a"]}' in html and "Product trial › Trial preparation › Change record prep" in html
@@ -627,7 +627,7 @@ def test_save_as_moves_a_tree_to_the_new_template(trial):
 
 def test_from_the_browse_tool_new_people_and_labels_are_made(trial, data_root, fs):
     conn, r = trial
-    from docrepo.parse import Who
+    from libra.parse import Who
 
     values = {**row("Pre-trial review"), "labels": ["Brand new label"], "leads": [Who(name="Sam Rivers")], "assignees": [Who("P002")]}
     row_id, out = templates.new_row(conn, data_root, fs, SETTINGS, r["top"], values, AT)

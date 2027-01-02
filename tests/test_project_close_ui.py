@@ -14,16 +14,16 @@ from datetime import datetime  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
-from docrepo import progress, project_edits, tasks, views  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import confirm, state_menu  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.log_progress import LogProgress  # noqa: E402
-from docrepo.ui.task_forms import TaskEditDialog  # noqa: E402
+from libra import progress, project_edits, tasks, views  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import confirm, state_menu  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.log_progress import LogProgress  # noqa: E402
+from libra.ui.task_forms import TaskEditDialog  # noqa: E402
 
 NOW = datetime(2026, 12, 4, 9, 0)
 SETTINGS = Settings(me="P001")

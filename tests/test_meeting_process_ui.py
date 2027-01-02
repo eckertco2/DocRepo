@@ -18,12 +18,12 @@ from test_meeting_guide_ui import NOW, button, kind, opened, prepared, settle, t
 from test_meeting_process import BY_PROCESS, RECORD_NUMBERED  # noqa: E402
 from test_meeting_steps import NORMALIZE, NOTES, PROPOSALS, clear  # noqa: E402
 
-from docrepo import meeting_clean  # noqa: E402
-from docrepo import meeting_guide as mg  # noqa: E402
-from docrepo import meeting_prepare as mp  # noqa: E402
-from docrepo.meeting_clean import Named  # noqa: E402
-from docrepo.save import CaptureDraft, save_capture  # noqa: E402
-from docrepo.ui import meeting_guide  # noqa: E402
+from libra import meeting_clean  # noqa: E402
+from libra import meeting_guide as mg  # noqa: E402
+from libra import meeting_prepare as mp  # noqa: E402
+from libra.meeting_clean import Named  # noqa: E402
+from libra.save import CaptureDraft, save_capture  # noqa: E402
+from libra.ui import meeting_guide  # noqa: E402
 
 qapp = gu.qapp
 w = gu.w  # the guide's world: the debrief on the sample root, the browse window, a made-up Copilot's folder
@@ -96,7 +96,7 @@ def test_the_guide_confirms_a_one_runs_speaker_map_itself_and_goes_on_from_its_f
     prepared(w)
     one_run(w, normalize=clear(), record=False)
     guide = opened(w)  # nothing in the speaker map needs the owner: confirmed on the read, after the extraction was written
-    assert guide.progress.confirmed.how == meeting_clean.BY_DOCREPO and guide.progress.one_run
+    assert guide.progress.confirmed.how == meeting_clean.BY_APP and guide.progress.one_run
     assert kind(guide) == mg.RECONCILE and mg.MID_RUN[mg.RECONCILE] in texts(guide)
     assert guide.command_label.text() == f"/meeting-reconcile {w.meeting}" and guide.step_command_label is None
     assert guide.progress.step(mg.EXTRACT).done.startswith("meeting-process wrote the extraction, ")
@@ -113,8 +113,8 @@ def test_the_guide_confirms_a_one_runs_speaker_map_itself_and_goes_on_from_its_f
 def test_all_four_in_with_nothing_needing_the_owner_opens_on_the_review(w):
     prepared(w)
     one_run(w, normalize=clear())
-    guide = opened(w)  # the record was in before the speaker map was confirmed, by DocRepo, as proposed
-    assert guide.progress.confirmed.how == meeting_clean.BY_DOCREPO
+    guide = opened(w)  # the record was in before the speaker map was confirmed, by Libra, as proposed
+    assert guide.progress.confirmed.how == meeting_clean.BY_APP
     assert kind(guide) == mg.REVIEW and guide.default_button.text() == "Keep and settle…"
     assert guide.changed_line is None and guide.current_card.property("tone") != "caution"
     assert mg.CHANGED_LEAD not in texts(guide)

@@ -13,14 +13,14 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits, task_tile  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import tokens  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists.common import HEADINGS  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, HEAD_ROLE, KEY_ROLE, ROW_END, ROW_INSET, head_of  # noqa: E402
+from libra import edits, task_tile  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import tokens  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists.common import HEADINGS  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, HEAD_ROLE, KEY_ROLE, ROW_END, ROW_INSET, head_of  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 RIGGING = "T000012"  # Rigging plan, a subtask two levels down: no branch arrow of its own
@@ -85,6 +85,39 @@ def test_the_selected_rows_ground_is_rounded_and_inset(browse):
     w = browse.tree.viewport().width()
     assert {img.pixelColor(x, rect.center().y()).name() for x in range(w - ROW_INSET, w)} == {content}  # nothing at the pane's edge
     assert img.pixelColor(ROW_INSET + 8, rect.top()).name() == content  # a pixel off its top, so two grounds don't run together
+
+
+def test_the_selected_row_has_a_marker_in_the_gradient(browse, ctx):
+    """Release 5.346 (decision 1799): 3 px in the gutter, teal running down to mint; just inside the row's ground when its
+    priority has the gutter; none on another row."""
+    def mark(x: int) -> list:
+        rect = browse.tree.visualItemRect(item_of(browse, ("task", RIGGING)))
+        img = grab(browse)
+        return [img.pixelColor(x, rect.center().y() + d) for d in (-6, 6)]
+
+    open_rigging(browse)
+    top, foot = mark(3)
+    assert top.green() > top.red() + 60 and foot.green() > top.green() + 20
+    browse.select("task", "T000009")
+    browse.tree._hover = None
+    assert {c.name() for c in mark(3)} == {tokens.colour("content")}
+    edits.set_priority(ctx.conn, ctx.data_root, ctx.fs, RIGGING, "high", None, NOW)
+    browse.read_again()
+    open_rigging(browse)
+    assert {c.name() for c in mark(3)} == {tokens.colour("pri_high")}
+    top, foot = mark(ROW_INSET + 3)
+    assert top.green() > top.red() + 60 and foot.green() > top.green() + 20
+
+
+def test_a_selected_projects_row_has_its_own_deeper_ground(browse, ctx):
+    """Release 5.346: ``selected`` is a teal lighter than a project's own, so a selected project's is ``project_selected``."""
+    browse.set_view("tasks")
+    row = next(i for i in browse.tree.items() if browse.tree.row_tint(i) == "project")
+    browse.select(*row.data(0, KEY_ROLE))
+    browse.tree._hover = None
+    row = item_of(browse, row.data(0, KEY_ROLE))
+    img = grab(browse)
+    assert img.pixelColor(browse.tree.viewport().width() - ROW_INSET - 4, browse.tree.visualItemRect(row).center().y()).name() == tokens.colour("project_selected")
 
 
 def test_a_hovered_row_has_the_hover_ground_and_a_head_none(browse, ctx):

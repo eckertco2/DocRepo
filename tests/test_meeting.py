@@ -5,12 +5,12 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import capacity, captures, db, tasks
-from docrepo.config import Settings
-from docrepo.detail import Pages, PageState
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, NewTaskFields, SaveError, meeting_case, meeting_name, save_capture
+from libra import capacity, captures, db, tasks
+from libra.config import Settings
+from libra.detail import Pages, PageState
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import CaptureDraft, NewTaskFields, SaveError, meeting_case, meeting_name, save_capture
 
 AT = datetime(2026, 10, 8, 14, 10)
 SETTINGS = Settings(me="P001")

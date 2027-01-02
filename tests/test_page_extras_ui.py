@@ -2,7 +2,7 @@
 release K: decisions 1104 to 1107): the grey Add a heading line and a stock heading made real from it, the Meetings
 heading drawn in the page's margins (folded, opened and kept, ten rows then Show all, a meeting opened in its drawer),
 the page's text unchanged by either, the outline and folding; then in the browse window and the workspace, the HTML
-forms and the header's section gone on a project. ``test_project_notes.py`` has ``docrepo.project_notes`` without Qt.
+forms and the header's section gone on a project. ``test_project_notes.py`` has ``libra.project_notes`` without Qt.
 Every name here is made up."""
 from __future__ import annotations
 
@@ -19,19 +19,19 @@ from PySide6.QtGui import QKeyEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, drawers, project_notes  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.dates import long_date, to_date  # noqa: E402
-from docrepo.drawers import NoteLine  # noqa: E402
-from docrepo.project_notes import MEETINGS_OPEN, MeetingLine  # noqa: E402
-from docrepo.stock_headings import DEFAULTS  # noqa: E402
-from docrepo.ui import page_extras  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.page_extras import DRAWN, ROW_H  # noqa: E402
+from libra import db, drawers, project_notes  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.dates import long_date, to_date  # noqa: E402
+from libra.drawers import NoteLine  # noqa: E402
+from libra.project_notes import MEETINGS_OPEN, MeetingLine  # noqa: E402
+from libra.stock_headings import DEFAULTS  # noqa: E402
+from libra.ui import page_extras  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.page_extras import DRAWN, ROW_H  # noqa: E402
 
 DAY = date(2026, 12, 9)
 PROJECT, TASK = "T000008", "T000009"

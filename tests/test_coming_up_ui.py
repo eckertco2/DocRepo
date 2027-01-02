@@ -17,16 +17,16 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QComboBox, QPushButton  # noqa: E402
 
-from docrepo import agenda, meetings, outlook  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.meetings import Appointment, UpcomingCalendar  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import coming_up  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE, MENU_ROLE  # noqa: E402
-from docrepo.views import COMING  # noqa: E402
+from libra import agenda, meetings, outlook  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.meetings import Appointment, UpcomingCalendar  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import coming_up  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE, MENU_ROLE  # noqa: E402
+from libra.views import COMING  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 10, 40)  # a Thursday
 TOM, RIGGING, BUSINESS, INSTALLATION = "P003", "T000012", "T000010", "T000008"

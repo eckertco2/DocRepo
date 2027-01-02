@@ -13,20 +13,20 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QToolButton  # noqa: E402
 
-from docrepo import capacity, planning, tasks, template_pages, templates  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.detail import Pages as DetailPages  # noqa: E402
-from docrepo.model import Model, load_tasks  # noqa: E402
-from docrepo.pages import Pages  # noqa: E402
-from docrepo.stories import Stories  # noqa: E402
-from docrepo.tasks import TaskError  # noqa: E402
-from docrepo.templates import Choice, Library  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.quick_edit import QuickEdit  # noqa: E402
-from docrepo.ui.task_forms import PersonChip, TaskEditDialog, people_chips  # noqa: E402
-from docrepo.ui.templates_view import MakeTasksDialog, RowDialog  # noqa: E402
-from docrepo.ui.widgets import Chip  # noqa: E402
+from libra import capacity, planning, tasks, template_pages, templates  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.detail import Pages as DetailPages  # noqa: E402
+from libra.model import Model, load_tasks  # noqa: E402
+from libra.pages import Pages  # noqa: E402
+from libra.stories import Stories  # noqa: E402
+from libra.tasks import TaskError  # noqa: E402
+from libra.templates import Choice, Library  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.quick_edit import QuickEdit  # noqa: E402
+from libra.ui.task_forms import PersonChip, TaskEditDialog, people_chips  # noqa: E402
+from libra.ui.templates_view import MakeTasksDialog, RowDialog  # noqa: E402
+from libra.ui.widgets import Chip  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 TODAY = NOW.date()

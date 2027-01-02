@@ -15,16 +15,16 @@ from typing import Any
 
 import pytest
 
-from docrepo import agenda, capacity, captures, conversations, db, decisions, edits, meeting_check, meeting_clean, meeting_file
-from docrepo import meeting_pack, meeting_page, meeting_record, meeting_rows, notes_page, tagged, tasks, transcripts, tree_files
-from docrepo import priorities, save, turns, vocabulary, waits
-from docrepo.config import Settings
-from docrepo.detail import Pages, PageState
-from docrepo.meeting_file import TOP, Choice, Merge, Parent
-from docrepo.meeting_record import Context, check_proposals
-from docrepo.model import Model, Person
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, save_capture
+from libra import agenda, capacity, captures, conversations, db, decisions, edits, meeting_check, meeting_clean, meeting_file
+from libra import meeting_pack, meeting_page, meeting_record, meeting_rows, notes_page, tagged, tasks, transcripts, tree_files
+from libra import priorities, save, turns, vocabulary, waits
+from libra.config import Settings
+from libra.detail import Pages, PageState
+from libra.meeting_file import TOP, Choice, Merge, Parent
+from libra.meeting_record import Context, check_proposals
+from libra.model import Model, Person
+from libra.sample import load_sample
+from libra.save import CaptureDraft, save_capture
 
 DEBRIEF = Path(__file__).resolve().parent / "fixtures" / "meetings" / "debrief"
 MEETING = "T000123"
@@ -270,7 +270,7 @@ def test_the_settled_file_keeps_every_row_its_choice_and_what_it_made(env):
     assert path.name == f"2026-12-15 0900 {m} proposals settled.json" and path.name == out.undo.file
     data = json.loads(path.read_text(encoding="utf-8"))
     assert (data["format"], data["meeting"], data["digest"], data["settled"], data["record"], data["merges"]) == (
-        "docrepo-meeting-settled-3", m, key, "2026-12-15 09:00:00", record, [])  # the third format since 5.314
+        "libra-meeting-settled-3", m, key, "2026-12-15 09:00:00", record, [])  # the third format since 5.314
     rows = {r["id"]: r for r in data["rows"]}
     assert [r["id"] for r in data["rows"]] == [*(f"A{n}" for n in range(1, 10)), "D1", "D2", "Q1", "V1", "V2"]
     assert rows["A2"] == {"id": "A2", "kind": "follow-up", "item": json.loads(text)["items"][1], "choice": "not offered"}
@@ -472,7 +472,7 @@ def everything(env) -> tuple[str, str, meeting_record.ProposalsReport, dict[str,
 
 
 def reopened(env) -> sqlite3.Connection:
-    """docs.db on a connection of its own, as DocRepo opens it at its next start."""
+    """docs.db on a connection of its own, as Libra opens it at its next start."""
     return db.connect(env[2], env[1])
 
 
@@ -488,7 +488,7 @@ def test_undo_at_once_counts_nothing_settle_wrote_as_the_owners_work_and_works_a
         kept = meeting_file.load_settled(again, key)
         assert kept == done  # all of it, read back from docs.db alone
         later = datetime(2026, 12, 17, 8, 0)
-        # DocRepo's own daily work, two days on: every page and the calendar written again
+        # Libra's own daily work, two days on: every page and the calendar written again
         edits.tidy_today(again, root, fs, later, Model(again))
         capacity.rebuild_all(again, later.date(), SETTINGS)
         edits.write_all_pages(again, root, fs, later, [])
@@ -583,7 +583,7 @@ def test_a_kept_settle_that_cant_be_read_or_is_another_settles_offers_no_undo(en
     done = settle(env, m, text, report, choose(report)).undo
     key = meeting_file.UNDO_KEY + done.digest
     good = json.loads(db.get_state(conn, key))
-    bad = ["not json", "[]", "{}", "[" * 100_000, json.dumps(good | {"format": "docrepo-settle-undo-9"}),
+    bad = ["not json", "[]", "{}", "[" * 100_000, json.dumps(good | {"format": "libra-settle-undo-9"}),
            json.dumps(good | {"at": "2026-12-14 09:00:00"}), json.dumps(good | {"left": {}}), json.dumps(good | {"follow_ups": [["T1"]]}),
            json.dumps(good | {"choices": [7]}), json.dumps(good | {"agenda": ["1"]}), json.dumps(good | {"pages": {m: [1, 2]}}),
            json.dumps({k: v for k, v in good.items() if k != "decisions"})]
@@ -602,7 +602,7 @@ def test_a_kept_settle_that_cant_be_read_or_is_another_settles_offers_no_undo(en
     (stop, slow) for stop in ("_decisions_at_once", "write_capture_md", "save_record", "write_touched_pages")
     for slow in (False, True) if not (slow and stop == "write_touched_pages")])  # each decision's own save writes pages
 def test_a_settle_that_stops_partway_can_still_be_undone(env, monkeypatch, stop, one_at_a_time):
-    """DocRepo stopped after the settle's transaction: before its decisions, after them, before its settled file, and after
+    """Libra stopped after the settle's transaction: before its decisions, after them, before its settled file, and after
     it. What was made by then is taken back from a new connection, and nothing is left behind."""
     conn, root, fs = env
     m, text, report, choices, rest = everything(env)
@@ -946,9 +946,9 @@ def test_merges_round_trip_through_app_state_and_a_malformed_one_is_dropped(env)
 
 
 def test_a_meeting_settled_in_the_first_format_stays_settled(env):
-    """``docrepo-meeting-settled-1`` (release 5.284) is read as the second is (call H7)."""
+    """``libra-meeting-settled-1`` (release 5.284) is read as the second is (call H7)."""
     conn, root, fs = env
-    for name, fmt in (("a", meeting_file.FORMAT_1), ("b", meeting_file.FORMAT), ("c", "docrepo-meeting-settled-9")):
+    for name, fmt in (("a", meeting_file.FORMAT_1), ("b", meeting_file.FORMAT), ("c", "libra-meeting-settled-9")):
         fs.makedirs(root / tree_files.IMPORTS)
         fs.write_text(root / tree_files.IMPORTS / f"2026-12-15 0900 T000123 proposals settled {name}.json",
                       json.dumps({"format": fmt, "digest": name}))
@@ -1055,10 +1055,10 @@ def _twin(env, tmp_path: Path):
     import shutil
     import sqlite3
 
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
 
     conn, root, _ = env
-    other = tmp_path / "twin" / "DocRepoData"
+    other = tmp_path / "twin" / "LibraData"
     shutil.copytree(root, other, ignore=shutil.ignore_patterns("docs.db", "docs.db-*"))
     path = next(root.rglob("docs.db"))
     copy = sqlite3.connect(other / path.relative_to(root))
@@ -1116,7 +1116,7 @@ def test_decisions_made_at_once_are_what_one_save_each_made(env, tmp_path, monke
 
 def _discard_one_at_a_time(conn, data_root, settings, settled, at, problems):
     """Undo's discards as they were before release 5.308: a whole discard each."""
-    from docrepo.safe_fs import SafeFS
+    from libra.safe_fs import SafeFS
 
     fs = SafeFS([data_root])
     decisions = follow_ups = 0
@@ -1207,7 +1207,7 @@ def test_parents_are_made_top_down_once_each_and_only_those_used(env):
     assert model.parents_of(one) == [made["N2"]] and model.tasks[one].assignees == ["P004"] and model.tasks[one].due is None
     # the third format, its parents and what each made; the workspace's key gone, kept for the Undo
     data = json.loads(settled_files(root)[0].read_text(encoding="utf-8"))
-    assert data["format"] == "docrepo-meeting-settled-3" and data["parents"] == [
+    assert data["format"] == "libra-meeting-settled-3" and data["parents"] == [
         {"id": "N2", "name": "January #outage", "under": "T000012", "made": {"task": made["N2"]}},
         {"id": "N1", "name": "Outage work", "under": "N2", "made": {"task": made["N1"]}}]
     [mine] = [r for r in data["rows"] if r["id"] == "O1"]
@@ -1339,15 +1339,15 @@ def test_a_settle_kept_by_release_5_313_is_read_without_parents_or_blocks(env):
 
 def test_every_format_of_the_settled_file_is_read(env):
     """Formats 1 to 3, by ``settled_records`` and Pack out's ``request_pass.follow_ups``."""
-    from docrepo import request_pass
+    from libra import request_pass
 
     conn, root, fs = env
     m, text, report, choices, rest = parented(env)
     done = settle(env, m, text, report, choices, **rest).undo
     path = root / tree_files.IMPORTS / done.file
     third = json.loads(path.read_text(encoding="utf-8"))
-    second = {k: v for k, v in third.items() if k != "parents"} | {"format": "docrepo-meeting-settled-2"}
-    first = {k: v for k, v in second.items() if k != "merges"} | {"format": "docrepo-meeting-settled-1"}
+    second = {k: v for k, v in third.items() if k != "parents"} | {"format": "libra-meeting-settled-2"}
+    first = {k: v for k, v in second.items() if k != "merges"} | {"format": "libra-meeting-settled-1"}
     model = Model(conn)
     for data, count in ((third, 8), (second, 8), (first, 7)):  # the first had no merges
         fs.write_text(path, json.dumps(data))

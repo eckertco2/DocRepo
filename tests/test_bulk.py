@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from docrepo import bulk, edits, people
-from docrepo.config import Settings
-from docrepo.model import Model
+from libra import bulk, edits, people
+from libra.config import Settings
+from libra.model import Model
 
 AT = datetime(2026, 10, 8, 15, 20)
 SETTINGS = Settings(me="P001")

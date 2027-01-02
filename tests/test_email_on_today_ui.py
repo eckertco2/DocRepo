@@ -15,16 +15,16 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, conversations, current, db, edits, hotkey, msg, outlook, progress, prompts, request_pass, waits  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.save import CaptureDraft, email_rows, save_capture  # noqa: E402
-from docrepo.ui import log_progress, today_panel  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.drop_target import DropRead, Dropped  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE  # noqa: E402
+from libra import capacity, conversations, current, db, edits, hotkey, msg, outlook, progress, prompts, request_pass, waits  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.save import CaptureDraft, email_rows, save_capture  # noqa: E402
+from libra.ui import log_progress, today_panel  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.drop_target import DropRead, Dropped  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE  # noqa: E402
 from msg_builder import FakeAttachment, FakeEmail, FakeRecipient, build  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
@@ -88,7 +88,7 @@ class _Pointer:
 
 
 def on_panel(app, monkeypatch, *items, task=RIGGING, problems=(), rows=None) -> None:
-    """The items dropped on the task's row in the Today side panel, on the cover DocRepo's own drop target puts up."""
+    """The items dropped on the task's row in the Today side panel, on the cover Libra's own drop target puts up."""
     app.today_panel_action("open")
     panel = app.panel
     panel._check_full_screen()
@@ -342,7 +342,7 @@ def test_words_typed_arent_written_over(app, monkeypatch):
 
 
 def on_a_draft(app, monkeypatch, request: bool = False):
-    """The window open on an email being written, the owner's own or a request DocRepo opened, its clock still at 1000."""
+    """The window open on an email being written, the owner's own or a request Libra opened, its clock still at 1000."""
     app.ctx.settings.progress_sends = True
     copy = msg.read(email(subject="Unrelated draft", flags=msg.FLAG_UNSENT, submitted=False, message_id="<z@example.com>", conversation_index=None))
     draft = outlook.FrontDraft(types.SimpleNamespace(), False, "Unrelated draft", "", "D1", "S1", copy)
@@ -386,7 +386,7 @@ def test_over_a_draft_that_isnt_sent_from_here_it_says_only_log(app, monkeypatch
 
 
 @pytest.mark.parametrize("request_", [False, True], ids=["the owner's draft", "a request"])
-def test_what_docrepo_filled_in_isnt_the_owners(app, monkeypatch, request_):
+def test_what_libra_filled_in_isnt_the_owners(app, monkeypatch, request_):
     """A draft's To in Waiting on, its state, and a request's own line: nothing of the owner's, so the drop takes the window."""
     w, _now = on_a_draft(app, monkeypatch, request_)
     assert w.people == [MIKE] and w.state_key == progress.WAITING and bool(w.line.text()) is request_
@@ -395,7 +395,7 @@ def test_what_docrepo_filled_in_isnt_the_owners(app, monkeypatch, request_):
 
 
 def test_waiting_on_that_followed_the_emails_to_isnt_the_owners(app, monkeypatch):
-    """Enter found To changed and put the new name in Waiting on: DocRepo's doing, not the owner's."""
+    """Enter found To changed and put the new name in Waiting on: Libra's doing, not the owner's."""
     w, now = on_a_draft(app, monkeypatch)
     w._shows(log_progress.recipients.of(msg.read(email(to="Priya Shah", recipients=[FakeRecipient("Priya Shah", 1, "priya.shah@example.com")]))))
     assert w.people and w.people != [MIKE]

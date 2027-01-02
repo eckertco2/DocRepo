@@ -8,8 +8,8 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import agenda, edits, panel_rules, priorities, views
-from docrepo.model import TODAY, TODAY_BANDS, Model
+from libra import agenda, edits, panel_rules, priorities, views
+from libra.model import TODAY, TODAY_BANDS, Model
 
 AT = datetime(2026, 10, 8, 15, 20)
 

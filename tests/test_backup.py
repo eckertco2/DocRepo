@@ -8,12 +8,12 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import backup, db
-from docrepo.cli import main
-from docrepo.config import Settings, make_safe_fs
-from docrepo.model import Model
-from docrepo.pages import write_pages
-from docrepo.safe_fs import SafeFS, WriteRefused
+from libra import backup, db
+from libra.cli import main
+from libra.config import Settings, make_safe_fs
+from libra.model import Model
+from libra.pages import write_pages
+from libra.safe_fs import SafeFS, WriteRefused
 
 AT = datetime(2026, 10, 18, 9, 0)
 
@@ -38,7 +38,7 @@ def test_a_backup_copies_the_database_and_every_file(setup):
     assert (folder / "Files" / "Config" / "settings.json").exists() is (root / "Config" / "settings.json").exists()
     assert not (folder / "Files" / "System").exists()  # docs.db is copied whole instead; the lock and logs stay
     log = (folder / "backup-log.md").read_text(encoding="utf-8")
-    assert log.startswith("# DocRepo backups") and "- 2026-10-18 09:00 · database copy docs-1.db" in log
+    assert log.startswith("# Libra backups") and "- 2026-10-18 09:00 · database copy docs-1.db" in log
 
 
 def test_later_backups_copy_only_what_changed_and_reuse_the_oldest_slot(setup):

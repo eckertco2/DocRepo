@@ -18,10 +18,10 @@ import test_meeting_guide as g
 import test_meeting_steps as steps
 from test_meeting_steps import MEETING, NORMALIZE, PROPOSALS, RECORD, WHEN
 
-from docrepo import agent_pack, mail_words, meeting_agents, meeting_email, meeting_file, meeting_pack, meeting_runs, meeting_steps, tree_files
-from docrepo import meeting_guide as mg
-from docrepo.config import Settings
-from docrepo.meeting_email import Context, Part, check_email
+from libra import agent_pack, mail_words, meeting_agents, meeting_email, meeting_file, meeting_pack, meeting_runs, meeting_steps, tree_files
+from libra import meeting_guide as mg
+from libra.config import Settings
+from libra.meeting_email import Context, Part, check_email
 
 EMAIL = (steps.DEBRIEF / "email-good.json").read_text(encoding="utf-8")
 w = g.w  # the guide's world: the debrief on the sample root, a made-up Copilot's folder
@@ -104,7 +104,7 @@ def _email(change):
 
 STOPS_FILE = [
     ("not-json", lambda t: t[:-5]),
-    ("wrong-format", lambda t: t.replace("docrepo-meeting-email-1", "docrepo-meeting-email-9")),
+    ("wrong-format", lambda t: t.replace("libra-meeting-email-1", "libra-meeting-email-9")),
     ("wrong-meeting", lambda t: re.sub(r'"meeting": "T\d+"', '"meeting": "T999999"', t)),
     ("missing-field", lambda t: json.dumps({k: v for k, v in json.loads(t).items() if k != "asked"})),
     ("unknown-field", lambda t: json.dumps({**json.loads(t), "note": "x"})),
@@ -283,7 +283,7 @@ def test_ask_writes_three_files_into_the_pack_and_keeps_the_ask(w):
                       "people": {"P002": "Priya Shah", "P003": "Tom Becker", "P005": "Tyler Nguyen", "P004": "Mike Ortiz"}}
     assert "(`notes`): `out`, " in text and "(`follow_ups`): `in`, " in text and "depth" not in text and "scope" not in text
     record = (pack(w) / "record.md").read_text(encoding="utf-8")
-    assert "format: docrepo-meeting-record-1" in record and "## Abstract" in record  # the kept record, banner and all
+    assert "format: libra-meeting-record-1" in record and "## Abstract" in record  # the kept record, banner and all
     settled = (pack(w) / "settled.md").read_text(encoding="utf-8")
     assert "## Follow-ups" in settled and "## Decisions" in settled and "## Agenda questions" in settled
     assert "Pull the pump's work order history. Owner: Tom Becker. Due: 2026-12-17." in settled
@@ -408,7 +408,7 @@ def test_step_7_from_settled_through_asked_and_the_draft_to_opened(w):
     [kept] = sorted((w.root / tree_files.IMPORTS).glob(f"* {w.meeting} email opened.json"))
     data = json.loads(kept.read_text(encoding="utf-8"))
     assert (data["format"], data["meeting"], data["asked"], data["email"], data["index"], data["kind"], data["changed"]) == (
-        "docrepo-meeting-email-opened-1", w.meeting, a.digest, po.digest, 0, "summary", True)
+        "libra-meeting-email-opened-1", w.meeting, a.digest, po.digest, 0, "summary", True)
     assert data["as_written"]["words"] == email.words and data["as_opened"]["words"].endswith("Thanks, all")
     # A new file from meeting-email is offered again.
     drop_email(w, email_text(w, a.digest).replace("Thanks for the time", "Thank you for the time"), after=120)
@@ -495,16 +495,16 @@ def test_edits_are_kept_while_the_file_is_the_same(w):
 
 # ---- what the agent is told (JE3) and the guide's command ----
 def test_the_email_agent_is_whole_and_its_prompt_file_packs_out(w):
-    from docrepo import meeting_agents
+    from libra import meeting_agents
 
     text = meeting_agents.EMAIL
     assert text.startswith("---\nname: meeting-email\n") and meeting_agents.RULES in text
     assert "Not ready" not in text and "System/Agent/meetings/<meeting ID>/" in text
     assert "transcript_clean" not in text and "transcript_numbered" not in text
-    assert "docrepo-meeting-email-3" in text and "<meeting ID>-email.json" in text
+    assert "libra-meeting-email-3" in text and "<meeting ID>-email.json" in text
     assert text.rstrip().endswith("never run a command yourself.")
     # Since release 5.315 its files show on their cards in the meeting\'s workspace.
-    assert ('"Next: back in DocRepo, the meeting\'s workspace sees these files and shows each draft on its card (or press F5 '
+    assert ('"Next: back in Libra, the meeting\'s workspace sees these files and shows each draft on its card (or press F5 '
             'there). Read each draft there."') in " ".join(text.split())
     assert ("meeting-email", meeting_agents.PROMPTS[-1][1], "Pack out") == meeting_agents.PROMPTS[-1]
 
@@ -564,7 +564,7 @@ def test_the_ask_and_the_agent_say_the_marks_with_an_example_that_has_bold_and_a
     ask(w)
     text = (pack(w) / meeting_email.ASK_FILE).read_text(encoding="utf-8")
     sample = json.loads(re.findall(r"```json\n(.*?)```", text, re.S)[-1])
-    assert sample["format"] == meeting_email.FORMAT == meeting_agents.EMAIL_FORMAT == "docrepo-meeting-email-3"
+    assert sample["format"] == meeting_email.FORMAT == meeting_agents.EMAIL_FORMAT == "libra-meeting-email-3"
     assert meeting_email.WORDS_MAY in text
     examples = [sample, *(json.loads(x) for x in re.findall(r"```json\n(.*?)```", meeting_agents.EMAIL, re.S))]
     assert len(examples) == 4 and "`**bold**`" in meeting_agents.EMAIL

@@ -1,5 +1,5 @@
-"""The design tokens' colours and their themes (release 5.180, the redesign's decision 841), without Qt: ``docrepo.colours``
-is read by the pages made outside ``docrepo.ui`` too, so it imports no Qt, and nor do they."""
+"""The design tokens' colours and their themes (release 5.180, the redesign's decision 841), without Qt: ``libra.colours``
+is read by the pages made outside ``libra.ui`` too, so it imports no Qt, and nor do they."""
 from __future__ import annotations
 
 import itertools
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import colours, detail, markup
+from libra import colours, detail, markup
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -70,8 +70,8 @@ def test_the_pages_made_without_qt_follow_the_theme(keep_theme):
 
 def test_the_colours_and_the_pages_import_no_qt():
     """The fast run imports no Qt (release 5.88), so the colours' home can't."""
-    done = subprocess.run([sys.executable, "-c", "import sys, docrepo.colours, docrepo.markup, docrepo.detail\n"  # noqa: S603 - this repo's own Python, with a fixed script
-                           "print(sorted(m for m in sys.modules if m.startswith(('PySide6', 'docrepo.ui'))))"],
+    done = subprocess.run([sys.executable, "-c", "import sys, libra.colours, libra.markup, libra.detail\n"  # noqa: S603 - this repo's own Python, with a fixed script
+                           "print(sorted(m for m in sys.modules if m.startswith(('PySide6', 'libra.ui'))))"],
                           cwd=REPO, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"
@@ -127,20 +127,60 @@ def test_the_bands_grounds_keep_their_hue_faint():
     for theme in (colours.LIGHT, colours.DARK):
         assert theme["info_bg"] == theme["selected"] != theme["head_medium"]
         r, g, b = _rgb(theme["head_medium"])
-        sr, sg, _sb = _rgb(theme["selected"])
-        assert b > g and g - r >= 8 > sg - sr  # a sky blue, its green well above its red; the accent's indigo tint has them level
+        _sr, sg, sb = _rgb(theme["selected"])
+        assert b > g and g - r >= 8 and sg > sb  # a sky blue; the accent's teal tint has more green than blue (5.346)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_a_task_lines_words_are_a_faint_blue_that_reads(theme):
+def test_a_task_lines_words_are_a_faint_accent_that_reads(theme):
     """Release 5.293 (the design workspace's task lines plan, decision 1419): a task line's words in All notes are
-    ``task_words``, a faint blue between ``text`` and ``accent``, keeping 4.5:1 on ``content``; the pages draw them as
+    ``task_words``, a faint tint of the accent between ``text`` and ``accent`` (blue until 5.346), keeping 4.5:1 on ``content``; the pages draw them as
     ``.tw``."""
     t = colours.THEMES[theme]
     assert _contrast(t["task_words"], t["content"]) >= 4.5, (theme, t["task_words"])
     assert t["task_words"] not in (t["text"], t["accent"])
     r, g, b = _rgb(t["task_words"])
-    assert b > r and b > g  # blue, not a grey
+    assert min(g, b) - r >= 40  # the accent's teal, not a grey
+
+
+# ---- release 5.346 (Libra's new look, the design workspace's docs/mods/libra-release-plan.md, decisions 1796 to 1799) ----
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_white_words_read_on_the_primary_buttons_whole_gradient(theme):
+    """White is 4.5:1 on both ends of the primary button's gradient, and on each flat accent a label sits on."""
+    t = colours.THEMES[theme]
+    for name in ("primary_a", "primary_b", "accent_fill", "accent_hover", "accent_pressed"):
+        assert _contrast(t["on_accent"], t[name]) >= 4.5, (theme, name)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_accent_reads_wherever_its_words_sit(theme):
+    """In progress's and Medium's chips write the accent on its own tint; links sit on the page, the frame and a row's ground."""
+    t = colours.THEMES[theme]
+    for ground in ("content", "base", "selected", "info_bg", "now", "sunken", *HEAD_GROUNDS):
+        assert _contrast(t["accent"], t[ground]) >= 4.5, (theme, ground)
+    for name in ("mark_a", "branch1", "branch3"):  # marks with no words: 3:1
+        assert _contrast(t[name], t["content"]) >= 3, (theme, name)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_a_selected_projects_row_stands_out_from_the_projects_beside_it(theme):
+    """``selected`` is a teal too since 5.346, so a selected project's row has one of its own: deeper than the others' in
+    light, a fuller teal in dark, its words and its days still 4.5:1."""
+    t = colours.THEMES[theme]
+    assert math.dist(_oklab(t["project_bg"], "full colour"), _oklab(t["project_selected"], "full colour")) >= 0.029
+    assert _contrast(t["text"], t["project_selected"]) >= 4.5 and _contrast(t["text2"], t["project_selected"]) >= 4.5
+
+
+def test_no_white_words_sit_on_the_logos_colours_or_the_mint():
+    """Decision 1797: white isn't readable on ``brand``, ``brand_b`` or ``mark_b``, so no style sheet makes one a ground
+    behind words: they're in the icon, the wash and the marks only, which are painted."""
+    from libra.ui import tokens
+
+    for name in ("brand", "brand_b", "mark_b"):
+        assert _contrast("#ffffff", colours.LIGHT[name]) < 4.5
+    for template in (tokens._QSS.template, tokens._CSS.template):
+        for name in ("brand", "brand_b", "mark_a", "mark_b"):
+            assert f"${name}" not in template and f"${{{name}}}" not in template, name
 
 
 # ---- release 5.323 (windows told apart, the design workspace's docs/mods/email-notes-2026-12-28-plan.md, decision 1596) ----

@@ -19,16 +19,16 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QEnterEvent, QHelpEvent, QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import db, edits, preview, tasks  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.ui import browse_cards, task_preview, today_panel, tokens, tree_view  # noqa: E402
-from docrepo import wheels_config as wc  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE, LINE_ROLE, NOTE_ROLE, TICKS_W, Line  # noqa: E402
+from libra import db, edits, preview, tasks  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.ui import browse_cards, task_preview, today_panel, tokens, tree_view  # noqa: E402
+from libra import wheels_config as wc  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE, LINE_ROLE, NOTE_ROLE, TICKS_W, Line  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 REACTOR, RIGGING, VENDOR, HOLIDAY = "T000001", "T000012", "T000009", "T000016"
@@ -255,7 +255,7 @@ def test_the_today_views_row_has_its_own_words_as_the_note(browse, ctx):
 
 
 def test_the_now_row_says_working_on_it(browse, ctx):
-    from docrepo import current
+    from libra import current
 
     edits.add_to_today(ctx.conn, ctx.data_root, ctx.fs, RIGGING, "", NOW)
     current.start(ctx.conn, RIGGING)

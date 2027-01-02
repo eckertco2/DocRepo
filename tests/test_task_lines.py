@@ -1,5 +1,5 @@
 """Release 5.293 (task lines on the notes page; the design workspace's ``docs/mods/task-lines-plan.md``, decisions 1411 to
-1419): in All notes, with Show what DocRepo added off, a follow-up's own line is one line, its circle, its words in a faint
+1419): in All notes, with Show what Libra added off, a follow-up's own line is one line, its circle, its words in a faint
 blue as its task's link and the rest as typed, the people taken off, its sub-bullets under it; with it on, as before. No Qt:
 ``Pages`` makes the HTML. Over the notes example's project (``notes_example``, its meetings in the project) and a project
 whose follow-ups were made in a meeting outside it, as the task lines survey's root has it. Every name and line is made up."""
@@ -11,11 +11,11 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import all_notes, colours, detail, edits, notes_page
-from docrepo.captures import read_content
-from docrepo.detail import Pages, PageState
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
+from libra import all_notes, colours, detail, edits, notes_page
+from libra.captures import read_content
+from libra.detail import Pages, PageState
+from libra.model import Model
+from libra.save import CaptureDraft, NewTaskFields, save_capture
 from notes_example import SETTINGS
 from notes_example import build as notes_build
 
@@ -154,7 +154,7 @@ def test_a_meeting_in_view_opens_its_task_line_into_the_one_line(sample_root):
     assert "get the 2019 drawings from the archive" in rows[1] and "check the cracked panels" in rows[2]  # its sub-bullets
     assert task_words("rig the east cell first") in line_of(html, ex.rig)  # the words as typed on the line
     loud, _an = pages_of(sample_root, quiet=False).all_notes(ex.project, BY_DAY)
-    assert "Structural survey of the fan deck follow-up, on its page" in shown(loud)  # Show what DocRepo added: as before
+    assert "Structural survey of the fan deck follow-up, on its page" in shown(loud)  # Show what Libra added: as before
 
 
 def test_the_acting_tasks_follow_up_keeps_its_soft_edge(sample_root):

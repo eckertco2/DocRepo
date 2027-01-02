@@ -18,15 +18,15 @@ from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QComboBox, QPushButton  # noqa: E402
 
-from docrepo import conversations, outlook  # noqa: E402
-from docrepo import progress_report as pr  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import progress_report as report_ui  # noqa: E402
-from docrepo.ui import work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.lists import review as review_list  # noqa: E402
+from libra import conversations, outlook  # noqa: E402
+from libra import progress_report as pr  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import progress_report as report_ui  # noqa: E402
+from libra.ui import work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.lists import review as review_list  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 16, 5)
 REACTOR = "T000001"

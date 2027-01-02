@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import db, model, timings
-from docrepo.model import Model, load_tasks, read_whole, verify_against_whole
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample
+from libra import db, model, timings
+from libra.model import Model, load_tasks, read_whole, verify_against_whole
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample
 
 WHOLE = ("SELECT * FROM captures ORDER BY id", "SELECT * FROM documents ORDER BY id", "SELECT * FROM status_log ORDER BY id")
 

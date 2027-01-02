@@ -1,6 +1,6 @@
-# DocRepo test vectors
+# Libra test vectors
 
-Expected values computed by the browse tool mockup's reference code (`docs/browse-tool/mockup/model.js`) from its made-up sample data, with today = 2026-10-08, a Thursday. Use them as expected results in DocRepo's tests. Regenerate this file instead of editing it.
+Expected values computed by the browse tool mockup's reference code (`docs/browse-tool/mockup/model.js`) from its made-up sample data, with today = 2026-10-08, a Thursday. Use them as expected results in Libra's tests. Regenerate this file instead of editing it.
 
 ## Capacity: scheduled hours per person and week
 
@@ -131,7 +131,7 @@ Agenda items are links from a task, or a note with no task, to a meeting, anothe
 ## Paths
 
 - Longest path in the sample data root: 122 characters.
-- `C:\Users\<user>\DocRepoData\Tasks\T000008\Files\_old versions\2026-09-22 Installation procedure (replaced 2026-10-05).docx`
+- `C:\Users\<user>\LibraData\Tasks\T000008\Files\_old versions\2026-09-22 Installation procedure (replaced 2026-10-05).docx`
 
 ## Quick input (release 5.38)
 
@@ -499,7 +499,7 @@ Made-up captures that test the rules' edges: phrasing that should, or shouldn't,
 
 ### Mods log round 1
 
-Made-up versions of what Parse and populate missed in DocRepo's first use (2026-10-19): a list of names, "is lead", half years with the year joined on, and an update's first sentence as its Latest update.
+Made-up versions of what Parse and populate missed in Libra's first use (2026-10-19): a list of names, "is lead", half years with the year joined on, and an update's first sentence as its Latest update.
 
 | Capture type | Content text | Fills |
 |---|---|---|

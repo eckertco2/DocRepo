@@ -1,7 +1,7 @@
 """Sentences and capture titles."""
 from __future__ import annotations
 
-from docrepo.text import capture_title, first_sentence, is_path_line, plain_text, sentences, typed_path
+from libra.text import capture_title, first_sentence, is_path_line, plain_text, sentences, typed_path
 
 
 def test_sentences_skip_abbreviations():

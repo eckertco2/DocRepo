@@ -16,17 +16,17 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import db, edits, msg
-from docrepo.captures import read_content
-from docrepo.dates import short, to_date
-from docrepo.detail import PageState, Pages
-from docrepo.links import document_lines
-from docrepo.model import TODAY, Capture, Model, StatusEntry
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample, read_sample, write_sample_files
-from docrepo.sample_large import add_large_project, project_id
-from docrepo.save import CaptureDraft, EmailItem, FileRow, email_rows, save_capture
-from docrepo.stories import Event, RawItem, Stories, Update, clip, is_none, list_of, state_words
+from libra import db, edits, msg
+from libra.captures import read_content
+from libra.dates import short, to_date
+from libra.detail import PageState, Pages
+from libra.links import document_lines
+from libra.model import TODAY, Capture, Model, StatusEntry
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample, read_sample, write_sample_files
+from libra.sample_large import add_large_project, project_id
+from libra.save import CaptureDraft, EmailItem, FileRow, email_rows, save_capture
+from libra.stories import Event, RawItem, Stories, Update, clip, is_none, list_of, state_words
 from msg_builder import FakeEmail, build as build_msg
 from notes_example import SETTINGS, build as build_example
 
@@ -223,7 +223,7 @@ def test_every_sample_page_is_the_same(sample_root):
 @pytest.fixture(scope="module")
 def large(tmp_path_factory):
     """A data root holding the sample data and the large made-up project (``load-sample --large``), with its files."""
-    root = tmp_path_factory.mktemp("busy-large") / "DocRepoData"
+    root = tmp_path_factory.mktemp("busy-large") / "LibraData"
     root.mkdir()
     fs = SafeFS([root])
     conn = db.connect(fs, root)

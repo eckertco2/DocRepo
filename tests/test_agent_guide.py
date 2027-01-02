@@ -1,6 +1,6 @@
 """The data root's guide for agents, ``AGENTS.md`` (release 5.254; the design workspace's ``docs/mods/agent-map-plan.md``,
 decision 1181): written on a whole write and not on a write with IDs, put back when edited by hand, short, with no
-address, and every path in its "Where things are" table one DocRepo writes or reads, part 2's meeting pages
+address, and every path in its "Where things are" table one Libra writes or reads, part 2's meeting pages
 (decision 1188) among them, since release 5.261 the agent's files beside it (decision 1170), and since release 5.263 the
 sorter's list, ``Views\\Unfiled emails.md`` (decision 1200), and since release 5.281 its batches (decision 1357). Since
 release 5.288 (the design workspace's ``docs/mods/one-window-plan.md``, decision 1404) a meeting's pack, the meeting
@@ -13,11 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import (agent_files, agent_guide, agent_pack, captures, consultants, file_cards, meeting_pack, meeting_page,
+from libra import (agent_files, agent_guide, agent_pack, captures, consultants, file_cards, meeting_pack, meeting_page,
                      notes_months, pages, project_page, unfiled_page, vocabulary)
-from docrepo import task_action  # release 5.318: a task's run file's folder
-from docrepo.model import Model
-from docrepo.pages import task_dir, write_pages
+from libra import task_action  # release 5.318: a task's run file's folder
+from libra.model import Model
+from libra.pages import task_dir, write_pages
 
 TODAY = date(2026, 10, 8)
 NOW = datetime(2026, 10, 8, 7, 58)
@@ -62,7 +62,7 @@ CHECKED = {
     "Tasks\\<task ID>\\Project meetings.md": joined(*task_dir("<task ID>"), meeting_page.PROJECT_MEETINGS),
     "Tasks\\<task ID>\\Meeting.md": joined(*task_dir("<task ID>"), meeting_page.MEETING_FILE),
     # The agent's files beside it (release 5.261, decision 1170).
-    "DocRepo.code-workspace": agent_files.WORKSPACE_FILE,
+    "Libra.code-workspace": agent_files.WORKSPACE_FILE,
     ".github\\agents\\": joined(*agent_files.AGENT_FILE.parent.parts, ""),
     ".github\\skills\\": joined(*agent_files.SKILLS_DIR.parts, ""),
     ".github\\prompts\\": joined(*agent_files.PROMPTS_DIR.parts, ""),  # the sorter's prompt file (release 5.285, 1378)
@@ -84,7 +84,7 @@ def test_each_path_is_the_one_the_code_writes_or_reads(path):
 def test_says_when_pages_and_cards_are_rewritten():
     """As amended at the build (decision 1187's timings): the daily work writes only the cards that aren't there."""
     assert agent_guide.GUIDE.rstrip("\n").endswith(
-        "DocRepo rewrites a page when what it prints changes, and every page once a day. A file's card is rewritten when a "
+        "Libra rewrites a page when what it prints changes, and every page once a day. A file's card is rewritten when a "
         "task it's on is saved, and every card when the owner runs Rebuild.")
 
 

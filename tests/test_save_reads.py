@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, db, edits, model as model_module, progress, prompts, save, search, waits
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.pages import write_pages
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample, write_sample_files
-from docrepo.save import Attachment, CaptureDraft, EmailItem, FileRow, NewTaskFields, add_quick_task, email_rows, save_capture
+from libra import capacity, db, edits, model as model_module, progress, prompts, save, search, waits
+from libra.config import Settings
+from libra.model import Model
+from libra.pages import write_pages
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample, write_sample_files
+from libra.save import Attachment, CaptureDraft, EmailItem, FileRow, NewTaskFields, add_quick_task, email_rows, save_capture
 from msg_builder import FakeEmail, build
 
 AT = datetime(2026, 10, 8, 9, 30)
@@ -44,7 +44,7 @@ def make_root(folder: Path) -> tuple:
 
 @pytest.fixture
 def root(tmp_path: Path):
-    env = make_root(tmp_path / "DocRepoData")
+    env = make_root(tmp_path / "LibraData")
     yield env
     env[0].close()
 
@@ -142,7 +142,7 @@ def test_a_reply_still_ends_the_wait_it_answers(root):
     progress.log_progress(conn, folder, fs, SETTINGS, task_id=RIGGING, line="Asked Mike for the crane vendor's quote", on=[MIKE],
                           follow_up=progress.follow_up_day("3d", AT.date(), range(5)), at=AT, choice="3d")
     assert waits.current(Model(conn), RIGGING) is not None
-    from docrepo import msg
+    from libra import msg
 
     reply = msg.read(build(FakeEmail(subject="RE: Crane quote", sender="Mike Ortiz <mike.ortiz@example.com>", message_id="<1@example.com>",
                                      sent=(AT + timedelta(hours=1)).replace(tzinfo=timezone.utc))))
@@ -220,7 +220,7 @@ def _digest(env) -> tuple[dict[str, str], dict[str, list]]:
     tables = {}
     for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
         try:
-            tables[t] = [tuple(r) for r in conn.execute(f'SELECT rowid, * FROM "{t}" ORDER BY rowid')]  # noqa: S608 - DocRepo's own table names
+            tables[t] = [tuple(r) for r in conn.execute(f'SELECT rowid, * FROM "{t}" ORDER BY rowid')]  # noqa: S608 - Libra's own table names
         except Exception:  # noqa: BLE001 - a table without a rowid
             tables[t] = sorted(tuple(r) for r in conn.execute(f'SELECT * FROM "{t}"'))  # noqa: S608
     return files, tables

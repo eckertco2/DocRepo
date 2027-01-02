@@ -1,4 +1,4 @@
-"""Release 5.214 (the design workspace's docs/mods/paths-glossaries-meetings-plan.md, decisions 923 to 927): a path DocRepo
+"""Release 5.214 (the design workspace's docs/mods/paths-glossaries-meetings-plan.md, decisions 923 to 927): a path Libra
 can't reach when it's added is kept as a linked file, and Save links it without reading it. These are Save's side; the
 window's are in ``test_unfound_paths_ui.py``."""
 from __future__ import annotations
@@ -7,11 +7,11 @@ from datetime import datetime
 
 import pytest
 
-from docrepo import capacity, db, duplicates
-from docrepo.config import Settings
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import UNFOUND_TEXT, CaptureDraft, FileRow, save_capture
+from libra import capacity, db, duplicates
+from libra.config import Settings
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import UNFOUND_TEXT, CaptureDraft, FileRow, save_capture
 
 AT = datetime(2026, 10, 16, 9, 30)
 SETTINGS = Settings(me="P001")
@@ -59,7 +59,7 @@ def test_an_unfound_path_is_linked_and_not_read(env):
 
 
 def test_an_unfound_path_is_never_compared(tmp_path):
-    """No versions question about a file DocRepo can't read (decision 925)."""
+    """No versions question about a file Libra can't read (decision 925)."""
     gone = tmp_path / "Rigging plan.docx"
     assert duplicates.incoming(FileRow("Rigging plan.docx", str(gone), found=False)) is None
     assert duplicates.incoming(FileRow("Rigging plan.docx", str(gone))) is not None  # as before for a row that was found
@@ -104,7 +104,7 @@ def test_a_saved_file_that_couldnt_be_made_is_linked(env, tmp_path):
     gone = tmp_path / "Valve list.txt"
     r = save(env, CaptureDraft(task="T000008", types={"note"}, files=[FileRow("Valve list.txt", str(gone), "V-110 list.", save_a_copy=True)]))
     d = doc_of(conn, str(gone))
-    assert any("Valve list.txt couldn't be saved in DocRepo" in p for p in r.problems)
+    assert any("Valve list.txt couldn't be saved in Libra" in p for p in r.problems)
     assert saved_copies(conn, d.id) == [] and link_of(conn, r.capture_id, d.id)["save_a_copy"] == 0
     assert d.text_status == "error"  # a new document with no text: as before
 
@@ -126,7 +126,7 @@ def test_a_copy_that_fails_reads_the_file_where_it_is(env, tmp_path, monkeypatch
 
 
 def test_an_unfiled_capture_whose_copy_failed_holds_no_file(env, tmp_path):
-    from docrepo import captures
+    from libra import captures
 
     conn, root, _ = env
     gone = tmp_path / "Gasket sizes.txt"

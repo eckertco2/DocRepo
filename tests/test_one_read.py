@@ -14,14 +14,14 @@ from pathlib import Path
 
 import pytest
 
-from docrepo import capacity, current, db, edits, off_today, priorities, prompts, search, tasks, today_bulk, waits
-from docrepo import workspace as ws
-from docrepo.config import Settings
-from docrepo.db import transaction
-from docrepo.model import TODAY, Model
-from docrepo.pages import write_pages
-from docrepo.safe_fs import SafeFS
-from docrepo.sample import load_sample, write_sample_files
+from libra import capacity, current, db, edits, off_today, priorities, prompts, search, tasks, today_bulk, waits
+from libra import workspace as ws
+from libra.config import Settings
+from libra.db import transaction
+from libra.model import TODAY, Model
+from libra.pages import write_pages
+from libra.safe_fs import SafeFS
+from libra.sample import load_sample, write_sample_files
 from workspace_example import AT as WORK_AT
 
 AT = datetime(2026, 10, 8, 9, 30)
@@ -45,7 +45,7 @@ def make_root(folder: Path) -> tuple:
 
 @pytest.fixture
 def root(tmp_path: Path):
-    env = make_root(tmp_path / "DocRepoData")
+    env = make_root(tmp_path / "LibraData")
     yield env
     env[0].close()
 
@@ -186,14 +186,14 @@ def assert_same(kept: Model, fresh: Model) -> None:
 
 
 def files_of(folder: Path) -> dict[str, bytes]:
-    """Every file DocRepo wrote in a data root, but docs.db and the logs."""
+    """Every file Libra wrote in a data root, but docs.db and the logs."""
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*"))
             if p.is_file() and not p.name.startswith("docs.db") and "Logs" not in p.parts}
 
 
 def reads(monkeypatch) -> list[int]:
     """Each Model read from docs.db from now on."""
-    import docrepo.model as model_module
+    import libra.model as model_module
 
     loads: list[int] = []
     init = model_module.Model.__init__

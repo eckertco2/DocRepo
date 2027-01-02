@@ -17,15 +17,15 @@ from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import conversations, db, msg, outlook  # noqa: E402
-from docrepo import email_threads as et  # noqa: E402
-from docrepo import email_conversations as ec  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.save import CaptureDraft, email_rows, save_capture  # noqa: E402
-from docrepo.ui import t_mails, work_emails, work_files, work_window  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
+from libra import conversations, db, msg, outlook  # noqa: E402
+from libra import email_threads as et  # noqa: E402
+from libra import email_conversations as ec  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.save import CaptureDraft, email_rows, save_capture  # noqa: E402
+from libra.ui import t_mails, work_emails, work_files, work_window  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
 from files_example import make_files  # noqa: E402
 from msg_builder import FakeEmail, build  # noqa: E402
 from workspace_example import AT  # noqa: E402
@@ -55,7 +55,7 @@ def qapp():
 def setup(qapp, sample_root, monkeypatch):
     """Two made-up conversations on Crane, beside the Weld map that's on Rig: the seal flush plan's review, which forks
     (You and Lee Chen each answer Dana Ortiz; Sam Patel answers you, Dana answers Lee, then Dana's rev B under a new subject
-    joins by In-Reply-To), and a tie-in sketch with an email DocRepo doesn't hold between Tom Becker's two."""
+    joins by In-Reply-To), and a tie-in sketch with an email Libra doesn't hold between Tom Becker's two."""
     conn, root, fs = sample_root
     files = make_files(conn, root, fs)
     settings = Settings(me="P001")  # the sample's owner, named "Me"
@@ -269,10 +269,10 @@ def test_a_gaps_row_and_find_in_outlook(setup, monkeypatch):
     assert chosen(page).kind == "email" and chosen(page).when == "Thu 1 Oct"
     key(lst, Qt.Key.Key_Down)  # Down doesn't stop on the gap
     assert chosen(page).kind == "email" and chosen(page).when == "Fri 9 Oct"
-    assert "Answers an email DocRepo doesn't hold, about Thu 1 Oct 15:20" in page.reader.toPlainText()
+    assert "Answers an email Libra doesn't hold, about Thu 1 Oct 15:20" in page.reader.toPlainText()
     gap = next(i for i, r in enumerate(lst.rows) if r.kind == "gap")
     lst.choose(gap)  # clicked
-    assert ("DocRepo doesn't hold this email. Tom Becker's of Fri 9 Oct answers it: Find in Outlook opens that one, and "
+    assert ("Libra doesn't hold this email. Tom Becker's of Fri 9 Oct answers it: Find in Outlook opens that one, and "
             "Outlook shows its conversation with this one in it.") in page.reader.toPlainText()
     assert "Find in Outlook" in page.acts.text()
     page.on_link(page.acts.text().split('href="')[1].split('"')[0])

@@ -17,14 +17,14 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QMenu  # noqa: E402
 
-from docrepo import edits, waits  # noqa: E402
-from docrepo import workspace as ws  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.ui import workspace as workspace_ui  # noqa: E402
-from docrepo.ui.browse_window import BrowseWindow  # noqa: E402
-from docrepo.ui.capture_window import CaptureWindow  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import KEY_ROLE  # noqa: E402
+from libra import edits, waits  # noqa: E402
+from libra import workspace as ws  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.ui import workspace as workspace_ui  # noqa: E402
+from libra.ui.browse_window import BrowseWindow  # noqa: E402
+from libra.ui.capture_window import CaptureWindow  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import KEY_ROLE  # noqa: E402
 from workspace_example import AT, make  # noqa: E402
 
 
@@ -125,8 +125,8 @@ def test_every_tiles_menu_has_what_a_double_click_does_first(setup):
     5.228 (decision 1011) the two are the opening lines alone, Open its work window and Open its page, and Work on it, which
     puts the task on Now too, is the third."""
     browse, work = setup
-    from docrepo import current
-    from docrepo.ui import task_tile as tile_ui
+    from libra import current
+    from libra.ui import task_tile as tile_ui
 
     menu = QMenu()
     tile_ui.fill_menu(browse, work.crane, menu)
@@ -332,7 +332,7 @@ def test_a_saved_capture_on_its_task_is_said_there_and_the_browse_window_stays(s
     browse, work = setup
     sel = browse.sel
     w = opened(browse, work.crane)
-    from docrepo.save import SaveResult
+    from libra.save import SaveResult
 
     browse.capture_saved(SaveResult(None, None, work.crane, [], [], "Saved."))
     assert is_open(browse) and browse.view == "today" and browse.sel == sel

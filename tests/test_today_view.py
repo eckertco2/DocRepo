@@ -14,13 +14,13 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton, QSystemTrayIcon  # noqa: E402
 
-from docrepo import capacity, db, edits, hotkey, prompts  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import Model  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.tree_view import ACTIONS_ROLE, KEY_ROLE, MENU_ROLE  # noqa: E402
+from libra import capacity, db, edits, hotkey, prompts  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import Model  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.tree_view import ACTIONS_ROLE, KEY_ROLE, MENU_ROLE  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
 
@@ -174,7 +174,7 @@ def test_put_back_on_done_today(app):
 
 def test_edit_task_sets_a_repeating_reminder(app):
     """Release 5.117, decision 416: Edit task's Reminder repeats, beside Reminder, and Reminder until with it."""
-    from docrepo.ui.task_forms import TaskEditDialog
+    from libra.ui.task_forms import TaskEditDialog
 
     browse = app.browse
     dialog = TaskEditDialog(browse, browse.model(), "T000012", browse._label_options, browse._people_options, today=NOW.date())
@@ -214,9 +214,9 @@ def _menu(browse, item) -> list[str]:
 def test_a_tasks_strip_has_work_on_it_and_its_menu_done_and_remove(app, monkeypatch):
     """Decision 883: the strip is Edit, Note, Later… and Work on it, its icon a play mark since release 5.340; Done and Remove are on the
     right-click menu, with the tile's own Work on it there once."""
-    from docrepo import current
-    from docrepo.ui import tree_view
-    from docrepo.ui import workspace as workspace_ui
+    from libra import current
+    from libra.ui import tree_view
+    from libra.ui import workspace as workspace_ui
 
     browse = _today(app, "T000008", "T000012")
     item = _row(browse.tree, ("task", "T000008"))
@@ -256,8 +256,8 @@ def test_a_notes_strip_and_menu(app):
 
 def test_the_now_row_in_the_view_has_no_work_on_it(app):
     """Decision 882, in the view too: the task under Now is being worked; its menu keeps Done and Remove."""
-    from docrepo import current
-    from docrepo.ui.tree_view import NOW_ROLE
+    from libra import current
+    from libra.ui.tree_view import NOW_ROLE
 
     edits.add_to_today(app.ctx.conn, app.ctx.data_root, app.ctx.fs, "T000008", "", NOW)
     current.start(app.ctx.conn, "T000008")

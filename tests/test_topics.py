@@ -12,10 +12,10 @@ from datetime import date
 
 import pytest
 
-from docrepo import notes_page, topics
-from docrepo.captures import read_content
-from docrepo.detail import Pages, PageState, anchored
-from docrepo.model import Model
+from libra import notes_page, topics
+from libra.captures import read_content
+from libra.detail import Pages, PageState, anchored
+from libra.model import Model
 from notes_example import build
 from topics_example import FILES, give_topics
 

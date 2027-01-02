@@ -1,9 +1,9 @@
-# DocRepo's dependencies, pinned to exact versions.
+# Libra's dependencies, pinned to exact versions.
 # Approved in the first version's Phase 0: PySide6, pywin32, pypdf, python-docx, python-pptx, openpyxl, pytest.
 # The others are what those packages need. python-pptx, and with it Pillow and XlsxWriter, went in release 5.3.1:
-# DocRepo reads .pptx files with the standard library instead.
+# Libra reads .pptx files with the standard library instead.
 # RapidFuzz (MIT, no dependencies of its own) came with the visual overhaul (releases 5.10 to 5.16), for the command
-# palette's fuzzy matching. Without it, DocRepo uses the standard library's difflib.
+# palette's fuzzy matching. Without it, Libra uses the standard library's difflib.
 # pypdf went from 6.19.0 to 6.21.2 in release 5.20.1, for the second Frogbot scan's findings,
 # and to 7.4.2 in release 5.341, for the third's: four CVEs fixed in 7.0.0 and 7.1.1. A fifth, CVE-2026-156183, is fixed
 # in pypdf 7.5.0, which wasn't out on 2026-12-31.

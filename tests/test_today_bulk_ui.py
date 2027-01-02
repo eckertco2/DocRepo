@@ -16,18 +16,18 @@ from PySide6.QtGui import QFocusEvent, QFontMetrics  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton, QSystemTrayIcon, QWidget  # noqa: E402
 
-from docrepo import capacity, current, db, edits, hotkey, priorities, prompts, tasks, today_bulk  # noqa: E402
-from docrepo import model as model_module  # noqa: E402
-from docrepo.app import CaptureApp  # noqa: E402
-from docrepo.config import Settings  # noqa: E402
-from docrepo.model import TODAY, Model, Tie  # noqa: E402
-from docrepo.sample import load_sample  # noqa: E402
-from docrepo.tasks import KeyDateRow  # noqa: E402
-from docrepo.ui import today_bulk as window, today_panel  # noqa: E402
-from docrepo.ui.context import AppContext  # noqa: E402
-from docrepo.ui.date_cell import NONE  # noqa: E402
-from docrepo.ui.tree_view import HEAD_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
-from docrepo.ui.widgets import DateField, field  # noqa: E402
+from libra import capacity, current, db, edits, hotkey, priorities, prompts, tasks, today_bulk  # noqa: E402
+from libra import model as model_module  # noqa: E402
+from libra.app import CaptureApp  # noqa: E402
+from libra.config import Settings  # noqa: E402
+from libra.model import TODAY, Model, Tie  # noqa: E402
+from libra.sample import load_sample  # noqa: E402
+from libra.tasks import KeyDateRow  # noqa: E402
+from libra.ui import today_bulk as window, today_panel  # noqa: E402
+from libra.ui.context import AppContext  # noqa: E402
+from libra.ui.date_cell import NONE  # noqa: E402
+from libra.ui.tree_view import HEAD_ROLE, HTML_ROLE, KEY_ROLE, LINE_ROLE  # noqa: E402
+from libra.ui.widgets import DateField, field  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)  # a Thursday
 A, B, C = "T000008", "T000012", "T000019"
@@ -549,7 +549,7 @@ def test_a_row_names_its_key_date_and_ticks_it_done(app):
 
 
 def test_the_forms_word_about_a_reminder_later_than_the_date(app):
-    from docrepo.ui import reminder_note
+    from libra.ui import reminder_note
 
     reminder, due, deadline = DateField(), DateField(), DateField()
     box = field("Reminder", reminder)
@@ -562,7 +562,7 @@ def test_the_forms_word_about_a_reminder_later_than_the_date(app):
     assert label.isHidden()
     due.line.setText("2026-10")  # half typed
     assert not label.isHidden()  # by its Deadline, until it's a date
-    from docrepo.ui.repeat_field import RepeatField
+    from libra.ui.repeat_field import RepeatField
 
     repeat = RepeatField()  # one that repeats holds nothing back, so nothing is said of it
     reminder, due, deadline = DateField(), DateField(), DateField()

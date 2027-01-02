@@ -11,11 +11,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo import edits, priorities  # noqa: E402
-from docrepo.model import TODAY_BANDS, Model  # noqa: E402
-from docrepo.ui import today_bins  # noqa: E402
-from docrepo.ui.lists.today import RULE_TIP  # noqa: E402
-from docrepo.ui.tree_view import RULE_ROLE  # noqa: E402
+from libra import edits, priorities  # noqa: E402
+from libra.model import TODAY_BANDS, Model  # noqa: E402
+from libra.ui import today_bins  # noqa: E402
+from libra.ui.lists.today import RULE_TIP  # noqa: E402
+from libra.ui.tree_view import RULE_ROLE  # noqa: E402
 
 from test_today_order_ui import panel_row, rows_in_order, row_drop, show_today, today_row, wide  # noqa: E402
 import test_today_priority_ui as shared  # noqa: E402

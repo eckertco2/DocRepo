@@ -9,12 +9,12 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import email_conversations as ec, msg, outlook
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.detail import PageState, Pages
-from docrepo.model import Model
-from docrepo.save import CaptureDraft, EmailItem, email_rows, save_capture
+from libra import email_conversations as ec, msg, outlook
+from libra.captures import read_content
+from libra.config import Settings
+from libra.detail import PageState, Pages
+from libra.model import Model
+from libra.save import CaptureDraft, EmailItem, email_rows, save_capture
 from msg_builder import FakeAttachment, FakeEmail, build
 
 TODAY = date(2026, 10, 8)

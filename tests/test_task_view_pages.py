@@ -1,4 +1,4 @@
-"""Find files' pages as text (release 5.34, ``docrepo.task_view_pages``; its first test of its own in release 5.102):
+"""Find files' pages as text (release 5.34, ``libra.task_view_pages``; its first test of its own in release 5.102):
 the header, the crumbs, the preview of each kind of record, the matched lines while searching, and the list's empty
 states and count line. No Qt."""
 from __future__ import annotations
@@ -8,9 +8,9 @@ from datetime import date
 
 import pytest
 
-from docrepo import overview
-from docrepo import task_view_pages as tvp
-from docrepo.model import Model
+from libra import overview
+from libra import task_view_pages as tvp
+from libra.model import Model
 
 TODAY = date(2026, 10, 8)
 
@@ -55,7 +55,7 @@ def test_the_preview_of_each_kind(records):
     assert "Choose something in the list" in tvp.preview(m, None, TODAY, [])
     file = tvp.preview(m, by_id["D000001"], TODAY, [], text="Rated flow 120 m3/h.\nImpeller diameter 310 mm.", last_opened="2026-10-07 10:00:00")
     assert "Impeller datasheet rev B.pdf" in file and "PDF" in file and "characters of text" in file
-    assert "Opened" in file and "from DocRepo" in file and 'href="scope:T000001"' in file
+    assert "Opened" in file and "from Libra" in file and 'href="scope:T000001"' in file
     assert "Not found at its path" in tvp.preview(m, by_id["D000001"], TODAY, [], missing=True)
     email = tvp.preview(m, by_id["C000003"], TODAY, [])
     assert "From Norvane Pumps (vendor)" in email and 'href="pick:file:D000001"' in email

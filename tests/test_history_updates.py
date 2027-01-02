@@ -10,15 +10,15 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from docrepo import capacity, db, detail, edits, priorities, progress, sent_watch, tasks, waits
-from docrepo.captures import read_content
-from docrepo.config import Settings
-from docrepo.detail import PageState, Pages
-from docrepo.model import Model
-from docrepo.pages import write_task_page
-from docrepo.sample import load_sample
-from docrepo.save import Attachment, CaptureDraft, EmailItem, FileRow, save_capture
-from docrepo.stories import Event, Stories, history
+from libra import capacity, db, detail, edits, priorities, progress, sent_watch, tasks, waits
+from libra.captures import read_content
+from libra.config import Settings
+from libra.detail import PageState, Pages
+from libra.model import Model
+from libra.pages import write_task_page
+from libra.sample import load_sample
+from libra.save import Attachment, CaptureDraft, EmailItem, FileRow, save_capture
+from libra.stories import Event, Stories, history
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 10, 8, 9, 0)
@@ -172,7 +172,7 @@ def test_log_progress_with_an_attached_file_and_a_sent_email_gets_a_mark_naming_
     line = next(x for x in html.split("<p>") if "Sent Mike the lift points" in x)
     assert f'href="capture:{done.capture}"' in line and 'src="ft:mail"' in line and ">note<" not in line
     tip = re.search(r'title="([^"]*)"', line).group(1).split("&#10;")
-    assert tip == ["Email: Lift study — from Mike Ortiz", "Email: Lift points for review — from Me, sent by DocRepo", "Lift study.pdf",
+    assert tip == ["Email: Lift study — from Mike Ortiz", "Email: Lift points for review — from Me, sent by Libra", "Lift study.pdf",
                    f"Open the capture, {done.capture}"]
 
 

@@ -15,13 +15,13 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QFontInfo, QTextBlockFormat, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from docrepo.ui import notes_look, tokens  # noqa: E402
-from docrepo.ui.capture_window import ContentEdit  # noqa: E402
-from docrepo.ui.checklist_summary import LineEdit  # noqa: E402
-from docrepo.ui.notes_edit import NotesEdit  # noqa: E402
-from docrepo.ui.rich_edit import BULLET, HEADING_SIZES, MARKER, RichEdit  # noqa: E402
-from docrepo.ui.style import page_css  # noqa: E402
-from docrepo.ui.task_pane import AllNotesView, TaskPane  # noqa: E402
+from libra.ui import notes_look, tokens  # noqa: E402
+from libra.ui.capture_window import ContentEdit  # noqa: E402
+from libra.ui.checklist_summary import LineEdit  # noqa: E402
+from libra.ui.notes_edit import NotesEdit  # noqa: E402
+from libra.ui.rich_edit import BULLET, HEADING_SIZES, MARKER, RichEdit  # noqa: E402
+from libra.ui.style import page_css  # noqa: E402
+from libra.ui.task_pane import AllNotesView, TaskPane  # noqa: E402
 
 LONG = ("The seal on the second pump has been weeping since the walkdown on Monday, and the fitter wants the spare from the "
         "store before the outage window opens, so the crane can be booked for the same shift.")
@@ -262,10 +262,11 @@ def test_a_right_to_left_line_keeps_qts_own_marks(qapp, monkeypatch):
 
 
 def test_a_checkbox_is_fourteen_px_with_four_px_corners(qapp):
-    from docrepo.ui.rich_edit import CHECK_BOX
+    from libra.ui.rich_edit import CHECK_BOX
 
     assert CHECK_BOX == 14 and tokens.RADIUS_CHECK == 4
     box = shown(NotesEdit(), "- [x] Order the seal")
     img = box.viewport().grab().toImage()
     point = box.checkbox_point(box.document().begin())
-    assert QColor(img.pixel(point.x(), point.y())).name() in (tokens.colour("accent"), tokens.colour("on_accent"))
+    c = QColor(img.pixel(point.x(), point.y()))  # the tick's white, or the ticked box's teal to mint (release 5.346)
+    assert c.name() == tokens.colour("on_accent") or c.green() > c.red() + 60

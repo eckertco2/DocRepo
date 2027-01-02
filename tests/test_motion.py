@@ -15,7 +15,7 @@ from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, QRect, Qt  # noqa
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QVBoxLayout, QWidget  # noqa: E402
 
-from docrepo.ui import motion  # noqa: E402
+from libra.ui import motion  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -46,7 +46,7 @@ def run_out(owner, key: str, upto: float = 1.0) -> list[float]:
     return frames
 
 
-def test_the_switch_is_off_until_docrepo_starts_and_follows_windows(monkeypatch):
+def test_the_switch_is_off_until_libra_starts_and_follows_windows(monkeypatch):
     assert motion.on() is False  # the tests and the harness never call start()
     for windows in (True, False):
         monkeypatch.setattr(motion, "windows_animates", lambda w=windows: w)
@@ -152,7 +152,7 @@ def test_a_rise_lets_go_when_its_window_is_moved(qapp, moving):
 
 
 def test_the_toast_slides_into_its_place(qapp, moving):
-    from docrepo.ui.toast import Toast
+    from libra.ui.toast import Toast
 
     window = QWidget()
     window.resize(800, 500)
@@ -172,7 +172,7 @@ def test_the_toast_slides_into_its_place(qapp, moving):
 
 
 def test_a_switch_s_knob_slides_and_rests_as_checked_says(qapp, moving):
-    from docrepo.ui.widgets import Toggle
+    from libra.ui.widgets import Toggle
 
     t = Toggle("Show hints")
     t.show()
@@ -184,7 +184,7 @@ def test_a_switch_s_knob_slides_and_rests_as_checked_says(qapp, moving):
 
 
 def test_a_ticked_line_draws_its_tick_and_ends_drawn(qapp, moving):
-    from docrepo.ui.rich_edit import MARKER, RichEdit
+    from libra.ui.rich_edit import MARKER, RichEdit
 
     edit = RichEdit()
     edit.show()
@@ -200,7 +200,7 @@ def test_a_ticked_line_draws_its_tick_and_ends_drawn(qapp, moving):
 
 
 def test_the_drop_targets_fade_in_and_take_a_drop_from_the_start(qapp, moving):
-    from docrepo.ui.today_bins import DropGroups, make_group
+    from libra.ui.today_bins import DropGroups, make_group
 
     parent = QWidget()
     parent.resize(400, 300)

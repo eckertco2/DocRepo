@@ -4,11 +4,11 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 
-from docrepo.capacity import task_rows
-from docrepo.config import Settings
-from docrepo.dates import add_months, days_text, long_date, short
-from docrepo.model import Task
-from docrepo.schedule import due_of, windows
+from libra.capacity import task_rows
+from libra.config import Settings
+from libra.dates import add_months, days_text, long_date, short
+from libra.model import Task
+from libra.schedule import due_of, windows
 
 TODAY = date(2026, 10, 8)
 BASE = Task(id="T1", title="t", state="In progress", closed=None, urgent=False, meeting=False, recurrence=None, repeat_until=None,

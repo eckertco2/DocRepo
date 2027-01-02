@@ -6,17 +6,17 @@ from datetime import date, datetime
 
 import pytest
 
-from docrepo import capacity, db, tasks, timeline
-from docrepo.config import Settings
-from docrepo.dates import long_date
-from docrepo.detail import Pages
-from docrepo.lists import LISTS, list_tasks
-from docrepo.model import Model, Task
-from docrepo.parse import parse_capture
-from docrepo.sample import load_sample
-from docrepo.save import CaptureDraft, NewTaskFields, save_capture
-from docrepo.schedule import held_on, windows
-from docrepo.views import today_due_entries
+from libra import capacity, db, tasks, timeline
+from libra.config import Settings
+from libra.dates import long_date
+from libra.detail import Pages
+from libra.lists import LISTS, list_tasks
+from libra.model import Model, Task
+from libra.parse import parse_capture
+from libra.sample import load_sample
+from libra.save import CaptureDraft, NewTaskFields, save_capture
+from libra.schedule import held_on, windows
+from libra.views import today_due_entries
 
 AT = datetime(2026, 10, 8, 14, 10)
 TODAY = AT.date()

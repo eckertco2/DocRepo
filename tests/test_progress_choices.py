@@ -7,12 +7,12 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from docrepo import capacity, db, edits, progress, tasks, waits
-from docrepo.config import Settings
-from docrepo.model import TODAY as TODAY_TARGET
-from docrepo.model import Model
-from docrepo.sample import load_sample
-from docrepo.save import SaveError
+from libra import capacity, db, edits, progress, tasks, waits
+from libra.config import Settings
+from libra.model import TODAY as TODAY_TARGET
+from libra.model import Model
+from libra.sample import load_sample
+from libra.save import SaveError
 
 SETTINGS = Settings(me="P001")
 AT = datetime(2026, 10, 8, 9, 0)  # a Thursday
