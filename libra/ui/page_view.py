@@ -161,14 +161,15 @@ def chevron(direction: str, scale: float) -> QImage:
 
 
 def progress(done: int, total: int, width: int, scale: float) -> QImage:
-    """A thin bar on the hover grey, the closed share filled in the success green."""
+    """A thin bar on the hover grey, the closed share filled in the gradient (the success green until release 5.346)."""
     image, p = _canvas(width, PROGRESS_HEIGHT, scale)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(_colour("pressed"))
     p.drawRoundedRect(QRectF(0, 0, width, PROGRESS_HEIGHT), tokens.RADIUS_BAR, tokens.RADIUS_BAR)
     if total and done:
-        p.setBrush(_colour("success"))
-        p.drawRoundedRect(QRectF(0, 0, width * min(done, total) / total, PROGRESS_HEIGHT), tokens.RADIUS_BAR, tokens.RADIUS_BAR)
+        part = QRectF(0, 0, width * min(done, total) / total, PROGRESS_HEIGHT)
+        p.setBrush(tokens.mark_fill(part))
+        p.drawRoundedRect(part, tokens.RADIUS_BAR, tokens.RADIUS_BAR)
     p.end()
     return image
 

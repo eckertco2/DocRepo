@@ -103,7 +103,7 @@ def window_css() -> str:
 QScrollArea#summaryScroll, QWidget#summaryPage {{ background: {t['content']}; border: none; }}
 QToolButton#agendaTick {{ border: 1px solid {t['control']}; border-radius: {tokens.RADIUS}px; background: {t['content']}; padding: 0; }}
 QToolButton#agendaTick:hover {{ border-color: {t['accent']}; }}
-QToolButton#agendaTick:checked {{ background: {t['accent']}; border-color: {t['accent']}; }}
+QToolButton#agendaTick:checked {{ background: {tokens.gradients()['fill_tick']}; border-color: transparent; }}
 QToolButton#addTask, QToolButton#summaryChip {{ background: {t['info_bg']}; color: {t['accent']}; border: none; border-radius: {tokens.RADIUS_S}px; padding: 2px 8px; }}
 QToolButton#summaryChip:hover {{ background: {t['selected']}; }}
 QWidget#agendaRow {{ border-radius: {tokens.RADIUS_L}px; }}

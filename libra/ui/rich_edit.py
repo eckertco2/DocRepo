@@ -1550,7 +1550,7 @@ class RichEdit(QTextEdit):
             self.file_marks.paint(event.rect())
 
     def _paint_box(self, p: QPainter, b) -> None:
-        """A checklist line's box over Qt's (release 5.282, decision 1313: 14 px, 4 px corners): the accent with its white
+        """A checklist line's box over Qt's (release 5.282, decision 1313: 14 px, 4 px corners): the accent's gradient with its white
         tick, or a 1 px edge in ``control``; a ticked line's words struck through in paint (``_paint_strike``)."""
         r = self.cursorRect(QTextCursor(b))
         # Qt's own box is covered with the page's white: the notes page's box is transparent, so its palette's would show it.
@@ -1560,7 +1560,7 @@ class RichEdit(QTextEdit):
         if b.blockFormat().marker() == MARKER.Checked:
             self._paint_strike(p, b)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(tokens.colour("accent")))
+            p.setBrush(tokens.tick_fill(box))
             p.drawRoundedRect(box, tokens.RADIUS_CHECK, tokens.RADIUS_CHECK)
             tick = QPainterPath()  # board E's tick, in a 14 px box
             tick.moveTo(box.left() + 3.5, box.top() + 7.2)

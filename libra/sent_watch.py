@@ -101,7 +101,7 @@ INDEX_FIRST = timedelta(minutes=5)
 NEW_INDEX_HEX = 44
 DRAFT_KEY = "t_mail_draft:"
 #: ``Draft.how`` for a draft Log progress sent itself (release 5.164, decision 751).
-BY_APP = "docrepo"  # as docs.db has stored it since release 5.164, the app's name until 5.346 (decision 1759)
+BY_APP = "docrepo"  # as docs.db has stored it since release 5.164, the app's name until 5.346 (decision 1784)
 #: The T-mail kind Log progress keeps its email as (``progress.KIND`` reads it here, as ``progress`` imports this module;
 #: release 5.237, decision 1046).
 PROGRESS_KIND = "progress"

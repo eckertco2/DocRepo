@@ -201,7 +201,7 @@ class _Delegate(QStyledItemDelegate):
         can = self.table.can_toggle(row)
         if row.today:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_colour("accent_fill" if can else "disabled"))
+            p.setBrush(tokens.tick_fill(QRectF(box)) if can else _colour("disabled"))
             p.drawRoundedRect(QRectF(box), tokens.RADIUS_BOX - 1, tokens.RADIUS_BOX - 1)
             p.drawPixmap(box.topLeft() + QPoint(1, 1), tinted("tick", tokens.colour("on_accent"), BOX - 2, scale))
             return

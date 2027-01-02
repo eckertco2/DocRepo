@@ -275,11 +275,11 @@ def test_no_text_is_styled_below_the_floor():
     assert sizes and min(float(s) for s in sizes) >= tokens.LABEL
 
 
-#: The contrast of each pair the redesign plan's section 3 checked (release 5.181), light and dark, to one decimal place:
+#: The contrast of each pair the redesign plan's section 3 checked (release 5.181; the accent's are 5.346's teal), light and dark, to one decimal place:
 #: (foreground, ground, light, dark), None where the plan names no figure for that set.
-SECTION_3 = (("text", "content", 17.7, 14.6), ("text2", "content", 6.6, 6.9), ("text3", "content", 4.6, 4.5), ("accent", "content", 6.0, 6.5),
+SECTION_3 = (("text", "content", 17.7, 14.6), ("text2", "content", 6.6, 6.9), ("text3", "content", 4.6, 4.5), ("accent", "content", 5.2, 9.5),
              ("critical", "content", 5.3, None), ("caution", "content", 5.1, None), ("success", "content", 5.4, None),
-             ("parked", "content", 5.5, None), ("on_accent", "accent_fill", 6.0, 5.1))
+             ("parked", "content", 5.5, None), ("on_accent", "accent_fill", 5.2, 5.0))
 
 
 def test_the_redesigns_contrast_figures_hold_in_both_themes():

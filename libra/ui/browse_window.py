@@ -66,7 +66,7 @@ from libra.ui.view_options import ViewHeader
 from libra.ui.toast import Toast
 from libra.ui.settings_view import SettingsView
 from libra.ui.search_scope import ScopeList, open_search
-from libra.ui import confirm, tokens
+from libra.ui import confirm, tokens, wash
 from libra.ui.icons import icon
 from libra.ui.look import LOOK, Help, KeyTips, set_hints, tip
 from libra.ui.nav_pane import WIDTH as NAV_WIDTH, NavPane
@@ -275,6 +275,9 @@ class BrowseWindow(ListBasics, TaskLists, TodayList, AgendaList, PeopleAndLabelL
         from libra.ui.capture_host import CaptureHost  # the capture window's module, loaded only with one
 
         self.capture_host = CaptureHost(self.ctx, window, self)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        wash.paint(self, event, wash.FRAME, wash.FRAME)  # the frame's corners (release 5.346, decision 1801)
 
     # ================= building the window =================
     def _build(self) -> None:

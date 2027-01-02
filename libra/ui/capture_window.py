@@ -116,7 +116,7 @@ from libra.save import (
 from libra.schedule import is_open, length_of, start_of, week_of
 from libra.sort_apply import _inert
 from libra.tasks import KeyDateRow, hours_values, stated
-from libra.ui import block_indent, capture_facts, capture_file_links, confirm, item_bubble, notes_look, selection_bar, text_links, text_pictures, tile_edit, tokens
+from libra.ui import block_indent, capture_facts, capture_file_links, confirm, item_bubble, notes_look, selection_bar, text_links, text_pictures, tile_edit, tokens, wash
 from libra.ui.tokens import C
 from libra.ui.context import AppContext
 from libra.ui import drafts as draft_ui
@@ -812,7 +812,7 @@ class CaptureWindow(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        body = QWidget()
+        body = wash.Ground(top=wash.TOP)  # a faint teal in its corner, gone before the text (release 5.346)
         self.body = QVBoxLayout(body)
         self.body.setContentsMargins(12, 12, 12, 12)
         self.body.setSpacing(12)
@@ -1179,7 +1179,7 @@ class CaptureWindow(QWidget):
 
     def _build_footer(self) -> QWidget:
         """The footer: what Save will do and the draft's state on the left; More and Save on the right."""
-        footer = QWidget(objectName="footer")
+        footer = wash.Ground(foot=wash.FOOT, name="footer")
         fl = QHBoxLayout(footer)
         fl.setContentsMargins(12, 10, 12, 10)
         fl.setSpacing(8)

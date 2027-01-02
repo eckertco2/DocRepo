@@ -150,7 +150,12 @@ def strongest(before, after):
                 a, b = sorted((lum(QColor(before.pixel(x, y))), lum(QColor(after.pixel(x, y)))), reverse=True)
                 r = round((a + 0.05) / (b + 0.05), 2)
                 best[r] = best.get(r, 0) + 1
-    return max((r for r, n in best.items() if n >= 20), default=0)
+    enough = 0  # the most that 20 pixels reach: over the primary's gradient each pixel's is a little different (release 5.346)
+    for r in sorted(best, reverse=True):
+        enough += best[r]
+        if enough >= 20:
+            return r
+    return 0
 
 def settle():
     for _ in range(4):

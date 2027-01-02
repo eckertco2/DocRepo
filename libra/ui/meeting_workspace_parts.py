@@ -237,9 +237,9 @@ def draw_tick(p: QPainter, box: QRect, on: bool, enabled: bool = True) -> None:
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     r = QRectF(box).adjusted(0.75, 0.75, -0.75, -0.75)
-    fill = colour("accent_fill" if enabled else "control") if on else colour("content")
-    p.setPen(QPen(fill if on else colour("control"), 1.5))
-    p.setBrush(fill)
+    lit = on and enabled
+    p.setPen(QPen(tokens.tick_fill(r) if lit else colour("control"), 1.5))
+    p.setBrush(tokens.tick_fill(r) if lit else colour("control" if on else "content"))
     p.drawRoundedRect(r, tokens.RADIUS_BOX, tokens.RADIUS_BOX)
     if on:
         draw_mark(p, box, colour("on_accent"))

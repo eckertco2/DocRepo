@@ -1,4 +1,4 @@
-"""What was stored before release 5.346, when Libra was called DocRepo, is still read (decisions 1758 to 1761): each format a
+"""What was stored before release 5.346, when Libra was called DocRepo, is still read (decisions 1783 to 1786): each format a
 JSON file or a record names is read under both names and written under the new one, and so are the sentences and values
 Libra looks for in its own files and in docs.db."""
 from __future__ import annotations

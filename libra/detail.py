@@ -77,7 +77,7 @@ NEST_BAR, UNFOLD_BAR = "nest_bar", "unfold_bar"
 #: The bar beside lines a pointer line opens into (release 5.143): green, as moved lines aren't a follow-up's.
 MOVED_BAR = "moved_bar"
 #: A task line in All notes, quiet (release 5.293, the design workspace's ``docs/mods/task-lines-plan.md``, decision 1419):
-#: its circle's size, and the pages' class for its words, a faint blue (the colour token ``task_words``).
+#: its circle's size, and the pages' class for its words, a faint tint of the accent (the colour token ``task_words``).
 TASK_LINE_CIRCLE = 12
 TASK_WORDS = "tw"
 #: The line between a conversation's emails: a block one pixel high in the rule's grey (Qt draws an <hr> dark).

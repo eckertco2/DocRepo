@@ -1,26 +1,30 @@
 """The browse window's one content surface (release 5.182, the redesign's decision 851, the content as an inset card).
 
 The list and the page sit on one white card with round corners, set into the window's grey frame at the right and the
-bottom, with one hairline between them. The card holds the browse window's one splitter (``browse.split``, read as one
+bottom on a soft shadow (release 5.346), with one hairline between them. The card holds the browse window's one splitter (``browse.split``, read as one
 splitter of three panes by the task tile; the workspace's fourth went with release 5.227) and paints behind it; it never
 wraps a pane.
 
 Every pane stays opaque and square, ``CARD_PAD`` px in from the card's outer edge: a square set ``d`` px in from both
-edges of a corner of radius ``r`` lies wholly inside the curve when ``d >= r * (1 - 1/sqrt(2))``, 2.93 px for 10. So no
+edges of a corner of radius ``r`` lies wholly inside the curve when ``d >= r * (1 - 1/sqrt(2))``, 4.1 px for 14. So no
 pane, scroll bar or row's fill reaches a corner, nothing is drawn over a pane, and Qt keeps scrolling a list by moving
 its pixels.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF
+from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
 from libra.ui import tokens
 
+#: The card's soft shadow (release 5.346, decision 1800): how far it fades out, how far down it falls, and its strength at the
+#: card's edge in each theme. Drawn as rings in the frame's gap, with no shadow effect, which would redraw the panes with it.
+SHADOW, SHADOW_DROP = 7, 2
+SHADOW_ALPHA = {"light": 0.055, "dark": 0.30}
 CARD_GAP = 8                  # between the card and the window's right and bottom edges (and its left, with no sidebar)
 CARD_EDGE = 1                 # the card's hairline
-CARD_CLEAR = 3                # white between the hairline and a pane, so a square pane clears a 10 px corner
+CARD_CLEAR = 4                # white between the hairline and a pane, so a square pane clears a 14 px corner (3 until 5.346)
 CARD_PAD = CARD_EDGE + CARD_CLEAR
 
 
@@ -80,6 +84,7 @@ class ContentCard(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self._shadow(p, QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5))
         p.setPen(QPen(QColor(tokens.colour("stroke")), CARD_EDGE))
         p.setBrush(QColor(tokens.colour("content")))
         p.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), tokens.RADIUS_L, tokens.RADIUS_L)
@@ -89,6 +94,19 @@ class ContentCard(QWidget):
         for x in self.hairlines():
             p.drawLine(x, rect.top() + 1, x, rect.bottom() - 1)
         p.end()
+
+    @staticmethod
+    def _shadow(p: QPainter, card: QRectF) -> None:
+        """The shadow under the card: its own shape a little lower, then a ring a pixel for each pixel it fades over, lighter
+        the further out."""
+        shade = QColor(tokens.colour("shadow"))
+        under = card.translated(0, SHADOW_DROP)
+        for out in range(SHADOW + 1):
+            shade.setAlphaF(SHADOW_ALPHA[tokens.theme()] * (1 - out / (SHADOW + 1)) ** 2)
+            p.setPen(QPen(shade, 1) if out else Qt.PenStyle.NoPen)
+            p.setBrush(Qt.BrushStyle.NoBrush if out else shade)
+            r = out or 0.5  # the shape to the pixel's edge, where the first ring begins
+            p.drawRoundedRect(under.adjusted(-r, -r, r, r), tokens.RADIUS_L + r, tokens.RADIUS_L + r)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt's name
         # Qt posts a LayoutRequest to the splitter when a pane is shown or hidden

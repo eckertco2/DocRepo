@@ -87,6 +87,39 @@ def test_the_selected_rows_ground_is_rounded_and_inset(browse):
     assert img.pixelColor(ROW_INSET + 8, rect.top()).name() == content  # a pixel off its top, so two grounds don't run together
 
 
+def test_the_selected_row_has_a_marker_in_the_gradient(browse, ctx):
+    """Release 5.346 (decision 1799): 3 px in the gutter, teal running down to mint; just inside the row's ground when its
+    priority has the gutter; none on another row."""
+    def mark(x: int) -> list:
+        rect = browse.tree.visualItemRect(item_of(browse, ("task", RIGGING)))
+        img = grab(browse)
+        return [img.pixelColor(x, rect.center().y() + d) for d in (-6, 6)]
+
+    open_rigging(browse)
+    top, foot = mark(3)
+    assert top.green() > top.red() + 60 and foot.green() > top.green() + 20
+    browse.select("task", "T000009")
+    browse.tree._hover = None
+    assert {c.name() for c in mark(3)} == {tokens.colour("content")}
+    edits.set_priority(ctx.conn, ctx.data_root, ctx.fs, RIGGING, "high", None, NOW)
+    browse.read_again()
+    open_rigging(browse)
+    assert {c.name() for c in mark(3)} == {tokens.colour("pri_high")}
+    top, foot = mark(ROW_INSET + 3)
+    assert top.green() > top.red() + 60 and foot.green() > top.green() + 20
+
+
+def test_a_selected_projects_row_has_its_own_deeper_ground(browse, ctx):
+    """Release 5.346: ``selected`` is a teal lighter than a project's own, so a selected project's is ``project_selected``."""
+    browse.set_view("tasks")
+    row = next(i for i in browse.tree.items() if browse.tree.row_tint(i) == "project")
+    browse.select(*row.data(0, KEY_ROLE))
+    browse.tree._hover = None
+    row = item_of(browse, row.data(0, KEY_ROLE))
+    img = grab(browse)
+    assert img.pixelColor(browse.tree.viewport().width() - ROW_INSET - 4, browse.tree.visualItemRect(row).center().y()).name() == tokens.colour("project_selected")
+
+
 def test_a_hovered_row_has_the_hover_ground_and_a_head_none(browse, ctx):
     on_today(ctx)
     browse.refresh(render=False)

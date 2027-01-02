@@ -69,11 +69,14 @@ def _card_in_window(browse) -> tuple:
 
 
 def _corners_clean(browse, inside: bool = True) -> None:
-    """The card's four corner pixels are the frame's grey; with ``inside``, the pixel ``CARD_PAD + 1`` in from each is
+    """The card's four corner pixels are the frame's, in the card's soft shadow since release 5.346: no white pane squares
+    them off; with ``inside``, the pixel ``CARD_PAD + 1`` in from each is
     the card's white (not for a view that paints a ground of its own: Settings, the workspace)."""
     rect, img = _card_in_window(browse)
     corners = [rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()]
-    assert [_hex(img.pixelColor(p)) for p in corners] == [_colour("base")] * 4
+    shades = [img.pixelColor(p).lightness() for p in corners]
+    base = QColor(tokens.colour("base")).lightness()
+    assert all(base - 26 <= s <= base for s in shades), shades
     if not inside:
         return
     inside = [rect.topLeft() + QPoint(CARD_PAD + 1, CARD_PAD + 1), rect.topRight() + QPoint(-CARD_PAD - 1, CARD_PAD + 1),
@@ -177,7 +180,7 @@ def test_the_frame_reaches_this_window_alone(browse):
     bar = browse.views_button.parentWidget()
     in_bar = bar.mapTo(browse, QPoint(bar.width() // 2, 5))  # under the window's line (release 5.323)
     assert _hex(img.pixelColor(in_bar)) == _colour("base")
-    gutter = QPoint(rect.left() - 2, rect.center().y())  # under the sidebar's right edge, beside the card
+    gutter = QPoint(rect.left() - 12, rect.center().y())  # clear of the card's shadow (5.346), under the sidebar's right edge, beside the card
     assert _hex(img.pixelColor(gutter)) == _colour("base")
     view = TaskView(browse, "T000012")
     try:
@@ -187,6 +190,33 @@ def test_the_frame_reaches_this_window_alone(browse):
         assert _hex(view.grab().toImage().pixelColor(QPoint(view.width() // 2, 4))) == _colour("content")
     finally:
         view.deleteLater()
+
+
+def test_the_cards_shadow_fades_out_over_the_frame(browse):
+    """Release 5.346 (decision 1800): below the card the frame is darkest at its edge and back to itself by the window's, with
+    no shadow effect, which would draw the panes again with it."""
+    rect, img = _card_in_window(browse)
+    x = rect.left() + 60
+    shades = [img.pixelColor(QPoint(x, rect.bottom() + d)).lightness() for d in range(1, CARD_GAP + 1)]
+    base = QColor(tokens.colour("base")).lightness()
+    assert shades == sorted(shades) and shades[0] < base - 4 and shades[-1] >= base - 3
+    assert browse.card.graphicsEffect() is None
+
+
+def test_the_wash_is_in_two_corners_and_drawn_once(browse, monkeypatch):
+    """Release 5.346 (decision 1801): the frame's top left and bottom right a shade off its grey, the middle its own; the same
+    pictures laid down again when the window's redrawn or resized."""
+    from libra.ui import wash
+
+    rect, img = _card_in_window(browse)
+    base = QColor(tokens.colour("base"))
+    near, far = img.pixelColor(QPoint(2, 8)), img.pixelColor(QPoint(img.width() - 2, img.height() - 2))
+    assert near.red() < base.red() and near.green() > near.red() and far.red() <= base.red()
+    made = wash._corner.cache_info().misses
+    browse.resize(browse.width() + 30, browse.height())
+    _settle(browse)
+    browse.grab()
+    assert wash._corner.cache_info().misses == made
 
 
 def test_the_top_bar(browse, ctx):

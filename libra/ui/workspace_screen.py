@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QToolTip, QVBoxLayout, QWidget
 
@@ -207,7 +207,7 @@ class Row(Painted):
         p = QPainter(self)
         if self.current:
             p.fillRect(self.rect(), colour("selected"))
-            p.fillRect(0, 0, 3, self.height(), colour("accent"))
+            p.fillRect(0, 0, 3, self.height(), tokens.mark_fill(QRectF(0, 0, 3, self.height()), down=True))
         elif self.underMouse():
             p.fillRect(self.rect(), colour("hover"))
         draw_tick(p, self._tick_box(), s.approved, not s.still)

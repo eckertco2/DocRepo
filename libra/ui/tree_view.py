@@ -1481,7 +1481,7 @@ class RowTree(QTreeWidget):
 
     def drawRow(self, painter, option, index) -> None:  # noqa: N802 - Qt's name
         """A row flat on white (release 5.183, decision 850): under a row that can be selected, a rounded ground, the
-        accent's tint when it's selected, the hover grey under the pointer, ``now`` on the current task's row; then the row;
+        accent's tint when it's selected, with a 3 px marker in the gradient in the gutter beside it since release 5.346 (a project's own deeper teal under it), the hover grey under the pointer, ``now`` on the current task's row; then the row;
         then, in the gutter left of the ground, its mark: the task's priority in its colour (decision L9), selected or not, or
         the accent on the current task's row (5.177). A row kept for context has its mark faded. A head has none of it, but
         since release 5.225 (decisions 962 and 1003) a faint ground of its own, a little shorter than a row's (``head_rect``)."""
@@ -1509,9 +1509,9 @@ class RowTree(QTreeWidget):
             item = self.itemFromIndex(first)
             tint = self.row_tint(item)
             hover = item is not None and item is self._hover
-            ground = ("selected" if selected else "now" if first.data(NOW_ROLE) and not hover
+            ground = ("project_selected" if selected and tint == "project" else "selected" if selected else "now" if first.data(NOW_ROLE) and not hover
                       else TINTS[tint][hover] if tint else "hover" if hover else None)
-            if tint and ground in TINTS[tint]:  # a tint starts where its row does, so a project inside another reads as inside it
+            if tint and ground in (*TINTS[tint], "project_selected"):  # a tint starts where its row does, so a project inside another reads as inside it
                 fill.setLeft(ROW_INSET + self._level(first) * self.indentation())
         if ground:
             painter.save()
@@ -1525,6 +1525,17 @@ class RowTree(QTreeWidget):
         bucket = self.row_priority(first)
         mark = (tokens.colour("accent") if first.data(NOW_ROLE)  # the current task's row: the accent mark (5.177)
                 else tokens.colour(PRIORITY_EDGES[bucket]) if bucket in PRIORITY_EDGES and not zone else None)  # its zone says it (5.340)
+        # The selected row's marker (release 5.346, decision 1799): in the gutter, or just inside the ground if that's taken. Not in
+        # the palette, whose words start at the edge.
+        if selected and ground and self.indentation():
+            edge = QRectF(fill.left() + 2 if mark else EDGE_X, option.rect.center().y() + 0.5 - EDGE_H / 2, EDGE_W, EDGE_H)
+            if not mark or not (self.rootIsDecorated() and self._level(first) == 0 and self.model().hasChildren(first)):  # clear of its arrow
+                painter.save()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(tokens.mark_fill(edge, down=True))
+                painter.drawRoundedRect(edge, tokens.RADIUS_EDGE, tokens.RADIUS_EDGE)
+                painter.restore()
         if mark:
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)

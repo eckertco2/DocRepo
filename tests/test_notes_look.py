@@ -268,4 +268,5 @@ def test_a_checkbox_is_fourteen_px_with_four_px_corners(qapp):
     box = shown(NotesEdit(), "- [x] Order the seal")
     img = box.viewport().grab().toImage()
     point = box.checkbox_point(box.document().begin())
-    assert QColor(img.pixel(point.x(), point.y())).name() in (tokens.colour("accent"), tokens.colour("on_accent"))
+    c = QColor(img.pixel(point.x(), point.y()))  # the tick's white, or the ticked box's teal to mint (release 5.346)
+    assert c.name() == tokens.colour("on_accent") or c.green() > c.red() + 60

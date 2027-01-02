@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from libra import capacity, db, opener, prompts  # noqa: E402
 from libra.config import Settings  # noqa: E402
 from libra.sample import load_sample  # noqa: E402
-from libra.ui import link_box, text_links  # noqa: E402
+from libra.ui import link_box, text_links, tokens  # noqa: E402
 from libra.ui.capture_window import CaptureWindow  # noqa: E402
 from libra.ui.context import AppContext  # noqa: E402
 from libra.ui.notes_edit import NotesEdit  # noqa: E402
@@ -138,7 +138,7 @@ def test_a_link_and_a_file_link_are_drawn_as_their_words(edit):
     c = QTextCursor(edit.document())
     c.setPosition(_at(edit, "Pump spec"))
     fmt = c.charFormat()
-    assert fmt.isAnchor() and fmt.anchorHref() == "openurl:" + quote(SPEC, safe="") and fmt.foreground().color().name() == "#4a54d1"
+    assert fmt.isAnchor() and fmt.anchorHref() == "openurl:" + quote(SPEC, safe="") and fmt.foreground().color().name() == tokens.colour("accent")
     c.setPosition(runs[1][0] + 1)  # the path's icon: its kind's, by its extension
     icon = c.charFormat()
     assert text_links.is_icon(icon) and icon.toImageFormat().name() == "linkicon:sheet" and text_links.target_of(icon) == PLAN

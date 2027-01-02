@@ -402,7 +402,7 @@ class Toggle(QCheckBox):
         on = self.isChecked()
         fill = "stroke_strong" if not self.isEnabled() else "accent_fill" if on else "control"
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(tokens.colour(fill)))
+        p.setBrush(tokens.tick_fill(track) if fill == "accent_fill" else QColor(tokens.colour(fill)))
         p.drawRoundedRect(track, track.height() / 2, track.height() / 2)
         inset = (self.TRACK.height() - self.KNOB) / 2
         along = (1.0 if on else 0.0) if self.knob is None else self.knob

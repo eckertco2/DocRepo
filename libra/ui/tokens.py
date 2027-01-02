@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from string import Template
 
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
+from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QLinearGradient, QPalette
 
 # ---- colour (decisions 8, 9, 11 to 13; contrast checked against WCAG 2.2 AA): the values are in ``libra.colours``, which
 # pages made without Qt read too; ``use`` sets the active theme (release 5.180, decision 841), and every colour below and in
@@ -69,11 +70,12 @@ LIST_ROW = 30
 #: docs/mods/views-standard-plan.md, decision 1003), so Now's heading never touches the current task's row, nor a band's head
 #: the selected row. Off the 2 px grid SIZE keeps, as the decision has it.
 HEAD_AIR = 3
-#: The corner scale (release 5.181, the redesign's decision 845): four sizes for today's nine.
-RADIUS_S = 6      # rows, chips and small controls: a row's tint, a chip, a tag, a subtask's row on a Priorities card
-RADIUS = 8        # buttons and fields
-RADIUS_L = 10     # cards and panels: the status card, a Priorities column, a settings card, a file's row, a Today bin
-RADIUS_XL = 12    # what floats: a popover, the task picker, a drop's overlay (Windows rounds the floating windows themselves)
+#: The corner scale (release 5.181, the redesign's decision 845): four sizes for the nine before it, each rounder since
+#: release 5.346 (decision 1798: 6, 8, 10 and 12 until then).
+RADIUS_S = 8      # rows, chips and small controls: a row's tint, a chip, a tag, a subtask's row on a Priorities card
+RADIUS = 10       # buttons and fields
+RADIUS_L = 14     # cards and panels: the status card, a Priorities column, a settings card, a file's row, a Today bin
+RADIUS_XL = 16    # what floats: a popover, the task picker, a drop's overlay (Windows rounds the floating windows themselves)
 RADIUS_BOX = 5    # a tick box's corners and a key cap's, as the mock's Foundations board draws them
 RADIUS_CHECK = 4  # a checklist line's box in the notes' text, 14 px (release 5.282, decision 1313: board E)
 RADIUS_SELECTION_BAR = 9  # the bar over the words selected (release 5.282, decision 1314: board E)
@@ -173,6 +175,38 @@ def branch_colour(lane: int) -> str:
     return colour("stroke_strong") if lane < 0 else colour(BRANCH_KEYS[lane % len(BRANCH_KEYS)])
 
 
+# ---- the gradient (release 5.346, decision 1799): on these and nothing else, never on words, a whole row or a chip ----
+#: How far along a ticked box its first colour holds, so its white tick, which ends 0.56 of the way, never nears the mint.
+TICK_HOLD = 0.35
+
+
+def _run(a: QPointF, b: QPointF, *stops: tuple[float, str]) -> QBrush:
+    run = QLinearGradient(a, b)
+    for at, name in stops:
+        run.setColorAt(at, QColor(colour(name)))
+    return QBrush(run)
+
+
+def mark_fill(rect: QRectF, down: bool = False) -> QBrush:
+    """``mark_a`` to ``mark_b`` across ``rect``, or ``down`` it: a progress bar's filled part, a selected row's 3 px marker."""
+    return _run(rect.topLeft(), rect.bottomLeft() if down else rect.topRight(), (0, "mark_a"), (1, "mark_b"))
+
+
+def tick_fill(rect: QRectF) -> QBrush:
+    """A ticked box's ground, and a switch's that's on: corner to corner, ``primary_a`` to ``mark_b``."""
+    return _run(rect.topLeft(), rect.bottomRight(), (0, "primary_a"), (TICK_HOLD, "primary_a"), (1, "mark_b"))
+
+
+def gradients() -> dict[str, str]:
+    """The same, and the primary button's, as the style sheets write them. A step darker under the pointer."""
+    t = active()
+    across = "qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 {}, stop: 1 {})"
+    return {"fill_primary": across.format(t["primary_a"], t["primary_b"]),
+            "fill_primary_hover": across.format(t["accent_pressed"], t["primary_a"]),
+            "fill_tick": f"qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 {t['primary_a']}, stop: {TICK_HOLD} {t['primary_a']}, "
+                         f"stop: 1 {t['mark_b']})"}
+
+
 # ---- fonts (decision 1): Segoe UI Variable where Windows has it, Segoe UI otherwise; numbers in Segoe UI ----
 def _has_variable() -> bool:
     try:
@@ -238,7 +272,7 @@ _QSS = Template("""
 QWidget#capture, QWidget#browse, QDialog { background: $content; color: $text; }
 QToolTip { background: $content; color: $text; border: 1px solid $stroke_strong; padding: 4px 8px; }
 
-/* text fields (release 5.181, decision 848): one even 1 px edge, 8 px corners, 34 px high; focus the accent edge, 2 px, with a
+/* text fields (release 5.181, decision 848): one even 1 px edge, 10 px corners since 5.346, 34 px high; focus the accent edge, 2 px, with a
    pixel of padding off so a field keeps its size */
 QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit, QDateEdit {
   background: $content; color: $text; border: 1px solid $stroke_strong; border-radius: ${radius}px;
@@ -273,16 +307,16 @@ QLineEdit[filled="dot"] { background-image: url("$marker"); background-repeat: n
 QPushButton, QToolButton, QCheckBox, QRadioButton { outline: none; }
 
 /* buttons (release 5.181, decision 847), 32 px high: the secondary a soft fill and no edge; one primary a window, filled with the
-   accent (the objectName "primary"); the quiet one words and an icon, a fill only under the pointer ("subtle") */
+   accent's gradient since release 5.346 (the objectName "primary"); the quiet one words and an icon, a fill only under the pointer ("subtle") */
 QPushButton { background: $hover; color: $text; border: 1px solid transparent; border-radius: ${radius}px; padding: 5px 12px;
   min-height: 20px; }
 QPushButton:hover { background: $pressed; }
 QPushButton:pressed { background: $stroke_strong; }
 QPushButton:checked { background: $selected; border-color: transparent; color: $accent; }
 QPushButton:disabled { color: $disabled; background: $sunken; border-color: transparent; }
-QPushButton#primary { background: $accent_fill; color: $on_accent; border-color: $accent_fill; font-weight: 600; padding: 5px 16px; }
-QPushButton#primary:hover { background: $accent_hover; border-color: $accent_hover; }
-QPushButton#primary:pressed { background: $accent_pressed; border-color: $accent_pressed; }
+QPushButton#primary { background: $fill_primary; color: $on_accent; border-color: transparent; font-weight: 600; padding: 5px 16px; }
+QPushButton#primary:hover { background: $fill_primary_hover; border-color: transparent; }
+QPushButton#primary:pressed { background: $accent_pressed; border-color: transparent; }
 QPushButton#primary:disabled { color: $disabled; background: $sunken; border-color: transparent; }
 QPushButton#subtle, QToolButton#subtle { background: transparent; border: 1px solid transparent; color: $text2; }
 QPushButton#subtle { padding: 5px 8px; }  /* a command bar's: tighter, so the bar keeps to one row */
@@ -329,7 +363,7 @@ QWidget#typeStrip { background: $sunken; border: 1px solid transparent; border-r
 QCheckBox, QRadioButton { spacing: 8px; color: $text; }
 QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid $control; border-radius: ${radius_box}px; background: $content; }
 QCheckBox::indicator:hover { border-color: $text2; }
-QCheckBox::indicator:checked { background: $accent_fill; border-color: $accent_fill; image: url("$tick"); }
+QCheckBox::indicator:checked { background: $fill_tick; border-color: transparent; image: url("$tick"); }
 QCheckBox::indicator:disabled { border-color: $stroke_strong; background: $sunken; }
 /* always on, as a card's own notes are (release 5.315): its tick is read, so it's on grey, never on the sunken ground */
 QCheckBox::indicator:checked:disabled { border-color: $disabled; background: $disabled; }
@@ -356,7 +390,7 @@ QTreeView::item:hover, QListView::item:hover { background: $hover; }
 QTreeView::item:selected, QListView::item:selected, QTableView::item:selected { background: $selected; color: $text; }
 QTreeView::indicator { width: 16px; height: 16px; border: 1px solid $control; border-radius: ${radius_box}px; background: $content; }
 QTreeView::indicator:hover { border-color: $text2; }
-QTreeView::indicator:checked { background: $accent_fill; border-color: $accent_fill; image: url("$tick"); }
+QTreeView::indicator:checked { background: $fill_tick; border-color: transparent; image: url("$tick"); }
 QTreeView::branch { background: transparent; }
 QTreeView::branch:has-children:closed { image: url("$branch_closed"); }
 QTreeView::branch:has-children:open { image: url("$branch_open"); }
@@ -757,7 +791,7 @@ QToolButton#kindPill[lit="true"] { background: $accent_fill; color: $on_accent; 
 QToolButton#kindPill:disabled { color: $disabled; }
 QFrame#factPopover, QFrame#itemBubble { background: $content; border: 1px solid $stroke_strong; border-radius: ${radius_l}px; }
 QPushButton#primary[keyed="true"] { padding: 5px 86px 5px 16px; text-align: left; }
-QLabel#saveKey { background: rgba(255, 255, 255, 0.18); color: $on_accent; border-radius: ${radius_box}px; padding: 1px 6px;
+QLabel#saveKey { background: rgba(0, 0, 0, 0.16); color: $on_accent; border-radius: ${radius_box}px; padding: 1px 6px;
     font-size: ${caption}pt; font-weight: 400; }
 QWidget#capture QLineEdit[filled="true"], QWidget#capture QLineEdit[filled="dot"], QWidget#capture QPlainTextEdit[filled="true"],
 QWidget#capture QComboBox[filled="true"] { background: $content; border-color: $stroke_strong; }
@@ -1058,7 +1092,7 @@ def qss() -> str:
     """The look's style sheet, from the active theme's tokens."""
     from libra.ui.icons import file_url  # the icons module reads the tokens too
 
-    return _QSS.substitute(active(), **_SIZES, arrow=file_url("arrow-down-grey"), arrow_white=file_url("arrow-down-white"), tick=file_url("tick-white"),
+    return _QSS.substitute(active(), **gradients(), **_SIZES, arrow=file_url("arrow-down-grey"), arrow_white=file_url("arrow-down-white"), tick=file_url("tick-white"),
                            marker=file_url("filled-marker"), branch_closed=file_url("chevron-right"), branch_open=file_url("chevron-down"),
                            chev_left=file_url("chevron-left"), chev_right=file_url("chevron-right"))
 
@@ -1095,7 +1129,7 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 .urgent { color: $critical; background-color: $critical_bg; font-weight: 600; }
 .pri-critical { color: $on_accent; background-color: $critical; font-weight: 600; }
 .pri-high { color: $caution; background-color: $caution_bg; font-weight: 600; }
-.pri-medium { color: $accent; background-color: $info_bg; }
+.pri-medium { color: $ink_medium; background-color: $head_medium; }
 .pri-parking { color: $text2; background-color: $hover; }
 .routine { color: $text; background-color: $hover; }
 .multi { color: $accent; background-color: $info_bg; }
@@ -1163,7 +1197,7 @@ h2 { font-family: 'Segoe UI'; font-size: ${page_title}pt; font-weight: 600; marg
 .box { background-color: $sunken; }
 /* release 5.202 (lane C): the soft edge down the workspace's own blocks in All notes (the notes history plan's decision 899) */
 .ownedge { background-color: $own_edge; }
-/* release 5.293 (lane C): a task line's words in All notes, a faint blue (the task lines plan's decision 1419) */
+/* release 5.293 (lane C): a task line's words in All notes, a faint tint of the accent (the task lines plan's decision 1419) */
 .tw { color: $task_words; }
 /* release 5.282 (lane C): All notes' lines take the notes' line and the room under it (the notes plan's decision 1312) */
 .nl { margin: 0; margin-bottom: ${notes_gap}px; line-height: ${notes_line}px; }

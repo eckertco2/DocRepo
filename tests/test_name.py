@@ -1,4 +1,4 @@
-"""The app is Libra (release 5.346, decisions 1755 to 1766): its old name is nowhere in the package, the tests or the files
+"""The app is Libra (release 5.346, decisions 1780 to 1791): its old name is nowhere in the package, the tests or the files
 beside them, but for the strings below, each for its reason. ``CHANGELOG.md`` and ``PROGRESS.md`` are history, left as they
 were written, and so are the data roots of older releases in ``tests/fixtures/roots``."""
 from __future__ import annotations
@@ -20,7 +20,6 @@ KEPT = (
     ("libra/quick.py", 'CREATOR = "DocRepo"', 1, "stored in docs.db: the creator Quick tasks is known by"),
     ("libra/db.py", "created_by = 'DocRepo'", 2, "stored in docs.db: the same creator, in the upgrades to schemas 30 and 32"),
     ("libra/sent_watch.py", 'BY_APP = "docrepo"', 1, "stored in docs.db: how a draft Log progress sent is marked"),
-    ("libra/ui/app_icon.py", "that DocRepo had since release 5.57", 1, "about the past"),
     ("tests/run_all.py", '/ "docrepo-tests"', 1, "the lock shared with worktrees that aren't renamed yet"),
 )
 TEXT = {".py", ".md", ".json", ".jsonc", ".ini", ".toml", ".txt", ".svg", ".css", ".html", ".csv", ".vtt", ".xml", ".eml"}

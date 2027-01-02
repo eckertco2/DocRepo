@@ -18,7 +18,7 @@ from libra import db  # noqa: E402
 from libra.config import Settings  # noqa: E402
 from libra.ui.browse_window import NAV_FOLDED_KEY, BrowseWindow  # noqa: E402
 from libra.ui.context import AppContext  # noqa: E402
-from libra.ui.nav_pane import Heading, NavPane  # noqa: E402
+from libra.ui.nav_pane import BRAND_HEAD, Heading, NavPane  # noqa: E402
 from libra.views import ASKS, LIST_IDS, view_counts  # noqa: E402
 
 NOW = datetime(2026, 10, 8, 14, 10)
@@ -45,6 +45,25 @@ def browse(ctx):
     yield w
     w.hide()
     w.deleteLater()
+
+
+def test_the_head_shows_libras_logo_and_name(browse, qapp):
+    """Release 5.346 (decision 1802): the icon at 20 px and the name over the views, taking no focus, and gone with the
+    sidebar when it's folded."""
+    nav = browse.nav
+    head = nav.brand
+    qapp.processEvents()
+    assert head.isVisible() and head.y() == 0 and head.height() == BRAND_HEAD and nav.scroll.y() == BRAND_HEAD
+    assert head.accessibleName() == "Libra" and head.focusPolicy() == Qt.FocusPolicy.NoFocus and head not in nav.order
+    image = head.grab().toImage()
+    k = image.devicePixelRatio()
+    icon = [image.pixelColor(x, y) for x in range(int(14 * k), int(38 * k)) for y in range(int(9 * k), int(29 * k))]
+    assert sum(c.name() == "#ffffff" for c in icon) >= 20 and sum(c.green() > c.red() + 60 for c in icon) >= 100
+    words = [image.pixelColor(x, y).lightness() for x in range(int(44 * k), int(90 * k)) for y in range(int(9 * k), int(29 * k))]
+    assert min(words) < 90  # the name
+    browse.show_views_pane(False)
+    assert not head.isVisible()
+    browse.show_views_pane(True)
 
 
 def test_the_rows_their_order_and_the_foot(browse):

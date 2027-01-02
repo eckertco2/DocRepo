@@ -1,4 +1,4 @@
-"""The old name in what was stored before release 5.346, when Libra was called DocRepo (decisions 1758 to 1761).
+"""The old name in what was stored before release 5.346, when Libra was called DocRepo (decisions 1783 to 1786).
 
 The JSON files Libra and the agents write name their format, as the record's front matter does. Libra writes ``libra-…``, and
 ``current`` reads one written ``docrepo-…`` as the same format, so a data root carries on: a module compares what it read,

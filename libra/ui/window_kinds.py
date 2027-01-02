@@ -8,8 +8,9 @@ made; ``title`` words a title that changes later. Nothing else on a window chang
   review". The main window's is "Libra". A second copy of Libra finds the first by none of these (``app.FOUND_BY``).
 - **The line** (1596), ``KindLine``: 3 px in the kind's colour across the top of the window, over what's there, so nothing
   moves and nothing under it loses a click. It's its own small widget, read by nothing and never focused.
-- **The icon** (1597): Libra's rounded square in the kind's colour with the kind's glyph in white, drawn as ``app_icon``
-  draws Libra's own, which stays the main window's. It's the light theme's colour in both themes, since the title bar and
+- **The icon** (1597): Libra's tile in the kind's colour, running to a lighter tint of it since release 5.346 (decision 1793),
+  with the kind's glyph in white, drawn as ``app_icon`` draws Libra's own, which stays the main window's. The Today side
+  panel's is its sun on Libra's own tile. It's the light theme's colour in both themes, since the title bar and
   the taskbar are Windows'.
 - **Dialogs** take the icon and line of the window they're over (``follow``, as they show), and keep their own titles. The
   Today side panel has only an icon.
@@ -32,7 +33,7 @@ LINE = 3
 DOT = " · "
 
 
-# ---- the glyphs, in white on ``app_icon``'s 16-unit grid; edges on whole units where they can be, so 16 px is sharp ----
+# ---- the glyphs, in white on ``app_icon``'s 16-unit grid (``GLYPH_GRID``); edges on whole units where they can be, so 16 px is sharp ----
 #: How round the envelope's corners and the two people's shoulders are, in the grid's units (not pixels, so not tokens).
 _ENVELOPE, _FRONT, _BEHIND = (0.7, 0.7), (1.8, 1.8), (1.6, 1.6)
 
@@ -99,17 +100,17 @@ def _sun(p: QPainter, _ground: QColor) -> None:
 
 @dataclass(frozen=True)
 class Kind:
-    """A kind of window: the word its titles start with, its colour's token and its icon's glyph."""
+    """A kind of window: the word its titles start with, its colour's token and its icon's glyph (None: Libra's own icon)."""
 
     word: str
     colour: str
-    glyph: Callable[[QPainter, QColor], None]
+    glyph: Callable[[QPainter, QColor], None] | None
 
 
 #: The seven kinds (decision 1594), and the Today side panel's icon.
 KINDS: dict[str, Kind] = {
     "capture": Kind("Capture", "kind_capture", _plus),
-    "browse": Kind("Libra", "kind_browse", app_icon.task_tree),
+    "browse": Kind("Libra", "kind_browse", None),
     "work": Kind("Work", "kind_work", _columns),
     "progress": Kind("Log progress", "kind_progress", _envelope),
     "meeting": Kind("Meeting", "kind_meeting", _people),
@@ -129,7 +130,8 @@ def title(kind: str, *parts: str) -> str:
 def kind_icon(kind: str) -> QIcon:
     """A kind's icon, at every size Windows asks for."""
     k = KINDS[kind]
-    return app_icon.icon_of(tokens.on_windows(k.colour), k.glyph)
+    own = k.glyph is None or k.colour == "brand"  # on Libra's own tile, teal to mint
+    return app_icon.icon_of("" if own else tokens.on_windows(k.colour), k.glyph)
 
 
 # ---- the line ----

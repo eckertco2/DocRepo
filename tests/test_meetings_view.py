@@ -142,6 +142,7 @@ def test_a_meeting_with_no_date_in_its_name_shows_its_day_when_the_days_column_g
     mine = {k: i.data(0, LINE_ROLE) for k, i in meeting_rows(view).items()}
     assert mine[wm.meeting].day == "10 Dec" and mine[wm.notes_only].day == ""  # the other's name has it
     tree, line = view.tree, mine[wm.meeting]
+    tree.setColumnHidden(1, False)  # a narrow list may have hidden it already
     second = tree.itemDelegate().second_words
     on = {line.chips[0][0]}
     assert second(line, on) == line.second

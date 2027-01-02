@@ -1,6 +1,6 @@
 """The browse tool's sidebar in the new look (the visual overhaul's stage O10, release 5.22, decisions 79 to 84).
 
-Each view is a row with its icon, its name and, where it asks for something (``views.ASKS``), a count. The groups
+Libra's logo and name head the pane (release 5.346). Each view is a row with its icon, its name and, where it asks for something (``views.ASKS``), a count. The groups
 (Lists, Plan, Manage) have small headings with a chevron that fold them, and a folded group still shows the view
 that's open. Discarded and Settings are pinned at the foot, and the rows above scroll on their own. The rows are painted here from
 the design tokens: a style sheet can't put the count at the right edge. Since release 5.182 (the redesign's decision
@@ -16,10 +16,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from PySide6.QtCore import QEvent, QObject, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QFrame, QScrollArea, QToolTip, QVBoxLayout, QWidget
 
-from libra.ui import tokens
+from libra.ui import app_icon, tokens
 from libra.ui.icons import icon
 from libra.views import ASKS, ViewDef
 
@@ -39,6 +39,8 @@ ROW = 30     # a view's row (release 5.182; 32 until then, the playbook's compac
 HEADING = 26
 PAD = 10     # the icon's, and a heading's, distance from the row's left edge (12 until release 5.182)
 GAP = 10     # between the icon and the name
+SIDE = 8     # the rows' distance from the pane's edges
+BRAND, BRAND_HEAD = 20, 38  # the head's icon, and the head (release 5.346)
 
 
 def _c(name: str) -> QColor:
@@ -168,6 +170,31 @@ class Heading(_Row):
         p.end()
 
 
+class BrandHead(QWidget):
+    """The sidebar's head (release 5.346, decision 1802): Libra's icon at 20 px and its name over the views, in line with their
+    icons and names. Only to look at: it takes no click and no focus."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedHeight(BRAND_HEAD)
+        self.setAccessibleName("Libra")
+        self._mark: tuple[int, QPixmap] = (0, QPixmap())  # the icon, drawn once a scale
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt's name
+        side = round(BRAND * self.devicePixelRatioF())
+        if self._mark[0] != side:
+            self._mark = (side, app_icon.draw(side))
+        h = self.height()
+        left = SIDE + PAD
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawPixmap(QRect(left + (16 - BRAND) // 2, (h - BRAND) // 2, BRAND, BRAND), self._mark[1])
+        p.setFont(tokens.ui_font(tokens.VIEW_TITLE, semibold=True))
+        p.setPen(_c("text"))
+        p.drawText(QRect(left + 16 + GAP, 0, self.width(), h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Libra")
+        p.end()
+
+
 class NavPane(QWidget):
     """The views on the left, in ``views`` order, with the groups' headings and the foot. ``show_state`` sets the open
     view, the counts and the folded groups; the pane says when a view is picked (``picked``) or a group folded
@@ -191,6 +218,8 @@ class NavPane(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        self.brand = BrandHead()
+        outer.addWidget(self.brand)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -198,8 +227,8 @@ class NavPane(QWidget):
         body = QWidget(objectName="navBody")
         body.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         lay = QVBoxLayout(body)
-        # 8 px at each side (release 5.182): the card's left edge is drawn under the pane's right 3 px, so no row paints there
-        lay.setContentsMargins(8, 0, 8, 4)
+        # ``SIDE`` at each side (release 5.182): the card's left edge is drawn under the pane's right 3 px, so no row paints there
+        lay.setContentsMargins(SIDE, 0, SIDE, 4)
         lay.setSpacing(1)
         for v in views:
             if v.id in FOOT:
@@ -219,7 +248,7 @@ class NavPane(QWidget):
         outer.addWidget(self.scroll, 1)
         self.foot = QFrame(objectName="navFoot")
         fl = QVBoxLayout(self.foot)
-        fl.setContentsMargins(8, 4, 8, 0)
+        fl.setContentsMargins(SIDE, 4, SIDE, 0)
         fl.setSpacing(1)
         by_id = {v.id: v for v in views}
         for vid in FOOT:

@@ -80,10 +80,10 @@ def test_the_icon_is_drawn_at_every_size_and_set_on_the_application(qapp, theme)
     assert not qapp.windowIcon().isNull() and not QWidget().windowIcon().isNull()
 
 
-@pytest.mark.parametrize("size", [16, 32, 48])
-def test_the_icon_is_the_accent_with_a_white_task_tree_the_same_in_both_themes(qapp, size):
-    """At 16 px each part falls on whole pixels: the corner is clear, the square is the accent's indigo, the titles' bars
-    are white, the subtasks are indented and a gap parts the rows. The same in light and dark."""
+@pytest.mark.parametrize("size", [16, 24, 32, 48])
+def test_the_icon_is_marked_spine_on_teal_to_mint_the_same_in_both_themes(qapp, size):
+    """Release 5.346 (decision 1792): clear outside its corner, teal at the top left and mint at the bottom right, a side
+    spine each side lighter than the tile, and a white bookmark between them with a notch in its foot."""
     seen = {}
     for theme in ("light", "dark"):
         tokens.use(theme)
@@ -94,15 +94,28 @@ def test_the_icon_is_the_accent_with_a_white_task_tree_the_same_in_both_themes(q
             return image.pixelColor(int(x * k), int(y * k))
 
         assert at(0, 0).alpha() == 0  # outside the rounded corner
-        assert at(2, 8).name() == "#4a54d1"  # the square, left of the mark
-        assert at(8, 4).name() == "#ffffff"  # the parent's title
-        assert at(11, 12).name() == "#ffffff"  # the second subtask's
-        assert at(4, 4).lightness() > QColor("#4a54d1").lightness()  # the parent's status circle
-        assert at(4, 8).name() == "#4a54d1"  # the subtasks are indented: nothing under the parent's circle
-        assert at(10, 6).name() == "#4a54d1"  # between the parent's row and the first subtask's
+        near, far = at(6, 20), at(58, 46)
+        assert far.green() > near.green() + 20 and near.green() > near.red() and far.green() > far.red()
+        assert at(32, 30).name() == "#ffffff"  # the bookmark
+        for x, beside in ((17, 6), (47, 58)):  # a side spine, and the tile outside it
+            assert at(beside, 33).lightness() < at(x, 33).lightness() < 255
+        assert at(32, 53).lightness() < 250  # the notch
         seen[theme] = image
     tokens.use("light")
     assert seen["light"] == seen["dark"]
+
+
+def test_the_icon_has_a_simpler_drawing_up_to_24_px(qapp):
+    """Decision 1792: to 24 px no gloss and heavier side spines, so it reads in the title bar and the tray; from 32 px the
+    full mark. Every size is drawn for itself."""
+    def parts(size: int) -> tuple[int, int]:
+        image = app_icon.draw(size).toImage()
+        k = size / app_icon.GRID
+        return image.pixelColor(int(20 * k), int(6 * k)).red(), image.pixelColor(int(17 * k), int(33 * k)).red()
+
+    small, full = [parts(s) for s in (16, 20, 24)], [parts(s) for s in (32, 48, 256)]
+    assert max(g for g, _ in small) + 20 < min(g for g, _ in full)  # the gloss lightens the tile's top
+    assert min(s for _, s in small) > max(s for _, s in full) + 20  # the side spines are stronger without it
 
 
 # ---- first use ----
